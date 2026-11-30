@@ -16,7 +16,7 @@
     "@astrojs/sitemap": "^3.7.6",
     "astro": "^7.4.13",
     "astro-mermaid": "^2.2.1",
-    "mermaid": "^12.3.0",
+    "mermaid": "^12.4.0",
     "pagefind": "^1.6.0"
   },
   "devDependencies": {
