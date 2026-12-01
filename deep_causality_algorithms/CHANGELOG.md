@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_algorithms-v0.5.4...deep_causality_algorithms-v0.6.0) - 2026-12-01
+
+### Fixed
+
+- *(deep_causality_algorithms)* [**breaking**] correct SURD-states decomposition and verify against the reference
+
 ## [0.5.4](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_algorithms-v0.5.3...deep_causality_algorithms-v0.5.4) - 2026-09-29
 
 ### Other
