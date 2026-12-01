@@ -72,22 +72,19 @@ fn test_doc_comment_example_full_decomposition_cdl() {
 
     let result = surd_states_cdl(&p_raw, MaxOrder::Max).unwrap();
 
-    // Check that the main aggregate maps are not empty
-    assert!(!result.synergistic_info().is_empty());
-    assert!(!result.redundant_info().is_empty());
-    assert!(!result.mutual_info().is_empty());
+    // The two `None` cells sit where the `surd_states` doc example has 0.0, and a `None` cell
+    // carries no mass, so both examples decompose the same table.
+    assert!(result.mutual_info()[&vec![1]].abs() < TOLERANCE);
+    assert!((result.mutual_info()[&vec![2]] - 0.278_071_905_112_637_74).abs() < TOLERANCE);
+    assert!((result.mutual_info()[&vec![1, 2]] - 0.4).abs() < TOLERANCE);
 
-    // Check a specific calculated value.
-    // The exact values will differ from the non-cdl version due to None handling.
-    // We expect some non-zero values.
-    let synergy_12 = result.synergistic_info().get(&vec![1, 2]).unwrap();
-    assert!(*synergy_12 > 0.0);
+    assert_eq!(result.redundant_info().len(), 1);
+    assert!((result.redundant_info()[&vec![2]] - 0.278_071_905_112_637_74).abs() < TOLERANCE);
 
-    let redundancy = result.redundant_info().get(&vec![1, 2]).unwrap();
-    assert!(redundancy.is_finite());
+    assert_eq!(result.synergistic_info().len(), 1);
+    assert!((result.synergistic_info()[&vec![1, 2]] - 0.121_928_094_887_362_17).abs() < TOLERANCE);
 
-    // Info leak should be non-zero
-    assert!(result.info_leak() > 0.0);
+    assert!((result.info_leak() - 0.6).abs() < TOLERANCE);
 }
 
 #[test]
@@ -257,7 +254,7 @@ fn test_some_none_marginalization_cdl() {
 
 #[test]
 fn test_analyze_single_target_state_none_handling_cdl() {
-    // Test case to ensure analyze_single_target_state_cdl handles Nones correctly
+    // A table with `None` cells still decomposes.
     // Specifically, the sorting and info calculation.
     let data: Vec<Option<f64>> = vec![
         Some(0.1),
@@ -278,7 +275,7 @@ fn test_analyze_single_target_state_none_handling_cdl() {
 
 #[test]
 fn test_calculate_state_slice_none_handling_cdl() {
-    // Test various None combinations in calculate_state_slice_cdl
+    // `None` cells in several positions of the table.
     let data: Vec<Option<f64>> = vec![
         Some(0.1),
         Some(0.1), // T=0, S1=0, S2=0
@@ -298,8 +295,7 @@ fn test_calculate_state_slice_none_handling_cdl() {
     assert!(result.causal_unique_states().is_empty());
 }
 
-/// Deterministic target (all mass on T=0) gives H(T)=0, driving the
-/// `info_leak = zero` else-branch (surd_algo_cdl.rs line ~130).
+/// Deterministic target (all mass on T=0) gives H(T)=0, so the information leak is zero.
 #[test]
 fn test_deterministic_target_zero_entropy_info_leak_cdl() {
     let data: Vec<Option<f64>> = vec![
@@ -317,11 +313,8 @@ fn test_deterministic_target_zero_entropy_info_leak_cdl() {
     assert!(result.info_leak().abs() < TOLERANCE);
 }
 
-/// Fully-`Some` three-source redundant distribution. This drives the full
-/// state-slice path in `calculate_state_slice_cdl` (lines ~523, ~534, ~555,
-/// ~564, ~591, ~609, ~613, ~636), the level-raising loop (lines ~410, ~413,
-/// ~415), the log-diff (line ~179), and the redundancy `retain` (line ~470)
-/// over multiple single-variable terms.
+/// Fully-`Some` three-source redundant distribution: three orders of combinations and several
+/// single-variable terms contributing to redundancy.
 #[test]
 fn test_three_source_redundant_full_cdl() {
     let mut data = vec![0.0_f64; 16];
@@ -345,10 +338,8 @@ fn test_three_source_redundant_full_cdl() {
     assert!(has_order_3);
 }
 
-/// A target state whose `p_s` marginal is entirely `None` drives the
-/// `else { zero }` info branch (surd_algo_cdl.rs line ~435): for that target
-/// state every source-combination probability is missing, so `p_s[t]` is None
-/// and the per-term info contribution is forced to zero.
+/// A target state whose cells are all `None` has zero probability and contributes no
+/// information.
 #[test]
 fn test_target_state_all_none_marginal_info_zero_cdl() {
     // Shape [2, 2, 2]. The entire T=1 plane is None, so summing the source axes
@@ -364,7 +355,7 @@ fn test_target_state_all_none_marginal_info_zero_cdl() {
         None, // T=1, S1=1
     ];
     let p_raw = CausalTensor::new(data, vec![2, 2, 2]).unwrap();
-    // Must still succeed (T=0 plane has mass), exercising the None p_s branch for t=1.
+    // Must still succeed: the T=0 plane has mass.
     let result = surd_states_cdl(&p_raw, MaxOrder::Max).unwrap();
     assert!(!result.mutual_info().is_empty());
 }

@@ -57,10 +57,10 @@ A baseline case with mixed causal influences.
 
 ```
 --- SURD Decomposition Result ---
-Aggregate Redundant Info: {: 0.278...,: -6.66e-17}
-Aggregate Synergistic Info: {: 0.121...}
-Aggregate Mutual Info: {: 0.399...,: -6.66e-17,: 0.278...}
-Information Leak: 0.599...
+Aggregate Redundant Info: {[2]: 0.278...}
+Aggregate Synergistic Info: {[1, 2]: 0.121...}
+Aggregate Mutual Info: {[1]: -6.66e-17, [1, 2]: 0.399..., [2]: 0.278...}
+Information Leak: 0.600...
 ```
 
 **Interpretation:**
@@ -69,8 +69,9 @@ Information Leak: 0.599...
   source variables `S1` and `S2`, which points to unobserved factors (noise or hidden variables).
 * **Aggregate Mutual Info:** `[2]: 0.278` shows that, on average, `S2` carries substantial information
   about `T`. `[1]: ~0` shows that `S1` carries almost none on its own.
-* **Decomposition:** The total information from `S2` (`0.278` bits) is almost entirely **Redundant**. The `Synergistic`
-  term (`0.121` bits) represents the *new* information that emerges only when we consider `S1` and `S2` together.
+* **Decomposition:** The information from `S2` (`0.278` bits) is **Unique** to it: the entry sits under the
+  single-variable key `[2]`, and `S1` carries nothing that could be redundant with it. The `Synergistic` term
+  (`0.121` bits) represents the *new* information that emerges only when we consider `S1` and `S2` together.
 * **Conclusion:** `S2` is the main driver. `S1` is only useful when considered in combination with `S2`.
 
 ---
@@ -81,8 +82,8 @@ A system in which the sources largely determine the target.
 
 ```
 --- SURD Decomposition Result ---
-Aggregate Redundant Info: {: 0.0,: 0.0}
-Aggregate Synergistic Info: {: 0.531...}
+Aggregate Redundant Info: {}
+Aggregate Synergistic Info: {[1, 2]: 0.531...}
 Information Leak: 0.468...
 ```
 

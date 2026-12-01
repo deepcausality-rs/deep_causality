@@ -23,45 +23,56 @@ use rayon::prelude::*;
 /// must be discretized into bins to form the joint probability distribution that
 /// the algorithm consumes. You may  employed a uniform partition based method on the values on the data.
 ///
-/// This is a high-performance Rust port of the SURD-State algorithm described in the paper
-/// "Observational causality by states and interaction type for scientific discovery" (martínezsánchez2025).
-/// It prioritizes mathematical faithfulness to the original paper and performance.
+/// This is a Rust port of the SURD-states algorithm described in the paper
+/// "Observational causality by states and interaction type for scientific discovery"
+/// (martínezsánchez2025). Equation numbers below refer to its Supplementary Materials.
 ///
 /// The algorithm is generic over the precision type `T: RealField`, so it runs at any
 /// supported precision (`f32`, `f64`, `Float106`, …) without code change.
 ///
 /// The algorithm follows these main steps:
-/// 1.  **Pre-processing**: The input probability distribution is validated and normalized.
+/// 1.  **Pre-processing**: The input table is normalized to sum to one.
 /// 2.  **Information Leak Calculation**: The causality leak, representing the influence of unobserved
-///     variables, is calculated as `H(Q_f|Q) / H(Q_f)`.
-/// 3.  **Specific Mutual Information**: For every combination of source variables, the specific mutual
-///     information `i(Q_f=t; Q_i)` is calculated for each target state `t`. This is based on
-///     (martínezsánchez2025, Supplementary Material, Eq. S6).
-/// 4.  **Decomposition Loop**: For each target state `t`, the specific information values are sorted.
-///     This ordering is crucial for the decomposition. An information-theoretic exclusion principle
-///     is applied to prevent double-counting, as described in (martínezsánchez2025, Fig. S2).
-/// 5.  **State-Dependent Slice Calculation**: The sorted information values are differenced, and these
-///     increments are used to calculate the state-dependent causal maps for redundant, unique, and
-///     synergistic components. This step implements the core logic from (martínezsánchez2025,
-///     Supplementary Material, Eqs. S17, S22, S28), separating positive (causal) and negative (non-causal) contributions.
-/// 6.  **Aggregation**: The state-dependent maps are stacked, and the aggregate SURD values are
-///     calculated by summing the increments over all target states, consistent with (martínezsánchez2025, Eq. 7).
+///     variables, is calculated as `H(Q_f|Q) / H(Q_f)`. It is zero when `H(Q_f)` is zero.
+/// 3.  **Specific Mutual Information**: For every combination `i` of source variables and every
+///     target state `t`, the specific mutual information
+///     `ı̃_i(t) = Σ_{q_i} p(q_i|t) · log2( p(t|q_i) / p(t) )` is calculated (Eq. S6).
+/// 4.  **Ordering**: For each target state `t`, the specific informations are sorted in ascending
+///     order. A combination of order `M` whose value lies below the largest value of order `M-1`
+///     adds no information and takes the value zero (Eq. S9), which places it at the start of the
+///     order.
+/// 5.  **Increments**: Consecutive differences of the sorted values, weighted by `p(t)`, are the
+///     information increments. An increment at a single variable is redundant among the variables
+///     at and above it in the order (Eq. S7), or unique when that variable is the last single one
+///     (Eq. S8). An increment at a combination of two or more variables is synergistic (Eq. S9).
+/// 6.  **State Maps**: Each non-zero increment is resolved over the source states. With `i` the
+///     combination the increment belongs to and `k` its predecessor in the order, a source state
+///     contributes `p(t, q) · log2( p(t|q_i) / p(t|q_k) )`, with `p(t)` in place of `p(t|q_k)`
+///     when the increment has no predecessor. A positive log ratio is causal, a negative one
+///     non-causal (Eqs. S17, S19, S22, S24, S27, S29).
+/// 7.  **Aggregation**: Increments are summed over all target states (Eq. S10).
 ///
-/// # Performance Improvements
-/// To make the algorithm practical for high-dimensional data, several performance improvements have been implemented:
-/// 1.  **Algorithmic Capping**: The `max_order` parameter allows limiting the analysis to a tractable number
-///     of interactions (e.g., pairwise, `k=2`), changing the complexity from exponential `O(2^N)` to polynomial `O(N^k)`.
-///     This is the most most significant optimization for datasets with many variables.
-/// 2.  **Parallel Execution**: When compiled with the `parallel` feature flag, the main decomposition loop runs in parallel
-///     across all available CPU cores using the `rayon` crate. This provides a near-linear speedup for datasets
-///     with a large number of target states.
-/// 3.  **Memory Optimization**: Unnecessary cloning of large data tensors within the hot loop has been eliminated
-///     by using references, reducing memory pressure and improving cache performance.
+/// # State maps
+/// Every state map has the shape `[target_states, states of v1, states of v2, ...]`, where
+/// `v1 < v2 < ...` are the variables of the map's key. The key of a redundant map lists the
+/// variables sharing the increment, the key of a unique map is the single variable, and the key
+/// of a synergistic map is the combination. Source variables outside the key are summed out. A
+/// target state with no increment for a key holds zeros.
+///
+/// For every key and every target state, the sum of the causal and the non-causal map over all
+/// source states equals that target state's contribution to the aggregate increment.
+///
+/// # Performance
+/// 1.  **Algorithmic Capping**: The `max_order` parameter limits the analysis to combinations of at
+///     most `k` variables, changing the complexity from exponential `O(2^N)` to polynomial `O(N^k)`.
+/// 2.  **Parallel Execution**: When compiled with the `parallel` feature flag, the per-target-state
+///     decomposition runs in parallel using the `rayon` crate.
 ///
 /// # Arguments
 /// * `p_raw` - A `CausalTensor` representing the joint probability distribution.
 ///   **Crucially, this must be a joint probability distribution of discrete, binned data.**
-///   The first dimension (axis 0) must correspond to the target variable.
+///   The first dimension (axis 0) must correspond to the target variable. The target and the
+///   sources may each have a different number of states.
 /// * `max_order` - An enum specifying the maximum order of interactions to compute.
 ///
 /// # Returns
@@ -121,7 +132,6 @@ where
 
     let n_total_dims = p.num_dim();
     let n_vars = n_total_dims - 1;
-    let n_target_states = p.shape()[0];
     let agent_indices: Vec<usize> = (1..n_total_dims).collect();
     let k = max_order.get_k_max_order(n_vars)?;
 
@@ -135,6 +145,28 @@ where
         zero
     };
 
+    surd_decompose(&p, k, info_leak)
+}
+
+/// Decomposes a normalized joint distribution `p` into redundant, unique and synergistic
+/// increments over combinations of at most `k` source variables.
+///
+/// `p` must sum to one, with the target variable on axis 0. `info_leak` is stored in the result
+/// unchanged.
+pub(super) fn surd_decompose<T>(
+    p: &CausalTensor<T>,
+    k: usize,
+    info_leak: T,
+) -> Result<SurdResult<T>, CausalTensorError>
+where
+    T: RealField + FromPrimitive + Default + Send + Sync,
+{
+    let zero = T::zero();
+    let n_total_dims = p.num_dim();
+    let n_vars = n_total_dims - 1;
+    let n_target_states = p.shape()[0];
+    let agent_indices: Vec<usize> = (1..n_total_dims).collect();
+
     // --- 3. Compute Specific and Mutual Information ---
     let mut combs: Vec<Vec<usize>> = Vec::new();
     for i in 1..=k.min(n_vars) {
@@ -143,7 +175,10 @@ where
     }
 
     let p_s = p.sum_axes(&agent_indices)?;
+    let p_sources = p.sum_axes(&[0])?;
     let mut is_map: BTreeMap<Vec<usize>, CausalTensor<T>> = BTreeMap::new();
+    // p(T | j) for every combination j, shape [n_target_states, ...states of j].
+    let mut cond_map: BTreeMap<Vec<usize>, CausalTensor<T>> = BTreeMap::new();
     for j_comb in &combs {
         let noj: Vec<usize> = agent_indices
             .iter()
@@ -159,8 +194,6 @@ where
         };
 
         // p(j) - marginal distribution of the current combination of sources
-        // To get this, we first marginalize out the target, then sum over the other source axes.
-        let p_sources = p.sum_axes(&[0])?;
         let noj_mapped: Vec<usize> = noj.iter().map(|ax| ax - 1).collect();
 
         let p_j = if noj_mapped.is_empty() {
@@ -169,22 +202,20 @@ where
             p_sources.sum_axes(&noj_mapped)?
         };
 
-        // p(T | j) = p(T, j) / p(j)
-        // let p_s_a = (&p_as / &p_j)?;
+        // p(T | j) = p(T, j) / p(j). The source axes are the trailing axes of p(T, j), so
+        // trailing-aligned broadcasting pairs p(j) with them.
         let p_s_a = p_as.safe_div(&p_j)?;
 
-        // p(j | T) = p(T, j) / p(T)
-        // let p_a_s = (&p_as / &p_s)?;
-        let p_a_s = p_as.safe_div(&p_s)?;
-
-        // Reshape p_s to allow for correct broadcasting against p_s_a.
-        // The shape of p_s is [n_target_states], and p_s_a is [n_target_states, ...source_dims].
-        // We need to make p_s compatible for element-wise ops, so we give it trailing `1`s.
-        let mut broadcast_shape = vec![1; p_s_a.num_dim()];
+        // p(T) as [n_target_states, 1, ..., 1]: broadcasting aligns trailing axes, so the
+        // target axis has to be named explicitly to divide and subtract along axis 0.
+        let mut broadcast_shape = vec![1; p_as.num_dim()];
         if !broadcast_shape.is_empty() {
             broadcast_shape[0] = p_s.shape()[0];
         }
         let p_s_reshaped = p_s.reshape(&broadcast_shape)?;
+
+        // p(j | T) = p(T, j) / p(T)
+        let p_a_s = p_as.safe_div(&p_s_reshaped)?;
 
         // surd_log2 returns 0.0 for inputs of 0.0, preventing NaN and Inf.
         let log_diff = p_s_a.surd_log2()? - p_s_reshaped.surd_log2()?;
@@ -194,12 +225,11 @@ where
         // The specific_info_map has shape [n_target_states, agent_dim1, agent_dim2, ...]
         // The dimensions corresponding to the variables in j_comb are now re-indexed from 1.
         let dims_to_sum_for_j_comb: Vec<usize> = (1..=j_comb.len()).collect();
-        let sum_axes = specific_info_map
-            .sum_axes(&dims_to_sum_for_j_comb)
-            .expect("Failed to sum agent axes for specific_info_map");
+        let sum_axes = specific_info_map.sum_axes(&dims_to_sum_for_j_comb)?;
 
         let ravel = sum_axes.ravel();
         is_map.insert(j_comb.clone(), ravel);
+        cond_map.insert(j_comb.clone(), p_s_a);
     }
 
     let mi: BTreeMap<Vec<usize>, T> = is_map
@@ -212,40 +242,20 @@ where
         .collect::<Result<_, CausalTensorError>>()?;
 
     // --- 4. Main Decomposition Loop ---
+    let analyze =
+        |t: usize| analyze_single_target_state(t, n_vars, &combs, &is_map, &cond_map, &p_s, p);
     let results_per_target: Vec<_> = {
         #[cfg(feature = "parallel")]
         {
             (0..n_target_states)
                 .into_par_iter()
-                .map(|t| {
-                    analyze_single_target_state(
-                        t,
-                        n_vars,
-                        &combs,
-                        &is_map,
-                        &p_s,
-                        &p,
-                        &agent_indices,
-                        k,
-                    )
-                })
+                .map(analyze)
                 .collect::<Result<Vec<_>, _>>()?
         }
         #[cfg(not(feature = "parallel"))]
         {
             (0..n_target_states)
-                .map(|t| {
-                    analyze_single_target_state(
-                        t,
-                        n_vars,
-                        &combs,
-                        &is_map,
-                        &p_s,
-                        &p,
-                        &agent_indices,
-                        k,
-                    )
-                })
+                .map(analyze)
                 .collect::<Result<Vec<_>, _>>()?
         }
     };
@@ -253,65 +263,26 @@ where
     // --- 5. Merge results from all target states ---
     let mut i_r = BTreeMap::new();
     let mut i_s = BTreeMap::new();
-    let mut temp_causal_rd_states: BTreeMap<Vec<usize>, Vec<CausalTensor<T>>> = BTreeMap::new();
-    let mut temp_causal_un_states: BTreeMap<Vec<usize>, Vec<CausalTensor<T>>> = BTreeMap::new();
-    let mut temp_causal_sy_states: BTreeMap<Vec<usize>, Vec<CausalTensor<T>>> = BTreeMap::new();
-    let mut temp_non_causal_rd_states: BTreeMap<Vec<usize>, Vec<CausalTensor<T>>> = BTreeMap::new();
-    let mut temp_non_causal_un_states: BTreeMap<Vec<usize>, Vec<CausalTensor<T>>> = BTreeMap::new();
-    let mut temp_non_causal_sy_states: BTreeMap<Vec<usize>, Vec<CausalTensor<T>>> = BTreeMap::new();
+    let mut rd_states = StateMapRows::new();
+    let mut un_states = StateMapRows::new();
+    let mut sy_states = StateMapRows::new();
 
-    for result in results_per_target {
+    for (t, result) in results_per_target.into_iter().enumerate() {
         for (key, v) in result.i_r {
             *i_r.entry(key).or_insert(zero) += v;
         }
         for (key, v) in result.i_s {
             *i_s.entry(key).or_insert(zero) += v;
         }
-        for (key, v) in result.causal_rd_states {
-            temp_causal_rd_states.entry(key).or_default().push(v);
-        }
-        for (key, v) in result.causal_un_states {
-            temp_causal_un_states.entry(key).or_default().push(v);
-        }
-        for (key, v) in result.causal_sy_states {
-            temp_causal_sy_states.entry(key).or_default().push(v);
-        }
-        for (key, v) in result.non_causal_rd_states {
-            temp_non_causal_rd_states.entry(key).or_default().push(v);
-        }
-        for (key, v) in result.non_causal_un_states {
-            temp_non_causal_un_states.entry(key).or_default().push(v);
-        }
-        for (key, v) in result.non_causal_sy_states {
-            temp_non_causal_sy_states.entry(key).or_default().push(v);
-        }
+        rd_states.place(t, n_target_states, result.rd_states);
+        un_states.place(t, n_target_states, result.un_states);
+        sy_states.place(t, n_target_states, result.sy_states);
     }
 
-    // --- 6. Finalize State-Dependent Maps by Stacking ---
-    let causal_redundant_states = temp_causal_rd_states
-        .into_iter()
-        .map(|(key, slices)| Ok((key, CausalTensor::stack(&slices, 0)?)))
-        .collect::<Result<_, _>>()?;
-    let causal_unique_states = temp_causal_un_states
-        .into_iter()
-        .map(|(key, slices)| Ok((key, CausalTensor::stack(&slices, 0)?)))
-        .collect::<Result<_, _>>()?;
-    let causal_synergistic_states = temp_causal_sy_states
-        .into_iter()
-        .map(|(key, slices)| Ok((key, CausalTensor::stack(&slices, 0)?)))
-        .collect::<Result<_, _>>()?;
-    let non_causal_redundant_states = temp_non_causal_rd_states
-        .into_iter()
-        .map(|(key, slices)| Ok((key, CausalTensor::stack(&slices, 0)?)))
-        .collect::<Result<_, _>>()?;
-    let non_causal_unique_states = temp_non_causal_un_states
-        .into_iter()
-        .map(|(key, slices)| Ok((key, CausalTensor::stack(&slices, 0)?)))
-        .collect::<Result<_, _>>()?;
-    let non_causal_synergistic_states = temp_non_causal_sy_states
-        .into_iter()
-        .map(|(key, slices)| Ok((key, CausalTensor::stack(&slices, 0)?)))
-        .collect::<Result<_, _>>()?;
+    // --- 6. Finalize State-Dependent Maps ---
+    let (causal_redundant_states, non_causal_redundant_states) = rd_states.into_tensors(p)?;
+    let (causal_unique_states, non_causal_unique_states) = un_states.into_tensors(p)?;
+    let (causal_synergistic_states, non_causal_synergistic_states) = sy_states.into_tensors(p)?;
 
     Ok(SurdResult::new(
         i_r,
@@ -327,28 +298,98 @@ where
     ))
 }
 
+/// The state-resolved form of one information increment at one target state: row-major values
+/// over the states of the variables in the map's key.
+struct StateIncrements<T> {
+    causal: Vec<T>,
+    non_causal: Vec<T>,
+}
+
+/// Causal and non-causal state maps of one kind (redundant, unique or synergistic) while their
+/// target-state rows are being collected. Each value holds `n_target_states` rows.
+struct StateMapRows<T> {
+    causal: BTreeMap<Vec<usize>, Vec<T>>,
+    non_causal: BTreeMap<Vec<usize>, Vec<T>>,
+}
+
+impl<T> StateMapRows<T>
+where
+    T: RealField + Default,
+{
+    fn new() -> Self {
+        Self {
+            causal: BTreeMap::new(),
+            non_causal: BTreeMap::new(),
+        }
+    }
+
+    /// Writes the increments of target state `t` into row `t` of their maps. Rows never written
+    /// stay zero.
+    fn place(
+        &mut self,
+        t: usize,
+        n_target_states: usize,
+        increments: BTreeMap<Vec<usize>, StateIncrements<T>>,
+    ) {
+        for (key, increment) in increments {
+            let row_len = increment.causal.len();
+            let start = t * row_len;
+            self.causal
+                .entry(key.clone())
+                .or_insert_with(|| vec![T::zero(); n_target_states * row_len])
+                [start..start + row_len]
+                .copy_from_slice(&increment.causal);
+            self.non_causal
+                .entry(key)
+                .or_insert_with(|| vec![T::zero(); n_target_states * row_len])
+                [start..start + row_len]
+                .copy_from_slice(&increment.non_causal);
+        }
+    }
+
+    /// Converts the collected rows into tensors of shape `[target_states, ...states of the key]`.
+    #[allow(clippy::type_complexity)]
+    fn into_tensors(
+        self,
+        p: &CausalTensor<T>,
+    ) -> Result<
+        (
+            BTreeMap<Vec<usize>, CausalTensor<T>>,
+            BTreeMap<Vec<usize>, CausalTensor<T>>,
+        ),
+        CausalTensorError,
+    > {
+        let to_tensors = |maps: BTreeMap<Vec<usize>, Vec<T>>| {
+            maps.into_iter()
+                .map(|(key, data)| {
+                    let mut shape = Vec::with_capacity(key.len() + 1);
+                    shape.push(p.shape()[0]);
+                    shape.extend(key.iter().map(|&var| p.shape()[var]));
+                    Ok((key, CausalTensor::new(data, shape)?))
+                })
+                .collect::<Result<BTreeMap<_, _>, CausalTensorError>>()
+        };
+        Ok((to_tensors(self.causal)?, to_tensors(self.non_causal)?))
+    }
+}
+
 /// A private struct to hold the results of analyzing a single target state.
 struct PerTargetStateResults<T> {
     i_r: BTreeMap<Vec<usize>, T>,
     i_s: BTreeMap<Vec<usize>, T>,
-    causal_rd_states: BTreeMap<Vec<usize>, CausalTensor<T>>,
-    causal_un_states: BTreeMap<Vec<usize>, CausalTensor<T>>,
-    causal_sy_states: BTreeMap<Vec<usize>, CausalTensor<T>>,
-    non_causal_rd_states: BTreeMap<Vec<usize>, CausalTensor<T>>,
-    non_causal_un_states: BTreeMap<Vec<usize>, CausalTensor<T>>,
-    non_causal_sy_states: BTreeMap<Vec<usize>, CausalTensor<T>>,
+    rd_states: BTreeMap<Vec<usize>, StateIncrements<T>>,
+    un_states: BTreeMap<Vec<usize>, StateIncrements<T>>,
+    sy_states: BTreeMap<Vec<usize>, StateIncrements<T>>,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn analyze_single_target_state<T>(
     t: usize,
     n_vars: usize,
     combs: &[Vec<usize>],
     is_map: &BTreeMap<Vec<usize>, CausalTensor<T>>,
+    cond_map: &BTreeMap<Vec<usize>, CausalTensor<T>>,
     p_s: &CausalTensor<T>,
     p: &CausalTensor<T>,
-    agent_indices: &[usize],
-    _k: usize, // k is now implicitly handled by the length of combs
 ) -> Result<PerTargetStateResults<T>, CausalTensorError>
 where
     T: RealField + FromPrimitive + Default + Send + Sync,
@@ -373,22 +414,18 @@ where
 
     let mut i_r = BTreeMap::new();
     let mut i_s = BTreeMap::new();
-    let mut causal_rd_states = BTreeMap::new();
-    let mut causal_un_states = BTreeMap::new();
-    let mut causal_sy_states = BTreeMap::new();
-    let mut non_causal_rd_states = BTreeMap::new();
-    let mut non_causal_un_states = BTreeMap::new();
-    let mut non_causal_sy_states = BTreeMap::new();
+    let mut rd_states = BTreeMap::new();
+    let mut un_states = BTreeMap::new();
+    let mut sy_states = BTreeMap::new();
 
     let i1_values: Vec<T> = combs.iter().map(|c| is_map[c].as_slice()[t]).collect();
     let i1_sorted_indices = surd_utils::arg_sort_stable(&i1_values, rank_tol);
 
-    let lab: Vec<Vec<usize>> = i1_sorted_indices
-        .iter()
-        .map(|&i| combs[i].clone())
-        .collect();
+    let lab: Vec<&Vec<usize>> = i1_sorted_indices.iter().map(|&i| &combs[i]).collect();
     let mut i1_sorted: Vec<T> = i1_sorted_indices.iter().map(|&i| i1_values[i]).collect();
     let lens: Vec<usize> = lab.iter().map(|l| l.len()).collect();
+    // Marks the combinations whose value was replaced by zero below.
+    let mut excluded = vec![false; lab.len()];
 
     if let Some(&max_len) = lens.iter().max() {
         for l in 1..max_len {
@@ -403,13 +440,17 @@ where
                     Some(a) => Some(if v > a { v } else { a }),
                 });
             if let Some(max_prev_level) = max_prev_level {
+                // A combination of order `l + 1` below the best combination of order `l`
+                // contributes no increment (Eq. S9).
                 i1_sorted
                     .iter_mut()
+                    .zip(excluded.iter_mut())
                     .zip(&lens)
                     .filter(|&(_, &len)| len == l + 1)
-                    .for_each(|(val, _)| {
+                    .for_each(|((val, flag), _)| {
                         if *val < max_prev_level {
-                            *val = max_prev_level;
+                            *val = zero;
+                            *flag = true;
                         }
                     });
             }
@@ -418,163 +459,166 @@ where
 
     let new_sorted_indices = surd_utils::arg_sort_stable(&i1_sorted, rank_tol);
     let final_i1: Vec<T> = new_sorted_indices.iter().map(|&i| i1_sorted[i]).collect();
-    let final_lab: Vec<Vec<usize>> = new_sorted_indices.iter().map(|&i| lab[i].clone()).collect();
+    let final_lab: Vec<&Vec<usize>> = new_sorted_indices.iter().map(|&i| lab[i]).collect();
+    let final_excluded: Vec<bool> = new_sorted_indices.iter().map(|&i| excluded[i]).collect();
     let di_values = surd_utils::diff(&final_i1);
 
-    // Find the index of the last single-variable term with a significant info contribution.
-    let last_single_var_idx = final_lab
-        .iter()
-        .rposition(|lab| lab.len() == 1)
-        .unwrap_or(usize::MAX);
-
+    // The single variables not yet passed in the order: an increment at a single variable is
+    // shared by exactly these.
     let mut red_vars: Vec<usize> = (1..=n_vars).collect();
 
     for (i, ll) in final_lab.iter().enumerate() {
-        let info = di_values[i] * p_s.as_slice()[t];
+        let p_target = p_s.as_slice()[t];
+        let info = di_values[i] * p_target;
+
+        let red_key = red_vars.clone();
+        if ll.len() == 1 {
+            // The variable leaves the shared set whether or not its increment is recorded.
+            red_vars.retain(|&v| v != ll[0]);
+        }
 
         if info.abs() < eps {
             continue;
         }
 
-        let prev_ll: &[usize] = if i == 0 { &[] } else { &final_lab[i - 1] };
-        let (causal_slice, non_causal_slice) =
-            calculate_state_slice(p, ll, prev_ll, t, agent_indices, n_vars)?;
+        // The increment is measured against the preceding entry of the order. An excluded entry
+        // stands at value zero, the same level as no entry at all, so the baseline is p(t).
+        let prev_ll: Option<&[usize]> = if i == 0 || final_excluded[i - 1] {
+            None
+        } else {
+            Some(final_lab[i - 1].as_slice())
+        };
 
-        if ll.len() > 1
-        // Synergistic states
-        {
-            causal_sy_states.insert(ll.clone(), causal_slice);
-            non_causal_sy_states.insert(ll.clone(), non_causal_slice);
-            *i_s.entry(ll.clone()).or_insert(zero) += info;
-        } else if ll.len() == 1 {
-            // Unique vs Redundant states
-            if i == last_single_var_idx
-            // This is the highest-ordered single-variable term, so it's UNIQUE.
-            {
-                causal_un_states.insert(ll.clone(), causal_slice);
-                non_causal_un_states.insert(ll.clone(), non_causal_slice);
-            } else
-            // Lower-ordered single-variable terms contribute to REDUNDANCY.
-            // The original logic only stored one redundant slice, so we'll model that.
-            // This will capture the state map for the main redundant term.
-            {
-                causal_rd_states.insert(red_vars.clone(), causal_slice);
-                non_causal_rd_states.insert(red_vars.clone(), non_causal_slice);
+        if ll.len() > 1 {
+            // Synergistic states
+            let increments = state_increments(p, cond_map, p_target, t, ll, prev_ll, ll)?;
+            sy_states.insert((*ll).clone(), increments);
+            *i_s.entry((*ll).clone()).or_insert(zero) += info;
+        } else {
+            let increments = state_increments(p, cond_map, p_target, t, ll, prev_ll, &red_key)?;
+            if red_key.len() == 1 {
+                // The last single variable of the order: its increment is UNIQUE.
+                un_states.insert(red_key.clone(), increments);
+            } else {
+                // Lower-ordered single variables: the increment is REDUNDANT among `red_key`.
+                rd_states.insert(red_key.clone(), increments);
             }
             // Aggregate calculation for I_R
-            *i_r.entry(red_vars.clone()).or_insert(zero) += info;
-            red_vars.retain(|&v| v != ll[0]);
+            *i_r.entry(red_key).or_insert(zero) += info;
         }
     }
 
     Ok(PerTargetStateResults {
         i_r,
         i_s,
-        causal_rd_states,
-        causal_un_states,
-        causal_sy_states,
-        non_causal_rd_states,
-        non_causal_un_states,
-        non_causal_sy_states,
+        rd_states,
+        un_states,
+        sy_states,
     })
 }
 
-/// Computes the causal (positive) and non-causal (negative) state-dependent information slices.
+/// Resolves one information increment at target state `t` over the source states.
 ///
-/// This function implements the core calculation of the state-dependent decomposition. It computes
-/// the term `p(t, i, j) * log( p(t|i) / p(t|j) )` and separates the result into two tensors
-/// based on the sign of the log ratio. This corresponds to the state-dependent causal (`AC`) and
-/// non-causal (`AN`) components in (martínezsánchez2025, Supplementary Material, e.g., Eq. S22 & S24).
+/// With `i = current_vars` and `k = prev_vars`, a joint source state contributes
+/// `p(t, q) · log2( p(t|q_i) / p(t|q_k) )`, where `p(t)` replaces `p(t|q_k)` when `prev_vars` is
+/// `None`. Positive contributions accumulate in the causal map and negative ones in the non-causal
+/// map; both are indexed by the states of `output_vars`, and every other variable is summed out
+/// (martínezsánchez2025, Supplementary Materials, Eqs. S17, S19, S22, S24, S27, S29).
 ///
 /// # Arguments
-/// * `p` - The full joint probability distribution tensor.
-/// * `current_vars` - The set of source variables for the current information term (e.g., `{i}`).
-/// * `prev_vars` - The set of source variables from the previous step in the sorted hierarchy (e.g., `{j}`).
-/// * `target_state_index` - The index `t` of the target variable's state.
-/// * `agent_indices` - A slice containing the indices of all source variables.
-///
-/// # Returns
-/// A tuple `(causal_slice, non_causal_slice)` containing the two resulting tensors.
-fn calculate_state_slice<T>(
+/// * `p` - The normalized joint probability distribution.
+/// * `cond_map` - `p(T | j)` for every source combination `j`, target on axis 0.
+/// * `p_target` - `p(t)`.
+/// * `t` - The index of the target state.
+/// * `current_vars` - The combination the increment belongs to.
+/// * `prev_vars` - The combination preceding it in the sorted order, if any.
+/// * `output_vars` - The variables indexing the maps, ascending. Contains `current_vars`.
+fn state_increments<T>(
     p: &CausalTensor<T>,
-    current_vars: &[usize], // Corresponds to `ll` in Python (e.g., [1])
-    prev_vars: &[usize],    // Corresponds to `lab[i-1]` (e.g., [2])
-    target_state_index: usize,
-    agent_indices: &[usize],
-    n_vars: usize,
-) -> Result<(CausalTensor<T>, CausalTensor<T>), CausalTensorError>
+    cond_map: &BTreeMap<Vec<usize>, CausalTensor<T>>,
+    p_target: T,
+    t: usize,
+    current_vars: &[usize],
+    prev_vars: Option<&[usize]>,
+    output_vars: &[usize],
+) -> Result<StateIncrements<T>, CausalTensorError>
 where
     T: RealField + FromPrimitive + Default + Send + Sync,
 {
     let zero = T::zero();
+    // Same convention as `surd_log2`: the logarithm of zero is zero.
+    let log2 = |v: T| if v > zero { v.log2() } else { zero };
 
-    // 1. Get the slice corresponding to the current target state.
-    let p_slice = p.slice(0, target_state_index)?;
+    // The variables the weight p(t, ·) ranges over, ascending.
+    let mut involved: Vec<usize> = output_vars.to_vec();
+    involved.extend_from_slice(prev_vars.unwrap_or(&[]));
+    involved.sort_unstable();
+    involved.dedup();
+    let dims: Vec<usize> = involved.iter().map(|&var| p.shape()[var]).collect();
 
-    // 2. Remap axes since the target dimension (axis 0) is now gone.
-    let current_vars_mapped: Vec<usize> = current_vars.iter().map(|&ax| ax - 1).collect();
-    let prev_vars_mapped: Vec<usize> = prev_vars.iter().map(|&ax| ax - 1).collect();
-    let all_vars_mapped: Vec<usize> = (0..p_slice.num_dim()).collect();
+    // p(t, involved): slicing the target axis shifts every source axis down by one.
+    let involved_axes: Vec<usize> = involved.iter().map(|&var| var - 1).collect();
+    let weights = surd_utils::marginal(&p.slice(0, t)?, &involved_axes)?;
 
-    let p_ti = p_slice.sum_axes(&surd_utils::set_difference(
-        &all_vars_mapped,
-        &current_vars_mapped,
-    ))?;
-
-    // To calculate p(i), we marginalize out the target variable and then all other source variables.
-    let source_axes: Vec<usize> = (0..n_vars).collect();
-    let current_vars_mapped_for_marginal: Vec<usize> =
-        current_vars.iter().map(|&ax| ax - 1).collect();
-    let axes_to_sum_for_pi =
-        surd_utils::set_difference(&source_axes, &current_vars_mapped_for_marginal);
-    let p_i = p.sum_axes(&[0])?.sum_axes(&axes_to_sum_for_pi)?;
-
-    let p_target_given_i = p_ti.safe_div(&p_i)?;
-
-    let p_target_given_j = if prev_vars.is_empty() {
-        p.sum_axes(agent_indices)?
-    } else {
-        let p_tj = p_slice.sum_axes(&surd_utils::set_difference(
-            &all_vars_mapped,
-            &prev_vars_mapped,
-        ))?;
-
-        let prev_vars_mapped_for_marginal: Vec<usize> =
-            prev_vars.iter().map(|&ax| ax - 1).collect();
-        let axes_to_sum_for_pj =
-            surd_utils::set_difference(&source_axes, &prev_vars_mapped_for_marginal);
-        let p_j = p.sum_axes(&[0])?.sum_axes(&axes_to_sum_for_pj)?;
-
-        p_tj.safe_div(&p_j)?
+    // Positions, within `involved`, of the axes each sub-combination is indexed by.
+    let positions_of = |vars: &[usize]| -> Vec<usize> {
+        involved
+            .iter()
+            .enumerate()
+            .filter(|(_, var)| vars.contains(var))
+            .map(|(position, _)| position)
+            .collect()
     };
+    let project = |coords: &[usize], positions: &[usize]| -> usize {
+        positions
+            .iter()
+            .fold(0, |flat, &pos| flat * dims[pos] + coords[pos])
+    };
+    let n_states =
+        |positions: &[usize]| -> usize { positions.iter().map(|&pos| dims[pos]).product() };
 
-    let log_ratio = (p_target_given_i / p_target_given_j).log2()?;
+    let current_positions = positions_of(current_vars);
+    let current_row = t * n_states(&current_positions);
+    let current_cond = cond_map[current_vars].as_slice();
 
-    let mut all_involved_vars = current_vars_mapped.to_vec();
-    all_involved_vars.extend_from_slice(&prev_vars_mapped);
-    all_involved_vars.sort();
-    all_involved_vars.dedup();
-    let axes_to_sum_out = surd_utils::set_difference(&all_vars_mapped, &all_involved_vars);
-    let p_tij = p_slice.sum_axes(&axes_to_sum_out)?;
+    // (positions, row offset, p(t | ·)) of the predecessor, when there is one.
+    let previous = prev_vars.map(|vars| {
+        let positions = positions_of(vars);
+        let row = t * n_states(&positions);
+        (positions, row, cond_map[vars].as_slice())
+    });
 
-    // Separate into causal (>0) and non-causal (<0) components
-    let causal_log_ratio_data: Vec<T> = log_ratio
-        .as_slice()
-        .iter()
-        .map(|&v| if v > zero { v } else { zero })
-        .collect();
-    let non_causal_log_ratio_data: Vec<T> = log_ratio
-        .as_slice()
-        .iter()
-        .map(|&v| if v < zero { v } else { zero })
-        .collect();
+    let output_positions = positions_of(output_vars);
+    let output_len = n_states(&output_positions);
+    let mut causal = vec![zero; output_len];
+    let mut non_causal = vec![zero; output_len];
 
-    let causal_log_ratio = CausalTensor::new(causal_log_ratio_data, log_ratio.shape().to_vec())?;
-    let non_causal_log_ratio =
-        CausalTensor::new(non_causal_log_ratio_data, log_ratio.shape().to_vec())?;
+    let mut coords = vec![0usize; dims.len()];
+    for &weight in weights.as_slice() {
+        if weight > zero {
+            let baseline = match &previous {
+                Some((positions, row, cond)) => cond[row + project(&coords, positions)],
+                None => p_target,
+            };
+            let log_ratio = log2(current_cond[current_row + project(&coords, &current_positions)])
+                - log2(baseline);
+            let cell = project(&coords, &output_positions);
+            if log_ratio > zero {
+                causal[cell] += weight * log_ratio;
+            } else {
+                non_causal[cell] += weight * log_ratio;
+            }
+        }
 
-    let causal_slice = &p_tij * &causal_log_ratio;
-    let non_causal_slice = &p_tij * &non_causal_log_ratio;
+        // Advance the row-major multi-index.
+        for axis in (0..dims.len()).rev() {
+            coords[axis] += 1;
+            if coords[axis] < dims[axis] {
+                break;
+            }
+            coords[axis] = 0;
+        }
+    }
 
-    Ok((causal_slice, non_causal_slice))
+    Ok(StateIncrements { causal, non_causal })
 }

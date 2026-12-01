@@ -2,25 +2,18 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
-use deep_causality_algorithms::causal_discovery::surd::{MaxOrder, surd_states, surd_states_cdl};
+use deep_causality_algorithms::causal_discovery::surd::{
+    MaxOrder, SurdResult, surd_states, surd_states_cdl,
+};
 use deep_causality_tensor::CausalTensor;
 
-// These tests drive the monotonicity-repair ("level-raising") loop inside
-// `analyze_single_target_state` / `analyze_single_target_state_cdl`.
+// A combination of order `M` whose specific information lies below the largest value of order
+// `M - 1` adds no information: it takes the value zero in the sorted order and receives no
+// increment (martínezsánchez2025, Supplementary Materials, Eq. S9).
 //
-// After the specific informations are sorted ascending, the loop walks label
-// lengths `l = 1..max_len` and, for every length-`l+1` term whose value is
-// strictly BELOW the maximum value seen among length-`l` terms, raises it to
-// that maximum (`if *val < max_prev_level { *val = max_prev_level; }`). The
-// raise body only executes when a higher-order combination has LOWER specific
-// information than the strongest lower-order combination.
-//
-// The construction below makes that happen: T is almost perfectly determined by
-// S1 (large single-variable specific info), while S2/S3 are only weakly coupled
-// to T, so several pair/triple combinations land below the strong S1 term and
-// must be raised. This exercises:
-//   surd_algo.rs     line ~410 (`*val = max_prev_level;`)
-//   surd_algo_cdl.rs line ~410 (same, `Option<T>` variant)
+// The construction below makes that happen: T is almost perfectly determined by S1 (large
+// single-variable specific information), while S2 and S3 are only weakly coupled to T, so the
+// pair {S2, S3} lands below the strong S1 term at both target states.
 
 fn strong_single_weak_higher_order() -> Vec<f64> {
     let mut data = vec![0.001_f64; 16];
@@ -44,19 +37,36 @@ fn test_level_raise_strong_single_weak_pairs() {
         CausalTensor::new(strong_single_weak_higher_order(), vec![2, 2, 2, 2]).unwrap();
     let result = surd_states(&p_raw, MaxOrder::Max).unwrap();
 
-    // The decomposition must succeed and contain higher-order (3-variable) terms,
-    // which is what makes the level-raising loop run with `max_len == 3`.
+    // The decomposition must succeed and contain higher-order (3-variable) terms.
     assert!(!result.mutual_info().is_empty());
     assert!(result.mutual_info().keys().any(|k| k.len() == 3));
 
     // S1 carries the dominant information, so its mutual information is the
-    // largest among the single-variable terms (a stable, value-level invariant
-    // of this distribution that the level-raising preserves).
+    // largest among the single-variable terms.
     let mi_s1 = *result.mutual_info().get(&vec![1]).unwrap();
     let mi_s2 = *result.mutual_info().get(&vec![2]).unwrap();
     let mi_s3 = *result.mutual_info().get(&vec![3]).unwrap();
     assert!(mi_s1 > mi_s2);
     assert!(mi_s1 > mi_s3);
+
+    assert_pair_below_best_single_gets_no_increment(&result);
+}
+
+/// I(T; S2, S3) = 0.0886 bits lies far below I(T; S1) = 0.7127 bits, and at both target states the
+/// specific information of {S2, S3} lies below that of S1. The pair therefore receives no
+/// synergistic increment, and S1 keeps its unique one.
+fn assert_pair_below_best_single_gets_no_increment(result: &SurdResult<f64>) {
+    assert!((result.mutual_info()[&vec![2, 3]] - 0.088_576_797_776_776_46).abs() < 1e-10);
+    assert!(!result.synergistic_info().contains_key(&vec![2, 3]));
+    assert!(!result.causal_synergistic_states().contains_key(&vec![2, 3]));
+    assert!((result.redundant_info()[&vec![1]] - 0.697_189_440_907_978_9).abs() < 1e-10);
+    // Every increment together still accounts for I(T; S1, S2, S3).
+    let parts: f64 = result
+        .redundant_info()
+        .values()
+        .chain(result.synergistic_info().values())
+        .sum();
+    assert!((parts - result.mutual_info()[&vec![1, 2, 3]]).abs() < 1e-10);
 }
 
 #[test]
@@ -76,4 +86,6 @@ fn test_level_raise_strong_single_weak_pairs_cdl() {
     let mi_s3 = *result.mutual_info().get(&vec![3]).unwrap();
     assert!(mi_s1 > mi_s2);
     assert!(mi_s1 > mi_s3);
+
+    assert_pair_below_best_single_gets_no_increment(&result);
 }

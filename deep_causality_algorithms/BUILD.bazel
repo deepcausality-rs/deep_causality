@@ -181,6 +181,41 @@ rust_binary(
     ),
 )
 
+# SURD verification. Neither binary needs the `topology` feature.
+rust_binary(
+    name = "verification_surd_reference",
+    srcs = [
+        "verification/surd/common.rs",
+        "verification/surd/verification_surd_reference.rs",
+    ],
+    crate_root = "verification/surd/verification_surd_reference.rs",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":deep_causality_algorithms",
+    ] + all_crate_deps(
+        normal = True,
+        # Cargo `[[example]]` targets link dev-dependencies.
+        normal_dev = True,
+    ),
+)
+
+rust_binary(
+    name = "verification_surd_benchmarks",
+    srcs = [
+        "verification/surd/common.rs",
+        "verification/surd/verification_surd_benchmarks.rs",
+    ],
+    crate_root = "verification/surd/verification_surd_benchmarks.rs",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":deep_causality_algorithms",
+    ] + all_crate_deps(
+        normal = True,
+        # Cargo `[[example]]` targets link dev-dependencies.
+        normal_dev = True,
+    ),
+)
+
 rust_test_suite(
     name = "feature_selection",
     srcs = glob([

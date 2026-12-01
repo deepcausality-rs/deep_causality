@@ -3,24 +3,19 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! Drives the `else { zero }` arm of the information-leak ratio in
-//! `analyze`/`surd_states` (`surd_algo.rs:133` and the CDL twin
-//! `surd_algo_cdl.rs`). That arm fires only when the *target* entropy `h` is not
-//! strictly positive, i.e. the target marginal is concentrated in a single
-//! state (a constant target with zero entropy). The XOR-style "info-leak-zero"
-//! fixtures elsewhere keep `h > 0` and only exercise the `(hc/h).clamp(..)`
-//! branch with `hc == 0`; here the target itself is degenerate so the ratio is
-//! never formed and `info_leak` is forced to `0` by the fallback arm.
+//! A constant target: the target marginal is concentrated in a single state, so `H(target)` is
+//! zero. The information-leak ratio `H(target | sources) / H(target)` is then not formed and the
+//! leak is reported as zero. The XOR-style "info-leak-zero" fixtures elsewhere keep `H(target)`
+//! positive and reach zero through `H(target | sources) == 0`.
 
 use deep_causality_algorithms::surd::{MaxOrder, surd_states, surd_states_cdl};
-use deep_causality_tensor::{CausalTensor, CausalTensorError};
+use deep_causality_tensor::CausalTensor;
 
 const TOLERANCE: f64 = 1e-10;
 
 /// Probability table on shape `[2, 2, 2]` whose entire mass sits on target
 /// state `T = 0`. The target marginal is therefore `[1, 0]`, giving
-/// `H(target) = 0`, so the leak ratio takes the zero fallback rather than
-/// dividing by `h`.
+/// `H(target) = 0`.
 fn constant_target_table() -> Vec<f64> {
     let mut data = vec![0.0_f64; 8];
     let idx = |t: usize, s1: usize, s2: usize| (t * 2 + s1) * 2 + s2;
@@ -37,16 +32,11 @@ fn constant_target_table() -> Vec<f64> {
 fn test_info_leak_zero_when_target_entropy_zero() {
     let p_raw: CausalTensor<f64> =
         CausalTensor::new(constant_target_table(), vec![2, 2, 2]).unwrap();
-    let result = surd_states(&p_raw, MaxOrder::Max);
-    // The information-leak ratio is computed *before* the per-target
-    // decomposition: with `H(target) == 0` the `h > eps` guard is false and the
-    // `else { zero }` arm (`surd_algo.rs:133`) runs. The dense-`f64` path then
-    // continues into the per-target loop, where the degenerate (probability-zero)
-    // non-occurring target state makes a downstream conditional normalization
-    // divide by zero, so the call surfaces `DivisionByZero`. The zero-entropy
-    // fallback line is still executed on the way there. (The `Option`-aware CDL
-    // path below tolerates the degenerate state and completes with leak == 0.)
-    assert!(matches!(result, Err(CausalTensorError::DivisionByZero)));
+    let result = surd_states(&p_raw, MaxOrder::Max).unwrap();
+    assert!(result.info_leak().abs() < TOLERANCE);
+    // The target state that never occurs has probability zero and contributes nothing.
+    assert!(result.redundant_info().is_empty());
+    assert!(result.synergistic_info().is_empty());
 }
 
 #[test]

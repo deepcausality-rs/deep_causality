@@ -62,11 +62,20 @@ pub(crate) fn arg_sort_stable<T: RealField>(slice: &[T], tol: T) -> Vec<usize> {
     indices
 }
 
-pub(crate) fn set_difference<T: PartialEq + Clone>(a: &[T], b: &[T]) -> Vec<T> {
-    a.iter()
-        .filter(|&item| !b.contains(item))
-        .cloned()
-        .collect()
+/// Sums out every axis of `p` that is not listed in `keep`.
+///
+/// The kept axes retain their relative order. When `keep` lists every axis the tensor is
+/// returned unchanged; `sum_axes(&[])` would instead sum all elements into a scalar.
+pub(crate) fn marginal<T: RealField + Default>(
+    p: &CausalTensor<T>,
+    keep: &[usize],
+) -> Result<CausalTensor<T>, CausalTensorError> {
+    let axes_to_sum_out: Vec<usize> = (0..p.num_dim()).filter(|ax| !keep.contains(ax)).collect();
+    if axes_to_sum_out.is_empty() {
+        Ok(p.clone())
+    } else {
+        p.sum_axes(&axes_to_sum_out)
+    }
 }
 
 /// Generates all unique combinations of `r` elements from a given `pool`.

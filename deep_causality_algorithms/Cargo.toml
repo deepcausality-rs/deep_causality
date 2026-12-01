@@ -174,5 +174,20 @@ name = "verification_sockshop"
 path = "verification/brcd/verification_sockshop.rs"
 required-features = ["topology"]
 
+# --- SURD verification examples ---
+# Replays committed joint tables and compares every output with the values captured from the
+# SURD-states reference implementation (https://github.com/ALD-Lab/SURD-states).
+#   cargo run -p deep_causality_algorithms --example verification_surd_reference
+[[example]]
+name = "verification_surd_reference"
+path = "verification/surd/verification_surd_reference.rs"
+
+# Regenerates the paper's two benchmark systems and compares with the values the authors'
+# notebooks print. 5e7 time steps and three 51^4 histograms: run in release mode.
+#   cargo run --release -p deep_causality_algorithms --example verification_surd_benchmarks
+[[example]]
+name = "verification_surd_benchmarks"
+path = "verification/surd/verification_surd_benchmarks.rs"
+
 [lints]
 workspace = true
