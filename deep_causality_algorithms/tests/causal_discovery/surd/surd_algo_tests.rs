@@ -47,20 +47,21 @@ fn test_doc_comment_example_full_decomposition() {
 
     let result = surd_states(&p_raw, MaxOrder::Max).unwrap();
 
-    // Check that the main aggregate maps are not empty
-    assert!(!result.synergistic_info().is_empty());
-    assert!(!result.redundant_info().is_empty());
-    assert!(!result.mutual_info().is_empty());
+    // p(T) = [0.5, 0.5] and p(T | S1) = p(T): S1 alone says nothing about T.
+    assert!(result.mutual_info()[&vec![1]].abs() < TOLERANCE);
+    assert!((result.mutual_info()[&vec![2]] - 0.278_071_905_112_637_74).abs() < TOLERANCE);
+    assert!((result.mutual_info()[&vec![1, 2]] - 0.4).abs() < TOLERANCE);
 
-    // Check a specific calculated value.
-    let synergy_12 = result.synergistic_info().get(&vec![1, 2]).unwrap();
-    assert!(*synergy_12 > 0.0);
+    // With S1 uninformative nothing is redundant; S2's information is unique to it.
+    assert_eq!(result.redundant_info().len(), 1);
+    assert!((result.redundant_info()[&vec![2]] - 0.278_071_905_112_637_74).abs() < TOLERANCE);
 
-    let redundancy = result.redundant_info().get(&vec![1, 2]).unwrap();
-    assert!(redundancy.is_finite());
+    // The remainder of I(T; S1, S2) is synergistic.
+    assert_eq!(result.synergistic_info().len(), 1);
+    assert!((result.synergistic_info()[&vec![1, 2]] - 0.121_928_094_887_362_17).abs() < TOLERANCE);
 
-    // Info leak should be non-zero
-    assert!(result.info_leak() > 0.0);
+    // H(T | S1, S2) / H(T) = 0.6 / 1.
+    assert!((result.info_leak() - 0.6).abs() < TOLERANCE);
 }
 
 #[test]
@@ -170,29 +171,16 @@ fn test_redundant_information_case() {
     assert!(!result.non_causal_redundant_states().is_empty());
 }
 
-// NOTE on surd_algo.rs line ~133 (`info_leak = zero` when `h <= eps`):
-// `h` is the entropy of the target marginal P(T). The only way `h <= eps` is a
-// deterministic target (one target state carries all mass, the others are zero).
-// But a zero target-state probability makes a downstream `safe_div` in the
-// non-`Option` path return `Err(DivisionByZero)`, so `surd_states` cannot reach
-// a successful return for such an input. Line 133 is therefore unreachable via
-// the public API in this (non-`Option`) variant. The equivalent branch in the
-// `_cdl` variant (line ~130) IS reachable, because `safe_div_cdl` yields `None`
-// rather than erroring on division by zero; see
-// `test_deterministic_target_zero_entropy_info_leak_cdl`.
-
 /// Three source variables with redundant structure. This drives:
-/// - the level-raising loop (`for l in 1..max_len`) with `max_len == 3`, exercising
-///   the `*val < max_prev_level` raise (surd_algo.rs lines ~410, ~413, ~415);
-/// - multiple lower-ordered single-variable terms contributing to redundancy, so the
-///   `red_vars.retain(...)` (line ~465) runs more than once.
+/// - the comparison of every order with the best combination of the order below it, with
+///   three orders present;
+/// - several lower-ordered single-variable terms contributing to redundancy.
 #[test]
 fn test_three_source_redundant_level_raising() {
     // T strongly correlated with S1 = S2 = S3 (redundant copies). A uniform floor
     // over all 16 cells guarantees full support (no zero marginals -> no
     // division-by-zero in the non-`Option` path), while extra mass on the
-    // "all equal" cells creates genuine redundant + higher-order structure that
-    // forces the level-raising loop (`max_len == 3`) to actually raise values.
+    // "all equal" cells creates genuine redundant + higher-order structure.
     let mut data = vec![0.02_f64; 16]; // uniform floor, full support
     // index = ((t*2 + s1)*2 + s2)*2 + s3
     let idx = |t: usize, s1: usize, s2: usize, s3: usize| ((t * 2 + s1) * 2 + s2) * 2 + s3;

@@ -34,7 +34,9 @@ candidate root-cause set with a Bayesian posterior, and ranks the candidates fro
 
 ## Key Features
 
-* **SURD-states port**: A Rust port of the SURD-states algorithm that follows the published mathematics.
+* **SURD-states port**: A Rust port of the SURD-states algorithm that follows the published mathematics. The
+  [verification examples](verification/surd/README.md) compare it with the authors' reference implementation and with
+  the benchmark results published alongside the paper.
 * **Causal Decomposition**: Decomposes the total causal influence into:
     * **Redundant (R)**: Overlapping information provided by multiple sources.
     * **Unique (U)**: Information provided by a single source independently.
@@ -43,8 +45,8 @@ candidate root-cause set with a Bayesian posterior, and ranks the candidates fro
 * **Information Leak Quantification**: Calculates the "information leak": the influence of unobserved variables or
   inherent randomness in the system.
 * **Incomplete Data Handling (CDL Variant)**: `surd_states_cdl` handles missing or undefined probability values (`None`
-  in `CausalTensor<Option<f64>>`) by ignoring `None` values in calculations and propagating uncertainty, so datasets
-  with gaps still yield causal results.
+  in `CausalTensor<Option<f64>>`). A `None` cell carries no probability mass, so datasets with gaps still yield causal
+  results.
 * **Minimum Redundancy Maximum Relevance (mRMR) Feature Selection**: Selects features that are maximally relevant to a target variable and minimally redundant among themselves, and returns them ranked with normalized importance scores (between 0.0 and 1.0).
 * **Bayesian Root Cause Discovery (BRCD)**: `brcd_run` localizes the root cause of an anomaly. Given two aligned datasets (a normal regime and an anomalous regime) and a CPDAG over the shared variables, it augments the graph with a soft-intervention F-node, scores each candidate root-cause set with a plug-in ridge-Gaussian (continuous) or Dirichlet (discrete) likelihood, and ranks the candidates by their posterior probability `p(R | D)`. It ranks on the log-posterior directly, so the ranking stays stable when a single fault dominates.
 * **Performance**:
@@ -121,8 +123,8 @@ if let Some(synergy) = full_result.synergistic_info().get(&vec![1, 2]) {
 
 ### Handling Incomplete Data with `surd_states_cdl`
 
-`surd_states_cdl` handles datasets with missing values. It operates on `CausalTensor<Option<f64>>`, ignores `None`
-values in calculations, and propagates uncertainty.
+`surd_states_cdl` handles datasets with missing values. It operates on `CausalTensor<Option<f64>>` and treats a `None`
+cell as carrying no probability mass. A table without `None` cells gives the same result as `surd_states`.
 
 ```rust
 use deep_causality_algorithms::{surd_states_cdl, MaxOrder};

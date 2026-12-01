@@ -169,49 +169,47 @@ fn test_entropy_nvars_cdl_counts_mass_above_epsilon() {
 }
 
 // ---------------------------------------------------------------------------
-// surd_utils_cdl: shape-mismatch error branches
+// marginal: sums out every axis not kept
 // ---------------------------------------------------------------------------
 
 #[test]
-fn test_safe_div_cdl_shape_mismatch() {
-    let num = CausalTensor::new(vec![Some(1.0_f64), Some(2.0)], vec![2]).unwrap();
-    let den = CausalTensor::new(vec![Some(1.0_f64), Some(2.0), Some(3.0)], vec![3]).unwrap();
+fn test_marginal_keeps_listed_axes_in_order() {
+    // p[i, j, k] = 100*i + 10*j + k on shape [2, 3, 4]: every axis has a different size and
+    // every cell a different value, so a wrong axis or a wrong order changes the result.
+    let data: Vec<f64> = (0..2)
+        .flat_map(|i| (0..3).flat_map(move |j| (0..4).map(move |k| (100 * i + 10 * j + k) as f64)))
+        .collect();
+    let p = CausalTensor::new(data, vec![2, 3, 4]).unwrap();
 
-    let result = surd_utils_cdl::safe_div_cdl(&num, &den);
-    assert!(matches!(result, Err(CausalTensorError::ShapeMismatch)));
+    let kept = surd_utils::marginal(&p, &[0, 2]).unwrap();
+    assert_eq!(kept.shape(), &[2, 4]);
+    // Sum over j of (100 i + 10 j + k) = 300 i + 30 + 3 k.
+    let expected: Vec<f64> = (0..2)
+        .flat_map(|i| (0..4).map(move |k| (300 * i + 30 + 3 * k) as f64))
+        .collect();
+    assert_eq!(kept.as_slice(), expected.as_slice());
+
+    let middle = surd_utils::marginal(&p, &[1]).unwrap();
+    assert_eq!(middle.shape(), &[3]);
+    // Sum over i, k of (100 i + 10 j + k) = 400 + 80 j + 12.
+    assert_eq!(middle.as_slice(), &[412.0, 492.0, 572.0]);
 }
 
 #[test]
-fn test_mul_cdl_shape_mismatch() {
-    let a = CausalTensor::new(vec![Some(1.0_f64), Some(2.0)], vec![2]).unwrap();
-    let b = CausalTensor::new(vec![Some(1.0_f64), Some(2.0), Some(3.0)], vec![3]).unwrap();
-
-    let result = surd_utils_cdl::mul_cdl(&a, &b);
-    assert!(matches!(result, Err(CausalTensorError::ShapeMismatch)));
+fn test_marginal_keeping_every_axis_returns_the_tensor() {
+    let p = CausalTensor::new(vec![1.0_f64, 2.0, 3.0, 4.0, 5.0, 6.0], vec![2, 3]).unwrap();
+    let same = surd_utils::marginal(&p, &[0, 1]).unwrap();
+    assert_eq!(same.shape(), &[2, 3]);
+    assert_eq!(same.as_slice(), p.as_slice());
 }
 
 #[test]
-fn test_sub_cdl_shape_mismatch() {
-    let a = CausalTensor::new(vec![Some(1.0_f64), Some(2.0)], vec![2]).unwrap();
-    let b = CausalTensor::new(vec![Some(1.0_f64), Some(2.0), Some(3.0)], vec![3]).unwrap();
-
-    let result = surd_utils_cdl::sub_cdl(&a, &b);
-    assert!(matches!(result, Err(CausalTensorError::ShapeMismatch)));
+fn test_marginal_keeping_no_axis_sums_everything() {
+    let p = CausalTensor::new(vec![1.0_f64, 2.0, 3.0, 4.0, 5.0, 6.0], vec![2, 3]).unwrap();
+    let total = surd_utils::marginal(&p, &[]).unwrap();
+    assert_eq!(total.as_slice(), &[21.0]);
 }
 
-#[test]
-fn test_broadcast_to_cdl_higher_rank_source_errors() {
-    // Source tensor has higher rank than the target shape -> ShapeMismatch.
-    let tensor = CausalTensor::new(
-        vec![Some(1.0_f64), Some(2.0), Some(3.0), Some(4.0)],
-        vec![2, 2],
-    )
-    .unwrap();
-    let target_shape = vec![4];
-
-    let result = surd_utils_cdl::broadcast_to_cdl(&tensor, &target_shape);
-    assert!(matches!(result, Err(CausalTensorError::ShapeMismatch)));
-}
 #[test]
 fn entropy_rejects_invalid_probabilities() {
     for value in [-0.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
