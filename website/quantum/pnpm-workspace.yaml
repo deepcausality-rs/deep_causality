@@ -51,4 +51,4 @@ onlyBuiltDependencies:
 # those two must be the same shiki. Force one version, which satisfies ^4.0.2.
 overrides:
   '@astrojs/markdown-satteri': 0.4.9
-  shiki: 4.6.0
+  shiki: 4.6.1
