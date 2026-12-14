@@ -1,27 +1,39 @@
 #SPDX-License-Identifier: MIT
 #Copyright (c) "2023" . The DeepCausality Authors. All Rights Reserved.
 
-# Runs scripts/update.sh daily, once per mode, and opens or updates one pull request per mode:
+# Runs scripts/update.sh daily with DC_UPDATE_MODE=latest, which takes every dependency to its
+# newest release, majors included: the Rust workspace, every website under website/ and every
+# video project under video/. The result goes to one pull request on chore/deps-update, which this
+# job merges itself once every check on it has passed.
 #
-#   chore/deps-compatible  DC_UPDATE_MODE=compatible: releases the current version requirements
-#                          admit. Auto-merges once main's required status checks pass.
-#   chore/deps-latest      DC_UPDATE_MODE=latest: every dependency at its newest release, majors
-#                          included. Labeled needs-human; never merges itself.
+# The job fails, and GitHub emails a failed-run notice, in three cases and no others:
+#
+#   - scripts/update.sh fails. It names the project and the step, and no pull request is opened.
+#   - A check on the pull request fails. The pull request stays open; the next run rebuilds it.
+#   - The merge is refused, for example because main moved while the checks ran and main requires
+#     branches to be up to date. The next run rebuilds the pull request from the new main.
+#
+# The notice for a scheduled run goes to the user who last changed the cron line below. The checks
+# on the pull request run as the App's bot, so their own failures email nobody: this job waits for
+# them and fails in their place.
+#
+# The job merges directly instead of enabling auto-merge. main requires DCO alone, so auto-merge
+# would merge once DCO passed, before the rest of CI ran.
 #
 # Each run rebuilds its branch from main, so an open pull request is replaced in place and one
-# with nothing to update is closed. A failing update step fails the job and opens nothing; the
-# step and site are named in the log.
+# with nothing to update is closed.
 #
-# The pull request is opened with a GitHub App token. One opened with the default GITHUB_TOKEN
-# starts no workflows, so none of main's required checks would ever report on it.
+# The pull request is opened and merged with a GitHub App token. One opened with the default
+# GITHUB_TOKEN starts no workflows, so no check would ever report on it; a merge made with it
+# starts none of main's push workflows. The checks are read with GITHUB_TOKEN, which the
+# permissions below grant read access to checks and statuses.
 #
 # DCO: the DCO app requires the Signed-off-by line to match the commit author. The commit's
 # author and committer are both the App's bot user, and `signoff` adds the committer's sign-off.
 #
 # Setup: a GitHub App installed on this repository with the repository permissions Contents and
 # Pull requests set to read and write. Its client ID is the variable DEPS_APP_CLIENT_ID and its
-# private key the secret DEPS_APP_PRIVATE_KEY. "Allow auto-merge" is enabled in the repository
-# settings.
+# private key the secret DEPS_APP_PRIVATE_KEY.
 
 name: Dependency update
 
@@ -33,6 +45,9 @@ on:
 
 permissions:
   contents: read
+  checks: read
+  statuses: read
+  pull-requests: read
 
 concurrency:
   group: deps-update
@@ -40,23 +55,9 @@ concurrency:
 
 jobs:
   update:
-    name: update (${{ matrix.mode }})
+    name: update
     runs-on: ubuntu-26.04
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - mode: compatible
-            branch: chore/deps-compatible
-            title: 'chore(deps): compatible dependency updates'
-            labels: dependencies
-            automerge: true
-          - mode: latest
-            branch: chore/deps-latest
-            title: 'chore(deps): latest dependency updates, majors included'
-            labels: dependencies,needs-human
-            automerge: false
     steps:
       - name: Create GitHub App token
         id: app-token
@@ -83,7 +84,6 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install cargo-edit
-        if: matrix.mode == 'latest'
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-edit
@@ -98,7 +98,7 @@ jobs:
 
       - name: Run scripts/update.sh
         env:
-          DC_UPDATE_MODE: ${{ matrix.mode }}
+          DC_UPDATE_MODE: latest
         run: bash scripts/update.sh
 
       - name: Open or update the pull request
@@ -107,28 +107,41 @@ jobs:
         with:
           token: ${{ steps.app-token.outputs.token }}
           base: main
-          branch: ${{ matrix.branch }}
+          branch: chore/deps-update
           delete-branch: true
           author: ${{ steps.bot.outputs.identity }}
           committer: ${{ steps.bot.outputs.identity }}
           signoff: true
           commit-message: |
-            ${{ matrix.title }}
+            chore(deps): update all dependencies
 
-            scripts/update.sh with DC_UPDATE_MODE=${{ matrix.mode }}, run by
+            scripts/update.sh with DC_UPDATE_MODE=latest, run by
             .github/workflows/deps_update.yml.
-          title: ${{ matrix.title }}
-          labels: ${{ matrix.labels }}
+          title: 'chore(deps): update all dependencies'
+          labels: dependencies
           body: |
-            `scripts/update.sh` with `DC_UPDATE_MODE=${{ matrix.mode }}`, run by `.github/workflows/deps_update.yml`.
+            `scripts/update.sh` with `DC_UPDATE_MODE=latest`, run by `.github/workflows/deps_update.yml`: every dependency at its newest release, majors included.
 
-            Every website under `website/` was updated, its pnpm overrides synced, its lockfile checked with a frozen install, and it was built and checked before this pull request was opened.
+            Every website under `website/` and every video project under `video/` was updated, its pnpm overrides synced and its lockfile checked with a frozen install. The websites were built and checked, and so were the video projects that define a `check` script.
 
-            ${{ matrix.automerge && 'Merges itself once the required status checks pass.' || 'Majors included: review before merging. This pull request never merges itself.' }}
+            The workflow merges this pull request once every check on it has passed. When a check fails, the workflow run fails and the pull request stays open.
 
-      - name: Enable auto-merge
-        if: matrix.automerge && (steps.cpr.outputs.pull-request-operation == 'created' || steps.cpr.outputs.pull-request-operation == 'updated')
+      - name: Wait for the checks
+        if: steps.cpr.outputs.pull-request-operation == 'created' || steps.cpr.outputs.pull-request-operation == 'updated'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
+        run: |
+          set -euo pipefail
+          # Workflows register their checks within seconds of the push. Started before they have,
+          # the watch would see only DCO, find nothing pending and return at once.
+          sleep 60
+          gh pr checks "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" --watch --fail-fast --interval 30
+
+      - name: Merge the pull request
+        if: steps.cpr.outputs.pull-request-operation == 'created' || steps.cpr.outputs.pull-request-operation == 'updated'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
-        run: gh pr merge --auto --merge --repo "${GITHUB_REPOSITORY}" "${PR_NUMBER}"
+          HEAD_SHA: ${{ steps.cpr.outputs.pull-request-head-sha }}
+        run: gh pr merge "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" --merge --match-head-commit "${HEAD_SHA}"
