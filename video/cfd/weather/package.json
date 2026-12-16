@@ -19,17 +19,17 @@
   "dependencies": {
     "@cfd-video/shared": "workspace:*",
     "@react-three/fiber": "^9.8.2",
-    "@remotion/cli": "^4.0.549",
-    "@remotion/fonts": "^4.0.549",
-    "@remotion/three": "^4.0.549",
-    "@remotion/transitions": "^4.0.549",
+    "@remotion/cli": "^4.0.550",
+    "@remotion/fonts": "^4.0.550",
+    "@remotion/three": "^4.0.550",
+    "@remotion/transitions": "^4.0.550",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "remotion": "^4.0.549",
+    "remotion": "^4.0.550",
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/three": "^0.187.0",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3"
