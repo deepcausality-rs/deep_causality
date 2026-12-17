@@ -17,13 +17,13 @@
   "dependencies": {
     "@astrojs/mdx": "^8.2.0",
     "@astrojs/sitemap": "^3.7.8",
-    "astro": "^7.5.1"
+    "astro": "^7.5.2"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "shiki": "4.6.1",
     "typescript": "^6.0.3",
-    "wrangler": "4.173.1"
+    "wrangler": "4.174.0"
   },
   "packageManager": "pnpm@11.9.0"
 }
