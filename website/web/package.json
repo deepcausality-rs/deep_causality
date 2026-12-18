@@ -16,13 +16,13 @@
     "@astrojs/sitemap": "^3.7.8",
     "astro": "^7.5.2",
     "astro-mermaid": "^2.2.2",
-    "mermaid": "^12.4.1",
+    "mermaid": "^13.0.0",
     "pagefind": "^1.6.0"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "typescript": "^6.0.3",
-    "wrangler": "4.174.0"
+    "wrangler": "4.175.0"
   },
   "packageManager": "pnpm@11.9.0"
 }
