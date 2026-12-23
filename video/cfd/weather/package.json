@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "@types/react": "^19.3.4",
-    "@types/three": "^0.187.0",
+    "@types/three": "^0.188.0",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3"
   }
