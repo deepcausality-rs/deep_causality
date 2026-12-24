@@ -10,7 +10,7 @@ use core::marker::PhantomData;
 use deep_causality_algebra::Field;
 use deep_causality_haft::{CoMonad, Functor, HKT, Pure};
 use deep_causality_metric::Metric;
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, CausalTensorWitness, Tensor};
 
 /// HKT witness for `CausalMultiField<T>`.
 ///
@@ -49,10 +49,8 @@ where
             dx,
             shape,
         } = fa;
-        let tensor_shape = data.shape().to_vec();
-        let mapped: Vec<C> = data.into_vec().into_iter().map(f).collect();
         CausalMultiField {
-            data: CausalTensor::from_vec(mapped, &tensor_shape),
+            data: CausalTensorWitness::fmap(data, f),
             metric,
             dx,
             shape,
@@ -147,14 +145,10 @@ where
         Func: FnMut(&CausalMultiField<A, T>) -> C,
     {
         let tensor_shape = fa.data().shape().to_vec();
-        let cells = fa.data().as_slice();
-        let n = cells.len();
-
-        let data: Vec<C> = (0..n)
+        let data: Vec<C> = (0..fa.data().len())
             .map(|i| {
-                let rotated: Vec<A> = (0..n).map(|k| cells[(k + i) % n].clone()).collect();
                 let focus = CausalMultiField {
-                    data: CausalTensor::from_vec(rotated, &tensor_shape),
+                    data: fa.data().shifted_view(i),
                     metric: fa.metric(),
                     dx: *fa.dx(),
                     shape: *fa.shape(),

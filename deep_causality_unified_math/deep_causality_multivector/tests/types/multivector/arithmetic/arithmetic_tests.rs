@@ -130,3 +130,42 @@ fn test_add_assign_mismatch_panic() {
     let v2 = CausalMultiVector::scalar(1.0, m2);
     v1 += v2;
 }
+
+// Two algebras of the same dimension with different signatures: the lengths agree, the metrics do
+// not.
+fn mismatched_signatures() -> (CausalMultiVector<f64>, CausalMultiVector<f64>) {
+    (
+        CausalMultiVector::scalar(1.0, Metric::Euclidean(2)),
+        CausalMultiVector::scalar(1.0, Metric::Minkowski(2)),
+    )
+}
+
+#[test]
+#[should_panic(expected = "Metric mismatch in subtraction")]
+fn test_ref_sub_signature_mismatch_panic() {
+    let (a, b) = mismatched_signatures();
+    let _ = &a - &b;
+}
+
+#[test]
+#[should_panic(expected = "Dimension mismatch in addition: Euclidean(2) vs Minkowski(2)")]
+fn test_add_assign_ref_signature_mismatch_panic() {
+    let (mut a, b) = mismatched_signatures();
+    a += &b;
+}
+
+#[test]
+#[should_panic(expected = "Data length mismatch in addition: 4 vs 3")]
+fn test_add_assign_short_rhs_panics() {
+    let m = Metric::Euclidean(2);
+    let mut a = CausalMultiVector::scalar(1.0, m);
+    a += CausalMultiVector::unchecked(vec![1.0; 3], m);
+}
+
+#[test]
+#[should_panic(expected = "Data length mismatch in addition: 4 vs 3")]
+fn test_add_assign_ref_short_rhs_panics() {
+    let m = Metric::Euclidean(2);
+    let mut a = CausalMultiVector::scalar(1.0, m);
+    a += &CausalMultiVector::unchecked(vec![1.0; 3], m);
+}

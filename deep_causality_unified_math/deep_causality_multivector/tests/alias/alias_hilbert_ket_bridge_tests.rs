@@ -4,7 +4,8 @@
  */
 
 use deep_causality_multivector::{
-    CausalMultiVector, HilbertState, KET_COLUMN, Metric, MultiVector,
+    CausalMultiVector, CausalMultiVectorError, HilbertState, KET_COLUMN, Metric, MultiVector,
+    MultiVectorL2Norm,
 };
 use deep_causality_num_complex::Complex;
 use deep_causality_tensor::{CausalTensor, Tensor};
@@ -91,7 +92,7 @@ fn test_from_ket_to_ket_idempotent_on_mli() {
 
 #[test]
 fn test_operator_action_commutes_with_bridge_euclidean() {
-    // For a EUCLIDEAN metric, to_matrix is an algebra homomorphism, so left
+    // For a Euclidean metric of dimension at most 3, to_matrix is an algebra homomorphism, so left
     // multiplication intertwines with the bridge:
     // to_ket(g·ψ) == to_matrix(g)·to_ket(ψ).
     let metric = Metric::Euclidean(2);
@@ -174,20 +175,32 @@ fn test_odd_metric_rejected() {
     let data = vec![Complex::new(1.0, 0.0); 8];
     let psi =
         HilbertState::<f64>::new(data, Metric::Euclidean(3)).expect("state construction works");
-    assert!(psi.to_ket().is_err());
+    assert_eq!(
+        psi.to_ket().unwrap_err(),
+        CausalMultiVectorError::dimension_mismatch(4, 3)
+    );
 
     let v = unit_ket(2, 0);
-    assert!(HilbertState::<f64>::from_ket(&v, Metric::Euclidean(3)).is_err());
+    assert_eq!(
+        HilbertState::<f64>::from_ket(&v, Metric::Euclidean(3)).unwrap_err(),
+        CausalMultiVectorError::dimension_mismatch(4, 3)
+    );
 }
 
 #[test]
 fn test_wrong_ket_shape_rejected() {
     let metric = Metric::NonEuclidean(4); // D = 4
     let too_short = unit_ket(2, 0); // D = 2 column against a D = 4 metric
-    assert!(HilbertState::<f64>::from_ket(&too_short, metric).is_err());
+    assert_eq!(
+        HilbertState::<f64>::from_ket(&too_short, metric).unwrap_err(),
+        CausalMultiVectorError::data_length_mismatch(4, 2)
+    );
 
     let square = CausalTensor::new(vec![Complex::new(1.0, 0.0); 16], vec![4, 4]).unwrap();
-    assert!(HilbertState::<f64>::from_ket(&square, metric).is_err());
+    assert_eq!(
+        HilbertState::<f64>::from_ket(&square, metric).unwrap_err(),
+        CausalMultiVectorError::data_length_mismatch(4, 16)
+    );
 }
 
 #[test]
@@ -204,4 +217,41 @@ fn test_flat_vector_shape_accepted() {
     assert_eq!(back.shape(), &[2, 1]);
     assert!((back.as_slice()[0].re - 0.6).abs() < 1e-12);
     assert!((back.as_slice()[1].im - 0.8).abs() < 1e-12);
+}
+
+/// The bridge is an isometry: the `1/sqrt(D)` gain makes the length of the column equal to the L2
+/// norm of the coefficients it is embedded in. The round trip alone holds for any gain.
+#[test]
+fn test_bridge_preserves_the_norm() {
+    for (n, d) in [(0, 1), (2, 2), (4, 4), (6, 8)] {
+        let ket = pseudo_random_ket(d);
+        let length = ket
+            .as_slice()
+            .iter()
+            .map(|c| c.re * c.re + c.im * c.im)
+            .sum::<f64>()
+            .sqrt();
+        let psi = HilbertState::<f64>::from_ket(&ket, Metric::Euclidean(n)).unwrap();
+        assert!(
+            (psi.mv().norm_l2() - length).abs() < 1e-14 * length,
+            "Cl({n})"
+        );
+    }
+}
+
+/// A matrix of `D² = 2^n` entries is not addressable from the pointer width on, and `D` itself is
+/// not from twice that.
+#[test]
+fn test_unaddressable_dimensions_are_rejected() {
+    let bits = usize::BITS as usize;
+    for n in [bits, 2 * bits, 2 * bits + 2] {
+        let metric = Metric::Euclidean(n);
+        let expected = CausalMultiVectorError::dimension_mismatch(n, n);
+        let psi = HilbertState::<f64>::new_unchecked(vec![Complex::new(1.0, 0.0)], metric);
+        assert_eq!(psi.to_ket().unwrap_err(), expected);
+        assert_eq!(
+            HilbertState::<f64>::from_ket(&unit_ket(1, 0), metric).unwrap_err(),
+            expected
+        );
+    }
 }

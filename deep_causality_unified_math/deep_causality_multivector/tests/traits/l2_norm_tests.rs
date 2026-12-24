@@ -100,3 +100,52 @@ fn test_complex_normalize_l2_zero_vector() {
     assert_eq!(normalized_mv.data(), &data);
     assert_eq!(normalized_mv.norm_l2(), 0.0);
 }
+
+/// The norm reads the coefficients only: signature and grade play no part.
+#[test]
+fn test_norm_l2_does_not_depend_on_the_metric() {
+    for metric in [
+        Metric::Euclidean(2),
+        Metric::NonEuclidean(2),
+        Metric::Minkowski(2),
+        Metric::PGA(2),
+    ] {
+        // 1 + 4 + 16 + 100 = 121
+        let mv = CausalMultiVector::new(vec![1.0, -2.0, 4.0, 10.0], metric).unwrap();
+        assert!((mv.norm_l2() - 11.0_f64).abs() < 1e-14, "{metric:?}");
+    }
+}
+
+/// The normalized coefficients are those of the direction, from subnormal to nearly infinite
+/// input. The reciprocal of the norm is not representable at the smallest scale.
+#[test]
+fn test_normalize_l2_across_the_exponent_range() {
+    for scale in [1e-310_f64, 1e-300, 1.0, 1e300] {
+        let real =
+            CausalMultiVector::new(vec![0.0, 3.0 * scale, -4.0 * scale, 0.0], Metric::PGA(2))
+                .unwrap()
+                .normalize_l2();
+        for (got, want) in real.data().iter().zip([0.0, 0.6, -0.8, 0.0]) {
+            // A value near 1e-310 carries about 13 digits.
+            assert!((got - want).abs() < 1e-12, "scale {scale:e}: {got} {want}");
+        }
+
+        let complex = CausalMultiVector::new(
+            vec![
+                Complex::new(2.0 * scale, -3.0 * scale),
+                Complex::new(0.0, 6.0 * scale),
+            ],
+            Metric::Euclidean(1),
+        )
+        .unwrap()
+        .normalize_l2();
+        let want = [
+            Complex::new(2.0 / 7.0, -3.0 / 7.0),
+            Complex::new(0.0, 6.0 / 7.0),
+        ];
+        for (got, want) in complex.data().iter().zip(want) {
+            assert!((got.re - want.re).abs() < 1e-12, "scale {scale:e}");
+            assert!((got.im - want.im).abs() < 1e-12, "scale {scale:e}");
+        }
+    }
+}

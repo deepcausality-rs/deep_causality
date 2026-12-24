@@ -58,7 +58,6 @@ fn test_quaternion_operator() {
     // Quaternion Operator is Cl_C(4) -> 16 dimensions (complex)
     let dim = 4;
     let size = 1 << dim;
-    // Assuming DixonAlgebra is an alias for ComplexMultiVector
     let data = vec![Complex::new(0.0, 0.0); size];
     let qo = DixonAlgebra::new_quaternion_operator(data);
 
@@ -87,4 +86,47 @@ fn test_gut_algebra() {
         _ => panic!("GUT Algebra should be NonEuclidean(10)"),
     }
     assert_eq!(gut.data().len(), 1024);
+}
+
+/// Each constructor keeps its coefficients, and its generators square to the sign of its
+/// signature: `+1` for the Pauli algebra, `-1` for the operator algebras.
+#[test]
+fn test_every_constructor_keeps_its_data_and_signature() {
+    type Constructor = fn(Vec<Complex<f64>>) -> DixonAlgebra;
+    let constructors: [(Constructor, usize, f64); 11] = [
+        (DixonAlgebra::new_complex_pauli, 2, 1.0),
+        (DixonAlgebra::new_complex_clifford_2, 2, 1.0),
+        (DixonAlgebra::new_quaternion_operator, 4, -1.0),
+        (DixonAlgebra::new_complex_clifford_4, 4, -1.0),
+        (DixonAlgebra::new_octonion_operator, 6, -1.0),
+        (DixonAlgebra::new_complex_clifford_6, 6, -1.0),
+        (DixonAlgebra::new_dixon_state_space, 6, -1.0),
+        (DixonAlgebra::new_dixon_algebra_left, 8, -1.0),
+        (DixonAlgebra::new_complex_clifford_8, 8, -1.0),
+        (DixonAlgebra::new_gut_algebra, 10, -1.0),
+        (DixonAlgebra::new_complex_clifford_10, 10, -1.0),
+    ];
+    for (constructor, dim, square) in constructors {
+        let data: Vec<_> = (0..1_u32 << dim)
+            .map(|i| Complex::new(f64::from(i), -1.0))
+            .collect();
+        assert_eq!(constructor(data.clone()).data(), &data);
+
+        for generator in 0..dim {
+            let mut data = vec![Complex::new(0.0, 0.0); 1 << dim];
+            data[1 << generator] = Complex::new(1.0, 0.0);
+            let e = constructor(data);
+            assert_eq!(
+                e.geometric_product_general(&e).data()[0],
+                Complex::new(square, 0.0),
+                "dimension {dim}, generator {generator}"
+            );
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "DataLengthMismatch { expected: 256, found: 64 }")]
+fn test_constructor_rejects_a_wrong_length() {
+    DixonAlgebra::new_dixon_algebra_left(vec![Complex::new(0.0, 0.0); 64]);
 }

@@ -20,6 +20,9 @@ where
     T: Field + Copy + Default + PartialOrd + Neg<Output = T>,
 {
     /// Converts this multivector to matrix representation.
+    ///
+    /// Matrix products agree with the geometric product for Euclidean metrics of dimension 0 to 3
+    /// only.
     pub fn to_matrix(&self) -> CausalTensor<T> {
         let n = self.metric.dimension();
         let num_blades = 1usize << n;
@@ -45,6 +48,9 @@ where
     /// Converts Matrix Representation back to coefficients.
     ///
     /// Uses trace projection: aᵢ = Tr(M · Γᵢ†) / matrix_dim
+    ///
+    /// Inverts [`to_matrix`](Self::to_matrix) for Euclidean metrics of dimension 0 to 3. A metric
+    /// with a null generator gives `NaN` coefficients.
     pub fn from_matrix(matrix: CausalTensor<T>, metric: Metric) -> Self {
         let n = metric.dimension();
         let matrix_dim = 1usize << n.div_ceil(2);

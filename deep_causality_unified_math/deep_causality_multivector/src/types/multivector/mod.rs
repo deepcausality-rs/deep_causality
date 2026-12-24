@@ -39,9 +39,16 @@ impl<T> CausalMultiVector<T> {
     /// * `metric` - The metric signature of the algebra.
     ///
     /// # Returns
-    /// * `Result<Self, CausalMultiVectorError>` - The new multivector or an error if the data length is incorrect.
+    /// * `Result<Self, CausalMultiVectorError>` - The new multivector or an error if the data length is incorrect
+    ///   or $2^N$ is not representable in `usize`.
     pub fn new(data: Vec<T>, metric: Metric) -> Result<Self, CausalMultiVectorError> {
         let dim = metric.dimension();
+        if dim >= usize::BITS as usize {
+            return Err(CausalMultiVectorError::dimension_mismatch(
+                usize::BITS as usize - 1,
+                dim,
+            ));
+        }
         let expected_len = 1 << dim;
         if data.len() != expected_len {
             return Err(CausalMultiVectorError::data_length_mismatch(

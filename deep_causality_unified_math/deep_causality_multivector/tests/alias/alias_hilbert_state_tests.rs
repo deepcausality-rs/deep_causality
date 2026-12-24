@@ -114,18 +114,18 @@ fn test_add_hilbert_states() {
     let size = 1 << dim;
     let metric = Metric::Euclidean(dim);
 
-    let data1 = vec![Complex::new(1.0, 2.0); size];
-    let data2 = vec![Complex::new(3.0, 4.0); size];
+    let data1: Vec<_> = (0..size).map(|i| Complex::new(i as f64, 2.0)).collect();
+    let data2: Vec<_> = (0..size)
+        .map(|i| Complex::new(3.0, -5.0 * i as f64))
+        .collect();
 
     let state1 = HilbertState::<f64>::new(data1.clone(), metric).unwrap();
     let state2 = HilbertState::<f64>::new(data2.clone(), metric).unwrap();
 
     let result_state = state1 + state2;
 
-    let expected_data: Vec<Complex<f64>> = data1
-        .iter()
-        .zip(data2.iter())
-        .map(|(&c1, &c2)| c1 + c2)
+    let expected_data: Vec<Complex<f64>> = (0..size)
+        .map(|i| Complex::new(3.0 + i as f64, 2.0 - 5.0 * i as f64))
         .collect();
 
     assert_eq!(result_state.mv().data(), &expected_data);
@@ -156,24 +156,16 @@ fn test_mul_complex_scalar() {
     let dim = 2;
     let size = 1 << dim;
     let metric = Metric::Euclidean(dim);
-    let data = vec![Complex::new(1.0, 1.0); size];
-    let state = HilbertState::<f64>::new(data.clone(), metric).unwrap();
+    let data: Vec<_> = (0..size).map(|i| Complex::new(i as f64, 1.0)).collect();
+    let state = HilbertState::<f64>::new(data, metric).unwrap();
 
-    let scalar = Complex::new(2.0, 0.0);
-    let result_state = state * scalar;
-
-    let expected_data: Vec<Complex<f64>> = data.iter().map(|&c| c * scalar).collect();
-
+    // (i + 1j)(2 + 3j) = (2i - 3) + (3i + 2)j
+    let result_state = state * Complex::new(2.0, 3.0);
+    let expected_data: Vec<Complex<f64>> = (0..size)
+        .map(|i| Complex::new(2.0 * i as f64 - 3.0, 3.0 * i as f64 + 2.0))
+        .collect();
     assert_eq!(result_state.mv().data(), &expected_data);
     assert_eq!(result_state.mv().metric(), metric);
-
-    let data_complex = vec![Complex::new(1.0, 1.0); size];
-    let state_complex = HilbertState::<f64>::new(data_complex.clone(), metric).unwrap();
-    let scalar_complex = Complex::new(0.0, 1.0); // i
-    let result_state_complex = state_complex * scalar_complex;
-    let expected_data_complex: Vec<Complex<f64>> =
-        data_complex.iter().map(|&c| c * scalar_complex).collect();
-    assert_eq!(result_state_complex.mv().data(), &expected_data_complex);
 }
 
 #[test]

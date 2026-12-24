@@ -7,6 +7,16 @@
 //!
 //! This module provides generator matrices (gamma matrices) for matrix representations
 //! of Clifford algebras. These are used to convert between coefficient and matrix forms.
+//!
+//! # Supported metrics
+//!
+//! The matrices represent the algebra for Euclidean metrics of dimension 0 to 3. For any other
+//! metric their product differs from the geometric product, and nothing reports it:
+//!
+//! - A generator of negative square is represented by a matrix that squares to `+I`.
+//! - From dimension 4 on, some generators commute, `γ1` and `γ3` for one.
+//! - A generator of zero square is the zero matrix, so its blades have no dual and
+//!   [`get_dual_basis_gammas`] is not finite.
 
 use alloc::vec;
 use deep_causality_algebra::Field;

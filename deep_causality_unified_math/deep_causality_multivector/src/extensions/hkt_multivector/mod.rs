@@ -45,6 +45,14 @@ impl Pure<CausalMultiVectorWitness> for CausalMultiVectorWitness {
 // Applicative
 // ----------------------------------------------------------------------------
 impl Applicative<CausalMultiVectorWitness> for CausalMultiVectorWitness {
+    /// Applies the functions to the arguments coefficient by coefficient.
+    ///
+    /// A side with a single coefficient, such as the result of `pure`, is broadcast over the
+    /// other side, and the result takes the metric of the side that is not broadcast.
+    ///
+    /// # Panics
+    ///
+    /// Panics when both sides have more than one coefficient and their counts differ.
     fn apply<A, B, Func>(
         f_ab: CausalMultiVector<Func>,
         f_a: CausalMultiVector<A>,
@@ -53,13 +61,17 @@ impl Applicative<CausalMultiVectorWitness> for CausalMultiVectorWitness {
         A: Clone,
         Func: FnMut(A) -> B,
     {
-        let metric = f_a.metric;
         let funcs = f_ab.data;
-        let args = f_a.data;
+        let mut args = f_a.data;
+        let mut metric = f_a.metric;
 
         let data = if funcs.len() == 1 {
             let f = funcs.into_iter().next().unwrap();
             args.into_iter().map(f).collect()
+        } else if args.len() == 1 {
+            metric = f_ab.metric;
+            let arg = args.remove(0);
+            funcs.into_iter().map(|mut f| f(arg.clone())).collect()
         } else if funcs.len() == args.len() {
             funcs.into_iter().zip(args).map(|(mut f, a)| f(a)).collect()
         } else {

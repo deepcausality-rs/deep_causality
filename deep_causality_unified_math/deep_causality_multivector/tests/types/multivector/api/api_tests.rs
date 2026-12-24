@@ -5,64 +5,31 @@
 
 use deep_causality_multivector::{CausalMultiVector, CausalMultiVectorError, Metric, MultiVector};
 
+/// Every trait method on `A = 1 + 2 e1 + 3 e2 + 4 e12` in Cl(2), against values worked out by hand
+/// from `e1² = e2² = 1` and `e1 e2 = -e2 e1`.
 #[test]
-fn test_api_delegation() {
+fn test_trait_methods_on_a_full_multivector() {
+    type Mv = CausalMultiVector<f64>;
     let metric = Metric::Euclidean(2);
-    // 2D: 1, e1, e2, e12
-    let data = vec![1.0, 2.0, 3.0, 4.0];
-    let mv = CausalMultiVector::new(data.clone(), metric).unwrap();
+    let mv = |data: [f64; 4]| Mv::new(data.to_vec(), metric).unwrap();
+    let a = mv([1.0, 2.0, 3.0, 4.0]);
+    let e1 = mv([0.0, 1.0, 0.0, 0.0]);
 
-    // 1. grade_projection
-    let g0 = mv.grade_projection(0);
-    assert_eq!(g0.data(), &[1.0, 0.0, 0.0, 0.0]);
-
-    // 2. reversion
-    let rev = mv.reversion();
-    // 1 -> 1, e1 -> e1, e2 -> e2, e12 -> e21 = -e12
-    // So 1, 2, 3, -4
-    assert_eq!(rev.data(), &[1.0, 2.0, 3.0, -4.0]);
-
-    // 3. squared_magnitude
-    // For Euclidean: 1^2 + 2^2 + 3^2 + 4^2 = 1+4+9+16 = 30?
-    // Wait, magnitude definition depends on geometric product.
-    // This is just to ensure the method is callable and hits the implementation.
-    let _mag = mv.squared_magnitude();
-
-    // 4. inverse (might fail if not invertible, but we just check call)
-    // 1.0 is invertible.
-    let mv_ident = CausalMultiVector::new(vec![1.0, 0.0, 0.0, 0.0], metric).unwrap();
-    let _inv = mv_ident.inverse();
-
-    // 5. dual
-    let _dual = mv.dual();
-
-    // 6. geometric_product
-    let gp = mv.geometric_product(&mv);
-    assert!(!gp.data().is_empty());
-
-    // 7. outer_product
-    let op = mv.outer_product(&mv);
-    // x ^ x = 0? strictly speaking yes for vectors, but general MV?
-    // Check call succeeds.
-    assert!(!op.data().is_empty());
-
-    // 8. inner_product
-    let ip = mv.inner_product(&mv);
-    assert!(!ip.data().is_empty());
-
-    // 9. commutator_lie
-    let cl = mv.commutator_lie(&mv);
-    // [x, x] = 0
-    // Check call succeeds
-    assert!(!cl.data().is_empty());
-
-    // 10. commutator_geometric
-    let cg = mv.commutator_geometric(&mv);
-    assert!(!cg.data().is_empty());
-
-    // 11. basis_shift
-    let bs = mv.basis_shift(0);
-    assert!(!bs.data().is_empty());
+    assert_eq!(a.grade_projection(0), mv([1.0, 0.0, 0.0, 0.0]));
+    assert_eq!(a.grade_projection(1), mv([0.0, 2.0, 3.0, 0.0]));
+    assert_eq!(a.reversion(), mv([1.0, 2.0, 3.0, -4.0]));
+    assert_eq!(a.squared_magnitude(), 30.0);
+    // A I^-1 with I^-1 = -e12
+    assert_eq!(a.dual().unwrap(), mv([4.0, 3.0, -2.0, -1.0]));
+    assert_eq!(
+        MultiVector::geometric_product(&a, &a),
+        mv([-2.0, 4.0, 6.0, 8.0])
+    );
+    assert_eq!(a.outer_product(&a), mv([1.0, 4.0, 6.0, 8.0]));
+    assert_eq!(a.inner_product(&a), mv([-2.0, -10.0, 11.0, 4.0]));
+    assert_eq!(a.commutator_lie(&e1), mv([0.0, 0.0, -8.0, -6.0]));
+    assert_eq!(a.commutator_geometric(&e1), mv([0.0, 0.0, -4.0, -3.0]));
+    assert_eq!(a.basis_shift(1), mv([2.0, 3.0, 4.0, 1.0]));
 }
 
 #[test]
@@ -87,8 +54,10 @@ fn test_inverse() {
     // 3. Zero vector (not invertible)
     let data_zero = vec![0.0; 4];
     let mv_zero = CausalMultiVector::new(data_zero, metric).unwrap();
-    let result = mv_zero.inverse();
-    assert!(result.is_err());
+    assert_eq!(
+        mv_zero.inverse().unwrap_err(),
+        CausalMultiVectorError::zero_magnitude()
+    );
 }
 
 // ============================================================================
@@ -134,15 +103,10 @@ fn test_trait_inverse_zero_multivector_is_an_error() {
     );
 }
 
-/// The trait `inverse` guards on an exact zero squared magnitude; the inherent `inverse`
-/// guards on `T::epsilon()`. The scalar 1e-9 has squared magnitude 1e-18, which sits below
-/// f64::EPSILON, so the two entry points disagree on the same input.
+/// The scalar 1e-9 has a squared magnitude of 1e-18, below `f64::EPSILON`, and is invertible. The
+/// trait method and the inherent method return the same inverse for it.
 #[test]
-fn test_trait_inverse_accepts_magnitude_below_epsilon() {
-    // A scalar multivector of 1e-9 is invertible; its inverse is 1e9. This once distinguished the
-    // two `inverse` methods — the inherent one rejected any squared magnitude at or below
-    // `f64::EPSILON` while the trait rejected only exact zero — and both now share one body, so
-    // the case is here to pin that the small-but-invertible input is accepted by each.
+fn test_inverse_accepts_a_squared_magnitude_below_epsilon() {
     let metric = Metric::Euclidean(2);
     let tiny = CausalMultiVector::new(vec![1e-9, 0.0, 0.0, 0.0], metric).unwrap();
 
@@ -151,7 +115,7 @@ fn test_trait_inverse_accepts_magnitude_below_epsilon() {
 
     for (label, inv) in [("trait", &via_trait), ("inherent", &via_inherent)] {
         assert!(
-            (inv.data()[0] - 1e9).abs() < 1.0,
+            (inv.data()[0] * 1e-9 - 1.0).abs() < 1e-15,
             "{label}: expected 1e9, got {}",
             inv.data()[0]
         );
@@ -165,8 +129,8 @@ fn test_trait_inverse_accepts_magnitude_below_epsilon() {
 
 #[test]
 fn test_inverse_is_a_two_sided_inverse_across_metrics() {
-    // `A * A^-1 = 1`. The formula this replaced returned `Ã / <AÃ>₀`, which fails this for almost
-    // every input: for `1 + 2e₁` in Cl(2) it gave `A/5`, so `A * A^-1` was `1 + 0.8e₁`.
+    // `A * A^-1 = A^-1 * A = 1`. The versor formula `~A / <A ~A>_0` fails this for general
+    // multivectors: for `1 + 2e₁` in Cl(2) it gives `A/5`, whose product with `A` is `1 + 0.8e₁`.
     let cases: Vec<(&str, Metric, Vec<f64>)> = vec![
         (
             "Cl(2) versor",
@@ -193,22 +157,58 @@ fn test_inverse_is_a_two_sided_inverse_across_metrics() {
             Metric::Minkowski(4),
             (1..=16).map(|i| i as f64 * 0.5).collect(),
         ),
+        (
+            "Cl(5) general",
+            Metric::Euclidean(5),
+            (1..=32).map(|i| f64::from(i * i % 13) - 5.0).collect(),
+        ),
+        (
+            "mixed signature with a null direction",
+            Metric::Generic { p: 1, q: 1, r: 1 },
+            vec![5.0, 1.0, -2.0, 3.0, 4.0, -1.0, 2.0, 7.0],
+        ),
+        (
+            "small leading coefficient",
+            Metric::Euclidean(4),
+            (0..16)
+                .map(|i| {
+                    if i == 0 {
+                        1e-13
+                    } else {
+                        f64::from(i * i % 7) - 2.0
+                    }
+                })
+                .collect(),
+        ),
     ];
 
     for (label, metric, data) in cases {
         let a = CausalMultiVector::new(data, metric).unwrap();
         let inv = a.inverse().unwrap_or_else(|e| panic!("{label}: {e}"));
-        let product = a.geometric_product(&inv);
+        for product in [a.geometric_product(&inv), inv.geometric_product(&a)] {
+            for (k, coeff) in product.data().iter().enumerate() {
+                let expected = if k == 0 { 1.0 } else { 0.0 };
+                assert!(
+                    (coeff - expected).abs() < 1e-12,
+                    "{label}: blade {k} of the product was {coeff}, must be {expected}"
+                );
+            }
+        }
+    }
+}
 
-        assert!(
-            (product.data()[0] - 1.0).abs() < 1e-12,
-            "{label}: scalar part of A * A^-1 was {}",
-            product.data()[0]
-        );
-        for (k, coeff) in product.data().iter().enumerate().skip(1) {
+/// `(1 + 2 e1)(-1 + 2 e1) = 4 - 1 = 3`, and scaling the input scales the inverse by the
+/// reciprocal, also where the squared magnitude leaves the f64 range.
+#[test]
+fn test_inverse_of_a_non_versor_at_extreme_scales() {
+    let metric = Metric::Euclidean(2);
+    for scale in [1e-300_f64, 1e-160, 1.0, 1e160, 1e300] {
+        let a = CausalMultiVector::new(vec![scale, 2.0 * scale, 0.0, 0.0], metric).unwrap();
+        let inv = a.inverse().unwrap_or_else(|e| panic!("{scale:e}: {e}"));
+        for (got, expected) in inv.data().iter().zip([-1.0 / 3.0, 2.0 / 3.0, 0.0, 0.0]) {
             assert!(
-                coeff.abs() < 1e-12,
-                "{label}: blade {k} of A * A^-1 was {coeff}, must be zero"
+                (got * scale - expected).abs() < 1e-15,
+                "scale {scale:e}: {got}"
             );
         }
     }
@@ -217,10 +217,19 @@ fn test_inverse_is_a_two_sided_inverse_across_metrics() {
 #[test]
 fn test_a_null_multivector_has_no_inverse() {
     // `1 + e₁` squares to `2(1 + e₁)`; it spans a null direction and the left-multiplication map
-    // is singular. The replaced formula returned an answer for it.
-    let metric = Metric::Euclidean(2);
-    let null = CausalMultiVector::new(vec![1.0, 1.0, 0.0, 0.0], metric).unwrap();
-
-    assert!(null.inverse().is_err());
-    assert!(<CausalMultiVector<f64> as MultiVector<f64>>::inverse(&null).is_err());
+    // is singular. So are a light-like vector and the null generator of a projective algebra.
+    for (metric, data) in [
+        (Metric::Euclidean(2), vec![1.0, 1.0, 0.0, 0.0]),
+        (Metric::Minkowski(2), vec![0.0, 1.0, 1.0, 0.0]),
+        (Metric::PGA(2), vec![0.0, 1.0, 0.0, 0.0]),
+    ] {
+        let null = CausalMultiVector::new(data, metric).unwrap();
+        let expected = CausalMultiVectorError::zero_magnitude();
+        assert_eq!(null.inverse().unwrap_err(), expected, "{metric:?}");
+        assert_eq!(
+            <CausalMultiVector<f64> as MultiVector<f64>>::inverse(&null).unwrap_err(),
+            expected,
+            "{metric:?}"
+        );
+    }
 }

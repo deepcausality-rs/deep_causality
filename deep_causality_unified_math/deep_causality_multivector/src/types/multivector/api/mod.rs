@@ -9,7 +9,7 @@ use crate::{CausalMultiVector, CausalMultiVectorError};
 use crate::{MultiVector, MultiVectorL2Norm};
 use core::iter::Sum;
 use core::ops::{AddAssign, Neg, SubAssign};
-use deep_causality_algebra::{DivisibleByIntegers, Field, Normed, NormedScalar};
+use deep_causality_algebra::{DivisibleByIntegers, Field, Normed, NormedScalar, Real};
 use deep_causality_linear::vector_norm_l2;
 use deep_causality_num::{One, Zero};
 
@@ -144,6 +144,17 @@ where
 
         // We scale by 1.0 / norm
         let scale_factor = <T as Normed>::Real::one() / norm;
+
+        // The reciprocal of a subnormal norm overflows. Lifting the coefficients by `1 / epsilon`
+        // brings the norm into the normal range and leaves the direction unchanged.
+        if scale_factor.is_infinite() {
+            let lift = <T as Normed>::Real::one() / <T as Normed>::Real::epsilon();
+            return Self {
+                data: self.data.iter().map(|x| x.scale_by_real(lift)).collect(),
+                metric: self.metric,
+            }
+            .normalize_l2();
+        }
 
         let new_data = self
             .data

@@ -3,115 +3,94 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! Tests for CausalMultiField conversion operations: zeros, ones, from_coefficients, to_coefficients.
+//! Tests for `zeros`, `ones`, `from_coefficients` and `to_coefficients` of `CausalMultiField`.
 
 use deep_causality_metric::Metric;
 use deep_causality_multivector::{CausalMultiField, CausalMultiVector};
-use deep_causality_num::Zero;
 use deep_causality_tensor::CausalTensor;
-// =============================================================================
-// zeros() tests
-// =============================================================================
 
-#[test]
-fn test_zeros_creates_zero_field() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
+const SHAPE: [usize; 3] = [2, 3, 4];
+const DX: [f64; 3] = [0.5, 0.25, 2.0];
 
-    assert!(field.is_zero());
-}
-
-#[test]
-fn test_zeros_has_correct_shape() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let shape = [3, 4, 5];
-    let field = CausalMultiField::<f32>::zeros(shape, metric, [1.0, 1.0, 1.0]);
-
-    assert_eq!(*field.shape(), shape);
-    assert_eq!(field.num_cells(), 60);
-}
-
-#[test]
-fn test_zeros_tensor_shape() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let field = CausalMultiField::<f32>::zeros([2, 3, 4], metric, [1.0, 1.0, 1.0]);
-
-    let tensor_shape = CausalTensor::shape(field.data());
-    // [Nx, Ny, Nz, D, D] = [2, 3, 4, 4, 4]
-    assert_eq!(tensor_shape, vec![2, 3, 4, 4, 4]);
-}
-
-#[test]
-fn test_zeros_preserves_metric() {
-    let metric = Metric::from_signature(1, 3, 0);
-    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    assert_eq!(field.metric(), metric);
-}
-
-#[test]
-fn test_zeros_preserves_dx() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let dx = [0.1, 0.2, 0.3];
-    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, dx);
-
-    assert_eq!(*field.dx(), dx);
-}
-
-#[test]
-fn test_ones_not_zero() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let field = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    assert!(!field.is_zero());
-}
-
-#[test]
-fn test_ones_has_correct_shape() {
-    let metric = Metric::from_signature(2, 0, 0);
-    let shape = [3, 3, 3];
-    let field = CausalMultiField::<f32>::ones(shape, metric, [1.0, 1.0, 1.0]);
-
-    assert_eq!(*field.shape(), shape);
+/// Multivectors with every coefficient set to an integer in `-9..=9`, so sums, products and the
+/// division by the power-of-two matrix dimension are exact.
+fn random_mvs(seed: u64, count: usize, metric: Metric) -> Vec<CausalMultiVector<f64>> {
+    let mut state = seed;
+    let mut next = || {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((state >> 33) % 19) as f64 - 9.0
+    };
+    (0..count)
+        .map(|_| {
+            let data = (0..1 << metric.dimension()).map(|_| next()).collect();
+            CausalMultiVector::new(data, metric).expect("2^n coefficients")
+        })
+        .collect()
 }
 
 // =============================================================================
-// from_coefficients() tests
+// zeros() and ones()
 // =============================================================================
 
 #[test]
-fn test_from_coefficients_correct_cell_count() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let num_blades = 8;
-    let shape = [2, 2, 2];
-
-    let mut mvs = Vec::with_capacity(8);
-    for i in 0..8 {
-        let mut data = vec![0.0f32; num_blades];
-        data[0] = i as f32;
-        mvs.push(CausalMultiVector::unchecked(data, metric));
+fn test_zeros_and_ones_represent_the_scalars_zero_and_one() {
+    for n in 0..=5 {
+        let metric = Metric::Euclidean(n);
+        let d = 1 << n.div_ceil(2);
+        for (field, value) in [
+            (CausalMultiField::zeros(SHAPE, metric, DX), 0.0),
+            (CausalMultiField::ones(SHAPE, metric, DX), 1.0),
+        ] {
+            assert_eq!(field.data().shape(), &[2, 3, 4, d, d]);
+            assert_eq!(field.shape(), &SHAPE);
+            assert_eq!(field.num_cells(), 24);
+            assert_eq!(field.dx(), &DX);
+            assert_eq!(field.metric(), metric);
+            assert_eq!(
+                field.to_coefficients(),
+                vec![CausalMultiVector::scalar(value, metric); 24]
+            );
+        }
     }
+}
 
-    let field = CausalMultiField::<f32>::from_coefficients(&mvs, shape, [1.0, 1.0, 1.0]);
+// =============================================================================
+// from_coefficients()
+// =============================================================================
 
-    assert_eq!(field.num_cells(), 8);
+#[test]
+fn test_from_coefficients_stores_cells_in_row_major_order() {
+    // The matrix of cell [ix, iy, iz] is the matrix of multivector ix * 12 + iy * 4 + iz.
+    let mvs = random_mvs(5, 24, Metric::Euclidean(3));
+    let field = CausalMultiField::from_coefficients(&mvs, SHAPE, DX);
+
+    assert_eq!(field.shape(), &SHAPE);
+    assert_eq!(field.dx(), &DX);
+    for ix in 0..2 {
+        for iy in 0..3 {
+            for iz in 0..4 {
+                let matrix = mvs[ix * 12 + iy * 4 + iz].to_matrix();
+                for r in 0..4 {
+                    for c in 0..4 {
+                        assert_eq!(
+                            field.data().get(&[ix, iy, iz, r, c]),
+                            matrix.get(&[r, c]),
+                            "cell [{ix}, {iy}, {iz}], entry [{r}, {c}]"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
-#[should_panic(expected = "Expected 8 multivectors")]
+#[should_panic(expected = "Expected 24 multivectors, got 23")]
 fn test_from_coefficients_wrong_count_panics() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let num_blades = 8;
-
-    // Provide 4 multivectors but shape requires 8
-    let mut mvs = Vec::with_capacity(4);
-    for i in 0..4 {
-        let mut data = vec![0.0f32; num_blades];
-        data[0] = i as f32;
-        mvs.push(CausalMultiVector::unchecked(data, metric));
-    }
-
-    let _ = CausalMultiField::<f32>::from_coefficients(&mvs, [2, 2, 2], [1.0, 1.0, 1.0]);
+    let mvs = random_mvs(5, 23, Metric::Euclidean(3));
+    CausalMultiField::from_coefficients(&mvs, SHAPE, DX);
 }
 
 #[test]
@@ -122,154 +101,49 @@ fn test_from_coefficients_empty_panics() {
     let _ = CausalMultiField::<f32>::from_coefficients(&mvs, [0, 0, 0], [1.0, 1.0, 1.0]);
 }
 
-#[test]
-fn test_from_coefficients_preserves_metric() {
-    let metric = Metric::from_signature(2, 1, 0);
-    let num_blades = 8;
-
-    let mut mvs = Vec::with_capacity(8);
-    for _ in 0..8 {
-        mvs.push(CausalMultiVector::unchecked(
-            vec![0.0f32; num_blades],
-            metric,
-        ));
-    }
-
-    let field = CausalMultiField::<f32>::from_coefficients(&mvs, [2, 2, 2], [1.0, 1.0, 1.0]);
-
-    assert_eq!(field.metric(), metric);
-}
-
 // =============================================================================
-// to_coefficients() tests
+// Round trips
 // =============================================================================
 
 #[test]
-fn test_to_coefficients_returns_correct_count() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let field = CausalMultiField::<f32>::zeros([2, 3, 4], metric, [1.0, 1.0, 1.0]);
+fn test_coefficients_round_trip() {
+    let metrics = (0..=5)
+        .map(Metric::Euclidean)
+        .chain([Metric::from_signature(2, 1, 0), Metric::Minkowski(4)]);
+    for metric in metrics {
+        let mvs = random_mvs(5, 24, metric);
+        let field = CausalMultiField::from_coefficients(&mvs, SHAPE, DX);
 
-    let coeffs = field.to_coefficients();
-
-    assert_eq!(coeffs.len(), 24); // 2 * 3 * 4
+        assert_eq!(field.metric(), metric);
+        assert_eq!(field.to_coefficients(), mvs, "{metric:?}");
+    }
 }
 
 #[test]
-fn test_to_coefficients_preserves_metric() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
+fn test_matrices_round_trip_where_the_blades_span_all_matrices() {
+    // Cl(2) has 4 blades and 2 x 2 matrices, so every matrix is a multivector.
+    let shape = [2, 1, 1];
+    let entries = [1.0, 2.0, 3.0, 4.0, -5.0, 7.0, 0.0, 6.0];
+    let tensor = CausalTensor::from_slice(&entries, &[2, 1, 1, 2, 2]);
+    let field = CausalMultiField::from((tensor, Metric::Euclidean(2), DX, shape));
 
-    let coeffs = field.to_coefficients();
+    let rebuilt = CausalMultiField::from_coefficients(&field.to_coefficients(), shape, DX);
 
-    for mv in coeffs {
-        assert_eq!(mv.metric(), metric);
-    }
+    assert_eq!(rebuilt, field);
 }
 
 // =============================================================================
-// Roundtrip tests (from_coefficients -> to_coefficients)
+// compute_matrix_dim()
 // =============================================================================
 
 #[test]
-fn test_roundtrip_preserves_scalar_values() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let num_blades = 8;
-
-    let mut mvs = Vec::with_capacity(8);
-    for i in 0..8 {
-        let mut data = vec![0.0f32; num_blades];
-        data[0] = i as f32; // Scalar part
-        mvs.push(CausalMultiVector::unchecked(data, metric));
-    }
-
-    let field = CausalMultiField::<f32>::from_coefficients(&mvs, [2, 2, 2], [1.0, 1.0, 1.0]);
-    let recovered = field.to_coefficients();
-
-    for (orig, rec) in mvs.iter().zip(recovered.iter()) {
-        for (o, r) in orig.data().iter().zip(rec.data().iter()) {
-            assert!((o - r).abs() < 1e-4, "Roundtrip mismatch: {} != {}", o, r);
-        }
-    }
-}
-
-#[test]
-fn test_roundtrip_preserves_vector_values() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let num_blades = 8;
-
-    let mut mvs = Vec::with_capacity(8);
-    for i in 0..8 {
-        let mut data = vec![0.0f32; num_blades];
-        data[1] = (i + 1) as f32; // e_1 component
-        data[2] = (i + 2) as f32; // e_2 component
-        data[4] = (i + 3) as f32; // e_3 component
-        mvs.push(CausalMultiVector::unchecked(data, metric));
-    }
-
-    let field = CausalMultiField::<f32>::from_coefficients(&mvs, [2, 2, 2], [1.0, 1.0, 1.0]);
-    let recovered = field.to_coefficients();
-
-    for (orig, rec) in mvs.iter().zip(recovered.iter()) {
-        for (o, r) in orig.data().iter().zip(rec.data().iter()) {
-            assert!((o - r).abs() < 1e-4, "Roundtrip mismatch: {} != {}", o, r);
-        }
-    }
-}
-
-#[test]
-fn test_roundtrip_identity_field() {
-    let metric = Metric::from_signature(3, 0, 0);
-
-    // ones() creates identity matrices, which correspond to scalar=1
-    let field = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-    let coeffs = field.to_coefficients();
-
-    for mv in coeffs {
-        // Scalar (identity) should be 1, others near 0
-        assert!(
-            (mv.data()[0] - 1.0).abs() < 1e-4,
-            "Identity scalar should be 1, got {}",
-            mv.data()[0]
+fn test_compute_matrix_dim() {
+    // 2^ceil(n / 2)
+    for (n, dim) in [1, 2, 2, 4, 4, 8, 8].into_iter().enumerate() {
+        assert_eq!(
+            CausalMultiField::<f32>::compute_matrix_dim(n),
+            dim,
+            "n = {n}"
         );
     }
-}
-
-// =============================================================================
-// compute_matrix_dim() tests
-// =============================================================================
-
-#[test]
-fn test_compute_matrix_dim_n1() {
-    // N=1: ceil(1/2) = 1, 2^1 = 2
-    assert_eq!(CausalMultiField::<f32>::compute_matrix_dim(1), 2);
-}
-
-#[test]
-fn test_compute_matrix_dim_n2() {
-    // N=2: ceil(2/2) = 1, 2^1 = 2
-    assert_eq!(CausalMultiField::<f32>::compute_matrix_dim(2), 2);
-}
-
-#[test]
-fn test_compute_matrix_dim_n3() {
-    // N=3: ceil(3/2) = 2, 2^2 = 4
-    assert_eq!(CausalMultiField::<f32>::compute_matrix_dim(3), 4);
-}
-
-#[test]
-fn test_compute_matrix_dim_n4() {
-    // N=4: ceil(4/2) = 2, 2^2 = 4
-    assert_eq!(CausalMultiField::<f32>::compute_matrix_dim(4), 4);
-}
-
-#[test]
-fn test_compute_matrix_dim_n5() {
-    // N=5: ceil(5/2) = 3, 2^3 = 8
-    assert_eq!(CausalMultiField::<f32>::compute_matrix_dim(5), 8);
-}
-
-#[test]
-fn test_compute_matrix_dim_n6() {
-    // N=6: ceil(6/2) = 3, 2^3 = 8
-    assert_eq!(CausalMultiField::<f32>::compute_matrix_dim(6), 8);
 }

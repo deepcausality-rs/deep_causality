@@ -50,3 +50,11 @@ fn test_debug_impl() {
     assert!(debug_str.contains("CausalMultiVectorError"));
     assert!(debug_str.contains("ZeroMagnitude"));
 }
+
+#[test]
+fn test_empty_multivector_display() {
+    assert_eq!(
+        CausalMultiVectorError::empty_multivector().to_string(),
+        "Operation requires a multivector that stores at least one value"
+    );
+}

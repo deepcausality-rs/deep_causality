@@ -91,7 +91,8 @@ where
             strides[i] = strides[i + 1] * shape[i + 1];
         }
 
-        let data_vec = self.data.clone().to_vec();
+        // `reshape` puts a permuted tensor into the row-major order the strides describe.
+        let data_vec = self.data.reshape(&shape).expect("reshape failed").to_vec();
         let axis_stride = strides[axis_idx];
         let two_dx = self.dx[axis_idx] + self.dx[axis_idx];
         let inv_two_dx = T::one() / two_dx;

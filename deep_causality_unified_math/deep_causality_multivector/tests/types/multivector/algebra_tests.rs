@@ -19,7 +19,7 @@ fn test_normalize() {
     // Normalizing zero vector
     let zero: CausalMultiVector<f64> = CausalMultiVector::zero(Metric::Euclidean(2));
     let norm_zero = zero.normalize();
-    assert!((norm_zero.data()[0]).abs() < 1e-6);
+    assert_eq!(norm_zero, zero);
 }
 
 #[test]
@@ -31,16 +31,11 @@ fn test_geometric_product_general() {
     // mv2 = 3*e2
     let mv2 = CausalMultiVector::new(vec![0.0, 0.0, 3.0, 0.0], metric).unwrap();
 
-    // e1 * e2 = e12. Result should be 6*e12.
-    // e12 is usually index 3 in usual ordering (1, e1, e2, e12)
-
+    // 2 e1 * 3 e2 = 6 e12, and e12 has index 3.
     let res = mv1.geometric_product_general(&mv2);
-    let d = res.data();
-    assert_eq!(d[3], 6.0);
+    assert_eq!(res.data(), &[0.0, 0.0, 0.0, 6.0]);
 
-    // Test non-commutativity if possible, or at least that it runs.
     // e2 * e1 = -e12
     let res2 = mv2.geometric_product_general(&mv1);
-    let d2 = res2.data();
-    assert_eq!(d2[3], -6.0);
+    assert_eq!(res2.data(), &[0.0, 0.0, 0.0, -6.0]);
 }

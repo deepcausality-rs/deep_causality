@@ -4,43 +4,93 @@
  */
 
 use deep_causality_haft::{CoMonad, Functor, Pure};
-use deep_causality_multivector::{CausalMultiField, CausalMultiFieldWitness, Metric};
+use deep_causality_multivector::{
+    CausalMultiField, CausalMultiFieldWitness, CausalMultiVector, Metric,
+};
+use deep_causality_tensor::Tensor;
 
-fn create_test_field() -> CausalMultiField<f32> {
-    let shape = [2, 2, 2];
-    let metric = Metric::from_signature(2, 0, 0);
-    let dx = [0.1f32, 0.1, 0.1];
-    CausalMultiField::zeros(shape, metric, dx)
+type W = CausalMultiFieldWitness<f64>;
+
+/// Multivectors with every coefficient set to an integer in `-9..=9`, so all arithmetic is exact.
+fn random_mvs(seed: u64, count: usize, metric: Metric) -> Vec<CausalMultiVector<f64>> {
+    let mut state = seed;
+    let mut next = || {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((state >> 33) % 19) as f64 - 9.0
+    };
+    (0..count)
+        .map(|_| {
+            let data = (0..1 << metric.dimension()).map(|_| next()).collect();
+            CausalMultiVector::new(data, metric).expect("2^n coefficients")
+        })
+        .collect()
+}
+
+/// Two fields with unequal grid extents and spacings: one with a 4 x 4 matrix per cell, one with
+/// a single coefficient per cell.
+fn fields() -> [CausalMultiField<f64>; 2] {
+    [(3, [2, 1, 3]), (0, [3, 2, 1])].map(|(n, shape)| {
+        let mvs = random_mvs(41, 6, Metric::Euclidean(n));
+        CausalMultiField::from_coefficients(&mvs, shape, [0.5, 0.25, 2.0])
+    })
+}
+
+/// `field` with every cell matrix transposed through the strides of its tensor.
+fn transposed(field: &CausalMultiField<f64>) -> CausalMultiField<f64> {
+    let data = field
+        .data()
+        .permute_axes(&[0, 1, 2, 4, 3])
+        .expect("five axes");
+    CausalMultiField::from((data, field.metric(), *field.dx(), *field.shape()))
 }
 
 #[test]
-fn test_witness_new() {
-    let _witness = CausalMultiFieldWitness::<f32>::new();
+fn test_witness_is_zero_sized() {
+    assert_eq!(size_of_val(&W::new()), 0);
+}
+
+// =============================================================================
+// Functor
+// =============================================================================
+
+#[test]
+fn test_functor_identity() {
+    for w in fields() {
+        assert_eq!(W::fmap(w.clone(), |x: f64| x), w);
+        assert_eq!(W::fmap(transposed(&w), |x: f64| x), transposed(&w));
+    }
 }
 
 #[test]
-fn test_functor_fmap() {
-    // Both functor laws, asserted structurally on a non-constant field over an asymmetric grid
-    // so an index or stride confusion in the rebuild is visible. The previous form mapped an
-    // all-zeros field and looped over the slice, which cannot distinguish a correct rebuild
-    // from a scrambled one and passes vacuously when the slice is empty.
-    let w = CausalMultiField::<f32>::ones(
-        [2, 1, 3],
-        Metric::from_signature(2, 0, 0),
-        [0.1f32, 0.2, 0.4],
-    );
-    assert_eq!(
-        CausalMultiFieldWitness::<f32>::fmap(w.clone(), |x: f32| x),
-        w
-    );
-    assert_eq!(
-        CausalMultiFieldWitness::<f32>::fmap(w.clone(), |x: f32| (x + 1.0) * 2.0),
-        CausalMultiFieldWitness::<f32>::fmap(
-            CausalMultiFieldWitness::<f32>::fmap(w, |x: f32| x + 1.0),
-            |x: f32| x * 2.0
-        )
-    );
+fn test_functor_composition() {
+    let f = |x: f64| x + 1.0;
+    let g = |x: f64| x * x;
+    for w in fields() {
+        assert_eq!(
+            W::fmap(W::fmap(w.clone(), f), g),
+            W::fmap(w, move |x| g(f(x)))
+        );
+    }
 }
+
+#[test]
+fn test_fmap_changes_the_coefficient_type_and_keeps_the_grid() {
+    let [w, _] = fields();
+    let mapped = W::fmap(w.clone(), |x: f64| x as i32);
+
+    let expected: Vec<i32> = w.data().as_slice().iter().map(|&x| x as i32).collect();
+    assert_eq!(mapped.data().as_slice(), expected);
+    assert_eq!(mapped.data().shape(), w.data().shape());
+    assert_eq!(mapped.dx(), w.dx());
+    assert_eq!(mapped.shape(), w.shape());
+    assert_eq!(mapped.metric(), w.metric());
+}
+
+// =============================================================================
+// Pure
+// =============================================================================
 
 #[test]
 fn test_pure_lifts_into_a_single_cell() {
@@ -75,9 +125,28 @@ fn test_comonad_left_counit_on_pure() {
 }
 
 #[test]
-fn test_comonad_extract() {
-    // A `pure` field holds one cell, so every candidate `extract` agrees on it. Use a field
-    // whose buffer is provably non-constant, so reading anything but cell 0 is caught.
+fn test_fmap_after_pure_is_pure_of_the_image() {
+    assert_eq!(W::fmap(W::pure(3.0), |x: f64| x * 7.0), W::pure(21.0));
+}
+
+// =============================================================================
+// CoMonad
+// =============================================================================
+
+/// A function of a whole focus that depends on the position of its coefficients.
+fn observe(w: &CausalMultiField<f64>) -> f64 {
+    let cells = w.data().as_slice();
+    2.0 * cells[0] - cells[1] + 3.0 * cells[cells.len() - 1]
+}
+
+/// A second such function, sensitive to other positions.
+fn observe_again(w: &CausalMultiField<f64>) -> f64 {
+    let cells = w.data().as_slice();
+    cells[0] + 5.0 * cells[2]
+}
+
+#[test]
+fn test_comonad_extract_reads_the_first_coefficient() {
     let w = CausalMultiField::<f32>::ones(
         [1, 1, 1],
         Metric::from_signature(2, 0, 0),
@@ -88,118 +157,51 @@ fn test_comonad_extract() {
 }
 
 #[test]
-fn test_comonad_extend_satisfies_the_left_counit_law() {
-    // extend(w, extract) == w. The previous form asserted the opposite of the law: it described
-    // `extend` as applying `f` to the *whole* field and broadcasting one answer to every cell,
-    // then checked that every cell held that one answer. A comonad whose `extend` broadcasts
-    // cannot satisfy this law on any field with more than one distinct coefficient.
-    let w = CausalMultiField::<f32>::ones(
-        [1, 1, 1],
-        Metric::from_signature(2, 0, 0),
-        [0.1f32, 0.2, 0.4],
-    );
-    assert_eq!(
-        w.data().as_slice(),
-        &[1.0f32, 0.0, 0.0, 1.0],
-        "fixture is non-constant"
-    );
-    assert_eq!(
-        CausalMultiFieldWitness::<f32>::extend(&w, |f: &CausalMultiField<f32>| {
-            CausalMultiFieldWitness::<f32>::extract(f)
-        }),
-        w
-    );
+#[should_panic(expected = "no coefficients")]
+fn test_comonad_extract_of_an_empty_grid_panics() {
+    W::extract(&CausalMultiField::zeros(
+        [0, 1, 1],
+        Metric::Euclidean(2),
+        [1.0; 3],
+    ));
 }
 
 #[test]
-fn test_multifield_zeros_creates_correct_shape() {
-    let field = create_test_field();
-    let data = field.data();
-
-    // Shape should be [Nx, Ny, Nz, D, D] = [2, 2, 2, 2, 2]
-    assert_eq!(data.shape(), &[2, 2, 2, 2, 2]);
+fn test_comonad_extend_extract_is_the_identity() {
+    for w in fields() {
+        assert_eq!(W::extend(&w, W::extract::<f64>), w);
+        assert_eq!(
+            W::extend(&transposed(&w), W::extract::<f64>),
+            transposed(&w)
+        );
+    }
 }
 
 #[test]
-fn test_multifield_ones_creates_identity_matrices() {
-    let shape = [1, 1, 1];
-    let metric = Metric::from_signature(2, 0, 0);
-    let dx = [0.1f32, 0.1, 0.1];
-
-    let field = CausalMultiField::ones(shape, metric, dx);
-    let data_vec = field.data().clone().to_vec();
-
-    // For a single cell with 2x2 matrix, should be identity
-    // [1, 0, 0, 1] in row-major order
-    assert!((data_vec[0] - 1.0).abs() < 1e-6);
-    assert!(data_vec[1].abs() < 1e-6);
-    assert!(data_vec[2].abs() < 1e-6);
-    assert!((data_vec[3] - 1.0).abs() < 1e-6);
+fn test_comonad_extract_after_extend_is_the_function() {
+    for w in fields() {
+        assert_eq!(W::extract(&W::extend(&w, observe)), observe(&w));
+    }
 }
 
 #[test]
-fn test_multifield_num_cells() {
-    let field = create_test_field();
-    assert_eq!(field.num_cells(), 8); // 2 * 2 * 2
+fn test_comonad_extend_is_associative() {
+    // extend(extend(w, f), g) == extend(w, |x| g(extend(x, f)))
+    for w in fields() {
+        assert_eq!(
+            W::extend(&W::extend(&w, observe), observe_again),
+            W::extend(&w, |x: &CausalMultiField<f64>| observe_again(&W::extend(
+                x, observe
+            )))
+        );
+    }
 }
 
 #[test]
-fn test_multifield_metric() {
-    let field = create_test_field();
-    let metric = field.metric();
-    assert_eq!(metric.dimension(), 2);
-}
-
-#[test]
-fn test_multifield_clone() {
-    // One structural comparison covers shape, metric, dx and every coefficient. Comparing only
-    // `data().shape()` and `metric()` checks two projections the compiler already guarantees a
-    // derived `Clone` preserves, and never looks at the buffer.
-    let field1 = CausalMultiField::<f32>::ones(
-        [2, 1, 3],
-        Metric::from_signature(2, 0, 0),
-        [0.1f32, 0.2, 0.4],
-    );
-    let field2 = field1.clone();
-    assert_eq!(field1, field2);
-    // and the clone owns its buffer rather than aliasing the original
-    let field3 = CausalMultiFieldWitness::<f32>::fmap(field2, |x: f32| x + 1.0);
-    assert_ne!(field1, field3);
-}
-
-#[test]
-fn test_multifield_add() {
-    // `zeros + zeros == zeros` holds for `+`, `*`, `max` and for an operator that returns its
-    // left argument, and the loop that checked it runs zero times on an empty grid. Use
-    // operands that separate addition from the alternatives.
-    let m = Metric::from_signature(2, 0, 0);
-    let dx = [0.1f32, 0.2, 0.4];
-    let a = CausalMultiField::<f32>::ones([1, 1, 1], m, dx);
-    let z = CausalMultiField::<f32>::zeros([1, 1, 1], m, dx);
-
-    assert_eq!(&a + &z, a, "right identity, structurally");
-    let two = &a + &a;
-    assert_eq!(two.data().as_slice(), &[2.0f32, 0.0, 0.0, 2.0]);
-    assert_eq!(two.shape(), a.shape());
-    assert_eq!(two.metric(), a.metric());
-    assert_eq!(two.dx(), a.dx());
-}
-
-#[test]
-fn test_multifield_sub() {
-    // Subtracting zero cannot see a dropped right-hand side, and indices 1 and 2 were never
-    // read. Use a non-zero subtrahend and assert every coefficient plus the geometry.
-    let m = Metric::from_signature(2, 0, 0);
-    let dx = [0.1f32, 0.2, 0.4];
-    let a = CausalMultiField::<f32>::ones([1, 1, 1], m, dx);
-    let two_a = &a + &a;
-
-    assert_eq!(two_a - a.clone(), a, "2a - a == a, structurally");
-
-    let z = CausalMultiField::<f32>::zeros([1, 1, 1], m, dx);
-    assert_eq!(
-        (z - a.clone()).data().as_slice(),
-        &[-1.0f32, 0.0, 0.0, -1.0],
-        "catches a sign flip"
-    );
+fn test_comonad_focus_keeps_the_grid() {
+    let [w, _] = fields();
+    let on_grid = W::extend(&w, |focus: &CausalMultiField<f64>| {
+        focus.dx() == w.dx() && focus.shape() == w.shape() && focus.metric() == w.metric()
+    });
+    assert!(on_grid.data().as_slice().iter().all(|&same| same));
 }
