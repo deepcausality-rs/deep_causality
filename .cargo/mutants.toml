@@ -399,6 +399,17 @@ exclude_re = [
 
     # The pivot search compares the seeded entry with itself.
     "replace > with >= in solve_dense",
+
+    # ---- deep_causality_multivector ----
+
+    # The sign of a blade product is compared after the zero case has left the loop body.
+    "replace > with >= in CausalMultiVector<T>::(geometric_product_general|geometric_product_dense|geometric_product_sparse|outer_product_impl|inner_product_impl|commutator_lie_impl)$",
+
+    # `x * -1` and `x / -1` are the same value.
+    "replace \\* with / in <impl Neg for CausalMultiField<T>>::neg",
+
+    # The accumulated sign is `1` or `-1`, which is its own reciprocal.
+    "replace \\*= with /= in compute_gamma_element",
 ]
 
 # ---------------------------------------------------------------------------------------------
