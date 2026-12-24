@@ -84,7 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let acceptance = field.try_metropolis_sweep(epsilon, &mut rng)?;
         let plaquette = field.try_average_plaquette()?;
         if sweep % REPORT_EVERY == 0 {
-            print_sweep(sweep, plaquette, acceptance);
+            print_sweep(sweep, plaquette, acceptance.lift::<FloatType>());
         }
     }
 

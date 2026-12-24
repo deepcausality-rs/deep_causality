@@ -28,6 +28,7 @@
 //! units: the metric's diagonal, the scalar curvature, the threshold the coupling compares
 //! against, and the plasma's current density and magnetic field.
 
+use deep_causality_algebra::Real;
 use deep_causality_context::{
     Context, ContextIndexError, Contextoid, ContextoidId, ContextoidType, ContextuableGraph, Data,
     NoSpace, NoSpaceTime, NoTime,
@@ -92,7 +93,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // The time component g_00 carries the gravitational time dilation, which stands in here for
     // the local curvature intensity. A full coupling maps the whole tensor to a Clifford metric.
-    let time_dilation = g_tensor.data()[0].abs();
+    let time_dilation = Real::abs(g_tensor.data()[0]);
     print_curvature(time_dilation);
 
     // Step 2: the coupling. The curvature intensity is a value, and it selects the algebra the
