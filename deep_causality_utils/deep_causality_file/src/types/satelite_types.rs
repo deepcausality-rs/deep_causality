@@ -5,6 +5,7 @@
 
 use crate::errors::conversion_error::ConversionError;
 use std::fmt::Display;
+use std::str::FromStr;
 
 /// Galileo Satellite Identifiers
 ///
@@ -42,10 +43,10 @@ pub enum SatId {
     E36,
 }
 
-impl TryFrom<&str> for SatId {
-    type Error = ConversionError;
+impl FromStr for SatId {
+    type Err = ConversionError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "PE01" | "E01" => Ok(SatId::E01),
             "PE02" | "E02" => Ok(SatId::E02),
@@ -76,6 +77,14 @@ impl TryFrom<&str> for SatId {
             "PE36" | "E36" => Ok(SatId::E36),
             _ => Err(ConversionError(format!("Unknown Satellite: {}", value))),
         }
+    }
+}
+
+impl TryFrom<&str> for SatId {
+    type Error = ConversionError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        value.parse()
     }
 }
 
