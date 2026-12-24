@@ -3,15 +3,9 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_uncertain::UncertainBool;
-use deep_causality_uncertain::{SampleSession, Uncertain};
+use deep_causality_uncertain::{SampleSession, Uncertain, UncertainBool};
 
-/// Every test below that observes a draw installs this seed first.
-///
-/// Without it the draws come from OS entropy, and a test that gates on a sampled decision is a
-/// coin flip with a good bias rather than an assertion. Measured before seeding: five tests in
-/// this crate failed across ~360 runs, and 41 sampled-decision call sites were exposed. The
-/// assertions are unchanged; only the entropy source is.
+/// The seed every sampled assertion below draws under.
 const SEED: u64 = 0x5EED_2026;
 
 // Helper for approximate equality for f64
@@ -49,16 +43,14 @@ fn test_uncertain_f64_normal_constructor() {
     let actual_mean = sum / num_samples as f64;
 
     // Check if the mean is close to the expected mean
-    assert_approx_eq(actual_mean, mean, 0.1); // Allow some tolerance for statistical variation
+    assert_approx_eq(actual_mean, mean, 0.1); // Five standard errors of 2 / sqrt(n)
 
     // Calculate actual standard deviation of the samples
     let sum_of_squared_diffs: f64 = samples.iter().map(|&x| (x - actual_mean).powi(2)).sum();
     let actual_std_dev = (sum_of_squared_diffs / (num_samples as f64 - 1.0)).sqrt(); // Sample standard deviation
 
     // Check if the actual standard deviation is close to the expected std_dev
-    assert_approx_eq(actual_std_dev, std_dev, 0.1); // Allow some tolerance
-
-    // Removed strict individual sample bounds check, as it's statistically prone to failure.
+    assert_approx_eq(actual_std_dev, std_dev, 0.071); // Five standard errors of 2 / sqrt(2n)
 }
 
 #[test]
@@ -76,13 +68,14 @@ fn test_uncertain_f64_uniform_constructor() {
     // Check if all samples are within the defined range
     for &sample in &samples {
         assert!(sample >= low);
-        assert!(sample <= high);
+        assert!(sample < high);
     }
 
     // Check if the mean is close to the expected mean for a uniform distribution (low + high) / 2
     let sum: f64 = samples.iter().sum();
     let actual_mean = sum / num_samples as f64;
-    assert_approx_eq(actual_mean, (low + high) / 2.0, 1.0); // Increased epsilon from 0.5 to 1.0
+    // Five standard errors of (high - low) / sqrt(12 n)
+    assert_approx_eq(actual_mean, (low + high) / 2.0, 1.45);
 }
 
 // Test for Uncertain<f64> mappers
@@ -135,7 +128,7 @@ fn test_uncertain_bool_bernoulli_constructor() {
     let true_count = samples.iter().filter(|&&b| b).count();
     let actual_p = true_count as f64 / num_samples as f64;
 
-    assert_approx_eq(actual_p, p, 0.05); // Allow some tolerance
+    assert_approx_eq(actual_p, p, 0.023); // Five standard errors of sqrt(p(1 - p) / n)
 }
 
 // Test for UncertainBool<f64> methods
@@ -237,7 +230,7 @@ fn test_uncertain_bool_estimate_probability() {
             .estimate_probability(&session, 10000)
             .unwrap(),
         p,
-        0.05,
+        0.0245, // Five standard errors
     );
 
     // Test with zero samples
@@ -305,20 +298,94 @@ fn test_uncertain_conditional_f64_uncertain_condition() {
 
     let num_samples = 1000;
     let mut true_count = 0;
-    let mut false_count = 0;
 
-    for __i in 0..num_samples {
-        let sample = result_uncertain.sample_at(&session, __i as u64).unwrap();
-        if sample == 100.0 {
-            true_count += 1;
-        } else if sample == 200.0 {
-            false_count += 1;
-        }
+    for index in 0..num_samples {
+        let sample = result_uncertain.sample_at(&session, index).unwrap();
+        assert!(
+            sample == 100.0 || sample == 200.0,
+            "neither branch: {sample}"
+        );
+        true_count += u32::from(sample == 100.0);
     }
 
-    // Expect roughly half true and half false
-    assert_approx_eq(true_count as f64 / num_samples as f64, 0.5, 0.1);
-    assert_approx_eq(false_count as f64 / num_samples as f64, 0.5, 0.1);
+    // Five standard errors of sqrt(0.25 / n)
+    assert_approx_eq(f64::from(true_count) / num_samples as f64, 0.5, 0.08);
+}
+
+/// The condition is the uncertain bool it was built from, wherever else that bool is used: a value
+/// selected by `c` agrees with `c` itself, with `!c`, and with a second conditional on `c`.
+#[test]
+fn test_a_condition_is_shared_with_its_other_uses() {
+    let session = SampleSession::seeded(SEED);
+    let c = UncertainBool::<f64>::bernoulli(0.5);
+    let select = |c: UncertainBool<f64>, a: f64, b: f64| {
+        Uncertain::conditional(c, Uncertain::point(a), Uncertain::point(b))
+    };
+
+    let agreeing = select(c.clone(), 1.0, 0.0).equals(1.0) ^ c.clone();
+    let opposed = select(c.clone(), 1.0, 0.0) + select(!c.clone(), 1.0, 0.0);
+    let product = select(c.clone(), 3.0, 5.0) * select(c.clone(), 7.0, 11.0);
+    let choice = UncertainBool::conditional(c.clone(), !c.clone(), c);
+
+    let mut products = Vec::new();
+    for index in 0..64 {
+        assert!(!agreeing.sample_at(&session, index).unwrap());
+        assert_eq!(opposed.sample_at(&session, index).unwrap(), 1.0);
+        assert!(!choice.sample_at(&session, index).unwrap());
+        products.push(product.sample_at(&session, index).unwrap());
+    }
+    assert!(products.contains(&21.0) && products.contains(&55.0));
+    assert!(products.iter().all(|&p| p == 21.0 || p == 55.0));
+}
+
+/// Two nested conditions with `P(outer) = 0.6` and `P(inner) = 0.25` select among three points
+/// with probabilities `0.6·0.25`, `0.6·0.75` and `0.4`.
+#[test]
+fn test_nested_conditionals_select_with_the_product_of_probabilities() {
+    const N: usize = 20_000;
+    let session = SampleSession::seeded(SEED);
+    let inner = Uncertain::conditional(
+        UncertainBool::<f64>::bernoulli(0.25),
+        Uncertain::point(1.0),
+        Uncertain::point(2.0),
+    );
+    let outer = Uncertain::conditional(
+        UncertainBool::<f64>::bernoulli(0.6),
+        inner,
+        Uncertain::point(3.0),
+    );
+
+    for (value, p) in [(1.0, 0.15), (2.0, 0.45), (3.0, 0.4)] {
+        let measured = outer
+            .equals(value)
+            .estimate_probability(&session, N)
+            .unwrap();
+        assert_approx_eq(measured, p, 5.0 * (p * (1.0 - p) / N as f64).sqrt());
+    }
+}
+
+/// A leaf in the branch not taken leaves the others' draws alone.
+#[test]
+fn test_each_branch_keeps_its_own_leaf() {
+    let session = SampleSession::seeded(SEED);
+    let c = UncertainBool::<f64>::bernoulli(0.5);
+    let low = Uncertain::<f64>::uniform(0.0, 1.0);
+    let high = Uncertain::<f64>::uniform(10.0, 11.0);
+
+    // The same three leaves in the same order, all of them evaluated.
+    let zero_or = |c: UncertainBool<f64>, a: f64, b: f64| {
+        Uncertain::conditional(c, Uncertain::point(a), Uncertain::point(b))
+    };
+    let blended =
+        zero_or(c.clone(), 1.0, 0.0) * low.clone() + zero_or(c.clone(), 0.0, 1.0) * high.clone();
+    let selected = Uncertain::conditional(c, low, high);
+
+    for index in 0..64 {
+        assert_eq!(
+            selected.sample_at(&session, index).unwrap(),
+            blended.sample_at(&session, index).unwrap()
+        );
+    }
 }
 
 #[test]

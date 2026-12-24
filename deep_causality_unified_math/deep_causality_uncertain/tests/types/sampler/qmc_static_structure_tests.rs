@@ -6,16 +6,13 @@
 //! The QMC pre-pass's guard against data-dependent stochastic structure.
 //!
 //! QMC assigns each drawing leaf a fixed Sobol dimension before any sample is taken, so it can only
-//! admit a graph whose set of drawing leaves is settled before the draw. The `BindOp` arm — which
-//! chose the graph to draw from by a value it had already drawn — was the other way that could
-//! fail; it is gone, and a branch-divergent conditional is the arm that now represents the same
-//! hazard. Unlike `BindOp`, it is reachable from the public constructors, so this needs no
-//! crate-internal reach-through.
+//! admit a graph whose set of drawing leaves is settled before the draw. A conditional whose branches
+//! draw different distributions is the one graph the public constructors build that is not.
 
 use deep_causality_uncertain::{QmcSampler, Uncertain, UncertainBool, UncertainError};
 
-/// A conditional whose branches draw different distributions is refused for the same reason: the
-/// set of dimensions the sample touches would depend on the condition's draw.
+/// A conditional whose branches draw different distributions is refused: the set of
+/// dimensions the sample touches would depend on the condition's draw.
 #[test]
 fn the_pre_pass_rejects_branch_divergent_conditionals() {
     let condition = UncertainBool::<f64>::bernoulli(0.5);

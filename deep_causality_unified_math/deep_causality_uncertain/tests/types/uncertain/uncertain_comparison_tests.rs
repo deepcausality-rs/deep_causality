@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_uncertain::Uncertain;
+use deep_causality_uncertain::{SampleSession, Uncertain};
 
 #[test]
 fn test_uncertain_f64_greater_than() {
@@ -24,8 +24,6 @@ fn test_uncertain_f64_less_than() {
 #[test]
 fn test_uncertain_f64_equals() {
     let u = Uncertain::<f64>::point(10.0);
-    // Due to f64::EPSILON in ComparisonOperator::EqualTo, direct equality might be tricky.
-    // Let's test with values that are exactly equal.
     assert!(u.equals(10.0).sample_from_entropy().unwrap());
     assert!(!u.equals(10.1).sample_from_entropy().unwrap());
 }
@@ -81,4 +79,34 @@ fn test_uncertain_f64_within_range() {
     assert!(u.within_range(10.0, 10.0).sample_from_entropy().unwrap());
     assert!(!u.within_range(1.0, 5.0).sample_from_entropy().unwrap());
     assert!(!u.within_range(15.0, 20.0).sample_from_entropy().unwrap());
+}
+
+/// Two quantities are compared draw by draw: for independent normals
+/// `P(x > y) = Φ((μx − μy)/√(σx² + σy²))`, and for one leaf against itself the answer is certain.
+#[test]
+fn test_uncertain_f64_comparison_of_two_quantities() {
+    const N: usize = 20_000;
+    let session = SampleSession::seeded(0x5EED_2026);
+    let x = Uncertain::<f64>::normal(8.0, 3.0);
+    let y = Uncertain::<f64>::normal(3.0, 4.0);
+
+    // (8 − 3)/5 = 1 and Φ(1) = 0.841345.
+    let standard_error = (0.841_345_f64 * 0.158_655 / N as f64).sqrt();
+    let above = x
+        .gt_uncertain(&y)
+        .estimate_probability(&session, N)
+        .unwrap();
+    let below = x
+        .lt_uncertain(&y)
+        .estimate_probability(&session, N)
+        .unwrap();
+    assert!((above - 0.841_345).abs() <= 5.0 * standard_error, "{above}");
+    assert!((below - 0.158_655).abs() <= 5.0 * standard_error, "{below}");
+
+    let shifted = x.clone() + Uncertain::point(1.0);
+    for index in 0..64 {
+        assert!(shifted.gt_uncertain(&x).sample_at(&session, index).unwrap());
+        assert!(!shifted.lt_uncertain(&x).sample_at(&session, index).unwrap());
+        assert!(x.eq_uncertain(&x).sample_at(&session, index).unwrap());
+    }
 }

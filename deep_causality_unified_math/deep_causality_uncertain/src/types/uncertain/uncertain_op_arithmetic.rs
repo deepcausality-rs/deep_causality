@@ -9,8 +9,7 @@ use deep_causality_rand::RandScalar;
 
 // Arithmetic on the real carrier. The nodes are scalar-agnostic — they only thread `ConstTree`s —
 // and the scalar arrives with the graph, so there is one impl per operator rather than one per
-// precision. The Boolean carrier is a different type and does not get these, which is what the
-// `RealField` bound used to be doing and now the type does.
+// precision. The Boolean carrier is a different type and does not get these.
 impl<R: RandScalar> Add for Uncertain<R> {
     type Output = Self;
 

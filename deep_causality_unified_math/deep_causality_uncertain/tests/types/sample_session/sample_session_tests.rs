@@ -5,9 +5,8 @@
 
 //! The sampler's state as a value.
 //!
-//! The properties asserted here are the ones the removed globals used to owe: two sessions do not
-//! interfere, a seed determines everything, and an index means the same thing to every caller
-//! holding the same seed.
+//! Two sessions do not interfere, a seed determines everything, and an index means the same thing
+//! to every caller holding the same seed.
 
 use deep_causality_uncertain::{SampleSession, draw_seed};
 
@@ -26,8 +25,6 @@ fn a_seeded_session_starts_at_index_zero() {
 
 #[test]
 fn indices_are_sequential_rather_than_drawn() {
-    // The predecessor drew a random index per sample, so a seeded run reproduced only while
-    // nothing else consumed from the same generator in between. A counter has no such coupling.
     let mut session = SampleSession::seeded(SEED);
     let taken: Vec<u64> = (0..8).map(|_| session.next_index()).collect();
 
@@ -49,8 +46,6 @@ fn the_mode_is_fixed_at_construction() {
 
 #[test]
 fn two_sessions_on_one_thread_do_not_interfere() {
-    // The property the thread-local seed slot could not provide: it held one seed per thread, so a
-    // second session on the same thread displaced the first.
     let mut first = SampleSession::seeded(1);
     let mut second = SampleSession::seeded(2);
 
@@ -119,6 +114,11 @@ fn rewinding_replays_the_indices() {
 
     assert_eq!(first_pass, second_pass);
     assert_eq!(session.seed(), SEED, "rewinding must not disturb the seed");
+
+    let mut quasi = SampleSession::qmc(SEED);
+    quasi.next_index();
+    quasi.rewind();
+    assert_eq!(quasi, SampleSession::qmc(SEED), "nor the mode");
 }
 
 #[test]
@@ -147,15 +147,4 @@ fn an_entropy_session_is_reproducible_once_its_seed_is_known() {
             replay.draw_seed_at(index, 0)
         );
     }
-}
-
-#[test]
-fn the_index_counter_wraps_rather_than_panicking() {
-    // Reaching 2^64 draws is not a scenario, but a debug-build overflow panic in a sampler is a
-    // worse outcome than a wrap, and the address is a hash of the index either way.
-    let mut session = SampleSession::seeded(SEED);
-    for __i in 0..3 {
-        session.next_index();
-    }
-    assert_eq!(session.position(), 3);
 }

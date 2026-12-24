@@ -6,6 +6,7 @@
 //! The edges of probabilistic presence: the two certain presences, absence through every operator,
 //! and the gate.
 
+use deep_causality_stats::utils_tests::sampling::{ks_bound, ks_distance};
 use deep_causality_uncertain::{MaybeUncertain, SampleSession, Uncertain, UncertainError};
 
 const SEED: u64 = 0x5EED_2026;
@@ -209,9 +210,10 @@ fn the_gate_follows_its_threshold() {
         "presence of 0.8 clears a threshold of 0.5"
     );
     assert!(
-        mostly
-            .lift_to_uncertain(&session, 0.98, 0.95, 0.01, 1000)
-            .is_err(),
+        matches!(
+            mostly.lift_to_uncertain(&session, 0.98, 0.95, 0.01, 1000),
+            Err(UncertainError::PresenceError(_))
+        ),
         "presence of 0.8 does not clear a threshold of 0.98"
     );
 }
@@ -222,16 +224,28 @@ fn the_entropy_delegation_reaches_the_same_path() {
     let present = MaybeUncertain::<f64>::from_value(2.0);
     let absent = MaybeUncertain::<f64>::always_none();
 
-    assert!(
+    assert_eq!(
         present
             .lift_to_uncertain_from_entropy(0.5, 0.95, 0.05, 300)
+            .expect("a certainly-present value lifts"),
+        Uncertain::point(2.0)
+    );
+    assert!(matches!(
+        absent.lift_to_uncertain_from_entropy(0.5, 0.95, 0.05, 300),
+        Err(UncertainError::PresenceError(_))
+    ));
+
+    // Each argument in its own place: a presence of 0.5 is above a threshold of 0.1 and below one
+    // of 0.9, by a margin a budget of 2000 decides.
+    let coin = MaybeUncertain::<f64>::from_bernoulli_and_uncertain(0.5, Uncertain::point(2.0));
+    assert!(
+        coin.lift_to_uncertain_from_entropy(0.1, 0.999, 0.05, 2000)
             .is_ok()
     );
-    assert!(
-        absent
-            .lift_to_uncertain_from_entropy(0.5, 0.95, 0.05, 300)
-            .is_err()
-    );
+    assert!(matches!(
+        coin.lift_to_uncertain_from_entropy(0.9, 0.999, 0.05, 2000),
+        Err(UncertainError::PresenceError(_))
+    ));
     assert_eq!(present.sample_from_entropy().expect("draw"), Some(2.0));
     assert_eq!(absent.sample_from_entropy().expect("draw"), None);
 }
@@ -259,28 +273,102 @@ fn equality_is_on_both_channels() {
     );
 }
 
-/// Both channels are drawn at **one** index, so presence and value belong to the same draw.
-///
-/// The discriminating case: a quantity present exactly when its value is positive. If the two
-/// channels drew at different indices the pairing would be arbitrary.
+/// The presence drawn with a value is the one `is_some` draws at the same index.
 #[test]
-fn both_channels_are_drawn_at_one_index() {
-    let mut session = SampleSession::seeded(SEED);
-    // Value and presence share no leaf, so what is under test is the index rather than the graph.
+fn presence_and_is_some_agree_at_every_index() {
+    let session = SampleSession::seeded(SEED);
+    let mut walking = SampleSession::seeded(SEED);
     let m = MaybeUncertain::<f64>::from_bernoulli_and_uncertain(0.5, Uncertain::normal(0.0, 1.0));
 
-    // Drawing repeatedly must never fail and must never return a value when absent.
-    let mut present_count = 0;
-    for _ in 0..200 {
-        if let Some(v) = m.sample(&mut session).expect("draw") {
-            assert!(v.is_finite(), "a present draw must be a real value");
-            present_count += 1;
-        }
+    let presence: Vec<bool> = (0..64)
+        .map(|i| m.is_some().sample_at(&session, i).expect("draw"))
+        .collect();
+    let drawn: Vec<bool> = (0..64)
+        .map(|_| m.sample(&mut walking).expect("draw").is_some())
+        .collect();
+
+    assert_eq!(drawn, presence);
+    assert!(drawn.contains(&true) && drawn.contains(&false));
+}
+
+/// Presence says nothing about the value: the values drawn while present have the value channel's
+/// whole distribution, and presence keeps its own probability.
+///
+/// A value sharing its entropy with presence would be confined to `[0, p)` here.
+#[test]
+fn a_present_value_has_the_distribution_of_its_channel() {
+    const N: usize = 20_000;
+    let mut session = SampleSession::seeded(SEED);
+
+    for p in [0.3, 0.7] {
+        let m =
+            MaybeUncertain::<f64>::from_bernoulli_and_uncertain(p, Uncertain::uniform(0.0, 1.0));
+        let mut present: Vec<f64> = (0..N)
+            .filter_map(|_| m.sample(&mut session).expect("draw"))
+            .collect();
+
+        let frequency = present.len() as f64 / N as f64;
+        let standard_error = (p * (1.0 - p) / N as f64).sqrt();
+        assert!(
+            (frequency - p).abs() <= 5.0 * standard_error,
+            "present {frequency} of the time, expected {p}"
+        );
+
+        present.sort_by(f64::total_cmp);
+        let distance = ks_distance(&present, |x| x, |x| x);
+        let bound = ks_bound(present.len());
+        assert!(distance <= bound, "p = {p}: distance {distance} > {bound}");
     }
+}
+
+/// The same for a sum of two optional values: both presences and both values are four independent
+/// draws, so a present difference of two uniforms has the triangular distribution on `[-1, 1]`.
+#[test]
+fn the_channels_of_a_sum_stay_independent() {
+    const N: usize = 20_000;
+    let mut session = SampleSession::seeded(SEED);
+    let optional =
+        || MaybeUncertain::<f64>::from_bernoulli_and_uncertain(0.6, Uncertain::uniform(0.0, 1.0));
+    let difference = optional() - optional();
+
+    let mut present: Vec<f64> = (0..N)
+        .filter_map(|_| difference.sample(&mut session).expect("draw"))
+        .collect();
+
+    let frequency = present.len() as f64 / N as f64;
     assert!(
-        (40..160).contains(&present_count),
-        "about half of 200 draws should be present, got {present_count}"
+        (frequency - 0.36).abs() <= 5.0 * (0.36 * 0.64 / N as f64).sqrt(),
+        "both present {frequency} of the time, expected 0.36"
     );
+
+    let triangular = |x: f64| {
+        if x < 0.0 {
+            (1.0 + x) * (1.0 + x) / 2.0
+        } else {
+            1.0 - (1.0 - x) * (1.0 - x) / 2.0
+        }
+    };
+    present.sort_by(f64::total_cmp);
+    let distance = ks_distance(&present, triangular, triangular);
+    let bound = ks_bound(present.len());
+    assert!(distance <= bound, "distance {distance} > {bound}");
+}
+
+/// A leaf that both channels contain is one draw: a value selected by its own presence is always
+/// the branch for "present".
+#[test]
+fn a_leaf_shared_by_both_channels_is_one_draw() {
+    let mut session = SampleSession::seeded(SEED);
+    let gate = MaybeUncertain::<f64>::from_bernoulli_and_uncertain(0.5, Uncertain::point(0.0));
+    let selected =
+        Uncertain::conditional(gate.is_some(), Uncertain::point(1.0), Uncertain::point(2.0));
+    let m = gate + MaybeUncertain::from_uncertain(selected);
+
+    let drawn: Vec<Option<f64>> = (0..64)
+        .map(|_| m.sample(&mut session).expect("draw"))
+        .collect();
+    assert!(drawn.contains(&None) && drawn.contains(&Some(1.0)));
+    assert!(!drawn.contains(&Some(2.0)));
 }
 
 /// The whole surface works at a scalar the crate never names.

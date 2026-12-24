@@ -4,23 +4,16 @@
  */
 
 //! Tests for the Quasi-Monte-Carlo sampler and its opt-in batch estimators.
-//!
-//! Coverage note: `evaluate_node` carries defensive arms that no public `Uncertain` builder can
-//! reach, so they are intentionally left uncovered rather than tested through contrived inputs:
-//!   * the `PureOp` / `FmapOp` / `ApplyOp` / `BindOp` node variants — no `Uncertain` constructor
-//!     produces them (only `from_root_node` could, and `BindOp` rejection is unit-tested in-crate);
-//!   * the `UnsupportedTypeError` arms of every op (arithmetic / comparison / logical / function /
-//!     negation / conditional) — the typed builders guarantee matching `SampledValue` variants, so
-//!     a mismatch is unconstructible;
-//!   * the `DoubleFloat` arms of `f64`-only ops (`ComparisonOp`, `FunctionOpF64`, `FunctionOpBool`)
-//!     — `greater_than` / `map` / `map_to_bool` exist only on `Uncertain<f64>`, so their operand is
-//!     never `Float106`;
-//!   * the `NOR` and wrong-arity `LogicalOp` arms — the `&` / `|` / `!` / `^` operators emit only
-//!     `And` / `Or` / `Not` / `XOR` at the correct arity.
 
-use deep_causality_num::Float106;
-use deep_causality_uncertain::UncertainBool;
-use deep_causality_uncertain::{QmcSampler, SampleSession, Uncertain, UncertainError};
+use deep_causality_ast::ConstTree;
+use deep_causality_num::{BFloat16, Float, Float106};
+use deep_causality_rand::SobolSequence;
+use deep_causality_stats::standard_normal_inverse_cdf;
+use deep_causality_stats::utils_tests::sampling::ks_distance;
+use deep_causality_uncertain::{
+    LogicalOperator, Node, QmcSampler, RandScalar, Sample, SampleSession, Sampler,
+    SequentialSampler, Uncertain, UncertainBool, UncertainError,
+};
 
 const SEED: u64 = 0x5EED_2026;
 
@@ -29,7 +22,7 @@ fn f106(x: f64) -> Float106 {
 }
 
 // =============================================================================
-// Dimension assignment and static-structure validation (no global state)
+// Dimension assignment and static-structure validation
 // =============================================================================
 
 #[test]
@@ -60,9 +53,6 @@ fn test_same_index_is_reproducible_distinct_index_differs() {
     assert_ne!(a0, a1, "distinct indices must give distinct Sobol points");
 }
 
-// (BindOp rejection is unit-tested in-crate via `from_root_node`; no `Uncertain` builder produces
-// a `BindOp`, so it cannot be constructed through the public `QmcSampler::new(&Uncertain)` here.)
-
 #[test]
 fn test_reject_branch_divergent_conditional() {
     let cond = UncertainBool::<f64>::bernoulli(0.5);
@@ -83,15 +73,72 @@ fn test_accept_conditional_sharing_leaves() {
     assert!(QmcSampler::new(&u, None).is_ok());
 }
 
+/// The direction-number table holds 16 dimensions: a sum of 16 independent leaves is served and one
+/// of 17 is refused.
 #[test]
 fn test_over_dimension_tree_is_rejected() {
-    // MAX_SOBOL_DIM is 16; a sum of 17 independent normals needs 17 stochastic dimensions.
-    let mut u = Uncertain::normal(0.0, 1.0);
-    for __i in 0..16 {
-        u = u + Uncertain::normal(0.0, 1.0);
+    let sum_of = |leaves: usize| {
+        (1..leaves).fold(Uncertain::<f64>::normal(0.0, 1.0), |sum, _| {
+            sum + Uncertain::normal(0.0, 1.0)
+        })
+    };
+
+    let served = QmcSampler::new(&sum_of(16), None).expect("16 dimensions are served");
+    assert_eq!(served.dimension(), 16);
+
+    match QmcSampler::new(&sum_of(17), None) {
+        Err(UncertainError::SamplingError(message)) => assert!(message.contains("17"), "{message}"),
+        other => panic!("17 dimensions must be refused, got {other:?}"),
     }
-    let err = QmcSampler::new(&u, None).unwrap_err();
-    assert!(matches!(err, UncertainError::SamplingError(_)));
+}
+
+/// A leaf reached along `2^64` paths is visited once, by the dimension pre-pass, by the check that
+/// compares the branches of a conditional, and by the evaluation.
+#[test]
+fn test_a_deeply_shared_graph_is_visited_once_per_node() {
+    let x = Uncertain::<f64>::normal(3.0, 2.0);
+    let scaled = (0..64).fold(x.clone(), |sum, _| sum.clone() + sum);
+    let factor = 2.0_f64.powi(64);
+
+    let sampler = QmcSampler::new(&scaled, Some(SEED)).expect("one leaf");
+    assert_eq!(sampler.dimension(), 1);
+
+    let alone = QmcSampler::new(&x, Some(SEED)).expect("one leaf");
+    let selected = Uncertain::conditional(x.greater_than(3.0), scaled.clone(), -scaled.clone());
+    let selecting = QmcSampler::new(&selected, Some(SEED)).expect("both branches draw x");
+    for index in 0..16 {
+        let once = x.sample_with_index_qmc(index, &alone).expect("draw");
+        let expected = once * factor;
+        assert_eq!(
+            scaled.sample_with_index_qmc(index, &sampler).expect("draw"),
+            expected
+        );
+        assert_eq!(
+            selected
+                .sample_with_index_qmc(index, &selecting)
+                .expect("draw"),
+            if once > 3.0 { expected } else { -expected }
+        );
+    }
+}
+
+/// Leaves take dimensions in traversal order: left operand first, then right.
+#[test]
+fn test_each_leaf_reads_its_own_sobol_dimension() {
+    let graph = Uncertain::<f64>::normal(10.0, 2.0) - Uncertain::uniform(4.0, 8.0);
+    let sampler = QmcSampler::new(&graph, Some(SEED)).expect("two leaves");
+    let sobol = SobolSequence::new_shifted(2, SEED).expect("two dimensions");
+
+    for index in 0..64 {
+        let z = standard_normal_inverse_cdf(sobol.coordinate(index, 0));
+        let u: f64 = sobol.coordinate(index, 1);
+        let expected = (10.0 + 2.0 * z) - (4.0 + 4.0 * u);
+        let drawn = graph.sample_with_index_qmc(index, &sampler).expect("draw");
+        assert!(
+            (drawn - expected).abs() <= 1e-14 * expected.abs().max(1.0),
+            "index {index}: {drawn} against {expected}"
+        );
+    }
 }
 
 #[test]
@@ -101,7 +148,7 @@ fn test_dimension_assignment_walks_every_static_node_kind() {
     // the exact same leaves, so the branch-divergence guard accepts it.
     let n = Uncertain::normal(0.0, 1.0);
     let uni = Uncertain::uniform(0.0, 1.0);
-    // A rich numeric branch: negation, arithmetic, an f64 `map` (FunctionOpF64).
+    // A rich numeric branch: negation, arithmetic, an f64 `map` (FunctionOpReal).
     let branch = ((-n.clone()) + uni.clone()).map(|x| x + 1.0);
     // A boolean condition mixing a comparison and a logical `&` over the same leaves.
     let cond = n.clone().greater_than(0.0) & uni.clone().less_than(0.5);
@@ -146,69 +193,318 @@ fn test_f106_branch_leaf_collection() {
 }
 
 // =============================================================================
-// Batch estimators and cache (process-isolated)
+// Batch estimators
 // =============================================================================
+
+/// The first 1024 points of one Sobol dimension put one point in each of the 1024 equal cells, so
+/// the empirical distribution of a leaf is within one cell of its CDF everywhere, and any
+/// probability is within one cell of its value.
+#[test]
+fn test_a_leaf_fills_its_distribution_evenly() {
+    const N: usize = 1024;
+    let cell = 1.0 / N as f64 + 1e-12;
+    let sorted = |u: &Uncertain<f64>, seed: Option<u64>| {
+        let sampler = QmcSampler::new(u, seed).expect("one leaf");
+        let mut drawn: Vec<f64> = (0..N as u64)
+            .map(|i| u.sample_with_index_qmc(i, &sampler).expect("draw"))
+            .collect();
+        drawn.sort_by(f64::total_cmp);
+        drawn
+    };
+    let phi = |x: f64| (f106(0.5) * (-f106(x) / f106(2.0).sqrt()).erfc()).to_f64();
+
+    for seed in [None, Some(42)] {
+        let normal = sorted(&Uncertain::normal(5.0, 2.0), seed);
+        let cdf = |x: f64| phi((x - 5.0) / 2.0);
+        assert!(ks_distance(&normal, cdf, cdf) <= cell, "normal, {seed:?}");
+
+        let uniform = sorted(&Uncertain::uniform(-3.0, 5.0), seed);
+        let cdf = |x: f64| (x + 3.0) / 8.0;
+        assert!(ks_distance(&uniform, cdf, cdf) <= cell, "uniform, {seed:?}");
+    }
+
+    for p in [0.1, 0.3, 0.8] {
+        let estimate = UncertainBool::<f64>::bernoulli(p)
+            .estimate_probability_qmc(N, 99)
+            .expect("estimate");
+        assert!((estimate - p).abs() <= cell, "{estimate} against {p}");
+    }
+}
 
 #[test]
 fn test_expected_value_qmc_matches_mean() {
-    let u = Uncertain::normal(5.0, 2.0);
-    let mean: f64 = u.expected_value_qmc(512, 0xABCD).unwrap();
-    assert!((mean - 5.0).abs() < 0.2, "QMC mean {mean} not near 5.0");
+    // One point per cell bounds the error of the mean of uniform(2, 8) by the cell width 6/512.
+    let mean = Uncertain::<f64>::uniform(2.0, 8.0)
+        .expected_value_qmc(512, 0xABCD)
+        .unwrap();
+    assert!((mean - 5.0).abs() <= 6.0 / 512.0, "QMC mean {mean}");
+
+    // The tails of a normal are unbounded; 0.02 is a quarter of the Monte-Carlo standard error.
+    let mean = Uncertain::<f64>::normal(5.0, 2.0)
+        .expected_value_qmc(512, 0xABCD)
+        .unwrap();
+    assert!((mean - 5.0).abs() < 0.02, "QMC mean {mean}");
 }
 
 #[test]
-fn test_qmc_reproducible_with_same_seed() {
-    let u = Uncertain::normal(1.0, 3.0);
-    let a = u.expected_value_qmc(256, 42).unwrap();
-    let b = u.expected_value_qmc(256, 42).unwrap();
-    assert_eq!(a, b);
+fn test_qmc_is_a_function_of_its_seed() {
+    let u = Uncertain::<f64>::normal(1.0, 3.0);
+    let mean = |seed| u.expected_value_qmc(256, seed).unwrap();
+    let spread = |seed| u.standard_deviation_qmc(256, seed).unwrap();
+
+    assert_eq!(mean(42), mean(42));
+    assert_ne!(mean(42), mean(43));
+    assert_eq!(spread(42), spread(42));
+    assert_ne!(spread(42), spread(43));
+}
+
+/// Root-mean-square error of an estimator of `E[x·y + x] = 3/4`, for independent uniforms on
+/// `[0, 1)`, over 64 seeds.
+fn rms_error(estimate: impl Fn(&Uncertain<f64>, u64) -> f64) -> f64 {
+    let x = Uncertain::<f64>::uniform(0.0, 1.0);
+    let y = Uncertain::<f64>::uniform(0.0, 1.0);
+    let graph = x.clone() * y + x;
+    let total: f64 = (0..64)
+        .map(|seed| (estimate(&graph, seed) - 0.75).powi(2))
+        .sum();
+    (total / 64.0).sqrt()
+}
+
+/// Sixteen times the points divides a Monte-Carlo error by 4 and a quasi-Monte-Carlo error by
+/// nearly 16. An RMS over 64 seeds has a relative standard error of 9 %, so a ratio of two of them
+/// has 12.5 %: 4 stays below 6.5 and the quasi-Monte-Carlo ratio, whose logarithmic factor costs
+/// less than two, stays above 8.
+#[test]
+fn test_qmc_converges_at_a_higher_order_than_mc() {
+    let mc = |n: usize| {
+        rms_error(|graph, seed| {
+            graph
+                .expected_value(&SampleSession::seeded(seed), n)
+                .expect("mean")
+        })
+    };
+    let qmc = |n: usize| rms_error(|graph, seed| graph.expected_value_qmc(n, seed).expect("mean"));
+
+    let (mc_coarse, mc_fine) = (mc(64), mc(1024));
+    let (qmc_coarse, qmc_fine) = (qmc(64), qmc(1024));
+
+    let mc_ratio = mc_coarse / mc_fine;
+    let qmc_ratio = qmc_coarse / qmc_fine;
+    assert!((2.5..6.5).contains(&mc_ratio), "MC ratio {mc_ratio}");
+    assert!(qmc_ratio > 8.0, "QMC ratio {qmc_ratio}");
+    assert!(qmc_fine < mc_fine / 10.0, "QMC {qmc_fine}, MC {mc_fine}");
+}
+
+/// Two leaves are two variables and one leaf is one, by the second moment:
+/// `E[x·y] = 1/4` and `E[x·x] = 1/3` for uniforms on `[0, 1)`.
+#[test]
+fn test_independent_leaves_are_independent_and_a_shared_leaf_is_one_variable() {
+    let x = Uncertain::<f64>::uniform(0.0, 1.0);
+    let y = Uncertain::<f64>::uniform(0.0, 1.0);
+
+    let apart = (x.clone() * y).expected_value_qmc(4096, 7).expect("mean");
+    let shared = (x.clone() * x.clone())
+        .expected_value_qmc(4096, 7)
+        .expect("mean");
+    assert!((apart - 0.25).abs() < 1e-3, "E[xy] = {apart}");
+    assert!((shared - 1.0 / 3.0).abs() < 1e-3, "E[xx] = {shared}");
+
+    let nothing = x.clone() - x;
+    assert_eq!(nothing.standard_deviation_qmc(64, 7).expect("sd"), 0.0);
+    assert_eq!(nothing.expected_value_qmc(64, 7).expect("mean"), 0.0);
 }
 
 #[test]
-fn test_qmc_converges_faster_than_mc() {
-    let session = SampleSession::seeded(SEED);
-    // Uniform(0,1) has true mean 0.5. QMC error is far below MC at equal N.
-    let u = Uncertain::uniform(0.0, 1.0);
-    const N: usize = 4096;
+fn test_standard_deviation_qmc_matches_the_closed_form() {
+    // uniform(2, 8) has standard deviation 6/sqrt(12) = sqrt(3).
+    let sd = Uncertain::<f64>::uniform(2.0, 8.0)
+        .standard_deviation_qmc(1024, 7)
+        .unwrap();
+    assert!((sd - 3.0_f64.sqrt()).abs() < 0.005, "QMC sd {sd}");
 
-    let mc: f64 = u.expected_value(&session, N).unwrap();
-    let qmc: f64 = u.expected_value_qmc(N, 42).unwrap();
-
-    let mc_err = (mc - 0.5).abs();
-    let qmc_err = (qmc - 0.5).abs();
-    assert!(
-        qmc_err < mc_err,
-        "QMC error {qmc_err:e} not below MC error {mc_err:e}"
-    );
+    let sd = Uncertain::<f64>::normal(0.0, 2.0)
+        .standard_deviation_qmc(4096, 7)
+        .unwrap();
+    assert!((sd - 2.0).abs() < 0.02, "QMC sd {sd}");
 }
 
+/// Two points have the standard deviation `|a − b|/√2`, with the `n − 1` denominator.
 #[test]
-fn test_standard_deviation_qmc_is_nonzero() {
-    let u = Uncertain::normal(0.0, 1.0);
-    let sd: f64 = u.standard_deviation_qmc(512, 7).unwrap();
-    assert!(
-        sd > 0.0,
-        "QMC standard deviation should be a positive estimate"
-    );
-    assert!((sd - 1.0).abs() < 0.3, "QMC sd {sd} not near 1.0");
-}
+fn test_standard_deviation_qmc_of_two_points() {
+    let u = Uncertain::<f64>::uniform(0.0, 1.0);
+    let sampler = QmcSampler::new(&u, Some(7)).unwrap();
+    let a = u.sample_with_index_qmc(0, &sampler).unwrap();
+    let b = u.sample_with_index_qmc(1, &sampler).unwrap();
 
-#[test]
-fn test_estimate_probability_qmc() {
-    let u = UncertainBool::<f64>::bernoulli(0.3);
-    let p: f64 = u.estimate_probability_qmc(1024, 99).unwrap();
-    assert!((p - 0.3).abs() < 0.03, "QMC probability {p} not near 0.3");
+    let sd = u.standard_deviation_qmc(2, 7).unwrap();
+    let expected = (a - b).abs() / 2.0_f64.sqrt();
+    assert!((sd - expected).abs() < 1e-15, "{sd} against {expected}");
 }
 
 #[test]
 fn test_qmc_batch_rejects_dynamic_tree() {
-    let cond = UncertainBool::<f64>::bernoulli(0.5);
+    let coin = || UncertainBool::<f64>::bernoulli(0.5);
     let u = Uncertain::conditional(
-        cond,
-        Uncertain::normal(0.0, 1.0),
+        coin(),
+        Uncertain::<f64>::normal(0.0, 1.0),
         Uncertain::normal(9.0, 1.0),
     );
-    assert!(u.expected_value_qmc(64, 1).is_err());
+    assert!(matches!(
+        u.expected_value_qmc(64, 1),
+        Err(UncertainError::SamplingError(_))
+    ));
+    assert!(matches!(
+        u.standard_deviation_qmc(64, 1),
+        Err(UncertainError::SamplingError(_))
+    ));
+    assert!(matches!(
+        UncertainBool::conditional(coin(), coin(), coin()).estimate_probability_qmc(64, 1),
+        Err(UncertainError::SamplingError(_))
+    ));
+}
+
+/// Every parameter the Monte-Carlo path refuses is refused here, with the same error.
+#[test]
+fn test_qmc_refuses_the_parameters_monte_carlo_refuses() {
+    let session = SampleSession::seeded(SEED);
+
+    for sd in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let u = Uncertain::<f64>::normal(0.0, sd);
+        let quasi = u.expected_value_qmc(8, 1);
+        assert!(
+            matches!(quasi, Err(UncertainError::NormalDistributionError(_))),
+            "sd {sd}: {quasi:?}"
+        );
+        assert!(matches!(
+            u.sample_at(&session, 0),
+            Err(UncertainError::NormalDistributionError(_))
+        ));
+    }
+    for (low, high) in [
+        (5.0, 1.0),
+        (1.0, 1.0),
+        (f64::NAN, 1.0),
+        (0.0, f64::INFINITY),
+        (f64::MIN, f64::MAX),
+    ] {
+        let u = Uncertain::<f64>::uniform(low, high);
+        let quasi = u.expected_value_qmc(8, 1);
+        assert!(
+            matches!(quasi, Err(UncertainError::UniformDistributionError(_))),
+            "[{low}, {high}): {quasi:?}"
+        );
+        assert!(matches!(
+            u.sample_at(&session, 0),
+            Err(UncertainError::UniformDistributionError(_))
+        ));
+    }
+    for p in [-0.1, 1.1, f64::NAN] {
+        let u = UncertainBool::<f64>::bernoulli(p);
+        let quasi = u.estimate_probability_qmc(8, 1);
+        assert!(
+            matches!(quasi, Err(UncertainError::BernoulliDistributionError(_))),
+            "p {p}: {quasi:?}"
+        );
+        assert!(matches!(
+            u.sample_at(&session, 0),
+            Err(UncertainError::BernoulliDistributionError(_))
+        ));
+    }
+}
+
+/// The interval of a uniform is half-open: no draw rounds onto `high`, whatever the scalar.
+fn uniform_draws_stay_below_high<R: RandScalar>(scalar: &str) {
+    let at = |v: f64| R::from_f64(v).expect("a literal converts");
+    for (low, high) in [
+        (0.0, 1.0),
+        (-3.0, 4.0),
+        (-1.0, 0.0),
+        (100.0, 101.0),
+        (-8.0, -4.0),
+    ] {
+        let u = Uncertain::<R>::uniform(at(low), at(high));
+        let sampler = QmcSampler::new(&u, None).expect("one leaf");
+        for index in 0..4096 {
+            let drawn = u.sample_with_index_qmc(index, &sampler).expect("draw");
+            assert!(
+                drawn >= at(low) && drawn < at(high),
+                "{scalar}: index {index} left [{low}, {high})"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_qmc_uniform_draws_stay_in_the_half_open_interval() {
+    uniform_draws_stay_below_high::<BFloat16>("BFloat16");
+    uniform_draws_stay_below_high::<f32>("f32");
+    uniform_draws_stay_below_high::<f64>("f64");
+    uniform_draws_stay_below_high::<Float106>("Float106");
+}
+
+/// An interval whose only value is `low` gives `low` at every index.
+#[test]
+fn test_qmc_uniform_over_one_value() {
+    let one_value = [
+        (0.0, f64::from_bits(1)),
+        (1.0, 1.0 + f64::EPSILON),
+        (-1.0 - f64::EPSILON, -1.0),
+    ];
+    for (low, high) in one_value {
+        let u = Uncertain::<f64>::uniform(low, high);
+        let sampler = QmcSampler::new(&u, None).expect("one leaf");
+        for index in 0..32 {
+            assert_eq!(u.sample_with_index_qmc(index, &sampler).expect("draw"), low);
+        }
+    }
+}
+
+/// A quantile that rounds onto `high` gives the scalar next below it.
+///
+/// The spacing of BFloat16 is `2^-1` on `[64, 128)`, `2^-7` on `[1, 2)` and `2^-5` on `[4, 8)`,
+/// which is the side of `-4` the draws come from.
+#[test]
+fn test_qmc_uniform_reaches_the_value_next_to_high() {
+    for (low, high, top) in [
+        (100.0, 101.0, 100.5),
+        (1.0, 1.0625, 1.0625 - 0.0078125),
+        (-8.0, -4.0, -4.03125),
+    ] {
+        let u = Uncertain::<BFloat16>::uniform(BFloat16::from(low), BFloat16::from(high));
+        let sampler = QmcSampler::new(&u, None).expect("one leaf");
+        let sobol = SobolSequence::new(1).expect("one dimension");
+        let mut drawn: Vec<(f64, f64)> = (0..4096)
+            .map(|i| {
+                let value = u.sample_with_index_qmc(i, &sampler).expect("draw");
+                (sobol.coordinate(i, 0), value.to_f64())
+            })
+            .collect();
+        drawn.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+        assert_eq!(drawn[drawn.len() - 1].1, top, "[{low}, {high})");
+        assert!(
+            drawn.is_sorted_by(|a, b| a.1 <= b.1),
+            "[{low}, {high}): a larger coordinate gives a value at least as large"
+        );
+    }
+}
+
+/// The sequence has `2^32` points and no more.
+#[test]
+fn test_qmc_refuses_an_index_beyond_the_sequence() {
+    let u = Uncertain::<f64>::uniform(0.0, 1.0);
+    let sampler = QmcSampler::new(&u, None).expect("one leaf");
+
+    let last = u64::from(u32::MAX);
+    assert!((0.0..1.0).contains(&u.sample_with_index_qmc(last, &sampler).expect("draw")));
+    for index in [last + 1, u64::MAX] {
+        match u.sample_with_index_qmc(index, &sampler) {
+            Err(UncertainError::SamplingError(message)) => {
+                assert!(message.contains(&index.to_string()), "{message}")
+            }
+            other => panic!("index {index} must be refused, got {other:?}"),
+        }
+    }
 }
 
 // --- evaluate_node arm coverage (each draws through the QMC sampler) ---
@@ -265,16 +561,98 @@ fn test_qmc_samples_comparison_and_logical_ops() {
     }
 }
 
+/// The condition selects the branch, and shares its leaf with both.
 #[test]
 fn test_qmc_samples_conditional_both_branches() {
-    // Shared leaves so the static-structure guard accepts the conditional; sampling across many
-    // indices drives the condition both ways, exercising both branch arms of `evaluate_node`.
-    let cond = UncertainBool::<f64>::bernoulli(0.5);
-    let shared = Uncertain::normal(0.0, 1.0);
-    let u = Uncertain::conditional(cond, shared.clone(), shared);
-    let sampler = QmcSampler::new(&u, None).unwrap();
+    let x = Uncertain::<f64>::normal(0.0, 1.0);
+    let magnitude = Uncertain::conditional(x.greater_than(0.0), x.clone(), -x.clone());
+    let sampler = QmcSampler::new(&magnitude, None).unwrap();
+    assert_eq!(sampler.dimension(), 1);
+
+    let alone = QmcSampler::new(&x, None).unwrap();
+    let mut signs = [0, 0];
     for i in 0..64 {
-        assert!(u.sample_with_index_qmc(i, &sampler).unwrap().is_finite());
+        let drawn = x.sample_with_index_qmc(i, &alone).unwrap();
+        signs[usize::from(drawn > 0.0)] += 1;
+        assert_eq!(
+            magnitude.sample_with_index_qmc(i, &sampler).unwrap(),
+            drawn.abs()
+        );
+    }
+    assert!(signs[0] > 0 && signs[1] > 0, "both branches: {signs:?}");
+}
+
+/// The two samplers evaluate one graph alike. A graph that draws nothing has one answer, and an
+/// operand of the wrong kind has one error.
+#[test]
+fn test_both_samplers_evaluate_operators_alike() {
+    let real = |v: f64| ConstTree::new(Node::Value(Sample::Real(v)));
+    let truth = |v: bool| ConstTree::new(Node::<f64>::Value(Sample::Bool(v)));
+    let logic = |op, operands| ConstTree::new(Node::LogicalOp { op, operands });
+    let select = |condition, if_true, if_false| {
+        ConstTree::new(Node::ConditionalOp {
+            condition,
+            if_true,
+            if_false,
+        })
+    };
+    let nothing_drawn = QmcSampler::new(&Uncertain::<f64>::point(0.0), None).expect("no leaf");
+    let both = |graph: &ConstTree<Node<f64>>| {
+        [
+            Sampler::<f64>::sample(&SequentialSampler, graph, 0),
+            Sampler::<f64>::sample(&nothing_drawn, graph, 0),
+        ]
+    };
+
+    use LogicalOperator::{And, NOR, Not, Or, XOR};
+    let mut answers = vec![
+        (logic(Not, vec![truth(true)]), Sample::Bool(false)),
+        (logic(Not, vec![truth(false)]), Sample::Bool(true)),
+        (select(truth(true), real(1.0), real(2.0)), Sample::Real(1.0)),
+        (
+            select(truth(false), real(1.0), real(2.0)),
+            Sample::Real(2.0),
+        ),
+        (
+            select(truth(false), truth(true), truth(false)),
+            Sample::Bool(false),
+        ),
+    ];
+    for (a, b) in [(false, false), (false, true), (true, false), (true, true)] {
+        for op in [And, Or, NOR, XOR] {
+            let expected = match op {
+                And => a && b,
+                Or => a || b,
+                NOR => !a && !b,
+                _ => a != b,
+            };
+            answers.push((logic(op, vec![truth(a), truth(b)]), Sample::Bool(expected)));
+        }
+    }
+    for (graph, expected) in answers {
+        for answer in both(&graph) {
+            assert_eq!(answer.expect("a certain graph"), expected, "{graph:?}");
+        }
+    }
+
+    let refused = [
+        logic(Not, vec![]),
+        logic(Not, vec![truth(true), truth(true)]),
+        logic(And, vec![truth(true)]),
+        logic(XOR, vec![truth(true), truth(true), truth(true)]),
+        logic(Or, vec![truth(true), real(1.0)]),
+        select(real(1.0), real(1.0), real(2.0)),
+        ConstTree::new(Node::NegationOp {
+            operand: truth(true),
+        }),
+    ];
+    for graph in refused {
+        for answer in both(&graph) {
+            assert!(
+                matches!(answer, Err(UncertainError::UnsupportedTypeError(_))),
+                "{graph:?} gave {answer:?}"
+            );
+        }
     }
 }
 

@@ -28,9 +28,7 @@ pub enum DistributionEnum<T> {
 
 /// One sampling body for every scalar.
 ///
-/// There were three — `f64`, `Float106` and `bool` — and the first two had identical bodies, which
-/// is what said the split was carrying no information. The third was not a precision at all: a
-/// Bernoulli is a distribution parameterised by a probability, and what it produces is a truth
+/// A Bernoulli is a distribution parameterised by a probability, and what it produces is a truth
 /// value at any scalar. So the Boolean case is a *branch* here rather than an instantiation, and
 /// the return type says which by carrying a [`Sample`].
 ///
@@ -41,11 +39,10 @@ impl<T: RandScalar> DistributionEnum<T> {
     ///
     /// # Errors
     ///
-    /// The construction refusals of the underlying distributions — a non-finite or non-positive
-    /// standard deviation, an empty or non-finite range, a probability outside `[0, 1]` — carried
-    /// through with the message that names which. The "this distribution does not produce that
-    /// type" refusals are gone: with one arm per distribution rather than three per type, there is
-    /// no mismatched pair left to report.
+    /// The construction refusals of the underlying distributions — a non-finite standard deviation,
+    /// an empty or non-finite range, a probability outside `[0, 1]` — carried through with the
+    /// message that names which. A negative standard deviation is accepted: it reflects the draw
+    /// about the mean, and the distribution is symmetric.
     pub fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> Result<Sample<T>, UncertainError> {
         match self {
             DistributionEnum::Point(v) => Ok(Sample::Real(*v)),

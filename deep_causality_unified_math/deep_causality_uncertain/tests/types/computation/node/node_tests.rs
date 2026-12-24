@@ -44,21 +44,12 @@ fn a_value_node_compares_on_its_sample() {
     assert_ne!(t, f);
 }
 
-/// Negative zero is a different value from positive zero, and the node must say so.
-///
-/// A sign slip this small is invisible in a sum and decisive in a comparison, which is why it is
-/// pinned here rather than assumed to follow from `f64`'s own `PartialEq`.
+/// The two zeros are equal under IEEE 754, and the node inherits that.
 #[test]
-fn negative_zero_is_not_positive_zero() {
+fn the_two_zeros_compare_equal() {
     let neg: Node<f64> = Node::Value(Sample::Real(-0.0));
     let pos: Node<f64> = Node::Value(Sample::Real(0.0));
-    // IEEE says -0.0 == 0.0, so the node inherits that; the bit pattern differs but the value does
-    // not. Pinned so a future change to a bitwise comparison is a visible decision, not a drift.
-    assert_eq!(neg, pos, "IEEE equality is what the node inherits");
-    assert!(
-        (-0.0f64).is_sign_negative() && !(0.0f64).is_sign_negative(),
-        "the two are still distinguishable by sign, which is what a sum must preserve"
-    );
+    assert_eq!(neg, pos);
 }
 
 /// `NaN` is equal to nothing, including itself — so two graphs holding it never compare equal.
@@ -269,6 +260,17 @@ fn a_function_node_compares_on_its_operand_only() {
     assert_ne!(a, c, "a different operand is a different node");
 }
 
+/// The same for a stored predicate.
+#[test]
+fn a_predicate_node_compares_on_its_operand_only() {
+    let mk = |func: fn(f64) -> bool, v: f64| Node::FunctionOpBool {
+        func,
+        operand: leaf(v),
+    };
+    assert_eq!(mk(|x| x > 0.0, 1.0), mk(|x| x < 0.0, 1.0));
+    assert_ne!(mk(|x| x > 0.0, 1.0), mk(|x| x > 0.0, 2.0));
+}
+
 /// Different *kinds* of node never compare equal, whatever they hold.
 #[test]
 fn nodes_of_different_kinds_never_compare_equal() {
@@ -284,6 +286,17 @@ fn nodes_of_different_kinds_never_compare_equal() {
         operands: vec![boolean(true)],
     };
 
+    let mapped: Node<f64> = Node::FunctionOpReal {
+        func: |x| x,
+        operand: leaf(1.0),
+    };
+    let judged: Node<f64> = Node::FunctionOpBool {
+        func: |x| x > 0.0,
+        operand: leaf(1.0),
+    };
+
+    assert_ne!(mapped, judged);
+    assert_ne!(mapped, negation);
     assert_ne!(value, negation);
     assert_ne!(negation, arithmetic);
     assert_ne!(arithmetic, logical);

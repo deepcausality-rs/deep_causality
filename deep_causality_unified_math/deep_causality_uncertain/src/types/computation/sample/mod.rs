@@ -17,10 +17,6 @@ use core::fmt::{Display, Formatter};
 /// precision it carries — `R` says it. What the scalar cannot say is that a node is a *Boolean*:
 /// a Bernoulli leaf, a comparison and a logical combination all live in a tree of reals and
 /// produce a truth value. Those two cases are the whole of the enum, and neither is a precision.
-///
-/// This replaces the closed three-variant dispatcher (`Float` / `DoubleFloat` / `Bool`) that named
-/// its precisions. Adding a scalar to that enum meant adding a variant and every match arm reached
-/// by it; adding a scalar here means nothing, which is the difference the retrofit is for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Sample<R> {
     /// A real value at the graph's scalar.

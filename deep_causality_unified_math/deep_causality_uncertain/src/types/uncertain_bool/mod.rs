@@ -18,9 +18,8 @@ mod uncertain_bool_verdict;
 ///
 /// # Why this is not `Uncertain<bool>`
 ///
-/// It was, while the graph carried its precision in a closed enum and the carrier's type parameter
-/// was a label. Once the graph became `ConstTree<Node<R>>`, a Boolean node stopped having a scalar
-/// to name: a Bernoulli leaf, a comparison and a logical combination all read a truth value off a
+/// The graph is a `ConstTree<Node<R>>`, and a Boolean node has no scalar of its own to name: a
+/// Bernoulli leaf, a comparison and a logical combination all read a truth value off a
 /// tree whose leaves are real, so `bool` is not a value the tree could be parameterised by. Two
 /// carriers over one graph is what that fact looks like in the type system.
 ///

@@ -41,9 +41,7 @@ fn bench_sampling_maybe_always_none(c: &mut Criterion) {
     });
 }
 
-// A Bernoulli presence channel over a drawing value channel: the two-channel draw at one index,
-// which is what the `MaybeUncertain<bool>` case used to measure before the Boolean form was
-// dropped. The presence channel is still Bernoulli; only the value channel's carrier changed.
+// A Bernoulli presence channel over a drawing value channel: the two-channel draw at one index.
 fn bench_sampling_maybe_bernoulli_presence(c: &mut Criterion) {
     let m = MaybeUncertain::<f64>::from_bernoulli_and_uncertain(0.7, Uncertain::normal(0.0, 1.0));
     c.bench_function("sampling_maybe_bernoulli_presence", |b| {

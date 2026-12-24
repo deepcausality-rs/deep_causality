@@ -5,9 +5,7 @@
 
 /// Struct to hold the parameters for a Normal (Gaussian) distribution, at precision `R`.
 ///
-/// The struct itself is unbounded so `DistributionEnum<T>` instantiates cleanly for every
-/// `T` (including `bool`, where the Normal variant is unused); the analytic bound lives on
-/// the sampling path, not here.
+/// The struct itself is unbounded; the bound on the scalar lives on the sampling path.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NormalDistributionParams<R> {
     pub mean: R,

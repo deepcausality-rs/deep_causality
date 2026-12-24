@@ -30,14 +30,7 @@ fn test_expected_value_multiple_samples_constant() {
 
 #[test]
 fn test_expected_value_converges_to_the_closed_form() {
-    // This test used to inject `0, 1, 2, 3, 4` through the cache and check that their mean was 2.
-    // With no cache there is nothing to inject into, and that assertion was really exercising
-    // `MeanAccumulator`, which `deep_causality_stats` tests. What belongs here is that this crate
-    // reduces *its own draws* correctly, so the estimate is pinned against a distribution whose
-    // mean is known in closed form.
-    //
-    // Uniform on [0, 10) has mean 5. Seeded, so the tolerance is a statement about the estimator
-    // at this seed rather than a probabilistic hope.
+    // Uniform on [0, 10) has mean 5 and standard deviation 2.887, so 0.1 is 4.9 standard errors.
     let session = SampleSession::seeded(SEED);
     let uncertain = Uncertain::uniform(0.0, 10.0);
 
@@ -99,11 +92,8 @@ fn test_standard_deviation_multiple_samples_constant() {
 
 #[test]
 fn test_standard_deviation_converges_to_the_closed_form() {
-    // As above: the injected `0..4` sequence was testing `std_dev`'s Bessel correction, which
-    // belongs to the statistics crate. What this crate owes is that its own draws reduce to the
-    // right spread.
-    //
-    // Uniform on [0, 10) has standard deviation `10 / sqrt(12)` ≈ 2.8868.
+    // Uniform on [0, 10) has standard deviation `10 / sqrt(12)` ≈ 2.8868, and fourth standardized
+    // moment 1.8, so its estimate has a standard error of 0.0091.
     let session = SampleSession::seeded(SEED);
     let uncertain = Uncertain::uniform(0.0, 10.0);
 
@@ -111,7 +101,7 @@ fn test_standard_deviation_converges_to_the_closed_form() {
     let expected = 10.0 / 12.0_f64.sqrt();
 
     assert!(
-        (spread - expected).abs() < 0.1,
+        (spread - expected).abs() < 0.046,
         "uniform(0, 10) has standard deviation {expected}, estimator gave {spread}"
     );
 }
@@ -125,8 +115,9 @@ fn test_standard_deviation_of_a_normal_recovers_its_scale() {
 
     let spread: f64 = uncertain.standard_deviation(&session, 20_000).unwrap();
 
+    // The standard error is 2.5 / sqrt(2n) = 0.0125.
     assert!(
-        (spread - 2.5).abs() < 0.1,
+        (spread - 2.5).abs() < 0.063,
         "normal(0, 2.5) has standard deviation 2.5, estimator gave {spread}"
     );
 }
