@@ -713,3 +713,32 @@ fn test_qmc_coordinate_errors_on_a_foreign_leaf() {
     let err = b.sample_with_index_qmc(0, &sampler_a).unwrap_err();
     assert!(matches!(err, UncertainError::SamplingError(_)));
 }
+
+/// Bounds among the smallest magnitudes, where a relative step below `high` underflows. The quantile
+/// of a coordinate above the last half step rounds onto `high`, and the draw is then the value next
+/// below it, so `k` equal steps of the type are drawn with the masses of their rounding intervals:
+/// `1/(2k)` for `low`, `1/k` in between, and `3/(2k)` for the last.
+#[test]
+fn test_qmc_uniform_over_the_smallest_subnormals() {
+    let u = f64::from_bits(1);
+    for (low, high, steps) in [(0.0, 4.0 * u, 4usize), (-4.0 * u, 0.0, 4), (-u, u, 2)] {
+        let uniform = Uncertain::<f64>::uniform(low, high);
+        let sampler = QmcSampler::new(&uniform, None).unwrap();
+        let mut counts = vec![0usize; steps];
+        for index in 0..1024 {
+            let x = uniform.sample_with_index_qmc(index, &sampler).unwrap();
+            assert!(x >= low && x < high, "[{low:e}, {high:e}): {x:e}");
+            counts[((x - low) / u) as usize] += 1;
+        }
+        // Ties of the rounding are single points of the sequence.
+        let eighth = 1024 / (2 * steps);
+        for (step, &count) in counts.iter().enumerate() {
+            let want = match step {
+                0 => eighth,
+                s if s + 1 == steps => 3 * eighth,
+                _ => 2 * eighth,
+            };
+            assert!(count.abs_diff(want) <= 2, "[{low:e}, {high:e}): {counts:?}");
+        }
+    }
+}
