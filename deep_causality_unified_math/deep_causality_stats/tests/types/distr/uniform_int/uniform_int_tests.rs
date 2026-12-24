@@ -6,8 +6,10 @@
 //! Unweighted choice over an integer range, and the modulo bias it exists to remove.
 
 use deep_causality_rand::{Distribution, RngCore, Xoshiro256};
-use deep_causality_stats::UniformInt;
-use deep_causality_stats::utils_tests::sampling::{SUITE_SEED, expect_accepted, expect_refused};
+use deep_causality_stats::utils_tests::sampling::{
+    SUITE_SEED, ScriptedRng, expect_accepted, expect_refused,
+};
+use deep_causality_stats::{StatsErrorEnum, UniformInt};
 
 /// Observed frequency of each index.
 fn frequencies(d: &UniformInt, n: u64, seed: u64) -> Vec<f64> {
@@ -97,47 +99,28 @@ fn a_range_near_the_word_size_is_uniform() {
     );
 }
 
-/// A generator that hands out a fixed script of words, so the rejection can be watched directly.
-struct ScriptedRng {
-    words: Vec<u64>,
-    next: usize,
-}
-
-impl RngCore for ScriptedRng {
-    fn next_u32(&mut self) -> u32 {
-        self.next_u64() as u32
-    }
-    fn next_u64(&mut self) -> u64 {
-        let w = *self
-            .words
-            .get(self.next)
-            .expect("the sampler drew more words than the script holds");
-        self.next += 1;
-        w
-    }
-    fn fill_bytes(&mut self, dest: &mut [u8]) {
-        dest.fill(0);
-    }
-}
-
-impl deep_causality_rand::Rng for ScriptedRng {}
-
 #[test]
 fn a_word_from_the_short_block_is_redrawn() {
     // The statistical tests cannot separate a correct sampler from one that skips the rejection:
     // dropping it moves each index's probability by at most one part in 2^64. Watching a single
     // word can. Word zero falls in the short block and must be thrown away.
     let d = expect_accepted(UniformInt::new(BIASED_LEN), "a range near the word size");
-    let mut rng = ScriptedRng {
-        words: vec![0, 1 << 63],
-        next: 0,
-    };
+    let mut rng = ScriptedRng::new(&[0, 1 << 63]);
     let i: u64 = d.sample(&mut rng);
     assert_eq!(
         i, BIASED_SHORT_BLOCK,
         "the short-block word was kept instead of redrawn"
     );
-    assert_eq!(rng.next, 2, "the sampler did not draw a second word");
+    assert_eq!(rng.drawn(), 2, "the sampler did not draw a second word");
+}
+
+#[test]
+fn the_first_word_past_the_short_block_is_kept() {
+    // The all-one word times the range is `len·2^64 − len`, whose low half is `2^64 − len`: exactly
+    // the size of the short block at this range, and so the first word outside it.
+    let d = expect_accepted(UniformInt::new(BIASED_LEN), "a range near the word size");
+    let i: u64 = d.sample(&mut ScriptedRng::new(&[u64::MAX]));
+    assert_eq!(i, BIASED_LEN - 1);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -225,7 +208,11 @@ fn words_at_the_top_of_the_range_still_yield_an_index() {
 
 #[test]
 fn an_empty_range_is_refused() {
-    expect_refused(UniformInt::new(0), "an empty range");
+    expect_refused(
+        UniformInt::new(0),
+        StatsErrorEnum::EmptyInput,
+        "an empty range",
+    );
 }
 
 #[test]

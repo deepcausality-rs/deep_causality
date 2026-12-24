@@ -5,6 +5,7 @@
 
 //! Gaussian log-density.
 
+use crate::algorithms::moments::is_resolved;
 use crate::errors::stats_error::StatsError;
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
@@ -44,5 +45,24 @@ where
     let two = T::one() + T::one();
     let d = x - mean;
     let half = T::one() / two;
-    Ok(-half * (two * T::pi() * variance).ln() - (d * d) / (two * variance))
+
+    // Both terms have a direct form and one that keeps the intermediates inside the type. `2πσ²`
+    // passes the maximum before `σ²` does, and `(x − μ)²` leaves the type at either end long before
+    // the quotient does.
+    let two_pi = two * T::pi();
+    let normaliser = two_pi * variance;
+    let log_normaliser = if normaliser.is_finite() {
+        normaliser.ln()
+    } else {
+        two_pi.ln() + variance.ln()
+    };
+    let square = d * d;
+    let spread = two * variance;
+    let exponent = if is_resolved(square) && spread.is_finite() {
+        square / spread
+    } else {
+        let z = d / variance.sqrt();
+        half * z * z
+    };
+    Ok(-half * log_normaliser - exponent)
 }

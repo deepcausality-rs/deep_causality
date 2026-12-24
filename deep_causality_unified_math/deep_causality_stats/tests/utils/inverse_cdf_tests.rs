@@ -9,6 +9,7 @@
 //! (`q(u) = √2 · erfinv(2u − 1)`) and split into double-double `(hi, lo)` components.
 
 use deep_causality_num::{Float, Float106};
+use deep_causality_stats::utils_tests::quantile_seed::standard_normal_seed;
 use deep_causality_stats::{
     bernoulli_inverse_cdf, standard_normal_inverse_cdf, standard_normal_inverse_cdf_at,
     standard_normal_inverse_cdf_f106, uniform_inverse_cdf,
@@ -56,15 +57,134 @@ fn test_standard_normal_quantile_f64_is_antisymmetric() {
     }
 }
 
+/// Below `1e-300` and above `1 − ε` the coordinate is clamped, so the endpoints give the finite
+/// quantiles of the two bounds.
 #[test]
-fn test_standard_normal_quantile_f64_finite_at_endpoints() {
-    assert!(standard_normal_inverse_cdf(0.0).is_finite());
-    assert!(standard_normal_inverse_cdf(1.0).is_finite());
+fn test_standard_normal_quantile_f64_is_clamped_at_the_endpoints() {
+    let lowest = standard_normal_inverse_cdf(1e-300);
+    let highest = standard_normal_inverse_cdf(1.0 - f64::EPSILON);
+    for u in [f64::NEG_INFINITY, -1.0, 0.0, 5e-324, 1e-301] {
+        assert_eq!(standard_normal_inverse_cdf(u), lowest, "u = {u}");
+        assert_eq!(
+            standard_normal_inverse_cdf_f106(d(u)).hi(),
+            lowest,
+            "u = {u}"
+        );
+    }
+    for u in [1.0, 2.0, f64::INFINITY] {
+        assert_eq!(standard_normal_inverse_cdf(u), highest, "u = {u}");
+        assert_eq!(
+            standard_normal_inverse_cdf_f106(d(u)).hi(),
+            highest,
+            "u = {u}"
+        );
+    }
+    assert_eq!(lowest, -37.0470962993612);
+    assert_eq!(highest, 8.125890664701906);
+}
+
+/// `(u, high, low)`: `Φ⁻¹` of the `f64` value `u`, from mpmath at 60 digits.
+///
+/// The coordinates cover both tails, the body, and both sides of `0.02425` and `0.97575`, where
+/// the rational approximation changes form.
+const QUANTILES: [(f64, f64, f64); 17] = [
+    (1e-300, -37.0470962993612, 1.2855241155428752e-15),
+    (1e-100, -21.273453560965326, 1.398498135078709e-15),
+    (1e-20, -9.262340089798407, -6.293776186647849e-16),
+    (1e-9, -5.9978070150076865, -3.2400121268622395e-16),
+    (0.001, -3.0902323061678136, 1.0086380376146429e-16),
+    (0.02, -2.053748910631823, -7.842769707225502e-17),
+    (0.02425, -1.972961051311885, 9.038069399672696e-17),
+    (0.0243, -1.9720841590292886, 9.943867611044332e-17),
+    (0.1, -1.2815515655446004, -6.689417488119474e-17),
+    (0.3, -0.5244005127080408, -3.7982303657688484e-17),
+    (0.7, 0.5244005127080407, -1.065121906599002e-17),
+    (0.97575, 1.972961051311885, 3.1417870586754096e-17),
+    (0.98, 2.0537489106318225, 1.6423721597147682e-16),
+    (0.999, 3.090232306167813, 8.562560384489992e-17),
+    (0.999999999, 5.9978070196016375, -1.0841049314796668e-16),
+    (0.9999999999990905, 7.047700256664409, 3.418585662809622e-17),
+    (1.0 - f64::EPSILON, 8.125890664701906, 8.397448812472847e-16),
+];
+
+#[test]
+fn test_standard_normal_quantile_f64_in_every_region() {
+    for (u, want, _) in QUANTILES {
+        let got = standard_normal_inverse_cdf(u);
+        // The double-double result rounds once to f64, so it is the nearest f64 or its neighbour.
+        assert!(
+            ((got - want) / want).abs() <= f64::EPSILON,
+            "u = {u:e}: got {got:e}, want {want:e}"
+        );
+    }
+}
+
+// =============================================================================
+// The seed
+// =============================================================================
+
+/// The rational approximation meets its published relative error of 1.15e-9 on the lower half
+/// (P. J. Acklam, "An algorithm for computing the inverse normal cumulative distribution
+/// function", 2003), in both of its forms and on both sides of the border between them.
+#[test]
+fn test_seed_meets_its_published_accuracy() {
+    let check = |u: f64| {
+        let want = standard_normal_inverse_cdf(u);
+        let error = ((standard_normal_seed(u) - want) / want).abs();
+        assert!(error < 1.15e-9, "seed at u = {u:e} is off by {error:e}");
+    };
+    (1..500).for_each(|i| check(i as f64 / 1000.0));
+    (1..300).for_each(|e| check(10f64.powi(-e)));
+    for u in [0.02425_f64, 0.02425_f64.next_down(), 0.02425_f64.next_up()] {
+        check(u);
+    }
+    assert_eq!(standard_normal_seed(0.5), 0.0);
 }
 
 // =============================================================================
 // Standard-normal quantile — Float106
 // =============================================================================
+
+/// The double-double quantile holds about thirty digits in both tails and across the borders.
+#[test]
+fn test_standard_normal_quantile_f106_in_every_region() {
+    for (u, hi, lo) in QUANTILES {
+        // At 1e-300 the low limb of every density and probability is subnormal, which leaves
+        // about 23 digits.
+        let rel = if u < 1e-290 { 1e-23 } else { 2e-30 };
+        close_dd(
+            standard_normal_inverse_cdf_f106(d(u)),
+            Float106::new(hi, lo),
+            rel,
+        );
+    }
+}
+
+/// `Φ⁻¹(1 − u) = −Φ⁻¹(u)` to double-double precision, where `1 − u` is exact.
+#[test]
+fn test_standard_normal_quantile_f106_is_antisymmetric() {
+    let check = |u: f64| {
+        let upper = standard_normal_inverse_cdf_f106(d(1.0) - d(u));
+        close_dd(upper, -standard_normal_inverse_cdf_f106(d(u)), 1e-30);
+    };
+    (2..=52).for_each(|e| check(2f64.powi(-e)));
+    // Here `1 − u` fills its low limb.
+    [0.1, 1e-3, 1e-6, 1e-9, 1e-12, 1e-15]
+        .into_iter()
+        .for_each(check);
+    assert!(phi(standard_normal_inverse_cdf_f106(d(0.5))) == d(0.5));
+}
+
+/// The low limb of the coordinate moves the result by `δ/φ(x)`.
+#[test]
+fn test_standard_normal_quantile_f106_reads_the_low_limb_of_u() {
+    // Φ⁻¹(1/4 + 2^-70), from mpmath at 60 digits.
+    close_dd(
+        standard_normal_inverse_cdf_f106(Float106::new(0.25, 2f64.powi(-70))),
+        Float106::new(-0.6744897501960817, -3.7752845856646487e-17),
+        1e-30,
+    );
+}
 
 #[test]
 fn test_standard_normal_quantile_f106_reference() {
@@ -126,7 +246,8 @@ fn test_standard_normal_quantile_f106_monotone() {
 #[test]
 fn test_uniform_quantile_f64_exact() {
     assert_eq!(uniform_inverse_cdf(0.0_f64, 2.0, 10.0), 2.0);
-    assert_eq!(uniform_inverse_cdf(0.5_f64, 2.0, 10.0), 6.0);
+    assert_eq!(uniform_inverse_cdf(0.25_f64, 2.0, 10.0), 4.0);
+    assert_eq!(uniform_inverse_cdf(1.0_f64, -3.0, 10.0), 10.0);
 }
 
 #[test]

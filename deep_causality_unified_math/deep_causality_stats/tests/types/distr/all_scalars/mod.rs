@@ -6,3 +6,6 @@
 #[cfg(test)]
 #[cfg(not(miri))]
 mod all_scalars_tests;
+#[cfg(test)]
+#[cfg(not(miri))]
+mod closed_form_tests;

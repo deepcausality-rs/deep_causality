@@ -27,9 +27,9 @@ use deep_causality_num::{FromPrimitive, ToPrimitive};
 /// Observations reaching both ends of the type — `f64::MIN` and `f64::MAX` in one column — are
 /// each finite, and each has a bin, but `hi − lo` between them is `+∞`. The quotient
 /// `(x − lo) / (hi − lo)` is then `∞/∞` at the maximum, so the observation that defines the top of
-/// the range comes back as a `NaN` bin index. Halving both endpoints first is exact in binary
-/// floating point and brings the span back inside the type, and the quotient is unchanged by it,
-/// so the halved form is used exactly where the direct one overflows.
+/// the range comes back as a `NaN` bin index. Dividing the endpoints by a power of two is exact in
+/// binary floating point and leaves the quotient unchanged, so that form is used exactly where the
+/// direct one overflows.
 pub fn bin_equal_width<T>(data: &[T], bins: usize) -> Result<Vec<T>, StatsError>
 where
     T: RealField + FromPrimitive,
@@ -54,25 +54,35 @@ where
         return Ok(alloc::vec![T::zero(); n]);
     }
 
-    // The span overflows only where the observations reach both ends of the type. Halving is exact
-    // above the subnormals, and a column that wide has nothing near them.
-    let two = T::one() + T::one();
-    let halve = !span.is_finite();
-    let (origin, width) = if halve {
-        (lo / two, hi / two - lo / two)
-    } else {
-        (lo, span)
-    };
-
+    let one = T::one();
+    let two = one + one;
     let bins_t = index::<T>(bins)?;
     let last = index::<T>(bins - 1)?;
+
+    // The range is shrunk by a power of two until `span · bins` fits the type. Such a division is
+    // exact above the subnormals, and a column that wide has nothing near them.
+    let mut shrink = one;
+    while !((hi / shrink - lo / shrink) * bins_t).is_finite() {
+        shrink *= two;
+    }
+    let origin = lo / shrink;
+    let width = hi / shrink - origin;
+
     let mut out = alloc::vec::Vec::with_capacity(n);
     for &x in data {
         // Half-open `[lower, upper)` for every bin, so a value on an interior edge belongs to the
-        // bin above it. The last bin is closed, which the clamp supplies: the maximum's quotient
-        // is exactly `bins`, one past the end, and it belongs in `bins - 1`.
-        let scaled = if halve { x / two } else { x };
-        let q = ((scaled - origin) / width * bins_t).floor();
+        // bin above it. The quotient rounds, so its floor can be one off at an edge; the edges are
+        // compared as products instead. On edge `k` the two sides are the same real number,
+        // `(x − lo) · bins = k · span`, and round to the same value.
+        let position = (x / shrink - origin) * bins_t;
+        let mut q = (position / width).floor();
+        if (q + one) * width <= position {
+            q += one;
+        } else if q * width > position {
+            q -= one;
+        }
+        // The last bin is closed, which the clamp supplies: the maximum's quotient is exactly
+        // `bins`, one past the end, and it belongs in `bins - 1`.
         out.push(if q > last { last } else { q });
     }
     Ok(out)

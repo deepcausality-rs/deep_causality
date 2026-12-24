@@ -8,6 +8,7 @@
 use deep_causality_algebra::Real;
 use deep_causality_num::{BFloat16, Float106, ToPrimitive};
 use deep_causality_rand::{Distribution, Xoshiro256};
+use deep_causality_stats::utils_tests::sampling::{ScriptedRng, ZeroRng};
 use deep_causality_stats::{Open01, OpenClosed01, RandScalar, StandardNormal, StandardUniform};
 
 const SEED: u64 = 0x5EED_2026;
@@ -140,11 +141,7 @@ fn words_per_draw<T: RandScalar>() -> u32 {
 
 #[test]
 fn each_scalar_takes_the_words_its_significand_can_hold() {
-    // The width used to be a `WORDS` constant declared once per scalar, and this test read the
-    // constant back — which proved only that the table said what the table said. Nothing declares
-    // it now: the draw stops when the next word would fall below the scalar's own `epsilon`, so
-    // the width is a consequence rather than an entry, and what is worth asserting is the
-    // consumption itself.
+    // The draw stops when the next word would fall below the scalar's own `epsilon`.
     assert_eq!(words_per_draw::<f32>(), 1, "f32 holds 24 bits");
     assert_eq!(words_per_draw::<f64>(), 1, "f64 holds 53 bits");
     assert_eq!(words_per_draw::<BFloat16>(), 1, "BFloat16 holds 8 bits");
@@ -206,12 +203,11 @@ fn a_log_transform_never_sees_a_zero_argument() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// BFloat16: samplable for the first time
+// BFloat16
 // ---------------------------------------------------------------------------------------------
 
 #[test]
 fn bfloat16_can_be_sampled_at_all() {
-    // No `Distribution<BFloat16>` existed before this change, at any effort.
     let mut g = Xoshiro256::from_seed(SEED);
     let u: BFloat16 = StandardUniform.sample(&mut g);
     let z: BFloat16 = StandardNormal.sample(&mut g);
@@ -241,8 +237,7 @@ fn bfloat16_draws_are_correct_even_where_its_sums_are_not() {
 
 #[test]
 fn a_generic_caller_states_one_scalar_bound() {
-    // The shape the retrofit exists for. Compare the README's Monte Carlo example, which needs
-    // `where StandardUniform: Distribution<S>` — a clause no other unified-math crate asks for.
+    // `RandScalar` alone is enough: no `where StandardUniform: Distribution<S>` clause.
     fn monte_carlo<S: RandScalar + ToPrimitive>(n: u64) -> f64 {
         let mut g = Xoshiro256::from_seed(SEED);
         let mut sum = S::zero();
@@ -299,49 +294,19 @@ fn a_rounded_up_draw_is_redrawn_rather_than_clamped() {
 // The zero a random generator will not produce
 // ---------------------------------------------------------------------------------------------
 
-/// A generator whose words are all zero.
-///
-/// `Open01` must exclude its lower endpoint, and the draw that tests it has probability `2^-53`
-/// from a real generator — one in nine quadrillion. No sampling test reaches it, which is why
-/// mutation testing found `>` against `>=` here and nothing objected. A rigged generator reaches
-/// it on the first draw.
-struct ZeroRng;
-
-impl deep_causality_rand::RngCore for ZeroRng {
-    fn next_u32(&mut self) -> u32 {
-        0
-    }
-    fn next_u64(&mut self) -> u64 {
-        0
-    }
-    fn fill_bytes(&mut self, dest: &mut [u8]) {
-        dest.fill(0);
-    }
-}
-
-impl deep_causality_rand::Rng for ZeroRng {}
-
 #[test]
-fn open01_excludes_zero_even_when_the_generator_only_produces_it() {
+fn open01_excludes_zero_even_when_the_generator_produces_it() {
     // A zero word gives a zero unit value, which `StandardUniform` may return and `Open01` may
-    // not. With `>=` in place of `>` this loops forever rather than returning zero, so the test
-    // is guarded by a bounded number of attempts on a separate thread.
-    let handle = std::thread::spawn(|| {
-        let mut rng = ZeroRng;
-        // Correct behaviour: this never terminates, because every redraw is also zero. The test
-        // asserts the guard is *reached*, not that a value comes back.
-        let _: f64 = Open01.sample(&mut rng);
-    });
-    std::thread::sleep(std::time::Duration::from_millis(200));
-    assert!(
-        !handle.is_finished(),
-        "Open01 returned a value from an all-zero generator, so it admits its lower endpoint"
-    );
+    // not: it takes the next word instead.
+    let mut rng = ScriptedRng::new(&[0, 1 << 62]);
+    let v: f64 = Open01.sample(&mut rng);
+    assert_eq!(v, 0.25);
+    assert_eq!(rng.drawn(), 2);
 }
 
 #[test]
 fn standard_uniform_admits_zero_which_open01_must_not() {
-    // The complement of the test above, and the reason the two types differ at all.
+    // The reason the two types differ.
     let mut rng = ZeroRng;
     let v: f64 = StandardUniform.sample(&mut rng);
     assert_eq!(v, 0.0, "the half-open interval includes its lower endpoint");
@@ -351,45 +316,12 @@ fn standard_uniform_admits_zero_which_open01_must_not() {
 // How the limbs compose
 // ---------------------------------------------------------------------------------------------
 
-/// A generator that hands back a fixed sequence of words, then zeros.
-///
-/// The limbs of a double-double are a **sum**: the second word is placed `2^-53` below the first
-/// and added. Subtracting it instead shifts the value by about `1e-16`, which is below every
-/// tolerance in this file and leaves the low limb populated, so no moment, bounds or entropy test
-/// can see it. Mutation testing found exactly that gap. Scripted words pin the arithmetic itself.
-struct ScriptedRng {
-    words: Vec<u64>,
-    at: usize,
-}
-
-impl ScriptedRng {
-    fn new(words: Vec<u64>) -> Self {
-        Self { words, at: 0 }
-    }
-}
-
-impl deep_causality_rand::RngCore for ScriptedRng {
-    fn next_u32(&mut self) -> u32 {
-        self.next_u64() as u32
-    }
-    fn next_u64(&mut self) -> u64 {
-        let w = self.words.get(self.at).copied().unwrap_or(0);
-        self.at += 1;
-        w
-    }
-    fn fill_bytes(&mut self, dest: &mut [u8]) {
-        dest.fill(0);
-    }
-}
-
-impl deep_causality_rand::Rng for ScriptedRng {}
-
 #[test]
 fn the_second_limb_is_added_not_subtracted() {
     // First word zero, second word non-zero. A sum leaves a small positive value; a difference
     // leaves a small negative one, which is outside the support.
     let second = 1_u64 << 40;
-    let mut rng = ScriptedRng::new(vec![0, second]);
+    let mut rng = ScriptedRng::new(&[0, second]);
     let v: Float106 = StandardUniform.sample(&mut rng);
     let as_f64 = lower(v);
     assert!(
@@ -403,7 +335,7 @@ fn the_second_limb_is_added_not_subtracted() {
 fn the_limbs_compose_to_the_exact_expected_value() {
     // The whole rule, pinned: `hi + lo * 2^-53`, each word taken as its top 53 bits over 2^53.
     let (w1, w2) = (3_u64 << 30, 7_u64 << 20);
-    let mut rng = ScriptedRng::new(vec![w1, w2]);
+    let mut rng = ScriptedRng::new(&[w1, w2]);
     let v: Float106 = StandardUniform.sample(&mut rng);
 
     let scale = 1.0f64 / ((1_u64 << 53) as f64);

@@ -5,9 +5,8 @@
 
 //! Mean, variance and standard deviation over a sample.
 //!
-//! The variance here is the corrected (`n − 1`) form, and it is the only one built. Every variance
-//! in this workspace applies Bessel's correction; there is no population `÷n` caller, and this
-//! crate implements only what something calls.
+//! The dispersions come in two forms: corrected, dividing by `n − 1`, and population, dividing by
+//! `n`.
 //!
 //! # An intermediate that fails the working scalar is a defect, not a limitation
 //!
@@ -28,7 +27,8 @@
 //! stalls at 256.
 
 use crate::errors::stats_error::StatsError;
-use crate::types::pairwise_sum::pairwise_sum;
+use crate::types::pairwise_sum::{PairwiseSum, pairwise_sum};
+use alloc::vec::Vec;
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
 
@@ -66,7 +66,7 @@ where
 
     // The sum left the type although every observation is inside it. Re-form through the largest
     // magnitude. It is strictly positive here: an all-zero sample sums to zero, which is finite.
-    let scale = max_abs_deviation(xs, T::zero());
+    let scale = largest_magnitude(xs);
     let scaled = pairwise_sum(xs, |x| x / scale);
     Ok(scaled / n * scale)
 }
@@ -80,53 +80,140 @@ fn count<T: FromPrimitive>(n: usize) -> Result<T, StatsError> {
     })
 }
 
-/// The largest `|xᵢ − centre|` in the sample, or zero for an empty one.
-///
-/// The scale a rescaled reduction divides by. Passing `centre = 0` gives the largest magnitude in
-/// the sample itself.
-pub(crate) fn max_abs_deviation<T>(xs: &[T], centre: T) -> T
+/// The largest `|xᵢ|` in the sample, or zero for an empty one.
+fn largest_magnitude<T>(xs: &[T]) -> T
 where
     T: RealField,
 {
     xs.iter().fold(T::zero(), |m, &x| {
-        let d = (x - centre).abs();
-        if d > m { d } else { m }
+        let a = x.abs();
+        if a > m { a } else { m }
     })
+}
+
+/// Whether `v` is finite and far enough above the type's floor to carry its full precision.
+///
+/// A result that lands among the subnormals keeps only a few of its bits. `v · ε` is zero there and
+/// positive above it.
+pub(crate) fn is_resolved<T>(v: T) -> bool
+where
+    T: RealField,
+{
+    v.is_finite() && v * T::epsilon() > T::zero()
+}
+
+/// The point deviations are taken from, as the rounded mean and the remainder its rounding left.
+///
+/// A mean is correct to its last place, and at a large offset that place is as coarse as the
+/// spacing of the data. The mean of `[1e16, 1e16 + 2]` rounds to `1e16`, and the squares about it
+/// sum to 4 where the answer is 2. The mean of the deviations is that remainder, and it is small
+/// enough to be represented. This is the corrected two-pass algorithm of T. F. Chan, G. H. Golub and
+/// R. J. LeVeque, *Algorithms for Computing the Sample Variance*, The American Statistician 37(3),
+/// 1983.
+///
+/// The remainder is zero where the deviations leave the type, because it is negligible there.
+pub(crate) fn centre<T>(xs: &[T]) -> Result<(T, T), StatsError>
+where
+    T: RealField + FromPrimitive,
+{
+    let m = mean(xs)?;
+    let remainder = pairwise_sum(xs, |x| x - m) / count::<T>(xs.len())?;
+    Ok((m, finite_or_zero(remainder)))
+}
+
+/// `v`, or zero where it is not finite.
+pub(crate) fn finite_or_zero<T>(v: T) -> T
+where
+    T: RealField,
+{
+    if v.is_finite() { v } else { T::zero() }
+}
+
+/// The deviations from `centre` divided by the largest of them, with what they were divided by.
+///
+/// Returns `(u, factor, scale)` with `xᵢ − centre = uᵢ · factor · scale` and every `uᵢ` in
+/// `[−1, 1]`. `factor` is one unless a deviation itself leaves the type, which needs observations
+/// at both ends of it; it is then two, and the deviations are formed from halves. The remainder is
+/// zero in that case, so it needs no halving.
+///
+/// The sample must be finite. A sample with no deviation at all comes back as zeros.
+pub(crate) fn scaled_deviations<T>(xs: &[T], (mean, remainder): (T, T)) -> (Vec<T>, T, T)
+where
+    T: RealField,
+{
+    let one = T::one();
+    let form = |factor: T| -> Vec<T> {
+        xs.iter()
+            .map(|&x| x / factor - mean / factor - remainder)
+            .collect()
+    };
+    let direct = form(one);
+    let (deviations, factor) = if direct.iter().all(|d| d.is_finite()) {
+        (direct, one)
+    } else {
+        (form(one + one), one + one)
+    };
+    let scale = largest_magnitude(&deviations);
+    if scale <= T::zero() {
+        return (deviations, factor, scale);
+    }
+    let scaled = deviations.into_iter().map(|d| d / scale).collect();
+    (scaled, factor, scale)
+}
+
+/// `Σ uᵢ·vᵢ` over two samples of the same length.
+pub(crate) fn sum_of_products<T>(u: &[T], v: &[T]) -> T
+where
+    T: RealField,
+{
+    let mut sum = PairwiseSum::new();
+    for (&a, &b) in u.iter().zip(v.iter()) {
+        sum.push(a * b);
+    }
+    sum.total()
 }
 
 /// `Σ(xᵢ − centre)² / denominator`, formed so that a representable answer comes back as one.
 ///
 /// The unscaled deviations first, because dividing before squaring costs precision where it is not
-/// needed. A single `d²` can leave the type while
-/// the quotient stays well inside it — one deviation of `1e20` among a hundred observations
-/// overflows `BFloat16`'s `3.4e38` when squared, and `Σd²/(n − 1)` is then about `1e38`, which the
-/// type holds — so where the sum saturates the deviations are divided by the largest of them
-/// before squaring. The scaled sum lies in `[1, n]`, and the two multiplications back are ordered
-/// so the quotient is applied first: `(r/denominator · s) · s` stays inside the type whenever the
-/// answer does.
-fn dispersion<T>(xs: &[T], centre: T, denominator: T) -> T
+/// needed. A single `d²` can leave the type while the quotient stays well inside it — one deviation
+/// of `1e20` among a hundred observations overflows `BFloat16`'s `3.4e38` when squared, and
+/// `Σd²/(n − 1)` is then about `1e38`, which the type holds — so where the sum saturates the
+/// deviations are divided by the largest of them before squaring. The scaled sum lies in `[1, n]`,
+/// and the multiplications back are ordered so the quotient is applied first:
+/// `(r/denominator · s) · s` stays inside the type whenever the answer does.
+fn dispersion<T>(xs: &[T], centre: (T, T), denominator: T) -> T
 where
     T: RealField,
 {
+    let (mean, remainder) = centre;
     let ss = pairwise_sum(xs, |x| {
-        let d = x - centre;
+        let d = x - mean - remainder;
         d * d
     });
-    if ss.is_finite() || !centre.is_finite() || xs.iter().any(|x| !x.is_finite()) {
+    if ss.is_finite() || xs.iter().any(|x| !x.is_finite()) {
         return ss / denominator;
     }
 
-    let scale = max_abs_deviation(xs, centre);
-    if scale <= T::zero() {
-        // Every deviation is zero, so the sum was zero and finite. Unreachable, and cheaper to
-        // answer than to argue about.
-        return ss / denominator;
+    // The factor is left out: where it is two, a deviation exceeds the maximum and the product
+    // below is infinite without it.
+    let (u, _, scale) = scaled_deviations(xs, centre);
+    let q = sum_of_products(&u, &u) / denominator;
+    q * scale * scale
+}
+
+/// The square root of `v`, the dispersion of `xs` about `centre`, including where `v` itself has
+/// left the type and its root has not.
+fn root<T>(v: T, xs: &[T], centre: (T, T), denominator: T) -> T
+where
+    T: RealField,
+{
+    if is_resolved(v) {
+        return v.sqrt();
     }
-    let r = pairwise_sum(xs, |x| {
-        let d = (x - centre) / scale;
-        d * d
-    });
-    r / denominator * scale * scale
+    let (u, factor, scale) = scaled_deviations(xs, centre);
+    let q = sum_of_products(&u, &u) / denominator;
+    q.sqrt() * factor * scale
 }
 
 /// The sample variance, with Bessel's correction: `Σ(xᵢ − x̄)² / (n − 1)`.
@@ -152,16 +239,20 @@ where
     // the computation, so a sample whose squares overflow the type still has a variance, and a
     // small dispersion around a large mean survives the cancellation that a one-pass
     // `Σxᵢ² − nx̄²` would lose it to.
-    let m = mean(xs)?;
-    Ok(dispersion(xs, m, count::<T>(xs.len() - 1)?))
+    let c = centre(xs)?;
+    Ok(dispersion(xs, c, count::<T>(xs.len() - 1)?))
 }
 
 /// The sample standard deviation: the square root of [`variance`].
+///
+/// The variance is the square of this quantity, so it leaves the type at magnitudes the standard
+/// deviation itself survives. There the root is taken before the scale is multiplied back.
 pub fn std_dev<T>(xs: &[T]) -> Result<T, StatsError>
 where
     T: RealField + FromPrimitive,
 {
-    Ok(variance(xs)?.sqrt())
+    let v = variance(xs)?;
+    Ok(root(v, xs, centre(xs)?, count::<T>(xs.len() - 1)?))
 }
 
 /// The population variance: `Σ(xᵢ − x̄)² / n`.
@@ -191,14 +282,16 @@ where
     }
     // Two passes, for the reason `variance` takes two: forming the mean first keeps `Σxᵢ²` out of
     // the computation, so a small spread around a large mean survives.
-    let m = mean(xs)?;
-    Ok(dispersion(xs, m, count::<T>(xs.len())?))
+    let c = centre(xs)?;
+    Ok(dispersion(xs, c, count::<T>(xs.len())?))
 }
 
-/// The population standard deviation: the square root of [`population_variance`].
+/// The population standard deviation: the square root of [`population_variance`], with the same
+/// reach as [`std_dev`].
 pub fn population_std_dev<T>(xs: &[T]) -> Result<T, StatsError>
 where
     T: RealField + FromPrimitive,
 {
-    Ok(population_variance(xs)?.sqrt())
+    let v = population_variance(xs)?;
+    Ok(root(v, xs, centre(xs)?, count::<T>(xs.len())?))
 }

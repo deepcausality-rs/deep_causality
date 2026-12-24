@@ -206,3 +206,61 @@ fn test_bernoulli_proportion_at_a_wide_scalar_is_unchanged() {
         "the width moved: {se}, not {want}"
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// The complement
+// ---------------------------------------------------------------------------------------------
+
+/// Hits and misses are interchangeable: `p̂(k) + p̂(n − k) = 1` and the two widths are equal, at every
+/// count and every scalar.
+fn check_complement_symmetry<T: RealField + FromPrimitive>(tol: f64) {
+    for trials in [1u64, 2, 7, 100, 1002] {
+        for hits in 0..=trials {
+            let (p, se) = bernoulli_proportion::<T>(hits, trials).expect("a valid count pair");
+            let (q, mirrored) =
+                bernoulli_proportion::<T>(trials - hits, trials).expect("a valid count pair");
+            assert!(
+                (p + q - T::one()).abs() <= lift::<T>(tol),
+                "{hits}/{trials}: the proportion and its complement sum to one"
+            );
+            assert!(
+                (se - mirrored).abs() <= lift::<T>(tol) * se,
+                "{hits}/{trials}: the widths differ"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_bernoulli_proportion_is_symmetric_in_hits_and_misses() {
+    check_complement_symmetry::<BFloat16>(BF16.native);
+    check_complement_symmetry::<f32>(F32.native);
+    check_complement_symmetry::<f64>(F64.native);
+    check_complement_symmetry::<Float106>(F106.native);
+}
+
+/// Provenance: 17 hits in 50 trials, `p̂ = 0.34` and `√(0.34 · 0.66/50) = 0.06699253689777656`. The
+/// form that takes the proportion agrees with the one that takes the counts.
+#[test]
+fn test_bernoulli_proportion_agrees_with_the_error_of_its_proportion() {
+    let (p, se) = bernoulli_proportion::<f64>(17, 50).expect("17 of 50");
+    assert!((p - 0.34).abs() <= F64.literal);
+    assert!((se - 0.066_992_536_897_776_56).abs() <= F64.literal);
+    let direct = bernoulli_standard_error(p, 50).expect("a proportion in range");
+    assert!((direct - se).abs() <= F64.literal);
+}
+
+/// Counts past `2²⁴` at `f32`, where an odd count is not a value of the type.
+///
+/// `(2²⁴ + 1)/(2²⁵ + 2)` is exactly one half, while its two counts convert to `2²⁴` and `2²⁵`. The
+/// pair `(2²⁴ + 1)/(2²⁴ + 3)` separates the two routes: it is `1 − 2/(2²⁴ + 3)`, which rounds to
+/// `1 − 2⁻²³`, while the converted counts are `2²⁴` and `2²⁴ + 4` and their quotient rounds to
+/// `1 − 2⁻²²`.
+#[test]
+fn test_bernoulli_proportion_from_counts_wider_than_an_f32_significand() {
+    let base = 1u64 << 24;
+    let (p, _) = bernoulli_proportion::<f32>(base + 1, 2 * base + 2).expect("half");
+    assert_eq!(p, 0.5);
+    let (p, _) = bernoulli_proportion::<f32>(base + 1, base + 3).expect("nearly all");
+    assert_eq!(p, 1.0 - 2f32.powi(-23));
+}

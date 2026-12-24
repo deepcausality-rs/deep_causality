@@ -29,8 +29,8 @@ where
 {
     /// Construct from weights.
     ///
-    /// Refuses an empty vector, a negative weight, a non-finite weight, or weights summing to
-    /// zero — none of which names a distribution over the indices.
+    /// Refuses an empty vector, a negative weight, a non-finite weight, weights summing to zero, or
+    /// weights whose sum overflows the scalar — none of which the sampler can draw from.
     pub fn new(weights: Vec<T>) -> Result<Self, StatsError> {
         if weights.is_empty() {
             return Err(StatsError::EmptyInput(
@@ -50,6 +50,11 @@ where
                 ));
             }
             total += *w;
+        }
+        if !total.is_finite() {
+            return Err(StatsError::NonFiniteInput(
+                "the categorical weights must have a finite sum",
+            ));
         }
         if total <= T::zero() {
             return Err(StatsError::NonPositiveScale(
@@ -89,17 +94,21 @@ where
         // Scaled by the total, so the caller need not normalise.
         let u: T = StandardUniform.sample(rng);
         let mut remaining = u * self.total;
+        let mut last_drawable = 0;
         for (i, w) in self.weights.iter().enumerate() {
             // Strictly less, so a zero weight is never selected: with `<=` a category of weight
             // zero would win whenever the running remainder reached exactly zero.
             if remaining < *w {
                 return i;
             }
+            if *w > T::zero() {
+                last_drawable = i;
+            }
             remaining -= *w;
         }
         // Reachable only through accumulated rounding, where the remainder outlives the weights by
-        // a few ulps. The last category is the right answer there — it is the one the scan was in
-        // the middle of — and returning it is what keeps the draw inside `0..n`.
-        self.weights.len() - 1
+        // a few ulps. The last category of positive weight is the right answer there: it is the one
+        // the rounding carried the draw past, and a trailing zero weight must not be selected.
+        last_drawable
     }
 }

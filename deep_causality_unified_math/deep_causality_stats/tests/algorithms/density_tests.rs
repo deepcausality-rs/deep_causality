@@ -70,8 +70,8 @@
 
 use deep_causality_algebra::{Real, RealField};
 use deep_causality_num::lift;
-use deep_causality_num::{Float106, FromPrimitive};
-use deep_causality_stats::utils_tests::precision::{F32, F64, F106};
+use deep_causality_num::{BFloat16, Float106, FromPrimitive};
+use deep_causality_stats::utils_tests::precision::{BF16, F32, F64, F106};
 use deep_causality_stats::{StatsError, StatsErrorEnum, gaussian_log_density};
 
 // ---------------------------------------------------------------------------------------------
@@ -854,4 +854,71 @@ fn test_translation_invariance_and_negative_locations() {
     translation_invariance::<f32>(F32.native, F32.literal);
     translation_invariance::<f64>(F64.native, F64.literal);
     translation_invariance::<Float106>(F106.native, F106.literal);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Values where an intermediate leaves the type
+// ---------------------------------------------------------------------------------------------
+
+/// Provenance: `−½·log(2πσ²) − (x − μ)²/(2σ²)` evaluated with mpmath at fifty digits.
+///
+/// In each case `(x − μ)²`, `2πσ²` or `2σ²` is outside the type at one end or the other while the
+/// log-density is an ordinary number.
+fn check_reach<T: RealField + FromPrimitive>(cases: &[(f64, f64, f64, f64)], tol: f64) {
+    for &(x, mean, variance, want) in cases {
+        let got = gaussian_log_density(lift::<T>(x), lift::<T>(mean), lift::<T>(variance))
+            .expect("a positive finite variance");
+        assert_close(
+            got,
+            lift(want),
+            lift(tol),
+            &format!("log N({x:e} | {mean:e}, {variance:e})"),
+        );
+    }
+}
+
+#[test]
+fn test_log_density_where_an_intermediate_leaves_the_type() {
+    let wide = [
+        (1e200, 0.0, 1e300, -5e99),
+        (0.0, 0.0, 1e308, -355.517_042_854_287_7),
+        (3e153, 1e153, 1e308, -355.537_042_854_287_7),
+        (1e-170, 0.0, 1e-300, 344.468_825_415_902_2),
+        (1e-155, 0.0, 1e-310, 355.481_750_880_872_4),
+    ];
+    check_reach::<f64>(&wide, F64.literal);
+    check_reach::<Float106>(&wide[..4], F106.literal);
+    let narrow = [
+        (1e20, 0.0, 1e30, -5_000_000_035.457_715),
+        (0.0, 0.0, 3e38, -45.217_361_444_425_6),
+        (2.5, -1.5, 0.75, -11.441_764_163_645_449),
+    ];
+    check_reach::<f32>(&narrow, F32.literal);
+    check_reach::<BFloat16>(&narrow, BF16.literal);
+}
+
+/// The affine law `log N(a·x + b | a·μ + b, a²σ²) = log N(x | μ, σ²) − ln|a|`, over every power of
+/// two whose square the type holds.
+fn check_affine_law<T: RealField + FromPrimitive>(lo: i32, hi: i32, tol: f64) {
+    let base = gaussian_log_density(lift::<T>(5.0), lift(2.0), lift(4.0)).expect("variance 4");
+    let ln_2 = lift::<T>(2.0).ln();
+    for e in lo..=hi {
+        let a = lift::<T>(2f64.powi(e));
+        let got = gaussian_log_density(
+            lift::<T>(5.0) * a,
+            lift::<T>(2.0) * a,
+            lift::<T>(2.0) * a * (lift::<T>(2.0) * a),
+        )
+        .expect("a positive variance");
+        let want = base - lift::<T>(e as f64) * ln_2;
+        assert_close(got, want, lift(tol), &format!("scaling by 2^{e}"));
+    }
+}
+
+#[test]
+fn test_log_density_obeys_the_affine_law_over_the_whole_exponent_range() {
+    check_affine_law::<BFloat16>(-63, 62, BF16.native);
+    check_affine_law::<f32>(-63, 62, F32.native);
+    check_affine_law::<f64>(-511, 510, F64.native);
+    check_affine_law::<Float106>(-480, 510, F106.native);
 }

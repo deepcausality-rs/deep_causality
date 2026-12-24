@@ -3,7 +3,8 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 use deep_causality_num::{BFloat16, Float106, lift};
-use deep_causality_rand::{Distribution, Xoshiro256, rng};
+use deep_causality_rand::{Distribution, Xoshiro256};
+use deep_causality_stats::utils_tests::sampling::{MaxRng, SUITE_SEED, ScriptedRng, ZeroRng};
 use deep_causality_stats::{Bernoulli, BernoulliDistributionError};
 
 #[test]
@@ -32,7 +33,19 @@ fn test_new() {
         Bernoulli::new(1.1).unwrap_err(),
         BernoulliDistributionError::InvalidProbability
     );
-    assert!(Bernoulli::new(f64::NAN).is_err());
+    for p in [
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        1.0 + f64::EPSILON,
+        -f64::MIN_POSITIVE,
+    ] {
+        assert_eq!(
+            Bernoulli::new(p).unwrap_err(),
+            BernoulliDistributionError::InvalidProbability,
+            "p = {p}"
+        );
+    }
 }
 
 #[test]
@@ -72,17 +85,26 @@ fn test_p_precision() {
 
 #[test]
 fn test_sample_deterministic() {
-    let mut rng = rng();
+    // The endpoints are exact, so the word least favourable to each decides.
+    for certain in [
+        Bernoulli::new(1.0).unwrap(),
+        Bernoulli::from_ratio(7, 7).unwrap(),
+    ] {
+        assert!(certain.sample(&mut MaxRng), "p = 1 with an all-one word");
+    }
+    for impossible in [
+        Bernoulli::new(0.0).unwrap(),
+        Bernoulli::new(-0.0).unwrap(),
+        Bernoulli::from_ratio(0, 7).unwrap(),
+    ] {
+        assert!(!impossible.sample(&mut ZeroRng), "p = 0 with a zero word");
+    }
 
-    // p = 1.0 should always be true
-    let b_true = Bernoulli::new(1.0).unwrap();
-    assert!(b_true.sample(&mut rng));
-    assert!(b_true.sample(&mut rng));
-
-    // p = 0.0 should always be false
-    let b_false = Bernoulli::new(0.0).unwrap();
-    assert!(!b_false.sample(&mut rng));
-    assert!(!b_false.sample(&mut rng));
+    // The probabilities next to the endpoints are not certain.
+    let below_one = Bernoulli::new(1.0 - f64::EPSILON / 2.0).unwrap();
+    assert!(!below_one.sample(&mut MaxRng));
+    let above_zero = Bernoulli::new(2f64.powi(-64)).unwrap();
+    assert!(above_zero.sample(&mut ZeroRng));
 }
 
 #[test]
@@ -188,4 +210,30 @@ fn test_a_probability_within_half_an_ulp_of_one_is_certain_at_a_narrow_scalar() 
         "a small probability does not collapse"
     );
     assert!(Bernoulli::new(small).unwrap().p::<f64>() > 0.0);
+}
+
+/// A word `w` is a success exactly when `w < p·2^64`.
+#[test]
+fn test_sample_threshold() {
+    let sample = |b: Bernoulli, word: u64| b.sample(&mut ScriptedRng::new(&[word]));
+
+    let quarter = Bernoulli::new(0.25).unwrap();
+    assert!(sample(quarter, (1 << 62) - 1));
+    assert!(!sample(quarter, 1 << 62));
+
+    let three_quarters = Bernoulli::from_ratio(3, 4).unwrap();
+    assert!(sample(three_quarters, (3 << 62) - 1));
+    assert!(!sample(three_quarters, 3 << 62));
+}
+
+/// The success count at `p = 0.3` lies within five standard errors, `√(np(1 − p))`, of `np`: a
+/// two-sided false-alarm rate of `6e-7`.
+#[test]
+fn test_sample_frequency() {
+    let n = 100_000;
+    let b = Bernoulli::new(0.3).unwrap();
+    let mut rng = Xoshiro256::from_seed(SUITE_SEED);
+    let hits = (0..n).filter(|_| b.sample(&mut rng)).count() as f64;
+    let error = (n as f64 * 0.3 * 0.7).sqrt();
+    assert!((hits - 0.3 * n as f64).abs() < 5.0 * error, "{hits} hits");
 }

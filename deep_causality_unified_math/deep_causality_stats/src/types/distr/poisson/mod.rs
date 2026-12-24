@@ -15,16 +15,15 @@ use deep_causality_rand::{Distribution, Rng};
 /// Knuth's algorithm multiplies uniform draws until the product falls below `e^{-λ}`. Two things
 /// bound it from above:
 ///
-/// - **Termination.** `e^{-λ}` underflows to zero somewhere near `λ = 745` at `f64`, and far
-///   sooner at a narrower scalar. Below a threshold of zero the product can never fall, so the
-///   loop cannot end by its own condition.
+/// - **Underflow.** `e^{-λ}` underflows to zero somewhere near `λ = 745` at `f64`. Against a
+///   threshold of zero the loop ends where the product itself underflows, which depends on the
+///   scalar and not on the rate.
 /// - **Cost.** The expected iteration count is `λ + 1`, so the algorithm is linear in the rate. It
 ///   is right for the small rates a simulation asks for and wrong for large ones.
 ///
-/// The cap is set well below the underflow point rather than at it, because the margin is what
-/// makes the bound a property of the *distribution* rather than of the scalar it is sampled at:
-/// `e^{-500}` is representable in `f64` and in `Float106`, and an `f32` caller is refused before
-/// its own narrower limit is reached.
+/// The cap is the same at every scalar. `e^{-500}` is representable in `f64` and in `Float106`. At
+/// `f32` and `BFloat16`, `e^{-λ}` leaves the normal range near `λ = 87`, and the sampler splits a
+/// larger rate into equal parts whose thresholds are representable.
 ///
 /// A rate above this is refused rather than approximated. Switching to a different algorithm above
 /// the cap would be a reasonable alternative; refusing is chosen here because a silent change of
@@ -93,25 +92,39 @@ where
 }
 
 /// Knuth's algorithm: multiply uniform draws until the product falls below `e^{-λ}`.
+///
+/// Where `e^{-λ}` is too small for the scalar to hold at full precision, the rate is halved until
+/// it is not, and the counts of the equal parts are added: a sum of independent Poisson counts is
+/// Poisson with the summed rate.
 impl<T> Distribution<u64> for Poisson<T>
 where
     T: RandScalar + ToPrimitive,
     StandardUniform: Distribution<T>,
 {
     fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> u64 {
-        // The threshold is positive for every rate the constructor admits, so the product — which
-        // strictly decreases, since every uniform draw is below one — must fall below it.
-        let threshold = Real::exp(-self.rate);
-        let mut k = 0_u64;
-        let mut product = T::one();
-        while k < MAX_ITERATIONS {
-            product *= StandardUniform.sample(rng);
-            if product <= threshold {
-                return k;
-            }
-            k += 1;
+        let two = T::one() + T::one();
+        let mut part_rate = self.rate;
+        let mut parts = 1_u32;
+        let mut threshold = Real::exp(-part_rate);
+        // A threshold whose last place underflows has lost significant bits, or is zero.
+        while threshold * T::epsilon() <= T::zero() {
+            part_rate /= two;
+            parts *= 2;
+            threshold = Real::exp(-part_rate);
         }
-        // Only a degenerate generator reaches this. See `MAX_ITERATIONS`.
+
+        let mut k = 0_u64;
+        for _ in 0..parts {
+            let mut product = T::one();
+            // Only a degenerate generator reaches the cap. See `MAX_ITERATIONS`.
+            while k < MAX_ITERATIONS {
+                product *= StandardUniform.sample(rng);
+                if product <= threshold {
+                    break;
+                }
+                k += 1;
+            }
+        }
         k
     }
 }

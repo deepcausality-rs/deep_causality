@@ -52,7 +52,7 @@
 //! | G negative | `test_equal_width_negative_range_boundaries`, the negative constant column, and the negative extreme in the reach tests |
 //! | H exact domain boundary | the minimum, the maximum and each interior edge are the domain boundaries here. Probability 0 or 1 is n/a: binning takes arbitrary reals, not probabilities |
 //! | I non-finite | `test_equal_width_non_finite_is_refused`, `test_equal_frequency_non_finite_is_refused` (NaN, +inf, −inf) |
-//! | J overflow / underflow reach | `test_equal_width_reaches_the_types_extremes`, `test_equal_frequency_reaches_the_types_extremes`: a span to the type's largest finite value and a span down to its smallest positive normal, per precision. A span from −MAX to +MAX is deliberately **not** asserted: the range `max − min` overflows to infinity there and the docs do not say whether that is refused or computed in a wider intermediate, so the suite does not invent an answer |
+//! | J overflow / underflow reach | `test_equal_width_reaches_the_types_extremes`, `test_equal_frequency_reaches_the_types_extremes`: a span to the type's largest finite value and a span down to its smallest positive normal, per precision. A span from −MAX to +MAX has its own section: `max − min` overflows there and the bins are computed through shrunken endpoints |
 //! | K f32, f64, Float106 | every test below calls its generic case three times |
 //!
 //! The per-precision quantities travel in [`Precision`]: the nudge that sits just inside a bin
@@ -988,12 +988,7 @@ fn test_equal_frequency_reaches_the_types_extremes() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Row J, the case the header deferred: a span from −MAX to +MAX
-//
-// The suite's header says this span was left unasserted because "the docs do not say whether that
-// is refused or computed in a wider intermediate, so the suite does not invent an answer". The
-// documentation now says: it is computed, through halved endpoints. So the answer is no longer
-// invented, and the case is asserted here.
+// Row J: a span from −MAX to +MAX, computed through endpoints divided by a power of two
 // ---------------------------------------------------------------------------------------------
 
 /// Provenance: the documented half-open convention, applied to a range whose two endpoints are the
@@ -1109,4 +1104,104 @@ fn test_bin_count_the_scalar_cannot_represent_is_refused() {
     // holds, so nothing is refused.
     let out = bin_equal_frequency(&distinct, 256).expect("every index used is a BFloat16 value");
     assert_eq!(out.len(), 300, "one index per observation");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Interior edges whose quotient rounds
+// ---------------------------------------------------------------------------------------------
+
+/// Provenance: the documented convention, on the unit grid.
+///
+/// The integers `0..=n` in `n` bins give edges at the integers themselves, so observation `k` opens
+/// bin `k` and the maximum joins the last. The quotient `k/n · n` rounds below `k` for many pairs —
+/// `n = 22, k = 15` is the first at `f64` — so the whole triangle up to 128 is swept. Every integer
+/// here is a value of `BFloat16`.
+///
+/// Scaled by `2^top`, the largest power of two that keeps 128 inside the type, the edges are the
+/// same while `span · bins` overflows.
+fn case_width_unit_grid<T: RealField + FromPrimitive + Debug>(top: i32) {
+    for scale in [T::one(), lift::<T>(2f64.powi(top))] {
+        case_width_grid(scale);
+    }
+}
+
+fn case_width_grid<T: RealField + FromPrimitive + Debug>(scale: T) {
+    for n in 2..=128usize {
+        let data: Vec<T> = (0..=n).map(|k| lift::<T>(k as f64) * scale).collect();
+        let got = bin_equal_width(&data, n).expect("n + 1 observations support n bins");
+        for (k, &index) in got.iter().enumerate() {
+            let want = k.min(n - 1);
+            assert_eq!(
+                index,
+                lift::<T>(want as f64),
+                "observation {k} of 0..={n} opens bin {want}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_equal_width_every_edge_of_a_unit_grid_opens_its_bin() {
+    case_width_unit_grid::<BFloat16>(120);
+    case_width_unit_grid::<f32>(120);
+    case_width_unit_grid::<f64>(1016);
+    case_width_unit_grid::<Float106>(1016);
+}
+
+/// An edge where `(x − lo) · bins` rounds as well.
+///
+/// The range is `[0, b·z]` in `b` bins, so the width of a bin is `z` and `k·z` is an edge. All
+/// three are values of the type, while `k·z·b` is not, and its rounded quotient by the span falls
+/// below `k`. The integers were found by searching exact rational arithmetic for that property.
+fn case_width_edge_with_a_rounded_product<T: RealField + FromPrimitive + Debug>(
+    z: f64,
+    b: usize,
+    k: usize,
+) {
+    let mut data: Vec<T> = vec![lift(0.0); b];
+    data[1] = lift(k as f64 * z);
+    data[2] = lift(b as f64 * z);
+    let got = bin_equal_width(&data, b).expect("b observations support b bins");
+    assert_eq!(got[0], lift::<T>(0.0), "the minimum is in bin 0");
+    assert_eq!(got[1], lift::<T>(k as f64), "{k}·{z} opens bin {k}");
+    assert_eq!(got[2], lift::<T>((b - 1) as f64), "the maximum");
+}
+
+#[test]
+fn test_equal_width_edge_with_a_rounded_product_opens_its_bin() {
+    case_width_edge_with_a_rounded_product::<BFloat16>(1.0, 19, 15);
+    case_width_edge_with_a_rounded_product::<f32>(6_337.0, 55, 51);
+    case_width_edge_with_a_rounded_product::<f64>(3_756_780_595_841.0, 59, 55);
+}
+
+/// The indices do not depend on the unit of the data: scaling a column by any power of two leaves
+/// every bin alone, up to the top of the type and down to its smallest normal.
+///
+/// `[0, 1, 2, 3, 5, 7]` in 5 bins has edges at `1.4, 2.8, 4.2, 5.6`, so the indices are
+/// `0, 0, 1, 2, 3, 4`.
+fn case_width_scale_invariance<T: RealField + FromPrimitive + Debug>(lo: i32, hi: i32) {
+    let base = lift_array::<T>(&[0.0, 1.0, 2.0, 3.0, 5.0, 7.0]);
+    let want = lift_array::<T>(&[0.0, 0.0, 1.0, 2.0, 3.0, 4.0]);
+    for e in lo..=hi {
+        let s = lift::<T>(2f64.powi(e));
+        let data: Vec<T> = base.iter().map(|&x| x * s).collect();
+        let got = bin_equal_width(&data, 5).expect("six observations support five bins");
+        assert_eq!(got, want, "at a scale of 2^{e}");
+    }
+}
+
+#[test]
+fn test_equal_width_is_invariant_under_scaling() {
+    case_width_scale_invariance::<BFloat16>(-126, 125);
+    case_width_scale_invariance::<f32>(-126, 125);
+    case_width_scale_invariance::<f64>(-1022, 1021);
+    case_width_scale_invariance::<Float106>(-1022, 1021);
+}
+
+/// `1.575` and `2.1` are doubles whose exact quotient times four is just below three, so the value
+/// lies under the third edge. The quotient rounds up to `0.75` and its floor alone would say three.
+#[test]
+fn test_equal_width_just_below_an_edge_stays_under_it() {
+    let bins = bin_equal_width(&[0.0, 1.0, 1.575, 2.1], 4).expect("a finite column");
+    assert_eq!(bins, [0.0, 1.0, 2.0, 3.0]);
 }

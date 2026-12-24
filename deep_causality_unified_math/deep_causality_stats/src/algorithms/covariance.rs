@@ -9,6 +9,9 @@
 //! [`fit_ridge`](crate::fit_ridge) takes a design: the crate's surface is over slices, and a
 //! container that owns axes keeps the job of naming them.
 
+use crate::algorithms::moments::{
+    centre, finite_or_zero, mean, scaled_deviations, sum_of_products,
+};
 use crate::errors::stats_error::StatsError;
 use crate::types::pairwise_sum::PairwiseSum;
 use alloc::vec;
@@ -42,11 +45,17 @@ fn shape<T>(data: &[T], observations: usize, variables: usize) -> Result<(), Sta
     Ok(())
 }
 
+/// One column of a row-major matrix.
+fn column<T: Copy>(data: &[T], variables: usize, col: usize) -> Vec<T> {
+    data.iter().skip(col).step_by(variables).copied().collect()
+}
+
 /// The mean of every column of a row-major `observations × variables` matrix.
 ///
-/// One [`mean`](crate::mean) per column would need the columns to exist as slices, which in a
+/// One [`mean`] per column would need the columns to exist as slices, which in a
 /// row-major matrix they do not; this accumulates them in one pass over the rows instead. The
-/// arithmetic is the same — a left-to-right sum divided by the count.
+/// arithmetic is the same — a balanced-tree sum divided by the count — and so is the reach: a column
+/// whose sum leaves the type goes through [`mean`] itself.
 pub fn column_means<T>(
     data: &[T],
     observations: usize,
@@ -69,7 +78,17 @@ where
             sum.push(data[base + col]);
         }
     }
-    Ok(sums.iter().map(|sum| sum.total() / n).collect())
+    sums.iter()
+        .enumerate()
+        .map(|(col, sum)| {
+            let total = sum.total();
+            if total.is_finite() {
+                Ok(total / n)
+            } else {
+                mean(&column(data, variables, col))
+            }
+        })
+        .collect()
 }
 
 /// The sample covariance matrix, with Bessel's correction.
@@ -79,7 +98,8 @@ where
 ///
 /// Two passes, deliberately, for the reason [`variance`](crate::variance) takes two: forming the
 /// means first keeps `Σx_i x_j` out of the computation, so a small covariance around large means
-/// survives the cancellation a one-pass `Σx_i x_j − n μ_i μ_j` would lose it to.
+/// survives the cancellation a one-pass `Σx_i x_j − n μ_i μ_j` would lose it to. The deviations and
+/// the reach are those of `variance`, so the diagonal is the per-column variance.
 pub fn covariance_matrix<T>(
     data: &[T],
     observations: usize,
@@ -95,29 +115,69 @@ where
         ));
     }
     let means = column_means(data, observations, variables)?;
+    let n = T::from_usize(observations).ok_or_else(|| {
+        StatsError::ConversionFailed(
+            "an observation count is not representable in the working scalar",
+        )
+    })?;
     let denominator = T::from_usize(observations - 1).ok_or_else(|| {
         StatsError::ConversionFailed(
             "an observation count is not representable in the working scalar",
         )
     })?;
 
+    // What the rounding of each mean left over, as in `moments::centre`.
+    let mut remainder_sums = vec![PairwiseSum::new(); variables];
+    for row in data.chunks_exact(variables) {
+        for ((sum, &x), &m) in remainder_sums.iter_mut().zip(row).zip(&means) {
+            sum.push(x - m);
+        }
+    }
+    let remainders: Vec<T> = remainder_sums
+        .iter()
+        .map(|sum| finite_or_zero(sum.total() / n))
+        .collect();
+
     // One balanced-tree accumulator per cell, rather than one running total per cell: a running
     // total over the rows stalls once it outgrows its addends, which at a narrow scalar it does —
     // measured at `BFloat16` over a thousand rows, a variance whose value is 83417 came back as
-    // 67072, eleven times the spacing there. The cost is `usize::BITS` partial sums per cell
-    // instead of one, held only while the pass runs; the row-major traversal is unchanged, so the
-    // data is still read once.
+    // 67072, thirty-two times the spacing there. The cost is `usize::BITS` partial sums per cell
+    // instead of one, held only while the pass runs.
     let mut sums = vec![PairwiseSum::new(); variables * variables];
     for row in 0..observations {
         let base = row * variables;
         for i in 0..variables {
-            let di = data[base + i] - means[i];
+            let di = data[base + i] - means[i] - remainders[i];
             for j in 0..variables {
-                sums[i * variables + j].push(di * (data[base + j] - means[j]));
+                sums[i * variables + j].push(di * (data[base + j] - means[j] - remainders[j]));
             }
         }
     }
-    Ok(sums.iter().map(|sum| sum.total() / denominator).collect())
+    sums.iter()
+        .enumerate()
+        .map(|(cell, sum)| {
+            let total = sum.total();
+            if total.is_finite() {
+                return Ok(total / denominator);
+            }
+            let x = column(data, variables, cell / variables);
+            let y = column(data, variables, cell % variables);
+            if x.iter().chain(&y).any(|v| !v.is_finite()) {
+                return Ok(total);
+            }
+            // The products left the type although every observation is inside it.
+            let (u, factor_x, scale_x) = scaled_deviations(&x, centre(&x)?);
+            let (v, factor_y, scale_y) = scaled_deviations(&y, centre(&y)?);
+            let q = sum_of_products(&u, &v) / denominator;
+            // The smaller scale first, so the product leaves the type only where the answer does.
+            let (small, large) = if scale_x < scale_y {
+                (scale_x, scale_y)
+            } else {
+                (scale_y, scale_x)
+            };
+            Ok(q * small * large * factor_x * factor_y)
+        })
+        .collect()
 }
 
 /// The variance of one variable given a set of others, over a covariance matrix.

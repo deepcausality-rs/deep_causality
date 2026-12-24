@@ -65,6 +65,10 @@ where
 /// The half-open interval is correct here rather than the open one. `tan` is finite everywhere
 /// except at `±π/2`, which `u` reaches only at `0` and `1`; `u = 0` gives `tan(−π/2)`, which in
 /// floating point is a large finite number rather than an infinity, and `u = 1` never occurs.
+///
+/// `π` rounded to the scalar can exceed `π`, as it does at `f32`. The lowest angle then lies past
+/// the pole at `−π/2`, where the tangent is positive, so the sampler restores the sign of the lower
+/// tail there.
 impl<T> Distribution<T> for Cauchy<T>
 where
     T: RandScalar,
@@ -74,6 +78,13 @@ where
         let two = T::from_u64(2).expect("2 is representable in every supported scalar");
         let half = T::one() / two;
         let u: T = StandardUniform.sample(rng);
-        self.location + self.scale * Real::tan(T::pi() * (u - half))
+        let angle = T::pi() * (u - half);
+        let tangent = Real::tan(angle);
+        let quantile = if angle < T::zero() && tangent > T::zero() {
+            -tangent
+        } else {
+            tangent
+        };
+        self.location + self.scale * quantile
     }
 }

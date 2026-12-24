@@ -10,7 +10,7 @@
 //! against a reimplementation of itself checks neither, so nothing here computes an expected value
 //! by a second route — the caller supplies the analytic answer.
 
-use crate::StatsError;
+use crate::{StatsError, StatsErrorEnum};
 use deep_causality_algebra::RealField;
 use deep_causality_num::{FromPrimitive, ToPrimitive};
 use deep_causality_rand::{Distribution, Xoshiro256};
@@ -81,12 +81,57 @@ pub fn assert_near(got: f64, want: f64, tol: f64, what: &str) {
     );
 }
 
-/// Assert a constructor refused a parameter outside the distribution's support.
-pub fn expect_refused<T>(got: Result<T, StatsError>, what: &str) {
-    assert!(
-        got.is_err(),
-        "{what}: the constructor accepted a parameter the distribution is not defined for"
-    );
+/// The largest distance between the empirical CDF of a sorted sample and a closed-form CDF.
+///
+/// `at_or_below(x)` is `P(X ≤ x)` and `below(x)` is `P(X < x)`. The two are the same function for a
+/// continuous distribution and differ by the point mass for a discrete one.
+pub fn ks_distance<F, G>(sorted: &[f64], at_or_below: F, below: G) -> f64
+where
+    F: Fn(f64) -> f64,
+    G: Fn(f64) -> f64,
+{
+    let n = sorted.len() as f64;
+    let mut seen = 0;
+    let mut worst = 0.0_f64;
+    for run in sorted.chunk_by(|a, b| a == b) {
+        let before = seen as f64 / n;
+        seen += run.len();
+        let after = seen as f64 / n;
+        worst = worst
+            .max((after - at_or_below(run[0])).abs())
+            .max((before - below(run[0])).abs());
+    }
+    worst
+}
+
+/// The distance [`ks_distance`] exceeds with probability at most `1e-9` for `n` correct draws.
+///
+/// The Dvoretzky–Kiefer–Wolfowitz inequality with Massart's constant, `P(D > ε) ≤ 2·e^{−2nε²}`,
+/// solved for `ε`. It holds for every distribution, continuous or not (Massart, "The tight constant
+/// in the Dvoretzky–Kiefer–Wolfowitz inequality", Annals of Probability 18(3), 1990).
+pub fn ks_bound(n: usize) -> f64 {
+    ((2.0e9_f64).ln() / (2.0 * n as f64)).sqrt()
+}
+
+/// Assert a constructor refused a parameter with the given kind of error.
+///
+/// The kind is named by its constructor, as in `StatsErrorEnum::NonPositiveScale`.
+pub fn expect_refused<T>(
+    got: Result<T, StatsError>,
+    kind: fn(String) -> StatsErrorEnum,
+    what: &str,
+) {
+    let want = kind(String::new());
+    match got {
+        Ok(_) => panic!(
+            "{what}: the constructor accepted a parameter the distribution is not defined for"
+        ),
+        Err(e) => assert!(
+            core::mem::discriminant(e.kind()) == core::mem::discriminant(&want),
+            "{what}: refused with {:?}, expected the kind of {want:?}",
+            e.kind()
+        ),
+    }
 }
 
 /// Assert a constructor accepted a parameter inside the support.
@@ -97,11 +142,7 @@ pub fn expect_accepted<T>(got: Result<T, StatsError>, what: &str) -> T {
     }
 }
 
-/// The scalars every distribution is exercised at.
-///
-/// A sampler that works at one scalar has not been retrofitted. `BFloat16` is excluded from the
-/// moment checks: its 8-bit significand saturates an accumulation long before the sample is large
-/// enough to have a moment, which is the scalar's property and not the sampler's.
+/// A configuration literal at the caller's scalar.
 pub fn lift<T: FromPrimitive + RealField>(v: f64) -> T {
     T::from_f64(v).expect("a configuration literal converts to every supported scalar")
 }
@@ -112,8 +153,8 @@ pub fn lift<T: FromPrimitive + RealField>(v: f64) -> T {
 /// that happens with probability `2^-53` — one in nine quadrillion — so no sampling test reaches
 /// it however many draws it takes. This one reaches it on the first draw.
 ///
-/// A distribution that guards correctly redraws forever here, so a test asserts the guard is
-/// *reached* rather than that a value comes back.
+/// A draw from the open interval redraws forever here. [`ScriptedRng`] observes such a draw: a zero
+/// word followed by another gives the value of the second.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ZeroRng;
 
@@ -130,25 +171,6 @@ impl deep_causality_rand::RngCore for ZeroRng {
 }
 
 impl deep_causality_rand::Rng for ZeroRng {}
-
-/// Assert a sampler does not terminate on an all-zero generator.
-///
-/// That is the observable for "this draw is taken from the open interval": a correct guard
-/// redraws, and a redraw from `ZeroRng` is also zero, so the call never returns. The wait is
-/// bounded and the thread is detached, so a defective sampler fails the assertion rather than
-/// hanging the suite.
-pub fn assert_guards_against_zero<F>(draw: F, what: &str)
-where
-    F: FnOnce() + Send + 'static,
-{
-    let handle = std::thread::spawn(draw);
-    std::thread::sleep(std::time::Duration::from_millis(200));
-    assert!(
-        !handle.is_finished(),
-        "{what}: the sampler returned a value from an all-zero generator, so it admits a zero \
-         into a logarithm"
-    );
-}
 
 /// A generator whose words are all ones, giving a uniform draw as close to 1 as the scalar allows.
 ///
@@ -172,3 +194,52 @@ impl deep_causality_rand::RngCore for MaxRng {
 }
 
 impl deep_causality_rand::Rng for MaxRng {}
+
+/// A generator that hands out a fixed script of words and panics when it is asked for more.
+#[derive(Clone, Debug)]
+pub struct ScriptedRng {
+    words: Vec<u64>,
+    drawn: usize,
+}
+
+impl ScriptedRng {
+    /// A generator that returns `words` in order.
+    pub fn new(words: &[u64]) -> Self {
+        Self {
+            words: words.to_vec(),
+            drawn: 0,
+        }
+    }
+
+    /// How many words have been drawn.
+    pub fn drawn(&self) -> usize {
+        self.drawn
+    }
+}
+
+impl deep_causality_rand::RngCore for ScriptedRng {
+    fn next_u32(&mut self) -> u32 {
+        self.next_u64() as u32
+    }
+    fn next_u64(&mut self) -> u64 {
+        let word = *self
+            .words
+            .get(self.drawn)
+            .expect("the sampler drew more words than the script holds");
+        self.drawn += 1;
+        word
+    }
+    fn fill_bytes(&mut self, dest: &mut [u8]) {
+        for chunk in dest.chunks_mut(8) {
+            let bytes = self.next_u64().to_le_bytes();
+            chunk.copy_from_slice(&bytes[..chunk.len()]);
+        }
+    }
+}
+
+impl deep_causality_rand::Rng for ScriptedRng {}
+
+/// The word a one-word uniform draw turns into `u`, for `u` in `[0, 1)` a multiple of `2^-53`.
+pub fn unit_word(u: f64) -> u64 {
+    ((u * (1_u64 << 53) as f64) as u64) << 11
+}

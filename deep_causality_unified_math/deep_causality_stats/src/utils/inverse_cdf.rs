@@ -23,8 +23,9 @@ const U_CLAMP_LO: f64 = 1e-300;
 /// Largest `u` admitted (symmetric upper clamp, just below 1).
 const U_CLAMP_HI: f64 = 1.0 - f64::EPSILON;
 
-/// Acklam's rational approximation to the standard-normal quantile `Φ⁻¹(u)` (≈1.15e-9).
-fn acklam(u: f64) -> f64 {
+/// Acklam's rational approximation to the standard-normal quantile `Φ⁻¹(u)` on the lower half
+/// `0 < u ≤ ½`, with a relative error of about 1.15e-9.
+pub(crate) fn acklam(u: f64) -> f64 {
     const A: [f64; 6] = [
         -3.969683028665376e+01,
         2.209460984245205e+02,
@@ -55,22 +56,16 @@ fn acklam(u: f64) -> f64 {
         3.754408661907416e+00,
     ];
     const P_LOW: f64 = 0.02425;
-    const P_HIGH: f64 = 1.0 - P_LOW;
 
-    let u = u.clamp(U_CLAMP_LO, U_CLAMP_HI);
     if u < P_LOW {
         let q = (-2.0 * u.ln()).sqrt();
         (((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5])
             / ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0)
-    } else if u <= P_HIGH {
+    } else {
         let q = u - 0.5;
         let r = q * q;
         (((((A[0] * r + A[1]) * r + A[2]) * r + A[3]) * r + A[4]) * r + A[5]) * q
             / (((((B[0] * r + B[1]) * r + B[2]) * r + B[3]) * r + B[4]) * r + 1.0)
-    } else {
-        let q = (-2.0 * (1.0 - u).ln()).sqrt();
-        -(((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5])
-            / ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0)
     }
 }
 
@@ -96,11 +91,25 @@ fn refine_f106(u: Float106, x0: Float106) -> Float106 {
     x
 }
 
+/// `Φ⁻¹(u)` for `u` already inside the clamped range.
+///
+/// The upper half is taken as `−Φ⁻¹(1 − u)`. `Φ(x) − u` near one is a difference of two numbers
+/// close to one, whose rounding error the small density of the upper tail magnifies; the
+/// complement is small there and keeps its relative precision.
+fn quantile_f106(u: Float106) -> Float106 {
+    if u > Float106::from(0.5) {
+        let complement = Float106::from(1.0) - u;
+        -refine_f106(complement, Float106::from(acklam(complement.hi())))
+    } else {
+        refine_f106(u, Float106::from(acklam(u.hi())))
+    }
+}
+
 /// Standard-normal quantile `Φ⁻¹(u)` at `f64` precision (Acklam seed + double-double Halley
 /// refinement, downcast), monotone and finite for all `u`.
 pub fn standard_normal_inverse_cdf(u: f64) -> f64 {
     let u_c = u.clamp(U_CLAMP_LO, U_CLAMP_HI);
-    refine_f106(Float106::from(u_c), Float106::from(acklam(u_c))).to_f64()
+    quantile_f106(Float106::from(u_c)).to_f64()
 }
 
 /// Standard-normal quantile `Φ⁻¹(u)` at `Float106` precision. The Acklam seed is taken at
@@ -112,7 +121,7 @@ pub fn standard_normal_inverse_cdf_f106(u: Float106) -> Float106 {
     } else {
         u
     };
-    refine_f106(u_full, Float106::from(acklam(u_c)))
+    quantile_f106(u_full)
 }
 
 /// Standard-normal quantile `Φ⁻¹(u)` at the caller's scalar.

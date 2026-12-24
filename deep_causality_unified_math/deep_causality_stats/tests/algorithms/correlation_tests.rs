@@ -1269,9 +1269,8 @@ fn test_pearson_carries_the_callers_precision() {
 /// Row K at the narrowest scalar, on the invariant that bounds the quantity: `|r| ≤ 1`, always.
 ///
 /// A correlation above one is not merely inaccurate, it is outside the range of the thing being
-/// estimated, so no tolerance argument can excuse it. Measured before the reductions were summed as
-/// trees: `1.0078` at a hundred pairs and `1.0156` at a thousand, growing with the count exactly as
-/// a stalling total does.
+/// estimated, so no tolerance argument can excuse it. A left-to-right sum gives `1.0078` at a
+/// hundred pairs and `1.0156` at a thousand, growing with the count as a stalling total does.
 ///
 /// Provenance: `y = 2x + 1` is a positive affine map, so `r = +1` exactly, at every precision and
 /// every count. The design takes `x = 0..n` so the deviations are of order `n/4` — far above the
@@ -1348,4 +1347,136 @@ fn test_a_sample_correlated_with_itself_is_exactly_one() {
 
     assert_eq!(pearson(&xs, &xs).expect("defined").0, 1.0);
     assert_eq!(pearson(&xs, &neg).expect("defined").0, -1.0);
+}
+
+// -------------------------------------------------------------------------------------------
+// Constant columns whose mean rounds
+// -------------------------------------------------------------------------------------------
+
+/// The zero-variance convention over constants that are not dyadic.
+///
+/// Three copies of 0.1 average to `0.10000000000000002` at `f64`, so every deviation from the mean
+/// is a non-zero rounding error. Two such columns are then proportional, and a correlation taken
+/// from the centred sums is ±1 for a pair that carries no information.
+fn check_constant_columns_with_a_rounded_mean<T: RealField + FromPrimitive>() {
+    let zero = lift::<T>(0.0);
+    for n in 2..=40usize {
+        let varying: Vec<T> = (0..n).map(|i| lift((i * i) as f64)).collect();
+        for c in [0.1, 0.7, -1.0 / 3.0, 1e-3, 123.456] {
+            // Formed in `T`, so that the constant has a full significand at every scalar.
+            let c = lift::<T>(c) / lift::<T>(3.0);
+            let constant = vec![c; n];
+            let other = vec![c * lift::<T>(1.7); n];
+            for (x, y) in [
+                (&constant, &constant),
+                (&constant, &other),
+                (&constant, &varying),
+                (&varying, &constant),
+            ] {
+                let (r, count) = expect_ok(pearson(x, y), "a constant column");
+                assert!(
+                    r == zero,
+                    "a constant column over {n} pairs gave r = {:?}",
+                    r.to_f64()
+                );
+                assert_eq!(count, n, "the count reports the pairs seen");
+            }
+        }
+    }
+}
+
+#[test]
+fn test_constant_column_with_a_rounded_mean_is_ok_zero() {
+    check_constant_columns_with_a_rounded_mean::<BFloat16>();
+    check_constant_columns_with_a_rounded_mean::<f32>();
+    check_constant_columns_with_a_rounded_mean::<f64>();
+    check_constant_columns_with_a_rounded_mean::<Float106>();
+}
+
+// -------------------------------------------------------------------------------------------
+// Invariance over the whole exponent range
+// -------------------------------------------------------------------------------------------
+
+/// `r(s·x, t·y) = r(x, y)` for every pair of powers of two the type holds.
+///
+/// The value is the hand-computed `4/5` of `check_hand_computed_small_sample`, and `r(x, x) = 1`.
+/// Between the scales where the centred sums are ordinary and those where they vanish lies a band
+/// where they, or their product, are subnormal and keep only a few bits. Sweeping every exponent
+/// crosses it at both ends.
+fn check_scale_invariance_at_every_exponent<T: RealField + FromPrimitive>(
+    lo: i32,
+    hi: i32,
+    tol: f64,
+) {
+    let x = lift_array::<T>(&[1.0, 2.0, 3.0, 4.0]);
+    let y = lift_array::<T>(&[1.0, 3.0, 2.0, 4.0]);
+    let scaled = |v: &[T], e: i32| -> Vec<T> {
+        let s = lift::<T>(2f64.powi(e));
+        v.iter().map(|&a| a * s).collect()
+    };
+    for e in lo..=hi {
+        for f in [e, lo, 0, hi, lo + hi - e] {
+            let (r, _) = expect_ok(pearson(&scaled(&x, e), &scaled(&y, f)), "scaled");
+            assert_close(r, lift(0.8), tol, &format!("r(x·2^{e}, y·2^{f})"));
+            let (r, _) = expect_ok(pearson(&scaled(&x, e), &scaled(&x, f)), "scaled");
+            assert_close(r, lift(1.0), tol, &format!("r(x·2^{e}, x·2^{f})"));
+        }
+    }
+}
+
+#[test]
+fn test_r_is_scale_invariant_over_the_whole_exponent_range() {
+    check_scale_invariance_at_every_exponent::<BFloat16>(-126, 125, BF16.literal);
+    check_scale_invariance_at_every_exponent::<f32>(-126, 125, F32.literal);
+    check_scale_invariance_at_every_exponent::<f64>(-1022, 1021, F64.literal);
+    check_scale_invariance_at_every_exponent::<Float106>(-1022, 1021, F106.literal);
+}
+
+/// Observations at both ends of the type, where a deviation from the mean overflows.
+///
+/// `x = [M, M, −M]` has deviations proportional to `[1, 1, −2]`. Against `[1, 1, −1]` that is a
+/// perfect correlation. `[1, −1, −1]` has deviations proportional to `[2, −1, −1]`, so
+/// `r = (2 − 1 + 2)/√(6·6) = 1/2`.
+fn check_observations_at_both_ends<T: RealField + FromPrimitive>(max: f64, tol: f64) {
+    let x = lift_array::<T>(&[max, max, -max]);
+    for (y, want) in [([1.0, 1.0, -1.0], 1.0), ([1.0, -1.0, -1.0], 0.5)] {
+        let y = lift_array::<T>(&y);
+        let (r, _) = expect_ok(pearson(&x, &y), "both ends");
+        assert_close(r, lift(want), tol, "r([M, M, −M], y)");
+        let (r, _) = expect_ok(pearson(&y, &x), "both ends, swapped");
+        assert_close(r, lift(want), tol, "r(y, [M, M, −M])");
+    }
+}
+
+#[test]
+fn test_observations_at_both_ends_of_the_type_correlate() {
+    check_observations_at_both_ends::<BFloat16>(BF16.max_finite, BF16.literal);
+    check_observations_at_both_ends::<f32>(F32.max_finite, F32.literal);
+    check_observations_at_both_ends::<f64>(F64.max_finite, F64.literal);
+    check_observations_at_both_ends::<Float106>(F106.max_finite, F106.literal);
+}
+
+/// Translation by `2/ε`, where neighbouring values of the type are 2 apart and the mean of the
+/// column is not one of them.
+///
+/// `x = [0, 2, 2, 6]` and `y = [1, 0, 1, 3]` have means `5/2` and `5/4`, so `Sxy = 20 − 12.5 = 7.5`,
+/// `Sxx = 44 − 25 = 19` and `Syy = 11 − 6.25 = 4.75`. The product `19 · 4.75 = 90.25 = 9.5²`, and
+/// `r = 7.5/9.5 = 15/19`.
+fn check_translation_at_the_spacing_of_the_type<T: RealField + FromPrimitive>(tol: f64) {
+    let c = lift::<T>(2.0) / T::epsilon();
+    let x: Vec<T> = [0.0, 2.0, 2.0, 6.0].iter().map(|&v| c + lift(v)).collect();
+    let y = lift_array::<T>(&[1.0, 0.0, 1.0, 3.0]);
+    let want = lift::<T>(15.0) / lift::<T>(19.0);
+    let (r, _) = expect_ok(pearson(&x, &y), "shifted x");
+    assert_close(r, want, tol, "r(x + c, y)");
+    let (r, _) = expect_ok(pearson(&y, &x), "shifted y");
+    assert_close(r, want, tol, "r(y, x + c)");
+}
+
+#[test]
+fn test_r_is_translation_invariant_at_the_spacing_of_the_type() {
+    check_translation_at_the_spacing_of_the_type::<BFloat16>(BF16.native);
+    check_translation_at_the_spacing_of_the_type::<f32>(F32.native);
+    check_translation_at_the_spacing_of_the_type::<f64>(F64.native);
+    check_translation_at_the_spacing_of_the_type::<Float106>(F106.native);
 }

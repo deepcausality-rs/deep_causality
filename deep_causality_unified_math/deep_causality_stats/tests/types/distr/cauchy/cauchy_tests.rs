@@ -29,10 +29,10 @@
 //! `seed_instability_demonstrates_why_there_is_no_mean_test` are what should stop it in review.
 
 use deep_causality_num::Float106;
-use deep_causality_stats::Cauchy;
 use deep_causality_stats::utils_tests::sampling::{
     SUITE_SEED, assert_near, draws, expect_accepted, expect_refused, lift, quantile, sorted_draws,
 };
+use deep_causality_stats::{Cauchy, StatsErrorEnum};
 
 const N: u64 = 20_000;
 
@@ -162,16 +162,40 @@ fn the_same_body_samples_every_scalar() {
 
 #[test]
 fn a_non_positive_scale_is_refused() {
-    expect_refused(Cauchy::new(0.0f64, 0.0f64), "a zero scale");
-    expect_refused(Cauchy::new(0.0f64, -1.0f64), "a negative scale");
+    expect_refused(
+        Cauchy::new(0.0f64, 0.0f64),
+        StatsErrorEnum::NonPositiveScale,
+        "a zero scale",
+    );
+    expect_refused(
+        Cauchy::new(0.0f64, -1.0f64),
+        StatsErrorEnum::NonPositiveScale,
+        "a negative scale",
+    );
 }
 
 #[test]
 fn a_non_finite_parameter_is_refused() {
-    expect_refused(Cauchy::new(f64::NAN, 1.0f64), "a NaN location");
-    expect_refused(Cauchy::new(0.0f64, f64::NAN), "a NaN scale");
-    expect_refused(Cauchy::new(f64::INFINITY, 1.0f64), "an infinite location");
-    expect_refused(Cauchy::new(0.0f64, f64::INFINITY), "an infinite scale");
+    expect_refused(
+        Cauchy::new(f64::NAN, 1.0f64),
+        StatsErrorEnum::NonFiniteInput,
+        "a NaN location",
+    );
+    expect_refused(
+        Cauchy::new(0.0f64, f64::NAN),
+        StatsErrorEnum::NonFiniteInput,
+        "a NaN scale",
+    );
+    expect_refused(
+        Cauchy::new(f64::INFINITY, 1.0f64),
+        StatsErrorEnum::NonFiniteInput,
+        "an infinite location",
+    );
+    expect_refused(
+        Cauchy::new(0.0f64, f64::INFINITY),
+        StatsErrorEnum::NonFiniteInput,
+        "an infinite scale",
+    );
 }
 
 #[test]
