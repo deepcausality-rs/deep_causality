@@ -11,10 +11,8 @@
 //! laws, so they are a commutative semiring, but they have no additive inverses and so are not
 //! an `AbelianGroup`, and therefore not a `Ring`.
 //!
-//! The negative cases below are enforced by the type system rather than by assertions — a
-//! `Field` bound on `i64`, or an `AbelianGroup` bound on `u64`, is a compile error (E0277), so
-//! it cannot be written as a passing runtime test. Each is named in a comment beside the
-//! positive case it bounds, so that the intended limit is recorded next to what is asserted.
+//! Each call here compiles only if the type reaches the bound, so the call is the assertion. The
+//! refusals named in the comments (E0277) are asserted at run time in `tower_membership_tests`.
 
 use deep_causality_algebra::{
     AbelianGroup, AddGroup, AddMonoid, Additive, Annihilating, Associative, Commutative,
@@ -147,21 +145,11 @@ fn for_each_float() {
 }
 
 #[test]
-fn integers_are_not_analytic() {
-    // `assert_real::<i64>()` does NOT compile, and should not: `Real` is the analytic axis
-    // (sqrt, exp, ln, nan, is_infinite). `sqrt` does not close over ℤ and there is no integer
-    // NaN. ℤ reaches `CommutativeRing` and stops.
-    assert_commutative_ring::<i64>();
-}
-
-#[test]
 fn every_ring_is_a_semiring() {
     // Not a claim about particular types: this compiles only if `Semiring`'s bounds are a strict
-    // subset of `Ring`'s, for every `T` at once. It is the regression guard for a real inversion —
-    // `Semiring` once required `AddMonoid`, which carries `AddAssign<Self>`, while `Ring` requires
-    // only `AbelianGroup`, which does not. That made the "weaker" structure strictly stronger on
-    // the additive side, and evicted `CausalTensor` (which has `AddAssign<T>` for a scalar
-    // right-hand side but no `AddAssign<Self>`) from `Semiring` while it stayed a `Ring`.
+    // subset of `Ring`'s, for every `T` at once. A bound on `Semiring` that `Ring` does not state,
+    // such as `AddAssign<Self>`, breaks it: `CausalTensor` is a `Ring` and has `AddAssign` only for
+    // a scalar right-hand side.
     fn ring_implies_semiring<T: Ring>() {
         fn require_semiring<U: Semiring>() {}
         require_semiring::<T>();
@@ -203,28 +191,4 @@ fn annihilation_is_promised_rather_than_assumed() {
         let zero = i64::zero();
         assert_eq!(zero * a, zero, "0 * {a} must annihilate over Z");
     }
-}
-
-#[test]
-fn the_law_markers_are_not_handed_out_by_inference() {
-    // The markers are implemented per type rather than blanket-implemented over `Num`, which is
-    // unsealed: a downstream type implementing `Num` must not silently acquire a law nobody
-    // promised, then enter `CommutativeRing` and `Field` on that claim. These assertions check the
-    // supported types still have the markers after that change.
-    assert_markers::<f32>();
-    assert_additive_markers::<f32>();
-    assert_markers::<f64>();
-    assert_additive_markers::<f64>();
-    assert_markers::<i8>();
-    assert_additive_markers::<i8>();
-    assert_markers::<i128>();
-    assert_additive_markers::<i128>();
-    assert_markers::<u8>();
-    assert_additive_markers::<u8>();
-    assert_markers::<u128>();
-    assert_additive_markers::<u128>();
-    assert_markers::<usize>();
-    assert_additive_markers::<usize>();
-    assert_markers::<isize>();
-    assert_additive_markers::<isize>();
 }

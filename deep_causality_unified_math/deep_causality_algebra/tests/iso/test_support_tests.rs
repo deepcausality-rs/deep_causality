@@ -3,15 +3,15 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! Tests for the base `assert_iso_from_round_trip` helper plus panic-path
-//! coverage for all helpers in [`deep_causality_algebra::iso::test_support`].
+//! Tests for the base `assert_iso_from_round_trip` helper of
+//! [`deep_causality_algebra::iso::test_support`].
 //!
 //! The marker-trait files (`group_iso_tests.rs`, `ring_iso_tests.rs`, etc.)
-//! cover the success-path of their corresponding helper. This file covers:
+//! cover the success and panic paths of their corresponding helper. This file covers:
 //!
 //! - The base round-trip helper, which is not algebraic-structure-aware and
 //!   therefore not exercised in any of the marker-trait test files.
-//! - The panic branches of every helper, via `#[should_panic]` tests on
+//! - Both panic branches of that helper, via `#[should_panic]` tests on
 //!   deliberately broken `From` pairs.
 
 use deep_causality_algebra::iso::test_support::assert_iso_from_round_trip;
@@ -37,6 +37,30 @@ fn round_trip_identity_u64_succeeds() {
     assert_iso_from_round_trip::<u64, u64>(0, 0);
     assert_iso_from_round_trip::<u64, u64>(1, 1);
     assert_iso_from_round_trip::<u64, u64>(u64::MAX, u64::MAX);
+}
+
+/// The two's-complement view of `i32`: a bijection that is not the identity.
+#[derive(Clone, PartialEq, Debug)]
+struct Pattern(u32);
+
+impl From<i32> for Pattern {
+    fn from(x: i32) -> Self {
+        Pattern(x.cast_unsigned())
+    }
+}
+
+impl From<Pattern> for i32 {
+    fn from(p: Pattern) -> Self {
+        p.0.cast_signed()
+    }
+}
+
+#[test]
+fn round_trip_succeeds_between_different_types() {
+    assert_eq!(Pattern::from(-1), Pattern(u32::MAX));
+    // `s` and `t` are independent inputs, not images of each other.
+    assert_iso_from_round_trip::<i32, Pattern>(-7, Pattern(0x8000_0001));
+    assert_iso_from_round_trip::<i32, Pattern>(i32::MIN, Pattern(u32::MAX));
 }
 
 // A wrapper that breaks the round-trip in the T -> S direction.
@@ -66,11 +90,9 @@ fn round_trip_broken_panics_on_forward_direction() {
     assert_iso_from_round_trip::<i32, BadRoundTrip>(42, BadRoundTrip(0));
 }
 
-// A wrapper that breaks the round-trip in the S -> T direction.
-// `S = u32`, `T = ZeroOnReverse`. Forward (u32 -> ZeroOnReverse) preserves
-// data; backward (ZeroOnReverse -> u32) returns the inner value unchanged;
-// but the symmetric From<u32> for ZeroOnReverse always wraps 0, so the
-// T -> S -> T branch fails for any non-zero wrapped value.
+// A wrapper whose forward conversion (u32 -> AsymmetricBackwards) is lossy: it always stores 0.
+// The backward conversion returns the inner value unchanged, so u32 -> AsymmetricBackwards -> u32
+// yields 0 for every input.
 #[derive(Clone, PartialEq, Debug)]
 struct AsymmetricBackwards(u32);
 
@@ -87,7 +109,7 @@ impl From<AsymmetricBackwards> for u32 {
 }
 
 #[test]
-#[should_panic(expected = "From round-trip")]
+#[should_panic(expected = "From round-trip S -> T -> S failed")]
 fn round_trip_broken_panics_when_forward_is_lossy() {
     // 7 -> AsymmetricBackwards(0) -> 0 != 7. Hits the S -> T -> S panic.
     assert_iso_from_round_trip::<u32, AsymmetricBackwards>(7, AsymmetricBackwards(0));

@@ -17,9 +17,8 @@ fn gcd_of<T: EuclideanDomain + Clone>(a: T, b: T) -> T {
     a.gcd(&b)
 }
 
-/// No `Div` bound. This signature is the regression test for `lcm`: the default body can only
-/// use what these bounds permit, so it compiles only while `lcm` takes its quotient with
-/// `div_euclid` rather than with the `/` operator. Re-introducing `/` breaks this file.
+/// No `Div` bound: the default body of `lcm` takes its quotient with `div_euclid` and never with
+/// the `/` operator, so the bound is not needed.
 fn lcm_of<T: EuclideanDomain + Clone>(a: T, b: T) -> T {
     a.lcm(&b)
 }
@@ -58,6 +57,10 @@ fn lcm_is_computed_through_the_trait() {
 fn lcm_of_zero_is_zero() {
     assert_eq!(lcm_of(0i64, 5i64), 0);
     assert_eq!(lcm_of(5i64, 0i64), 0);
+    assert_eq!(lcm_of(0i64, 0i64), 0);
+    // `gcd(0, MIN)` has no representable value, so the answer must not be computed through it.
+    assert_eq!(lcm_of(0i64, i64::MIN), 0);
+    assert_eq!(lcm_of(i64::MIN, 0i64), 0);
 }
 
 #[test]
@@ -226,9 +229,8 @@ fn checked_gcd_agrees_with_gcd_where_the_result_is_representable() {
 // Per-width coverage.
 //
 // The impls are written out one per width rather than macro-generated, so each width's
-// `euclidean_fn` and `div_euclid` is a distinct body that can be wrong on its own — a mismatched
-// `EuclideanValue`, or a delegation to the wrong primitive. Exercising only `i32` and `i64` left
-// the other four unchecked.
+// methods are distinct bodies that can each be wrong on their own: a mismatched `EuclideanValue`,
+// or a delegation to the wrong primitive.
 // -----------------------------------------------------------------------------
 
 #[test]
@@ -278,28 +280,106 @@ fn div_euclid_is_the_floor_quotient_at_every_width() {
     assert_ne!(EuclideanDomain::div_euclid(&-7i64, &2i64), -7i64 / 2i64);
 }
 
+/// Runs a generic check at every signed width.
+macro_rules! at_every_width {
+    ($check:ident) => {
+        $check::<i8>(i8::MIN, i8::MAX);
+        $check::<i16>(i16::MIN, i16::MAX);
+        $check::<i32>(i32::MIN, i32::MAX);
+        $check::<i64>(i64::MIN, i64::MAX);
+        $check::<i128>(i128::MIN, i128::MAX);
+        $check::<isize>(isize::MIN, isize::MAX);
+    };
+}
+
+/// The surface the checks below need, on top of the domain itself.
+trait Width: EuclideanDomain + Copy + PartialOrd + core::fmt::Debug + From<i8> {}
+impl<T: EuclideanDomain + Copy + PartialOrd + core::fmt::Debug + From<i8>> Width for T {}
+
 #[test]
 fn the_division_law_holds_at_every_width() {
-    // a = b·q + r with 0 <= r < |b|, checked once per width.
-    assert_eq!(
-        -7i8,
-        2i8 * EuclideanDomain::div_euclid(&-7i8, &2i8) + EuclideanDomain::rem_euclid(&-7i8, &2i8)
-    );
-    assert_eq!(
-        -7i16,
-        2i16 * EuclideanDomain::div_euclid(&-7i16, &2i16)
-            + EuclideanDomain::rem_euclid(&-7i16, &2i16)
-    );
-    assert_eq!(
-        -7i128,
-        2i128 * EuclideanDomain::div_euclid(&-7i128, &2i128)
-            + EuclideanDomain::rem_euclid(&-7i128, &2i128)
-    );
-    assert_eq!(
-        -7isize,
-        2isize * EuclideanDomain::div_euclid(&-7isize, &2isize)
-            + EuclideanDomain::rem_euclid(&-7isize, &2isize)
-    );
+    // a = b·q + r with 0 <= r < |b|, for every sign combination.
+    fn check<T: Width>(_min: T, _max: T) {
+        for a in -11i8..=11 {
+            for b in [-5i8, -2, -1, 1, 2, 5] {
+                let (ta, tb) = (T::from(a), T::from(b));
+                let (q, r) = (ta.div_euclid(&tb), ta.rem_euclid(&tb));
+                assert_eq!(ta, tb * q + r, "a={a}, b={b}");
+                assert!(r >= T::zero() && r < T::from(b.abs()), "a={a}, b={b}");
+            }
+        }
+    }
+    at_every_width!(check);
+}
+
+#[test]
+fn normalize_is_the_absolute_value_at_every_width() {
+    fn check<T: Width>(min: T, max: T) {
+        for (n, magnitude) in [(-7i8, 7i8), (7, 7), (0, 0)] {
+            assert_eq!(T::from(n).normalize(), T::from(magnitude));
+            assert_eq!(
+                T::from(n).checked_normalize(),
+                Some(T::from(magnitude)),
+                "checked_normalize({n})"
+            );
+        }
+        // One above the minimum is the most negative value that has an associate: MIN + 1 = -MAX.
+        assert_eq!((min + T::one()).checked_normalize(), Some(max));
+        assert_eq!(min.checked_normalize(), None);
+    }
+    at_every_width!(check);
+}
+
+#[test]
+fn checked_mul_is_the_product_or_none_at_every_width() {
+    fn check<T: Width>(min: T, max: T) {
+        assert_eq!(T::from(6).checked_mul(&T::from(-7)), Some(T::from(-42)));
+        // The largest and smallest products that still fit.
+        assert_eq!(max.checked_mul(&T::one()), Some(max));
+        assert_eq!(max.checked_mul(&T::from(-1)), Some(min + T::one()));
+        assert_eq!(min.checked_mul(&T::one()), Some(min));
+        // One step beyond, on either side.
+        assert_eq!(min.checked_mul(&T::from(-1)), None);
+        assert_eq!(max.checked_mul(&T::from(2)), None);
+        assert_eq!(max.checked_mul(&T::from(-2)), None);
+    }
+    at_every_width!(check);
+}
+
+#[test]
+fn checked_sub_is_the_difference_or_none_at_every_width() {
+    fn check<T: Width>(min: T, max: T) {
+        // Antisymmetric, so the operand order is visible.
+        assert_eq!(T::from(3).checked_sub(&T::from(10)), Some(T::from(-7)));
+        assert_eq!(T::from(10).checked_sub(&T::from(3)), Some(T::from(7)));
+        // -1 - MIN = MAX fits, and 0 - MIN is one beyond it.
+        assert_eq!(T::from(-1).checked_sub(&min), Some(max));
+        assert_eq!(T::zero().checked_sub(&min), None);
+        assert_eq!(min.checked_sub(&T::zero()), Some(min));
+        assert_eq!(min.checked_sub(&T::one()), None);
+        assert_eq!(max.checked_sub(&T::from(-1)), None);
+    }
+    at_every_width!(check);
+}
+
+// `MIN / -1` is 2^(N-1), one past the top of the type. The primitive traps in every build profile.
+
+#[test]
+#[should_panic(expected = "attempt to divide with overflow")]
+fn div_euclid_panics_when_the_quotient_is_not_representable() {
+    let _ = EuclideanDomain::div_euclid(&core::hint::black_box(i64::MIN), &-1i64);
+}
+
+#[test]
+#[should_panic(expected = "attempt to calculate the remainder with overflow")]
+fn rem_euclid_panics_although_its_own_answer_is_representable() {
+    let _ = EuclideanDomain::rem_euclid(&core::hint::black_box(i64::MIN), &-1i64);
+}
+
+#[test]
+#[should_panic(expected = "attempt to calculate the remainder with overflow")]
+fn checked_gcd_still_panics_on_an_unrepresentable_intermediate() {
+    let _ = EuclideanDomain::checked_gcd(&core::hint::black_box(i64::MIN), &-1i64);
 }
 
 #[test]

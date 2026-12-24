@@ -18,11 +18,11 @@
 //!   bound on `From<T>` + `From<Self>` plus the corresponding algebraic-structure
 //!   trait. The trait body is empty; laws are verified by property tests in
 //!   [`test_support`].
-//! - **Tier 2 (forward-looking)** — for cross-crate isomorphisms blocked by
-//!   the orphan rule. Introduces a witness-typed `Iso<S, T>` trait with explicit
+//! - **Tier 2 (in [`witness`])** — for cross-crate isomorphisms blocked by
+//!   the orphan rule. Provides a witness-typed `Iso<S, T>` trait with explicit
 //!   `to_target` / `to_source` methods, plus a `StandardIso<S, T>` generic
 //!   witness with blanket impls that auto-derive every marker from bidirectional
-//!   `From`. Will be added in a follow-up change.
+//!   `From`.
 //! - **Tier 3 (in `deep_causality_haft`)** — `NaturalIso<F, G>` for HKT
 //!   witnesses, which are zero-sized types with no instances to convert. Bridges
 //!   the gap that Tier 1 / Tier 2 cannot cover.

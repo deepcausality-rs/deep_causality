@@ -27,25 +27,27 @@ fn standard_iso_new_is_zero_sized() {
     assert_eq!(core::mem::size_of_val(&s), 0);
 }
 
-#[test]
-fn standard_iso_default_constructs() {
-    let _: StandardIso<FloatWrap, f64> = StandardIso::default();
-}
+/// The witness demands nothing of its parameters: this type implements no trait at all, so derived
+/// impls, which would bound `S` and `T`, do not compile here.
+struct Opaque;
 
-#[test]
-fn standard_iso_clone_and_copy() {
-    let s: StandardIso<FloatWrap, f64> = StandardIso::new();
-    let s2 = s; // exercises Copy
-    let s3 = clone_of(&s);
-    let _ = (s2, s3);
-}
-
-/// Exercises `Clone` without going through `Copy`.
-///
-/// Inside a generic function `T` is not known to be `Copy`, so this really is a clone. It also
-/// keeps `clippy::clone_on_copy` from firing on the concrete type.
+/// Exercises `Clone` without going through `Copy`: `T` is not known to be `Copy` here.
 fn clone_of<T: Clone>(t: &T) -> T {
     t.clone()
+}
+
+#[test]
+fn standard_iso_is_default_clone_copy_and_debug_for_any_ends() {
+    fn describe<W: Default + Copy + core::fmt::Debug + Send + Sync>() -> (String, String) {
+        let w = W::default();
+        let cloned = clone_of(&w);
+        (format!("{w:?}"), format!("{cloned:?}"))
+    }
+    let expected = String::from("StandardIso");
+    assert_eq!(
+        describe::<StandardIso<Opaque, Opaque>>(),
+        (expected.clone(), expected)
+    );
 }
 
 #[test]

@@ -24,7 +24,6 @@ use crate::Field;
 ///
 /// # Examples
 /// - Complex numbers `ℂ` over `ℝ`
-/// - Split-complex numbers (hyperbolic numbers)
 ///
 /// # Note
 /// Quaternions and Octonions are NOT complex fields because they are not

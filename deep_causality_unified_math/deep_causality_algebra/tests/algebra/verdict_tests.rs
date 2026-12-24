@@ -8,29 +8,89 @@
 
 use deep_causality_algebra::{Prob, Verdict};
 
+/// The bounded-lattice laws, the complement involution and both De Morgan laws at one triple.
+fn assert_lattice_with_complement<V: Verdict + Copy + PartialEq + core::fmt::Debug>(
+    x: V,
+    y: V,
+    z: V,
+) {
+    // identities and annihilators
+    assert_eq!(x.meet(V::top()), x);
+    assert_eq!(x.join(V::bottom()), x);
+    assert_eq!(x.meet(V::bottom()), V::bottom());
+    assert_eq!(x.join(V::top()), V::top());
+    // commutativity and associativity
+    assert_eq!(x.meet(y), y.meet(x));
+    assert_eq!(x.join(y), y.join(x));
+    assert_eq!(x.meet(y).meet(z), x.meet(y.meet(z)));
+    assert_eq!(x.join(y).join(z), x.join(y.join(z)));
+    // absorption
+    assert_eq!(x.meet(x.join(y)), x);
+    assert_eq!(x.join(x.meet(y)), x);
+    // involution and De Morgan
+    assert_eq!(x.complement().complement(), x);
+    assert_eq!(x.meet(y).complement(), x.complement().join(y.complement()));
+    assert_eq!(x.join(y).complement(), x.complement().meet(y.complement()));
+}
+
+/// Two elements, so all eight triples are checked. The excluded middle and non-contradiction are
+/// what make the lattice Boolean.
 #[test]
 fn test_bool_boolean_algebra() {
-    // lattice identities
-    assert!(true.meet(<bool as Verdict>::top()));
-    assert!(!false.join(<bool as Verdict>::bottom()));
-    // commutativity + associativity
-    assert_eq!(true.meet(false), false.meet(true));
-    assert_eq!(true.join(false), false.join(true));
-    // absorption
-    assert!(true.meet(true.join(false)));
-    assert!(true.join(true.meet(false)));
-    // complement involution + De Morgan
-    assert!(Verdict::complement(Verdict::complement(true)));
+    for x in [false, true] {
+        for y in [false, true] {
+            for z in [false, true] {
+                assert_lattice_with_complement(x, y, z);
+            }
+        }
+        assert_eq!(x.join(x.complement()), <bool as Verdict>::top());
+        assert_eq!(x.meet(x.complement()), <bool as Verdict>::bottom());
+    }
+    // The laws above hold for the dual lattice too; the bounds fix which one this is.
     assert_eq!(
-        true.meet(false).complement(),
-        true.complement().join(false.complement())
+        (<bool as Verdict>::bottom(), <bool as Verdict>::top()),
+        (false, true)
     );
-    // None = complement of Any (join-fold)
-    let any = [false, false]
-        .iter()
-        .copied()
-        .fold(<bool as Verdict>::bottom(), Verdict::join);
-    assert!(any.complement()); // no child fires -> None holds
+}
+
+/// `None` is the complement of `Any`, the join-fold.
+#[test]
+fn test_none_is_the_complement_of_any() {
+    let none = |children: &[bool]| {
+        children
+            .iter()
+            .copied()
+            .fold(<bool as Verdict>::bottom(), Verdict::join)
+            .complement()
+    };
+    assert!(none(&[false, false]));
+    assert!(!none(&[false, true]));
+    assert!(none(&[]));
+}
+
+/// Multiples of 1/4 in `[0, 1]`: `1 − p` is exact on them, so the laws hold with equality.
+const QUARTERS: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
+
+#[test]
+fn test_probability_carriers_satisfy_the_lattice_laws() {
+    for x in QUARTERS {
+        for y in QUARTERS {
+            for z in QUARTERS {
+                assert_lattice_with_complement(x, y, z);
+                assert_lattice_with_complement(Prob(x), Prob(y), Prob(z));
+            }
+        }
+    }
+}
+
+/// The carriers are MV-algebras and not Boolean: strictly between the bounds `p ∨ ¬p` is not top
+/// and `p ∧ ¬p` is not bottom.
+#[test]
+fn test_the_excluded_middle_fails_on_probabilities() {
+    assert_eq!(0.25_f64.join(0.25_f64.complement()), 0.75);
+    assert_eq!(0.25_f64.meet(0.25_f64.complement()), 0.25);
+    assert_eq!(Prob(0.25).join(Prob(0.25).complement()), Prob(0.75));
+    assert_eq!(Prob(0.25).meet(Prob(0.25).complement()), Prob(0.25));
 }
 
 /// Involution holds up to floating-point rounding, so `Prob` values are compared with a tolerance.

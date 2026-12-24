@@ -4,14 +4,14 @@
  */
 
 use deep_causality_algebra::{Characteristic, DivisibleByIntegers, FiniteField};
-use deep_causality_num::{Float106, Gf2, One};
+use deep_causality_num::{Float106, Gf2, One, Zero};
 
 // Admission witnesses. Each of these compiles only if the type reaches the bound, so the call is
 // the assertion.
 fn admits_characteristic_zero<T: DivisibleByIntegers>() {}
 fn admits_finite_field<T: FiniteField>() {}
 
-/// The shape of every site the sweep rebounded: a body that divides by an integer.
+/// The shape of a body that divides by an integer literal.
 fn halve<T: DivisibleByIntegers>(x: T) -> T {
     x / (T::one() + T::one())
 }
@@ -86,10 +86,35 @@ fn test_the_characteristic_is_what_makes_halving_valid() {
     assert_eq!(two_in_gf2, Gf2::ZERO);
 }
 
+/// The definition: the least `n > 0` with `n · 1 = 0`, searched up to `limit`.
+fn least_vanishing_multiple_of_one<T: One + Zero>(limit: u32) -> Option<u32> {
+    let mut sum = T::zero();
+    (1..=limit).find(|_| {
+        sum = core::mem::replace(&mut sum, T::zero()) + T::one();
+        sum.is_zero()
+    })
+}
+
 #[test]
-fn test_the_two_refinements_are_disjoint_for_every_type_in_the_tower() {
-    // No type is both, because a finite field has prime characteristic. The compiler cannot state
-    // that -- this MSRV has no negative impls -- so it is checked over the types that exist.
-    assert_ne!(<Gf2 as Characteristic>::CHARACTERISTIC, 0);
-    assert_eq!(<f64 as Characteristic>::CHARACTERISTIC, 0);
+fn test_the_constant_agrees_with_the_definition() {
+    assert_eq!(
+        least_vanishing_multiple_of_one::<Gf2>(100),
+        Some(<Gf2 as Characteristic>::CHARACTERISTIC)
+    );
+    // Characteristic zero: no positive multiple of one vanishes.
+    assert_eq!(least_vanishing_multiple_of_one::<i64>(100), None);
+    assert_eq!(least_vanishing_multiple_of_one::<f64>(100), None);
+    assert_eq!(least_vanishing_multiple_of_one::<Float106>(100), None);
+}
+
+#[test]
+fn test_the_order_counts_the_elements() {
+    // Repeated addition of one reaches every element of a prime field before it returns to zero.
+    let mut elements = vec![Gf2::zero()];
+    let mut x = Gf2::one();
+    while !x.is_zero() {
+        elements.push(x);
+        x += Gf2::one();
+    }
+    assert_eq!(elements.len() as u64, <Gf2 as FiniteField>::ORDER);
 }

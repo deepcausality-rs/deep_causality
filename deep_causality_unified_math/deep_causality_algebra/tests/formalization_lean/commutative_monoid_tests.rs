@@ -40,9 +40,15 @@ fn test_semilattice_idempotent() {
 /// THEOREM_MAP: algebra.semilattice.comm
 #[test]
 fn test_semilattice_assoc_and_comm() {
-    // Associativity: (x ∧ y) ∧ z = x ∧ (y ∧ z)
-    let (x, y, z) = (Conjunction(true), Conjunction(false), Conjunction(true));
-    assert_eq!(x.combine(y).combine(z), x.combine(y.combine(z)));
-    // Commutativity: x ∧ y = y ∧ x (boolean ∧-semilattice)
-    assert_eq!(x.combine(y), y.combine(x));
+    let both = [Conjunction(false), Conjunction(true)];
+    for x in both {
+        for y in both {
+            // Commutativity: x ∧ y = y ∧ x (boolean ∧-semilattice)
+            assert_eq!(x.combine(y), y.combine(x));
+            for z in both {
+                // Associativity: (x ∧ y) ∧ z = x ∧ (y ∧ z)
+                assert_eq!(x.combine(y).combine(z), x.combine(y.combine(z)));
+            }
+        }
+    }
 }

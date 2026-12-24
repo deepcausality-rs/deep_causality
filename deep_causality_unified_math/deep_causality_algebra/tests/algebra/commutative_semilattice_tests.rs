@@ -35,14 +35,13 @@ fn test_idempotence_of_semilattices() {
 
 #[test]
 fn test_count_is_commutative_but_not_idempotent() {
-    // Commutative<Multiplicative> (proved above) but combine(x,x) != x — so not a BoundedSemilattice.
+    // `Commutative<Combining>` holds (above), but combine(x, x) != x, so it is no BoundedSemilattice.
     assert_eq!(Count(1).combine(Count(1)), Count(2));
     assert_ne!(Count(1).combine(Count(1)), Count(1));
 }
 
 /// Order-independence of a bounded-semilattice fold over a multiset (assumption #1's algebra):
 /// follows from commutativity + associativity + idempotence.
-///
 #[test]
 fn test_semilattice_fold_order_independent() {
     let items = [Conjunction(true), Conjunction(true), Conjunction(false)];

@@ -53,8 +53,8 @@ impl SubAssign for IdWrap {
     }
 }
 
-// Wraps `f64`, so it inherits ℝ's additive laws — now required by `AddSemigroup`
-// and `AbelianGroup`.
+// Wraps `f64`, so it inherits ℝ's additive laws, which `AddSemigroup` and
+// `AbelianGroup` require.
 impl Associative<Additive> for IdWrap {}
 impl Commutative<Additive> for IdWrap {}
 
@@ -132,8 +132,8 @@ impl SubAssign for BadAddWrap {
     }
 }
 
-// Wraps `f64`, so it inherits ℝ's additive laws — now required by `AddSemigroup`
-// and `AbelianGroup`.
+// Wraps `f64`, so it inherits ℝ's additive laws, which `AddSemigroup` and
+// `AbelianGroup` require.
 impl Associative<Additive> for BadAddWrap {}
 impl Commutative<Additive> for BadAddWrap {}
 

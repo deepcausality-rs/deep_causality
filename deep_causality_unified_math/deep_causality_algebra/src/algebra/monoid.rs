@@ -20,11 +20,9 @@ use core::ops::{Div, DivAssign};
 ///     (A property the implementor must uphold).
 /// 3.  **Identity Element:** There exists an element `0` in `S` such that
 ///     `a + 0 = 0 + a = a` for all `a` in `S`. (Provided by the `Zero` trait).
-///
-/// The `Clone` and `AddAssign` bounds are included for practical purposes.
 pub trait AddMonoid: AddSemigroup + Zero {}
 
-// Blanket Implementation for all types that implement Add, AddAssign, and Zero
+// Blanket Implementation for all types that implement AddSemigroup and Zero
 impl<T> AddMonoid for T where T: AddSemigroup + Zero {}
 
 /// Represents a **Multiplicative Monoid**.
@@ -41,11 +39,9 @@ impl<T> AddMonoid for T where T: AddSemigroup + Zero {}
 ///     (A property the implementor must uphold).
 /// 3.  **Identity Element:** There exists an element `1` in `S` such that
 ///     `a * 1 = 1 * a = a` for all `a` in `S`. (Provided by the `One` trait).
-///
-/// The `Clone` and `MulAssign` bounds are included for practical purposes.
 pub trait MulMonoid: MulSemigroup + One {}
 
-// Blanket Implementation for all types that implement Mul, MulAssign, and One
+// Blanket Implementation for all types that implement MulSemigroup and One
 impl<T> MulMonoid for T where T: MulSemigroup + One {}
 
 /// Represents a **Multiplicative Monoid** with the additional property

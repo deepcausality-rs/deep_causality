@@ -6,13 +6,13 @@
 //! Tests for the `Real` analytic-scalar trait and its relationship to `RealField`.
 //!
 //! The analytic method surface itself (sqrt/exp/ln/sin/…) is exercised, per type,
-//! in `field_real_f32_tests`, `field_real_f64_tests`, and the `float_double` suite
-//! (all now through `Real`, which owns those methods). This file covers the trait
-//! relationship the refactor introduces: `RealField: Real + Field`, that every
+//! in `field_real_f32_tests`, `field_real_f64_tests`, and the `float106` and `bfloat16` suites
+//! (all through `Real`, which owns those methods). This file covers the trait
+//! relationship: `RealField: Real + Field`, that every
 //! concrete real scalar is a `Real`, and that a `Real` bound accepts any `RealField`.
 
 use deep_causality_algebra::{Real, RealField};
-use deep_causality_num::Float106;
+use deep_causality_num::{BFloat16, Float106};
 
 /// A generic that needs only the analytic surface — bounded on `Real`, not `RealField`.
 fn analytic_sqrt<T: Real>(x: T) -> T {
@@ -61,6 +61,7 @@ fn concrete_scalars_are_real() {
     assert_real::<f32>();
     assert_real::<f64>();
     assert_real::<Float106>();
+    assert_real::<BFloat16>();
 }
 
 #[test]
@@ -69,14 +70,15 @@ fn concrete_scalars_are_realfield() {
     assert_real_field::<f32>();
     assert_real_field::<f64>();
     assert_real_field::<Float106>();
+    assert_real_field::<BFloat16>();
 }
 
 #[test]
 fn float106_real_surface() {
-    let four = Float106::from(4.0);
+    // sqrt(2)² = 2 to double-double precision; an `f64` root would miss it by 1e-16.
     let two = Float106::from(2.0);
-    let diff = <Float106 as Real>::sqrt(four) - two;
-    assert!(diff.abs() < Float106::from(1e-12));
+    let root = analytic_sqrt(two);
+    assert!((root * root - two).abs() < Float106::from(1e-30));
 }
 
 // --- Real::cbrt ---------------------------------------------------------------------------
@@ -126,7 +128,7 @@ fn cbrt_exact_cubes_float106() {
 }
 
 /// The decisive case: a negative radicand has a real cube root, and `powf(1/3)` cannot produce
-/// it. This is the defect in `signed_cbrt` that motivates putting `cbrt` on the trait.
+/// it.
 #[test]
 fn cbrt_of_a_negative_is_real_where_powf_is_nan() {
     assert_eq!(Real::cbrt(-27.0_f64), -3.0);
@@ -254,7 +256,7 @@ fn cbrt_at_the_representable_extremes_f32() {
     assert!(small > 0.0, "cbrt(f32::MIN_POSITIVE) = {small}");
 }
 
-/// `cbrt` is odd: cbrt(-x) = -cbrt(x). A symmetry the sign-branch workaround had to hand-code.
+/// `cbrt` is odd: cbrt(-x) = -cbrt(x).
 #[test]
 fn cbrt_is_an_odd_function() {
     for x in [1e-8_f64, 0.25, 1.0, 3.0, 17.0, 1e8] {
@@ -303,7 +305,7 @@ fn cbrt_is_reachable_through_a_generic_real_bound() {
 // --- RealField: ToPrimitive ---------------------------------------------------------------
 
 /// The point of the supertrait: this function names `RealField` only, and still converts back
-/// to a primitive. Before the change it needed `T: RealField + ToPrimitive`.
+/// to a primitive.
 fn to_f64_through_realfield<T: RealField>(x: T) -> Option<f64> {
     x.to_f64()
 }
@@ -329,17 +331,8 @@ fn realfield_converts_to_an_integer_without_restating_the_bound() {
 
 #[test]
 fn realfield_integer_conversion_reports_failure_rather_than_substituting() {
-    // The floor scan being retired used `unwrap_or_else(R::zero)` here. The conversion has a
-    // `None` to report, and callers must see it.
+    // An unrepresentable value is reported as `None`, never replaced by a default.
     assert_eq!(to_i64_through_realfield(f64::NAN), None);
     assert_eq!(to_i64_through_realfield(f64::INFINITY), None);
     assert_eq!(to_i64_through_realfield(f64::MAX), None);
-}
-
-#[test]
-fn every_concrete_scalar_satisfies_the_new_supertrait() {
-    fn assert_to_primitive<T: RealField>() {}
-    assert_to_primitive::<f32>();
-    assert_to_primitive::<f64>();
-    assert_to_primitive::<Float106>();
 }

@@ -44,4 +44,6 @@ mod scalar_conjugate_tests;
 #[cfg(test)]
 mod scalar_normed_tests;
 #[cfg(test)]
+mod tower_membership_tests;
+#[cfg(test)]
 mod verdict_tests;

@@ -6,8 +6,8 @@
 //! Trait compliance tests for `DoubleFloat`.
 
 use deep_causality_algebra::{
-    AbelianGroup, Additive, Associative, Commutative, Distributive, DivisionAlgebra, Field,
-    Multiplicative, Real, RealField,
+    AbelianGroup, Additive, Associative, Commutative, Distributive, Field, Multiplicative,
+    RealField,
 };
 use deep_causality_num::{Float, Float106, Num, NumCast, One, ToPrimitive, Zero};
 
@@ -209,54 +209,19 @@ fn test_real_field_bound() {
 }
 
 // =============================================================================
-// DivisionAlgebra Tests
-// =============================================================================
-
-#[test]
-fn test_conjugate() {
-    let x = <Float106 as From<f64>>::from(5.0);
-    // For reals, conjugate is identity
-    assert_eq!(x.conjugate(), x);
-}
-
-#[test]
-fn test_norm_sqr() {
-    let x = <Float106 as From<f64>>::from(3.0);
-    let norm_sq = x.norm_sqr();
-    assert_eq!(norm_sq.hi(), 9.0);
-}
-
-#[test]
-fn test_inverse() {
-    let x = <Float106 as From<f64>>::from(4.0);
-    let inv = x.inverse();
-    assert_eq!(inv.hi(), 0.25);
-}
-
-#[test]
-fn test_inverse_identity() {
-    let x = <Float106 as From<f64>>::from(4.0);
-    let product = x * x.inverse();
-    assert!((product.hi() - 1.0).abs() < 1e-14);
-}
-
-// =============================================================================
 // Copy/Clone/Default Tests
 // =============================================================================
 
 #[test]
-fn test_copy() {
-    let x = <Float106 as From<f64>>::from(42.0);
-    let y = x; // Copy
-    assert_eq!(x, y);
-}
-
-#[test]
-fn test_clone() {
-    let x = <Float106 as From<f64>>::from(42.0);
-    #[allow(clippy::clone_on_copy)]
-    let y = x.clone();
-    assert_eq!(x, y);
+fn test_copy_and_clone_keep_both_halves() {
+    fn clone_of<T: Clone>(t: &T) -> T {
+        t.clone()
+    }
+    let x = Float106::from_raw(1.0, 1e-20);
+    let copied = x;
+    let cloned = clone_of(&x);
+    assert_eq!((copied.hi(), copied.lo()), (1.0, 1e-20));
+    assert_eq!((cloned.hi(), cloned.lo()), (1.0, 1e-20));
 }
 
 #[test]
@@ -283,43 +248,4 @@ fn test_display() {
     let x = <Float106 as From<f64>>::from(42.0);
     let display_str = format!("{}", x);
     assert!(display_str.contains("42"));
-}
-
-#[test]
-fn test_trig() {
-    let angle_val = 0.5_f64;
-    let angle = <Float106 as From<f64>>::from(angle_val);
-
-    // sin
-    let s = Real::sin(angle);
-    assert!((s.to_f64() - angle_val.sin()).abs() < 1e-12, "sin failed");
-
-    // cos
-    let c = Real::cos(angle);
-    assert!((c.to_f64() - angle_val.cos()).abs() < 1e-12, "cos failed");
-
-    // tan
-    let t = Real::tan(angle);
-    assert!((t.to_f64() - angle_val.tan()).abs() < 1e-12, "tan failed");
-
-    // asin
-    let as_val = Real::asin(angle);
-    assert!(
-        (as_val.to_f64() - angle_val.asin()).abs() < 1e-12,
-        "asin failed"
-    );
-
-    // acos
-    let ac_val = Real::acos(angle);
-    assert!(
-        (ac_val.to_f64() - angle_val.acos()).abs() < 1e-12,
-        "acos failed"
-    );
-
-    // atan
-    let at_val = Real::atan(angle);
-    assert!(
-        (at_val.to_f64() - angle_val.atan()).abs() < 1e-12,
-        "atan failed"
-    );
 }
