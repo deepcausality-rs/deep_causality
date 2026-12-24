@@ -32,6 +32,14 @@ where
     /// bond dimensions adapt to the numerical rank (capped by [`CrossConfig::rank_cap`]). Returns
     /// the train together with a sampled relative-residual estimate.
     ///
+    /// # What the sampling can miss
+    ///
+    /// The result is determined by the sampled fibers alone. A tensor that is non-zero only at a few
+    /// isolated entries can have none of them on a fiber; the train is then zero there, and entirely
+    /// zero when every sampled value is. The residual reveals this only if one of its
+    /// [`CrossConfig::check_samples`] random indices hits such an entry, so a small residual is not
+    /// a bound on the error.
+    ///
     /// # References
     /// - I. V. Oseledets and E. E. Tyrtyshnikov, "TT-cross approximation for multidimensional
     ///   arrays," *Linear Algebra Appl.* 432(1), 70–88 (2010).

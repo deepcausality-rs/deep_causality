@@ -187,3 +187,15 @@ fn test_equality_needs_equal_shapes_and_equal_elements() {
     let nan = CausalTensor::new(vec![f64::NAN], vec![1]).unwrap();
     assert_ne!(nan, nan.clone(), "NaN is not equal to itself");
 }
+
+/// An empty tensor has no element to visit, whatever its other extents are.
+#[test]
+fn test_a_permuted_empty_tensor_with_a_large_extent_is_compared_and_read() {
+    let source = CausalTensor::<f64>::new(vec![], vec![0, usize::MAX]).unwrap();
+    let permuted = source.permute_axes(&[1, 0]).unwrap();
+    let direct = CausalTensor::<f64>::new(vec![], vec![usize::MAX, 0]).unwrap();
+    assert_eq!(permuted, direct);
+    assert_eq!(direct, permuted);
+    assert_ne!(permuted, source);
+    assert_eq!(permuted.ravel().shape(), &[0]);
+}

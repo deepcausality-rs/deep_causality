@@ -49,6 +49,10 @@ impl<T> CausalTensor<T> {
 
     /// The position in the buffer of each element, in the row-major order of the shape.
     pub(in crate::types::causal_tensor) fn row_major_offsets(&self) -> Vec<usize> {
+        // An extent before the zero one can be of any size.
+        if self.data.is_empty() {
+            return Vec::new();
+        }
         let mut offsets = vec![0];
         for (&extent, &stride) in self.shape.iter().zip(&self.strides) {
             offsets = offsets

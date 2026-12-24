@@ -236,11 +236,9 @@ impl CoMonad<CausalTensorWitness> for CausalTensorWitness {
     {
         let len = fa.len();
         let shape = fa.shape().to_vec();
-        // `shifted_view` rotates the buffer, so the buffer has to be in logical order.
-        let base = CausalTensor::from_vec(fa.row_major_data().into_owned(), &shape);
         let new_data: Vec<B> = (0..len)
             .map(|i| {
-                let view = base.shifted_view(i);
+                let view = fa.shifted_view(i);
                 f(&view)
             })
             .collect();

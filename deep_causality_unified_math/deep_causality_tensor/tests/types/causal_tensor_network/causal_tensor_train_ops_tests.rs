@@ -256,3 +256,73 @@ fn test_shape_mismatch_errors() {
         Err(CausalTensorError::InvalidParameter(_))
     ));
 }
+
+/// A two-site train of bond two over physical dimension one: `x = a₀·b₀ + a₁·b₁`.
+fn dot_train(a: [f64; 2], b: [f64; 2]) -> CausalTensorTrain<f64> {
+    CausalTensorTrain::from_cores(vec![
+        CausalTensor::new(a.to_vec(), vec![1, 1, 2]).unwrap(),
+        CausalTensor::new(b.to_vec(), vec![2, 1, 1]).unwrap(),
+    ])
+    .unwrap()
+}
+
+/// The norm of a one-element train is the modulus of `a·b`, also where the largest entries of the
+/// two cores do not meet in a product, and their product or its square leaves the type.
+#[test]
+fn test_norm_where_the_core_maxima_do_not_meet() {
+    for (a, b, want) in [
+        ([1e300, 1.0], [1e-300, 1e300], 1e300),
+        ([1.0, -1e300], [1e300, 1e-300], 1e300),
+        ([1e100, 1e-120], [0.0, 1e100], 1e-20),
+        ([1e200, 0.0], [1e-100, 1e200], 1e100),
+        ([3e170, 1e10], [0.0, 3e170], 3e180),
+    ] {
+        let got = dot_train(a, b).norm().unwrap();
+        assert!((got / want - 1.0).abs() < 1e-14, "{a:?}·{b:?}: {got:e}");
+    }
+    // Two products of 1e600 that cancel.
+    assert_eq!(
+        dot_train([1e300, 1e300], [1e300, -1e300]).norm().unwrap(),
+        0.0
+    );
+}
+
+/// The scales of the cores multiply to a finite norm in any order of the sites.
+#[test]
+fn test_norm_of_scales_whose_partial_products_leave_the_type() {
+    for scales in [
+        [1e300, 1e300, 1e-300],
+        [1e-300, 1e300, 1e300],
+        [1e-200, 1e-200, 1e300],
+        [1e300, 1e-200, 1e-200],
+    ] {
+        let cores =
+            scales.map(|s| CausalTensor::new(vec![3.0 * s, 4.0 * s], vec![1, 2, 1]).unwrap());
+        let got = CausalTensorTrain::from_cores(cores.to_vec())
+            .unwrap()
+            .norm()
+            .unwrap();
+        let want = 125.0 * 10f64.powi(if scales.contains(&1e-300) { 300 } else { -100 });
+        assert!((got / want - 1.0).abs() < 1e-14, "{scales:?}: {got:e}");
+    }
+}
+
+/// A non-finite entry reaches the norm.
+#[test]
+fn test_norm_of_a_train_with_a_non_finite_entry() {
+    let core = |x: f64, y: f64| CausalTensor::new(vec![x, y], vec![1, 2, 1]).unwrap();
+    let norm = |a, b| {
+        CausalTensorTrain::from_cores(vec![a, b])
+            .unwrap()
+            .norm()
+            .unwrap()
+    };
+    for finite in [core(1.0, 2.0), core(1e-200, 1e-200)] {
+        for inf in [f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(norm(core(inf, 1.0), finite.clone()), f64::INFINITY);
+            assert_eq!(norm(finite.clone(), core(1.0, inf)), f64::INFINITY);
+        }
+        assert!(norm(core(f64::NAN, f64::NAN), finite.clone()).is_nan());
+        assert!(norm(finite.clone(), core(1.0, f64::NAN)).is_nan());
+    }
+}

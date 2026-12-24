@@ -158,7 +158,7 @@ fn main() {
     assert_eq!(proc_tensor.data(), &[3, 6, 9]);
 }
 ```
-Functional composition of HKT tensors works best through an effect system that captures side effects and records errors and logs for each processing step. In the example below, tensors are composed, and the container `MyMonadEffect3` captures the final tensor value, optional errors, and the logs from each step. The complete program is [`effect_system_causal_tensor`](../../examples/mathematics_examples/2_composition/chaining/effect_system_causal_tensor/main.rs).
+Functional composition of HKT tensors works best through an effect system that captures side effects and records errors and warnings for each processing step. In the example below, tensors are composed, and the container `MyMonadEffect3` captures the final tensor value, an optional error, and the warnings from each step. The complete program is [`effect_system_causal_tensor`](../../examples/mathematics_examples/2_composition/chaining/effect_system_causal_tensor/main.rs).
 
 ```rust,ignore
     // ... Truncated  
@@ -173,7 +173,7 @@ Functional composition of HKT tensors works best through an effect system that c
     println!("--- Final Result ---");
     println!("Final CausalTensor: {:?}", final_effect.value);
     println!("Error: {:?}", final_effect.error);
-    println!("Logs: {:?}", final_effect.logs);
+    println!("Warnings: {:?}", final_effect.warnings);
 ```
 
 In complex data processing pipelines, this information helps with debugging and optimization. When a pipeline needs more, such as the processing time of each step, an effect monad of arity 4 or 5 captures additional fields at each step.
@@ -249,6 +249,7 @@ fn main() {
 
     // Equal up to the rounding of the recompression.
     let (y_dense, x_dense) = (y.to_dense().unwrap(), x.to_dense().unwrap());
+    assert_eq!(y_dense.shape(), x_dense.shape());
     for (a, b) in y_dense.as_slice().iter().zip(x_dense.as_slice()) {
         assert!((a - b).abs() < 1e-12);
     }
@@ -409,7 +410,7 @@ requested tolerance (verified), and the deterministic kernel stays the **default
 ## Technical Implementation
 
 ### Strides
-`CausalTensor` stores its data in a stride-based memory layout. For a shape such as `[d1, d2, d3]`, the strides give the number of elements to skip in the flat data vector to move one step along each dimension. For a row-major layout, the strides are `[d2*d3, d3, 1]`. The flat index of any multi-dimensional index `[i, j, k]` is the dot product `i*strides[0] + j*strides[1] + k*strides[2]`. `permute_axes` permutes the shape and the strides and keeps the buffer, so `as_slice()` on its result is not in row-major order; `reshape` to the same shape puts it there.
+`CausalTensor` stores its data in a stride-based memory layout. For a shape such as `[d1, d2, d3]`, the strides give the number of elements to skip in the flat data vector to move one step along each dimension. For a row-major layout, the strides are `[d2*d3, d3, 1]`. The flat index of any multi-dimensional index `[i, j, k]` is the dot product `i*strides[0] + j*strides[1] + k*strides[2]`. `permute_axes` clones the buffer in its physical order and permutes the shape and the strides, so `as_slice()` on its result may not be in row-major order; `reshape` to the same shape puts it there.
 
 ### Broadcasting
 Binary operations support broadcasting under rules similar to NumPy's. `CausalTensor` compares the shapes of two tensors dimension by dimension, from right to left. Two dimensions are compatible if:

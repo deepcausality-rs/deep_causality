@@ -6,6 +6,7 @@
 use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 
 use crate::traits::tensor_train::TensorTrain;
 use crate::types::causal_tensor_network::canonical_form::CanonicalForm;
@@ -47,6 +48,43 @@ fn order_zero_product<T: ConjugateScalar>(
         (Identity::MultiplicativeOne, Identity::MultiplicativeOne) => a.clone(),
         _ => CausalTensorTrain::identity_train(Identity::AdditiveZero),
     }
+}
+
+/// Divides a core by its largest entry modulus and returns that modulus.
+///
+/// A zero core is unchanged. A core with an infinite or `NaN` entry has no such scale; it is
+/// unchanged and one is returned.
+fn scale_to_unit<T: ConjugateScalar>(
+    core: &mut CausalTensor<T>,
+) -> Result<Re<T>, CausalTensorError> {
+    let moduli = || core.as_slice().iter().map(|x| x.modulus());
+    if !moduli().all(|a| a.is_finite()) {
+        return Ok(Re::<T>::one());
+    }
+    let max = moduli().fold(Re::<T>::zero(), |m, a| if a > m { a } else { m });
+    if max > Re::<T>::zero() {
+        let unit = T::from_real(max);
+        let data = core.as_slice().iter().map(|&x| x / unit).collect();
+        *core = CausalTensor::new(data, core.shape().to_vec())?;
+    }
+    Ok(max)
+}
+
+/// The product of non-negative factors, ordered so that a partial product leaves the exponent range
+/// only where the whole product does: the smallest factor left follows a partial product of one or
+/// more, the largest one a smaller partial product.
+fn balanced_product<R: Real>(mut factors: Vec<R>) -> R {
+    factors.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+    let mut rest = factors.into_iter();
+    let mut product = R::one();
+    while let Some(factor) = if product >= R::one() {
+        rest.next()
+    } else {
+        rest.next_back()
+    } {
+        product *= factor;
+    }
+    product
 }
 
 /// In-place left-orthonormalize core `k` via QR, absorbing `R` into core `k+1`.
@@ -274,35 +312,52 @@ where
         if sq.is_finite() && sq > eps * eps {
             return Ok(T::from_real(sq.sqrt()));
         }
+        let zero = Re::<T>::zero();
+        let clamped = |square: Re<T>| if square < zero { zero } else { square.sqrt() };
         // The square is zero, negative by cancellation, or outside the range where it is accurate:
         // take the norm of the train with every core scaled to unit maximum modulus, and multiply
         // the scales back in.
-        let mut scale = Re::<T>::one();
-        let mut cores = Vec::with_capacity(self.order());
-        for core in self.cores() {
-            let max = core
-                .as_slice()
-                .iter()
-                .map(|x| x.modulus())
-                .fold(Re::<T>::zero(), |m, a| if a > m { a } else { m });
-            if max == Re::<T>::zero() {
-                return Ok(T::zero());
-            }
-            let data = core
-                .as_slice()
-                .iter()
-                .map(|&x| x / T::from_real(max))
-                .collect();
-            cores.push(CausalTensor::new(data, core.shape().to_vec())?);
-            scale *= max;
+        let mut factors = Vec::with_capacity(self.order() + 1);
+        let mut cores = self.cores().to_vec();
+        for core in cores.iter_mut() {
+            factors.push(scale_to_unit(core)?);
         }
-        let unit = Self::from_cores_unchecked(cores, CanonicalForm::None);
-        let sq = unit.inner(&unit)?.real_part();
-        // Clamp a negative rounding residue of a cancelling train before the square root.
-        if sq <= Re::<T>::zero() {
+        if factors.contains(&zero) {
             return Ok(T::zero());
         }
-        Ok(T::from_real(sq.sqrt() * scale))
+        let unit = Self::from_cores_unchecked(cores, CanonicalForm::None);
+        let unit_sq = unit.inner(&unit)?.real_part();
+        // An infinite or NaN entry carries into the square of the scaled train.
+        if !unit_sq.is_finite() {
+            return Ok(T::from_real(unit_sq.sqrt()));
+        }
+        if unit_sq * eps > zero {
+            factors.push(unit_sq.sqrt());
+            return Ok(T::from_real(balanced_product(factors)));
+        }
+        // A negative rounding residue of a cancelling train is a zero norm.
+        if unit_sq < zero {
+            return Ok(T::zero());
+        }
+        // The largest entries of the cores do not meet in any product, and the scaled square
+        // underflows. The unscaled one is the better answer where it is finite.
+        if sq.is_finite() {
+            return Ok(T::from_real(clamped(sq)));
+        }
+        // Otherwise the triangular factor of each core is contracted into the next one before that
+        // one is scaled. The last core then carries the norm.
+        let mut cores = self.cores().to_vec();
+        let mut factors = Vec::with_capacity(cores.len() + 1);
+        for k in 0..cores.len() {
+            factors.push(scale_to_unit(&mut cores[k])?);
+            if k + 1 < cores.len() {
+                qr_step(&mut cores, k)?;
+            }
+        }
+        let last = cores[cores.len() - 1].as_slice();
+        let last_sq = last.iter().fold(zero, |acc, x| acc + x.modulus_squared());
+        factors.push(last_sq.sqrt());
+        Ok(T::from_real(balanced_product(factors)))
     }
 
     fn inner(&self, other: &Self) -> Result<T, CausalTensorError> {

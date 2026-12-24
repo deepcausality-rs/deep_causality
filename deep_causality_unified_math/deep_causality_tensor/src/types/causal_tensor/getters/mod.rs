@@ -11,7 +11,8 @@ impl<T> CausalTensor<T> {
     /// Returns a reference to the underlying `Vec<T>` that stores the tensor's data.
     ///
     /// The data is in row-major order, except for a tensor returned by `permute_axes`: that one
-    /// keeps the buffer of its source and changes only the strides.
+    /// holds a clone of its source's buffer, in the same physical order, under a permuted shape and
+    /// permuted strides.
     ///
     /// # Examples
     ///
@@ -104,7 +105,8 @@ impl<T> CausalTensor<T> {
     /// Returns a slice to the underlying contiguous data storage of the tensor.
     ///
     /// The data is in row-major order, except for a tensor returned by `permute_axes`: that one
-    /// keeps the buffer of its source and changes only the strides.
+    /// holds a clone of its source's buffer, in the same physical order, under a permuted shape and
+    /// permuted strides.
     ///
     /// # Examples
     ///
