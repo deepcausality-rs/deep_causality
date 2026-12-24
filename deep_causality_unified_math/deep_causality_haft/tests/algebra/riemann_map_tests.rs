@@ -5,10 +5,8 @@
 
 //! `RiemannMap` against a small concrete implementation.
 //!
-//! The previous witness stored four unrelated types in a tuple and returned the fourth from
-//! `curvature`, so it asserted nothing about curvature; `scatter` panicked. The trait now names one
-//! vector space, so a witness can compute a real contraction and the tests can assert the
-//! properties a curvature operator has: linearity in each slot and antisymmetry in the first two.
+//! The witness computes a real contraction, so the tests assert the properties a curvature operator
+//! has: linearity in each slot and antisymmetry in the first two.
 
 use deep_causality_haft::RiemannMap;
 
@@ -156,6 +154,10 @@ fn curvature_is_linear_in_each_slot() {
     let scaled_v = Curvature3::curvature(&t, &u, &v.scale(k), &w);
     let scaled_w = Curvature3::curvature(&t, &u, &v, &w.scale(k));
     let base = Curvature3::curvature(&t, &u, &v, &w);
+    assert!(
+        !base.close(&Vec3([0.0; DIM])),
+        "a vanishing base would satisfy any scaling"
+    );
 
     for (label, got) in [("u", scaled_u), ("v", scaled_v), ("w", scaled_w)] {
         assert!(
@@ -176,16 +178,19 @@ fn curvature_is_linear_in_each_slot() {
 }
 
 #[test]
-fn scatter_returns_two_states_in_the_same_space() {
+fn scatter_is_exchange_symmetric_and_scales_per_slot() {
     let t = Riemann3::antisymmetric(0.59);
-    let (a, b) = Curvature3::scatter(&t, &basis(0), &basis(1));
-    // Both outputs are Vec3; the contraction is finite for finite input.
-    assert!(
-        a.0.iter().all(|x| x.is_finite()),
-        "out-state 1 not finite: {a:?}"
-    );
-    assert!(
-        b.0.iter().all(|x| x.is_finite()),
-        "out-state 2 not finite: {b:?}"
-    );
+    let (u, v) = (basis(0), basis(1));
+    let (a, b) = Curvature3::scatter(&t, &u, &v);
+    assert!(!a.close(&b), "the two out-states must be distinguishable");
+
+    // Exchanging the in-states exchanges the out-states.
+    let (a_swapped, b_swapped) = Curvature3::scatter(&t, &v, &u);
+    assert_eq!(a_swapped, b);
+    assert_eq!(b_swapped, a);
+
+    // The first out-state is quadratic in the second in-state, the second out-state linear in it.
+    let (a_scaled, b_scaled) = Curvature3::scatter(&t, &u, &v.scale(3.0));
+    assert!(a_scaled.close(&a.scale(9.0)), "{a_scaled:?} vs {a:?}");
+    assert!(b_scaled.close(&b.scale(3.0)), "{b_scaled:?} vs {b:?}");
 }

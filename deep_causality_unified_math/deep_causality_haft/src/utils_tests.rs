@@ -101,33 +101,29 @@ impl Applicative<MyEffectHktWitness<String, String>> for MyEffectHktWitness<Stri
     where
         Func: FnMut(A) -> B,
     {
-        // Error short-circuits: no value is produced and the function is NOT run.
-        if f_ab.error.is_some() {
+        // Agrees with `bind(f_ab, |f| fmap(f_a, f))`: without a function to apply, the argument's
+        // effects are never reached.
+        let (None, Some(f)) = (&f_ab.error, f_ab.value) else {
             return MyCustomEffectType {
                 value: None,
                 error: f_ab.error,
                 warnings: f_ab.warnings,
             };
-        }
-        if f_a.error.is_some() {
-            return MyCustomEffectType {
-                value: None,
-                error: f_a.error,
-                warnings: f_a.warnings,
-            };
-        }
+        };
 
+        // The function's effects precede the argument's, also when the argument is errored.
         let mut combined_warnings = f_ab.warnings;
         combined_warnings.extend(f_a.warnings);
 
-        let value = match (f_ab.value, f_a.value) {
-            (Some(mut f), Some(a)) => Some(f(a)),
-            _ => None,
+        // Error short-circuits: no value is produced and the function is NOT run.
+        let value = match &f_a.error {
+            Some(_) => None,
+            None => f_a.value.map(f),
         };
 
         MyCustomEffectType {
             value,
-            error: None,
+            error: f_a.error,
             warnings: combined_warnings,
         }
     }
@@ -328,38 +324,32 @@ impl Applicative<MyEffectHktWitness4<String, String, u64>>
     where
         Func: FnMut(A) -> B,
     {
-        // Error short-circuits: no value is produced and the function is NOT run.
-        if f_ab.f1.is_some() {
+        // Agrees with `bind(f_ab, |f| fmap(f_a, f))`: without a function to apply, the argument's
+        // effects are never reached.
+        let (None, Some(f)) = (&f_ab.f1, f_ab.value) else {
             return MyCustomEffectType4 {
                 value: None,
                 f1: f_ab.f1,
                 f2: f_ab.f2,
                 f3: f_ab.f3,
             };
-        }
-        if f_a.f1.is_some() {
-            return MyCustomEffectType4 {
-                value: None,
-                f1: f_a.f1,
-                f2: f_a.f2,
-                f3: f_a.f3,
-            };
-        }
+        };
 
+        // The function's effects precede the argument's, also when the argument is errored.
         let mut combined_f2 = f_ab.f2;
         combined_f2.extend(f_a.f2);
-
         let mut combined_f3 = f_ab.f3;
         combined_f3.extend(f_a.f3);
 
-        let value = match (f_ab.value, f_a.value) {
-            (Some(mut f), Some(a)) => Some(f(a)),
-            _ => None,
+        // Error short-circuits: no value is produced and the function is NOT run.
+        let value = match &f_a.f1 {
+            Some(_) => None,
+            None => f_a.value.map(f),
         };
 
         MyCustomEffectType4 {
             value,
-            f1: None,
+            f1: f_a.f1,
             f2: combined_f2,
             f3: combined_f3,
         }
@@ -580,8 +570,9 @@ impl Applicative<MyEffectHktWitness5<String, String, u64, String>>
     where
         Func: FnMut(A) -> B,
     {
-        // Error short-circuits: no value is produced and the function is NOT run.
-        if f_ab.f1.is_some() {
+        // Agrees with `bind(f_ab, |f| fmap(f_a, f))`: without a function to apply, the argument's
+        // effects are never reached.
+        let (None, Some(f)) = (&f_ab.f1, f_ab.value) else {
             return MyCustomEffectType5 {
                 value: None,
                 f1: f_ab.f1,
@@ -589,34 +580,25 @@ impl Applicative<MyEffectHktWitness5<String, String, u64, String>>
                 f3: f_ab.f3,
                 f4: f_ab.f4,
             };
-        }
-        if f_a.f1.is_some() {
-            return MyCustomEffectType5 {
-                value: None,
-                f1: f_a.f1,
-                f2: f_a.f2,
-                f3: f_a.f3,
-                f4: f_a.f4,
-            };
-        }
+        };
 
+        // The function's effects precede the argument's, also when the argument is errored.
         let mut combined_f2 = f_ab.f2;
         combined_f2.extend(f_a.f2);
-
         let mut combined_f3 = f_ab.f3;
         combined_f3.extend(f_a.f3);
-
         let mut combined_f4 = f_ab.f4;
         combined_f4.extend(f_a.f4);
 
-        let value = match (f_ab.value, f_a.value) {
-            (Some(mut f), Some(a)) => Some(f(a)),
-            _ => None,
+        // Error short-circuits: no value is produced and the function is NOT run.
+        let value = match &f_a.f1 {
+            Some(_) => None,
+            None => f_a.value.map(f),
         };
 
         MyCustomEffectType5 {
             value,
-            f1: None,
+            f1: f_a.f1,
             f2: combined_f2,
             f3: combined_f3,
             f4: combined_f4,

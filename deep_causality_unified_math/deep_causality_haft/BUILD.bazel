@@ -182,6 +182,11 @@ rust_test_suite(
     srcs = glob([
         "tests/*_tests.rs",
     ]),
+    # `utils_tests` is gated behind `alloc`; without the feature the file compiles to no tests.
+    crate_features = [
+        "std",
+        "alloc",
+    ],
     tags = [
         "unit-test",
     ],

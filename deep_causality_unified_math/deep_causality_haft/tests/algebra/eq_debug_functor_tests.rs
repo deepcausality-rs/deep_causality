@@ -179,3 +179,25 @@ fn test_cofree_debug() {
         "Cofree { head: 1, tail: [Cofree { head: 2, tail: [] }] }"
     );
 }
+
+#[test]
+fn test_free_inequality_is_seen_at_any_depth() {
+    let node = |a: i32, b: i32| -> Free<VecWitness, i32> {
+        Free::Suspend(vec![
+            Box::new(Free::Pure(a)),
+            Box::new(Free::Suspend(vec![Box::new(Free::Pure(b))])),
+        ])
+    };
+    assert!(Free::<VecWitness, i32>::Pure(1) != Free::Pure(2));
+    assert!(node(1, 2) != node(9, 2));
+    assert!(node(1, 2) != node(1, 9));
+}
+
+#[test]
+fn test_cofree_inequality_is_seen_in_head_and_tail() {
+    let tree = |root: i32, child: i32| -> Cofree<VecWitness, i32> {
+        Cofree::new(root, vec![Box::new(Cofree::new(child, vec![]))])
+    };
+    assert!(tree(1, 2) != tree(9, 2), "same tail, different head");
+    assert!(tree(1, 2) != tree(1, 9), "same head, different tail");
+}

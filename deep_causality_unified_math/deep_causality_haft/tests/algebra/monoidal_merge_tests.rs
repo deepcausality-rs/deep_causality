@@ -29,9 +29,9 @@ impl MonoidalMerge<TripleWitness> for TripleWitness {
 #[test]
 fn test_monoidal_merge() {
     // Test merge
-    let triple_a = Triple(10, 10, 10);
-    let triple_b = Triple(5, 5, 5);
+    let triple_a = Triple(10, 20, 30);
+    let triple_b = Triple(1, 2, 3);
 
-    let merged = TripleWitness::merge(triple_a, triple_b, |a, b| a + b);
-    assert_eq!(merged, Triple(15, 15, 15));
+    let merged = TripleWitness::merge(triple_a, triple_b, |a, b| a - b);
+    assert_eq!(merged, Triple(9, 18, 27));
 }

@@ -157,7 +157,10 @@ fn test_my_effect_hkt_witness_applicative_apply_a_error() {
     let applied = MyEffectHktWitness::apply(f_effect, a_effect);
     assert_eq!(applied.value, None); // error short-circuits; the function is not run
     assert_eq!(applied.error, Some("A_E1".to_string()));
-    assert_eq!(applied.warnings, vec!["A_W1".to_string()]); // Only f_a warnings
+    assert_eq!(
+        applied.warnings,
+        vec!["F_W1".to_string(), "A_W1".to_string()]
+    );
 }
 
 #[test]
@@ -460,8 +463,8 @@ fn test_my_effect_hkt_witness4_applicative_apply_a_error() {
     let applied = MyEffectHktWitness4::apply(f_effect, a_effect);
     assert_eq!(applied.value, None); // error short-circuits; the function is not run
     assert_eq!(applied.f1, Some("A_E1".to_string()));
-    assert_eq!(applied.f2, vec!["A_L1".to_string()]);
-    assert_eq!(applied.f3, vec![2]);
+    assert_eq!(applied.f2, vec!["F_L1".to_string(), "A_L1".to_string()]);
+    assert_eq!(applied.f3, vec![1, 2]);
 }
 
 #[test]
@@ -781,9 +784,9 @@ fn test_my_effect_hkt_witness5_applicative_apply_a_error() {
     let applied = MyEffectHktWitness5::apply(f_effect, a_effect);
     assert_eq!(applied.value, None); // error short-circuits; the function is not run
     assert_eq!(applied.f1, Some("A_E1".to_string()));
-    assert_eq!(applied.f2, vec!["A_L1".to_string()]);
-    assert_eq!(applied.f3, vec![2]);
-    assert_eq!(applied.f4, vec!["A_T1".to_string()]);
+    assert_eq!(applied.f2, vec!["F_L1".to_string(), "A_L1".to_string()]);
+    assert_eq!(applied.f3, vec![1, 2]);
+    assert_eq!(applied.f4, vec!["F_T1".to_string(), "A_T1".to_string()]);
 }
 
 #[test]
@@ -933,4 +936,98 @@ fn test_loggable_effect5_log() {
     assert!(logged.f2.is_empty());
     assert!(logged.f3.is_empty());
     assert_eq!(logged.f4, vec!["Log message".to_string()]);
+}
+
+// --- Applicative / Monad coherence: apply(f, a) == bind(f, |g| fmap(a, g)) ---
+
+/// The three well-formed states of a carrier's value and error slots.
+#[derive(Debug, Clone, Copy)]
+enum Slot {
+    Present,
+    Absent,
+    Errored,
+}
+
+const SLOTS: [Slot; 3] = [Slot::Present, Slot::Absent, Slot::Errored];
+
+impl Slot {
+    fn fill<T>(self, value: T, error: &str) -> (Option<T>, Option<String>) {
+        match self {
+            Slot::Present => (Some(value), None),
+            Slot::Absent => (None, None),
+            Slot::Errored => (None, Some(error.to_string())),
+        }
+    }
+}
+
+const DOUBLE: fn(i32) -> i32 = |x| x * 2;
+
+#[test]
+fn test_my_effect_hkt_witness_apply_agrees_with_bind() {
+    fn carrier<T>(slot: Slot, value: T, tag: &str) -> MyCustomEffectType<T, String, String> {
+        let (value, error) = slot.fill(value, tag);
+        MyCustomEffectType {
+            value,
+            error,
+            warnings: vec![tag.to_string()],
+        }
+    }
+    for f in SLOTS {
+        for a in SLOTS {
+            let applied = MyEffectHktWitness::apply(carrier(f, DOUBLE, "f"), carrier(a, 5, "a"));
+            let bound = MyEffectHktWitness::bind(carrier(f, DOUBLE, "f"), |g| {
+                MyEffectHktWitness::fmap(carrier(a, 5, "a"), g)
+            });
+            assert_eq!(applied, bound, "function {f:?}, argument {a:?}");
+        }
+    }
+}
+
+#[test]
+fn test_my_effect_hkt_witness4_apply_agrees_with_bind() {
+    fn carrier<T>(slot: Slot, value: T, tag: u64) -> MyCustomEffectType4<T, String, String, u64> {
+        let (value, f1) = slot.fill(value, &format!("E{tag}"));
+        MyCustomEffectType4 {
+            value,
+            f1,
+            f2: vec![format!("L{tag}")],
+            f3: vec![tag],
+        }
+    }
+    for f in SLOTS {
+        for a in SLOTS {
+            let applied = MyEffectHktWitness4::apply(carrier(f, DOUBLE, 1), carrier(a, 5, 2));
+            let bound = MyEffectHktWitness4::bind(carrier(f, DOUBLE, 1), |g| {
+                MyEffectHktWitness4::fmap(carrier(a, 5, 2), g)
+            });
+            assert_eq!(applied, bound, "function {f:?}, argument {a:?}");
+        }
+    }
+}
+
+#[test]
+fn test_my_effect_hkt_witness5_apply_agrees_with_bind() {
+    fn carrier<T>(
+        slot: Slot,
+        value: T,
+        tag: u64,
+    ) -> MyCustomEffectType5<T, String, String, u64, String> {
+        let (value, f1) = slot.fill(value, &format!("E{tag}"));
+        MyCustomEffectType5 {
+            value,
+            f1,
+            f2: vec![format!("L{tag}")],
+            f3: vec![tag],
+            f4: vec![format!("T{tag}")],
+        }
+    }
+    for f in SLOTS {
+        for a in SLOTS {
+            let applied = MyEffectHktWitness5::apply(carrier(f, DOUBLE, 1), carrier(a, 5, 2));
+            let bound = MyEffectHktWitness5::bind(carrier(f, DOUBLE, 1), |g| {
+                MyEffectHktWitness5::fmap(carrier(a, 5, 2), g)
+            });
+            assert_eq!(applied, bound, "function {f:?}, argument {a:?}");
+        }
+    }
 }

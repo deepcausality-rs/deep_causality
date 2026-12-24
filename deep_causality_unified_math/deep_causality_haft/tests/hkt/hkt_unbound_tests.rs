@@ -81,13 +81,15 @@ fn test_profunctor_func() {
     // Core logic: Int -> String
     let core = FuncWrapper(Box::new(|x: i32| x.to_string()));
 
-    // Adapter:
-    // Pre: Bool -> Int (true -> 1, false -> 0)
-    // Post: String -> usize (length)
-    let adapter = FuncWitness::dimap(core, |b: bool| if b { 1 } else { 0 }, |s: String| s.len());
+    // Pre: Bool -> Int, Post: String -> usize (length)
+    let adapter = FuncWitness::dimap(
+        core,
+        |b: bool| if b { 1234 } else { -7 },
+        |s: String| s.len(),
+    );
 
-    assert_eq!((adapter.0)(true), 1); // "1".len()
-    assert_eq!((adapter.0)(false), 1); // "0".len()
+    assert_eq!((adapter.0)(true), 4); // "1234".len()
+    assert_eq!((adapter.0)(false), 2); // "-7".len()
 }
 
 // ----------------------------------------------------
@@ -153,19 +155,8 @@ impl ParametricMonad<TransitionWitness> for TransitionWitness {
     where
         F: FnMut(A) -> Transition<S2, S3, B>,
     {
-        // Since our dummy Transition struct just holds a value and PhantomData,
-        // we can just apply 'f' to the value.
-        // The resulting Transition<S2, S3, B> has the correct value 'B'.
-        // But its type says it starts at S2.
-        // We need to "cast" the start state from S2 to S1 because the composed computation
-        // *starts* at S1 (conceptually).
-        // Wait, ibind signature: m: M<S1, S2, A>, f: A -> M<S2, S3, B> -> M<S1, S3, B>
-        // Yes, the result must be S1 -> S3.
-
-        let next = f(m.val); // This is Transition<S2, S3, B>
-
-        // We need to return Transition<S1, S3, B>.
-        // Since Transition only holds 'val: B' and PhantomData, we can just construct a new one.
+        // `f` yields a transition from S2; the composite starts at S1.
+        let next = f(m.val);
         Transition::new(next.val)
     }
 }

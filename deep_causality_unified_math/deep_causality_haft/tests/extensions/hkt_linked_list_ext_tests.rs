@@ -34,8 +34,8 @@ fn test_functor_linked_list() {
 #[test]
 fn test_foldable_linked_list() {
     let list = from_vec(vec![1, 2, 3]);
-    let result = LinkedListWitness::fold(list, 0, |acc, x| acc + x);
-    assert_eq!(result, 6);
+    let result = LinkedListWitness::fold(list, 0, |acc, x| acc * 10 + x);
+    assert_eq!(result, 123);
 }
 
 // --- Applicative Tests ---
