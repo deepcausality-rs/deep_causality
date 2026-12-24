@@ -37,8 +37,8 @@ impl<T: RationalScalar> Add for Rational<T> {
     ///
     /// # Overflow
     ///
-    /// Overflows when `lcm(b, d)` does not fit in `T`, or when the sum of the two integer parts
-    /// does not. Denominators near `√T::MAX` with no common factor will still overflow; at that point the
+    /// Overflows when `lcm(b, d)`, the sum of the two integer parts, or the numerator of the
+    /// result does not fit in `T`. Denominators near `√T::MAX` with no common factor will still overflow; at that point the
     /// exact answer needs a denominator wider than `T`, and no arrangement of the arithmetic can
     /// recover it.
     #[inline]
