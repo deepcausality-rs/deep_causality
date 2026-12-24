@@ -18,11 +18,11 @@ fn test_addition_is_xor() {
 
 #[test]
 fn test_add_assign() {
-    let mut a = I;
-    a += I;
-    assert_eq!(a, O);
-    a += I;
-    assert_eq!(a, I);
+    for (x, y, sum) in [(O, O, O), (O, I, I), (I, O, I), (I, I, O)] {
+        let mut a = x;
+        a += y;
+        assert_eq!(a, sum, "{x} += {y}");
+    }
 }
 
 #[test]
@@ -34,11 +34,11 @@ fn test_subtraction_coincides_with_addition() {
 
 #[test]
 fn test_sub_assign() {
-    let mut a = O;
-    a -= I;
-    assert_eq!(a, I);
-    a -= I;
-    assert_eq!(a, O);
+    for (x, y, difference) in [(O, O, O), (O, I, I), (I, O, I), (I, I, O)] {
+        let mut a = x;
+        a -= y;
+        assert_eq!(a, difference, "{x} -= {y}");
+    }
 }
 
 #[test]
@@ -65,11 +65,11 @@ fn test_multiplication_is_conjunction() {
 
 #[test]
 fn test_mul_assign() {
-    let mut a = I;
-    a *= I;
-    assert_eq!(a, I);
-    a *= O;
-    assert_eq!(a, O);
+    for (x, y, product) in [(O, O, O), (O, I, O), (I, O, O), (I, I, I)] {
+        let mut a = x;
+        a *= y;
+        assert_eq!(a, product, "{x} *= {y}");
+    }
 }
 
 #[test]

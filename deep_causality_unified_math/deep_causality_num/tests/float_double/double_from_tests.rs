@@ -5,7 +5,7 @@
 
 //! Tests for From trait implementations for DoubleFloat.
 
-use deep_causality_num::Float106;
+use deep_causality_num::{Float, Float106, ToPrimitive};
 
 /// Both words of an exactly representable result.
 ///
@@ -241,4 +241,66 @@ fn test_to_f32_zero() {
     let x = Float106::from(0.0);
     let y: f32 = x.into();
     assert_eq!(y, 0.0_f32);
+}
+
+/// Two values either side of a midpoint of two neighbouring `f32`, told apart by the low word
+/// alone. `1 + 2^-24` is half way between `1` and `1 + 2^-23`.
+#[test]
+fn test_to_f32_rounds_the_whole_value() {
+    let next = 1.0 + f32::EPSILON;
+    let midpoint = 1.0 + 2f64.powi(-24);
+    let cases = [
+        (midpoint, 1e-20, next),
+        (midpoint, -1e-20, 1.0),
+        (midpoint, 0.0, 1.0), // ties to even
+        // Half way between 1 + 2^-23 and 1 + 2^-22, where the even neighbour is the upper one.
+        (1.0 + 3.0 * 2f64.powi(-24), -1e-20, next),
+        (1.0 + 3.0 * 2f64.powi(-24), 1e-20, 1.0 + 2.0 * f32::EPSILON),
+    ];
+    for (hi, lo, want) in cases {
+        for sign in [1.0, -1.0] {
+            let x = Float106::from_raw(sign * hi, sign * lo);
+            assert_eq!(
+                f32::from(x),
+                sign as f32 * want,
+                "({hi:e}, {lo:e}) * {sign}"
+            );
+            assert_eq!(x.to_f32(), Some(sign as f32 * want));
+        }
+    }
+    assert_eq!(f32::from(Float106::from(f64::INFINITY)), f32::INFINITY);
+    assert_eq!(f32::from(Float106::from(1e300)), f32::INFINITY);
+    assert!(f32::from(<Float106 as Float>::nan()).is_nan());
+}
+
+/// Every 64-bit integer fits the 106 bits, and comes back unchanged.
+#[test]
+fn test_from_64_bit_integers_is_exact() {
+    for n in [
+        i64::MIN,
+        i64::MIN + 1,
+        -(1 << 53) - 1,
+        (1 << 53) + 1,
+        i64::MAX,
+    ] {
+        assert_eq!(Float106::from(n).to_i64(), Some(n), "{n}");
+    }
+    for n in [(1 << 53) + 1, u64::MAX - 1, u64::MAX] {
+        assert_eq!(Float106::from(n).to_u64(), Some(n), "{n}");
+    }
+    // 2^53 + 1 is the first integer an f64 skips.
+    let x = Float106::from((1u64 << 53) + 1);
+    assert_eq!((x.hi(), x.lo()), (2f64.powi(53), 1.0));
+}
+
+#[test]
+fn test_to_f32_just_below_a_tie() {
+    // 1 + 3·2^-24 is half way between two f32 values, and its tie goes up. The largest f64 below it
+    // plus a small positive low word is still below it, so the answer is the lower neighbour.
+    let tie = 1.0 + 3.0 * 2f64.powi(-24);
+    let below = 1.0 + f32::EPSILON;
+    let above = 1.0 + 2.0 * f32::EPSILON;
+    assert_eq!(f32::from(Float106::from(tie)), above);
+    assert_eq!(f32::from(Float106::new(tie.next_down(), 1e-17)), below);
+    assert_eq!(f32::from(-Float106::new(tie.next_down(), 1e-17)), -below);
 }

@@ -274,3 +274,23 @@ fn test_add_sub_mul_div_are_correctly_rounded_over_a_window() {
         }
     }
 }
+
+#[test]
+fn test_rem_satisfies_the_division_identity_over_a_window() {
+    // r = a % b is the value with |r| < |b| and the sign of a for which (a - r) / b is an
+    // integer. The operands span a ratio of 2^11, so every quantity below is exact in f64.
+    let values: Vec<BFloat16> = (0x3D80..0x4300)
+        .step_by(37)
+        .chain((0xBD80..0xC300).step_by(41))
+        .map(BFloat16::from_bits)
+        .collect();
+    for &a in &values {
+        for &b in &values {
+            let (x, y, r) = (a.to_f64(), b.to_f64(), (a % b).to_f64());
+            assert!(r.abs() < y.abs(), "{a} % {b} = {r}");
+            assert_eq!(r.is_sign_negative(), x < 0.0, "{a} % {b} = {r}");
+            let quotient = (x - r) / y;
+            assert_eq!(quotient.trunc() * y + r, x, "{a} % {b} = {r}");
+        }
+    }
+}

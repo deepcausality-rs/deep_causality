@@ -8,96 +8,96 @@ use deep_causality_num::SignedInt;
 /// Test absolute value for signed integers.
 #[test]
 fn test_abs() {
-    assert_eq!((-5i32).abs(), 5);
-    assert_eq!(5i32.abs(), 5);
-    assert_eq!(0i32.abs(), 0);
+    assert_eq!(SignedInt::abs(-5i32), 5);
+    assert_eq!(SignedInt::abs(5i32), 5);
+    assert_eq!(SignedInt::abs(0i32), 0);
 
-    assert_eq!((-100i64).abs(), 100);
-    assert_eq!((-1isize).abs(), 1);
+    assert_eq!(SignedInt::abs(-100i64), 100);
+    assert_eq!(SignedInt::abs(-1isize), 1);
 }
 
 /// Test signum function.
 #[test]
 fn test_signum() {
-    assert_eq!((-42i32).signum(), -1);
-    assert_eq!(0i32.signum(), 0);
-    assert_eq!(42i32.signum(), 1);
+    assert_eq!(SignedInt::signum(-42i32), -1);
+    assert_eq!(SignedInt::signum(0i32), 0);
+    assert_eq!(SignedInt::signum(42i32), 1);
 
-    assert_eq!(i64::MIN.signum(), -1);
-    assert_eq!(i64::MAX.signum(), 1);
+    assert_eq!(SignedInt::signum(i64::MIN), -1);
+    assert_eq!(SignedInt::signum(i64::MAX), 1);
 }
 
 /// Test is_negative and is_positive.
 #[test]
 fn test_sign_predicates() {
-    assert!((-1i32).is_negative());
-    assert!(!(-1i32).is_positive());
+    assert!(SignedInt::is_negative(-1i32));
+    assert!(!SignedInt::is_positive(-1i32));
 
-    assert!(1i32.is_positive());
-    assert!(!1i32.is_negative());
+    assert!(SignedInt::is_positive(1i32));
+    assert!(!SignedInt::is_negative(1i32));
 
     // Zero is neither positive nor negative
-    assert!(!0i32.is_positive());
-    assert!(!0i32.is_negative());
+    assert!(!SignedInt::is_positive(0i32));
+    assert!(!SignedInt::is_negative(0i32));
 }
 
 /// Test checked_abs for MIN value edge case.
 #[test]
 fn test_checked_abs() {
     // Normal cases work
-    assert_eq!((-5i32).checked_abs(), Some(5));
-    assert_eq!(5i32.checked_abs(), Some(5));
-    assert_eq!(0i32.checked_abs(), Some(0));
+    assert_eq!(SignedInt::checked_abs(-5i32), Some(5));
+    assert_eq!(SignedInt::checked_abs(5i32), Some(5));
+    assert_eq!(SignedInt::checked_abs(0i32), Some(0));
 
     // MIN cannot be represented as positive
-    assert_eq!(i8::MIN.checked_abs(), None);
-    assert_eq!(i32::MIN.checked_abs(), None);
-    assert_eq!(i64::MIN.checked_abs(), None);
+    assert_eq!(SignedInt::checked_abs(i8::MIN), None);
+    assert_eq!(SignedInt::checked_abs(i32::MIN), None);
+    assert_eq!(SignedInt::checked_abs(i64::MIN), None);
 }
 
 /// Test checked_neg for MIN value edge case.
 #[test]
 fn test_checked_neg() {
-    assert_eq!(5i32.checked_neg(), Some(-5));
-    assert_eq!((-5i32).checked_neg(), Some(5));
-    assert_eq!(0i32.checked_neg(), Some(0));
+    assert_eq!(SignedInt::checked_neg(5i32), Some(-5));
+    assert_eq!(SignedInt::checked_neg(-5i32), Some(5));
+    assert_eq!(SignedInt::checked_neg(0i32), Some(0));
 
     // MIN cannot be negated
-    assert_eq!(i8::MIN.checked_neg(), None);
-    assert_eq!(i32::MIN.checked_neg(), None);
+    assert_eq!(SignedInt::checked_neg(i8::MIN), None);
+    assert_eq!(SignedInt::checked_neg(i32::MIN), None);
 }
 
 /// Test saturating_abs.
 #[test]
 fn test_saturating_abs() {
-    assert_eq!((-5i32).saturating_abs(), 5);
-    assert_eq!(5i32.saturating_abs(), 5);
+    assert_eq!(SignedInt::saturating_abs(-5i32), 5);
+    assert_eq!(SignedInt::saturating_abs(5i32), 5);
 
     // MIN saturates to MAX instead of overflowing
-    assert_eq!(i8::MIN.saturating_abs(), i8::MAX);
-    assert_eq!(i32::MIN.saturating_abs(), i32::MAX);
+    assert_eq!(SignedInt::saturating_abs(i8::MIN), i8::MAX);
+    assert_eq!(SignedInt::saturating_abs(i32::MIN), i32::MAX);
 }
 
 /// Test wrapping_abs.
 #[test]
 fn test_wrapping_abs() {
-    assert_eq!((-5i32).wrapping_abs(), 5);
-    assert_eq!(5i32.wrapping_abs(), 5);
+    assert_eq!(SignedInt::wrapping_abs(-5i32), 5);
+    assert_eq!(SignedInt::wrapping_abs(5i32), 5);
 
     // MIN wraps to itself (two's complement)
-    assert_eq!(i8::MIN.wrapping_abs(), i8::MIN);
-    assert_eq!(i32::MIN.wrapping_abs(), i32::MIN);
+    assert_eq!(SignedInt::wrapping_abs(i8::MIN), i8::MIN);
+    assert_eq!(SignedInt::wrapping_abs(i32::MIN), i32::MIN);
 }
 
 /// Test wrapping_neg.
 #[test]
 fn test_wrapping_neg() {
-    assert_eq!(5i32.wrapping_neg(), -5);
-    assert_eq!((-5i32).wrapping_neg(), 5);
-    assert_eq!(0i32.wrapping_neg(), 0);
+    assert_eq!(SignedInt::wrapping_neg(5i32), -5);
+    assert_eq!(SignedInt::wrapping_neg(-5i32), 5);
+    assert_eq!(SignedInt::wrapping_neg(0i32), 0);
 
     // MIN wraps to itself
-    assert_eq!(i8::MIN.wrapping_neg(), i8::MIN);
+    assert_eq!(SignedInt::wrapping_neg(i8::MIN), i8::MIN);
 }
 
 /// Test negation via Neg trait (required by SignedInt).

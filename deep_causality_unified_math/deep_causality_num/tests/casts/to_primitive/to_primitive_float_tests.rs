@@ -25,9 +25,9 @@ macro_rules! test_to_float {
             let actual = v.$method();
 
             match (actual, expected) {
-                (Some(a), Some(e)) if a.is_nan() && e.is_nan() => assert!(true),
+                (Some(a), Some(e)) if a.is_nan() && e.is_nan() => {}
                 (Some(a), Some(e)) => assert_eq!(a, e),
-                (None, None) => assert!(true),
+                (None, None) => {}
                 _ => panic!(
                     "assertion `left == right` failed\n  left: {:?}\n right: {:?}",
                     actual, expected
@@ -173,7 +173,7 @@ mod f32_to_tests {
     // Tests for to_i64
     test_to!(to_i64_ok, to_i64, f32, i64, 42.0, Some(42));
     test_to!(to_i64_fail_overflow, to_i64, f32, i64, f32::MAX, None);
-    test_to!(to_i64_ok_min, to_i64, f32, i64, f32::MIN, None);
+    test_to!(to_i64_fail_underflow, to_i64, f32, i64, f32::MIN, None);
     test_to!(to_i64_nan, to_i64, f32, i64, f32::NAN, None);
     test_to!(to_i64_infinity, to_i64, f32, i64, f32::INFINITY, None);
     test_to!(
@@ -190,7 +190,7 @@ mod f32_to_tests {
     // Tests for to_i128
     test_to!(to_i128_ok, to_i128, f32, i128, 42.0, Some(42));
     test_to!(to_i128_fail_overflow, to_i128, f32, i128, f32::MAX, None);
-    test_to!(to_i128_ok_min, to_i128, f32, i128, f32::MIN, None);
+    test_to!(to_i128_fail_underflow, to_i128, f32, i128, f32::MIN, None);
     test_to!(to_i128_nan, to_i128, f32, i128, f32::NAN, None);
     test_to!(to_i128_infinity, to_i128, f32, i128, f32::INFINITY, None);
     test_to!(
@@ -274,7 +274,14 @@ mod f32_to_tests {
     // Tests for to_u32
     test_to!(to_u32_ok, to_u32, f32, u32, 42.0, Some(42));
     test_to!(to_u32_fail_overflow, to_u32, f32, u32, f32::MAX, None);
-    test_to!(to_u32_ok_max, to_u32, f32, u32, u32::MAX as f32, None);
+    test_to!(
+        to_u32_max_rounds_past_the_range,
+        to_u32,
+        f32,
+        u32,
+        u32::MAX as f32,
+        None
+    );
     test_to!(to_u32_ok_zero, to_u32, f32, u32, 0.0, Some(0));
     test_to!(to_u32_fail_negative, to_u32, f32, u32, -1.0, None);
     test_to!(to_u32_nan, to_u32, f32, u32, f32::NAN, None);
@@ -308,7 +315,14 @@ mod f32_to_tests {
 
     // Tests for to_u128
     test_to!(to_u128_ok, to_u128, f32, u128, 42.0, Some(42));
-    test_to!(to_u128_ok_max, to_u128, f32, u128, u128::MAX as f32, None);
+    test_to!(
+        to_u128_max_rounds_past_the_range,
+        to_u128,
+        f32,
+        u128,
+        u128::MAX as f32,
+        None
+    );
     test_to!(to_u128_fail_negative, to_u128, f32, u128, -1.0, None);
     test_to!(to_u128_ok_zero, to_u128, f32, u128, 0.0, Some(0));
     test_to!(to_u128_nan, to_u128, f32, u128, f32::NAN, None);
@@ -375,7 +389,7 @@ mod f64_to_tests {
     test_to!(to_isize_ok, to_isize, f64, isize, 42.0, Some(42));
     test_to!(to_isize_fail_overflow, to_isize, f64, isize, f64::MAX, None);
     test_to!(
-        to_isize_ok_max,
+        to_isize_max_as_float,
         to_isize,
         f64,
         isize,
@@ -571,7 +585,7 @@ mod f64_to_tests {
     // Tests for to_i128
     test_to!(to_i128_ok, to_i128, f64, i128, 42.0, Some(42));
     test_to!(to_i128_fail_overflow, to_i128, f64, i128, f64::MAX, None);
-    test_to!(to_i128_ok_min, to_i128, f64, i128, f64::MIN, None);
+    test_to!(to_i128_fail_underflow, to_i128, f64, i128, f64::MIN, None);
     test_to!(to_i128_nan, to_i128, f64, i128, f64::NAN, None);
     test_to!(to_i128_infinity, to_i128, f64, i128, f64::INFINITY, None);
     test_to!(
@@ -687,7 +701,14 @@ mod f64_to_tests {
     // Tests for to_u64
     test_to!(to_u64_ok, to_u64, f64, u64, 42.0, Some(42));
     test_to!(to_u64_fail_overflow, to_u64, f64, u64, f64::MAX, None);
-    test_to!(to_u64_ok_max, to_u64, f64, u64, u64::MAX as f64, None);
+    test_to!(
+        to_u64_max_rounds_past_the_range,
+        to_u64,
+        f64,
+        u64,
+        u64::MAX as f64,
+        None
+    );
     test_to!(to_u64_ok_zero, to_u64, f64, u64, 0.0, Some(0));
     test_to!(to_u64_fail_negative, to_u64, f64, u64, -1.0, None);
     test_to!(to_u64_nan, to_u64, f64, u64, f64::NAN, None);
@@ -731,7 +752,14 @@ mod f64_to_tests {
         Some(340_282_366_920_938_425_684_442_744_474_606_501_888)
     );
     test_to!(to_u128_ok, to_u128, f64, u128, 42.0, Some(42));
-    test_to!(to_u128_ok_max, to_u128, f64, u128, u128::MAX as f64, None);
+    test_to!(
+        to_u128_max_rounds_past_the_range,
+        to_u128,
+        f64,
+        u128,
+        u128::MAX as f64,
+        None
+    );
     test_to!(to_u128_ok_zero, to_u128, f64, u128, 0.0, Some(0));
     test_to!(to_u128_fail_negative, to_u128, f64, u128, -1.0, None);
     test_to!(to_u128_nan, to_u128, f64, u128, f64::NAN, None);

@@ -2,23 +2,112 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
-use crate::float_106::{two_prod, two_sum};
+use crate::float_106::{reduce_pi_16, two_prod, two_sum};
 use crate::{Float, Float106, Zero};
 use core::num::FpCategory;
 
 /// Whether a value carries a negative sign, negative zero included.
 ///
-/// `hi < 0.0` is false for `-0.0`, so every sign test written that way silently turned a
-/// negative zero into a positive one. The high word carries the sign of every canonical
-/// value — `Float106::new` normalises `lo` to zero whenever the sum is zero, so a signed
-/// zero is `(±0.0, ±0.0)` — and `is_sign_negative` reads it. The low word is consulted
+/// `hi < 0.0` is false for `-0.0`, so a sign test written that way turns a negative zero into a
+/// positive one. The high word carries the sign of every canonical
+/// value — `Float106::new` leaves `lo` at zero whenever the sum is zero — and `is_sign_negative` reads it. The low word is consulted
 /// only for the non-canonical pairs `Float106::from_raw` admits, where `hi` may be `+0.0`
-/// while `lo` holds the value; the previous tests already carried that clause.
+/// while `lo` holds the value.
 /// The zero test is `Zero::is_zero`, which carries the same canonical rule for the other
 /// distinguished value; it is used directly rather than restated here.
 #[inline]
 fn is_negative(x: Float106) -> bool {
     x.hi.is_sign_negative() || (x.hi == 0.0 && x.lo < 0.0)
+}
+
+/// Past this magnitude `e^-|x|` is below the last bit of `e^|x|`: `e^-80 < 2^-115`.
+const ONE_SIDED_EXPONENTIAL: f64 = 40.0;
+
+/// Past this magnitude, `2⁶⁰`, `x² ± 1` rounds to `x²` in the type.
+const LARGE_SQUARE: f64 = (1u64 << 60) as f64;
+
+/// `e^x · 2^p`, for a small `p`. The scale joins the binary exponent of the result, so `e^x / 2` is
+/// available where `e^x` overflows.
+fn exp_scaled(x: Float106, p: i32) -> Float106 {
+    if x.is_nan() {
+        return Float106::nan();
+    }
+    // ln(f64::MAX) is 709.78, and half the smallest subnormal is e^-745.13. Between those two and
+    // the bounds here the scaling at the end overflows and underflows by itself.
+    if x.hi > 712.0 {
+        return Float106::infinity();
+    }
+    if x.hi < -747.0 {
+        return Float106::from(0.0);
+    }
+
+    // Range reduction: e^x = 2^k * e^r where r = x - k*ln(2)
+    let k = (x.hi * core::f64::consts::LOG2_E).round();
+
+    // Fused: a rounded product would carry an error of k ulp into r, which is a relative error of
+    // the result.
+    let r = Float106::LN_2.mul_add(Float106::from(-k), x);
+
+    // Taylor series for e^r
+    let mut sum = Float106::from(1.0) + r;
+    let mut term = r;
+    for i in 2..60 {
+        term = term * r / i as f64;
+        sum += term;
+        if term.abs().hi < 1e-32 {
+            break;
+        }
+    }
+
+    sum.scale_binary(k as i32 + p)
+}
+
+/// `atanh(z) = z + z³/3 + z⁵/5 + …`, for the small `z` the logarithms reduce to. Every term has the
+/// sign of `z`, so the sum keeps its relative accuracy however small `z` is.
+fn atanh_series(z: Float106) -> Float106 {
+    let z2 = z * z;
+    let mut sum = z;
+    let mut power = z;
+    let mut n = 1.0;
+    loop {
+        power *= z2;
+        n += 2.0;
+        let term = power / n;
+        sum += term;
+        if term.hi.abs() <= sum.hi.abs() * 1e-33 {
+            break;
+        }
+    }
+    sum
+}
+
+/// The logarithm `y` of `x` to `base`, or the integer next to it when `x` is exactly that power of
+/// the base. The quotient of two rounded logarithms can miss the integer by a unit in the last
+/// place. Below `2⁻⁹⁰⁰` the type runs out of low-word digits and a rounded power can coincide with
+/// a value that is not that power, so nothing is snapped there.
+fn snap_to_exact_power(y: Float106, x: Float106, base: Float106) -> Float106 {
+    let n = y.hi.round();
+    let is_wide = x.hi > f64::from_bits((1023 - 900) << 52);
+    if n == y.hi && n.abs() <= 1024.0 && is_wide && base.powi(n as i32) == x {
+        Float106::from(n)
+    } else {
+        y
+    }
+}
+
+/// Splits a positive finite value into `x = m · 2^e` with `√½ <= m < √2` and returns `(e, ln m)`.
+fn ln_parts(x: Float106) -> (i32, Float106) {
+    // A subnormal high word has no exponent field to read; scaled up it does.
+    let lift = if x.hi < f64::MIN_POSITIVE { 108 } else { 0 };
+    let lifted = x.scale_binary(lift);
+    let mut e = ((lifted.hi.to_bits() >> 52) as i32) - 1023;
+    let mut m = lifted.scale_binary(-e);
+    if m.hi >= core::f64::consts::SQRT_2 {
+        e += 1;
+        m *= 0.5;
+    }
+    // ln m = 2·atanh((m − 1)/(m + 1)). `m − 1` is exact next to one, where the result is small.
+    (e - lift, atanh_series((m - 1.0) / (m + 1.0)) * 2.0)
 }
 
 impl Float for Float106 {
@@ -152,7 +241,18 @@ impl Float for Float106 {
     fn round(self) -> Self {
         let hi_round = self.hi.round();
         if hi_round == self.hi {
-            Self::new(self.hi, self.lo.round())
+            // On a half the tie goes away from zero, and the side away from zero is read off the
+            // value: `f64::round` on the low half alone would read it off the low half.
+            let lo_round = if (self.lo - self.lo.trunc()).abs() == 0.5 {
+                if self.hi.is_sign_negative() {
+                    self.lo.floor()
+                } else {
+                    self.lo.ceil()
+                }
+            } else {
+                self.lo.round()
+            };
+            Self::new(self.hi, lo_round)
         } else if (self.hi - self.hi.trunc()).abs() == 0.5 && self.lo != 0.0 {
             // The high half sits on a half; the low half says which side the value is on.
             let rounded = if self.lo > 0.0 {
@@ -182,7 +282,10 @@ impl Float for Float106 {
 
     #[inline]
     fn fract(self) -> Self {
-        self - self.trunc()
+        // The halves are subtracted separately. Each difference is exact, where subtracting the
+        // pairs would round the two low halves into one word first.
+        let whole = self.trunc();
+        Self::from(self.lo) - Self::from(whole.lo) + Self::from(self.hi - whole.hi)
     }
 
     /// `abs(-0.0)` is `+0.0`: taking a magnitude clears the sign bit, it does not keep it.
@@ -192,9 +295,7 @@ impl Float for Float106 {
     }
 
     /// `1.0` for a positive value, `+0.0` included, and `-1.0` for a negative one, `-0.0`
-    /// included, as the trait documents and as `f32`, `f64` and `BFloat16` return. The
-    /// branch this replaced answered `0.0` for both zeros, so neither sign of zero got the
-    /// documented answer.
+    /// included, as the trait documents and as `f32`, `f64` and `BFloat16` return.
     #[inline]
     fn signum(self) -> Self {
         if self.is_nan() {
@@ -249,11 +350,17 @@ impl Float for Float106 {
     fn mul_add(self, a: Self, b: Self) -> Self {
         // Guarded on the product, the way `Mul` is: a non-finite operand leaves `two_prod` with a
         // NaN error term beside a correct high word, and the high words alone give the IEEE
-        // answer. Adding `b.hi` carries the remaining cases — `inf + finite` is that infinity, and
-        // `inf + (-inf)` is the NaN IEEE 754 §7.2 asks for.
+        // answer. They are fused as well, because a finite product that overflows on its own is not
+        // an infinity: `b` can bring the sum back into range, or be the infinity of the other sign.
         let hi_prod = self.hi * a.hi;
         if !hi_prod.is_finite() {
-            return Self::from_raw(hi_prod + b.hi, 0.0);
+            return Self::from_raw(self.hi.mul_add(a.hi, b.hi), 0.0);
+        }
+
+        // The sign of a zero result is the one IEEE 754 §6.3 gives the sum of the two high words;
+        // the expansion below adds positive zeros and would lose it.
+        if hi_prod == 0.0 {
+            return Self::from(hi_prod) + b;
         }
 
         // The product as an expansion. Each `two_prod` is exact, so nothing is lost yet.
@@ -304,25 +411,49 @@ impl Float for Float106 {
         result
     }
 
+    /// Follows IEEE 754 §9.2.1 where the logarithm cannot: `x^0` and `1^n` are one for every `x`
+    /// and `n`, NaN included, and a negative base has a power for every integer exponent.
     fn powf(self, n: Self) -> Self {
-        // x^n = exp(n * ln(x))
-        if self.hi <= 0.0 {
-            if self.hi == 0.0 {
-                if n.hi > 0.0 {
-                    return Self::from(0.0);
-                } else {
-                    return Self::infinity();
-                }
-            }
+        let one = Self::from(1.0);
+        if n.is_zero() || self == one {
+            return one;
+        }
+        if self.is_nan() || n.is_nan() {
             return Self::nan();
         }
-        (n * self.ln()).exp()
+
+        if is_negative(self) {
+            // An infinite exponent counts as an even integer.
+            let half = n * 0.5;
+            let is_even = n.is_infinite() || half.trunc() == half;
+            let is_integer = n.is_infinite() || n.trunc() == n;
+            if !is_integer && self.is_finite() && !self.is_zero() {
+                return Self::nan();
+            }
+            let magnitude = (-self).powf(n);
+            return if is_integer && !is_even {
+                -magnitude
+            } else {
+                magnitude
+            };
+        }
+
+        if self.is_zero() {
+            return if n.hi > 0.0 {
+                Self::from(0.0)
+            } else {
+                Self::infinity()
+            };
+        }
+        // x^n = 2^(n · log2 x), which is exact when `x` is a power of two and `n · log2 x` an
+        // integer.
+        (n * self.log2()).exp2()
     }
 
     fn sqrt(self) -> Self {
-        // sqrt(±0) = ±0. The zero test comes first because `-0.0 < 0.0` is false, so a
-        // negative zero is not the NaN case; returning `Self::from(0.0)` dropped its sign.
-        if self.hi == 0.0 {
+        // sqrt(±0) = ±0, and sqrt(+inf) = +inf. The zero test comes first because `-0.0 < 0.0`
+        // is false, so a negative zero is not the NaN case.
+        if self.hi == 0.0 || self.hi == f64::INFINITY {
             return self;
         }
         if self.hi < 0.0 {
@@ -341,47 +472,23 @@ impl Float for Float106 {
     }
 
     fn exp(self) -> Self {
-        // Range reduction: e^x = 2^k * e^r where r = x - k*ln(2)
-        if self.is_zero() {
-            return Self::from(1.0);
-        }
-        if self.is_nan() {
-            return Self::nan();
-        }
-        if self.hi > 709.0 {
-            return Self::infinity();
-        }
-        if self.hi < -709.0 {
-            return Self::from(0.0);
-        }
-
-        // k = round(x / ln(2))
-        let inv_ln2 = Self::from(core::f64::consts::LOG2_E);
-        let k_f = (self * inv_ln2).hi.round();
-        let k = k_f as i32;
-
-        // r = x - k * ln(2)
-        let r = self - Self::LN_2 * Self::from(k_f);
-
-        // Taylor series for e^r
-        let mut sum = Self::from(1.0);
-        let mut term = r;
-        sum += term;
-
-        for i in 2..60 {
-            term = term * r / Self::from(i as f64);
-            sum += term;
-            if term.abs().hi < 1e-32 {
-                break;
-            }
-        }
-
-        // Multiply by 2^k
-        sum * Self::from(2.0_f64.powi(k))
+        exp_scaled(self, 0)
     }
 
     fn exp2(self) -> Self {
-        (self * Self::LN_2).exp()
+        if self.is_nan() {
+            return Self::nan();
+        }
+        // 2^1024 overflows and 2^-1075 is half the smallest subnormal.
+        if self.hi > 1025.0 {
+            return Self::infinity();
+        }
+        if self.hi < -1076.0 {
+            return Self::from(0.0);
+        }
+        // The integer part of the exponent is a scaling, so integer powers are exact.
+        let k_f = self.hi.round();
+        ((self - k_f) * Self::LN_2).exp().scale_binary(k_f as i32)
     }
 
     fn ln(self) -> Self {
@@ -391,54 +498,50 @@ impl Float for Float106 {
             }
             return Self::nan();
         }
-        if self.hi.is_infinite() {
-            // ln(+inf) = +inf. The iteration below would evaluate inf + inf/inf - 1 = NaN.
-            return Self::infinity();
+        if !self.hi.is_finite() {
+            // ln(+inf) = +inf, and ln(NaN) = NaN.
+            return self;
         }
-        if self.hi == 1.0 && self.lo == 0.0 {
-            return Self::from(0.0);
-        }
-
-        // Newton-Raphson: x_{n+1} = x_n + (a - e^{x_n}) / e^{x_n}
-        //                        = x_n + a * e^{-x_n} - 1
-        let x0 = self.hi.ln();
-        let mut x = Self::from(x0);
-
-        // Two iterations
-        let exp_x = x.exp();
-        x = x + self / exp_x - Self::from(1.0);
-        let exp_x = x.exp();
-        x = x + self / exp_x - Self::from(1.0);
-
-        x
+        let (e, ln_m) = ln_parts(self);
+        Self::LN_2 * (e as f64) + ln_m
     }
 
     fn log(self, base: Self) -> Self {
-        self.ln() / base.ln()
+        snap_to_exact_power(self.ln() / base.ln(), self, base)
     }
 
     fn log2(self) -> Self {
-        self.ln() / Self::LN_2
+        if self.hi <= 0.0 || !self.hi.is_finite() {
+            return self.ln();
+        }
+        // The binary exponent is an exact part of the answer.
+        let (e, ln_m) = ln_parts(self);
+        ln_m / Self::LN_2 + e as f64
     }
 
     fn log10(self) -> Self {
-        self.ln() / Self::LN_10
+        snap_to_exact_power(self.ln() / Self::LN_10, self, Self::from(10.0))
     }
 
     fn to_degrees(self) -> Self {
-        // Scaling ±0 gives ±0. The double-double product renormalises through
-        // `quick_two_sum`, and `-0.0 + 0.0` is `+0.0`, so the sign has to be short-circuited.
-        if self.is_zero() {
-            return self;
+        // A large argument is divided first, because `x · 180` can overflow where the result does
+        // not. A small one is multiplied first, because `x / π` can fall below the normal range.
+        let half_turn = Self::from(180.0);
+        if self.hi.abs() > 1.0 {
+            self / Self::PI * half_turn
+        } else {
+            self * half_turn / Self::PI
         }
-        self * Self::from(180.0) / Self::PI
     }
 
     fn to_radians(self) -> Self {
-        if self.is_zero() {
-            return self;
+        // The order follows `to_degrees`.
+        let half_turn = Self::from(180.0);
+        if self.hi.abs() > 1.0 {
+            self / half_turn * Self::PI
+        } else {
+            self * Self::PI / half_turn
         }
-        self * Self::PI / Self::from(180.0)
     }
 
     fn max(self, other: Self) -> Self {
@@ -473,8 +576,9 @@ impl Float for Float106 {
     }
 
     fn cbrt(self) -> Self {
-        // cbrt(±0) = ±0; the cube root is odd, so the sign of a zero survives it.
-        if self.hi == 0.0 {
+        // cbrt(±0) = ±0; the cube root is odd, so the sign of a zero survives it. The iteration
+        // would evaluate inf/inf on an infinity, whose cube root is itself.
+        if self.hi == 0.0 || !self.hi.is_finite() {
             return self;
         }
 
@@ -500,7 +604,27 @@ impl Float for Float106 {
     }
 
     fn hypot(self, other: Self) -> Self {
-        (self * self + other * other).sqrt()
+        /// `2⁵⁰⁰`
+        const LARGE_SIDE: f64 = f64::from_bits((1023 + 500) << 52);
+        /// `2⁻⁴⁰⁰`
+        const SMALL_SIDE: f64 = f64::from_bits((1023 - 400) << 52);
+
+        // An infinite side makes the hypotenuse infinite, whatever the other side is.
+        if self.is_infinite() || other.is_infinite() {
+            return Self::infinity();
+        }
+        // The squares of sides outside these bounds leave the range although the hypotenuse does
+        // not, or lose their low words to it.
+        let longer = self.hi.abs().max(other.hi.abs());
+        let k = if longer > LARGE_SIDE {
+            -600
+        } else if longer < SMALL_SIDE {
+            600
+        } else {
+            0
+        };
+        let (a, b) = (self.scale_binary(k), other.scale_binary(k));
+        (a * a + b * b).sqrt().scale_binary(-k)
     }
 
     fn sin(self) -> Self {
@@ -520,28 +644,23 @@ impl Float for Float106 {
     }
 
     fn asin(self) -> Self {
-        if self.hi.abs() > 1.0 {
+        let one = Self::from(1.0);
+        if self.abs() > one {
             return Self::nan();
         }
-        if self.hi == 1.0 {
-            return Self::FRAC_PI_2;
-        }
-        if self.hi == -1.0 {
-            return -Self::FRAC_PI_2;
-        }
 
-        // asin(x) = atan(x / sqrt(1 - x^2))
-        let one_minus_x2 = Self::from(1.0) - self * self;
-        self.atan2(one_minus_x2.sqrt())
+        // asin(x) = atan(x / sqrt(1 - x²)). The factored form of the radicand has no cancellation.
+        self.atan2(((one - self) * (one + self)).sqrt())
     }
 
     fn acos(self) -> Self {
-        if self.hi.abs() > 1.0 {
+        let one = Self::from(1.0);
+        if self.abs() > one {
             return Self::nan();
         }
 
-        // acos(x) = π/2 - asin(x)
-        Self::FRAC_PI_2 - self.asin()
+        // The angle of the point (x, sqrt(1 - x²)), accurate next to x = 1 where the angle is small.
+        ((one - self) * (one + self)).sqrt().atan2(self)
     }
 
     fn atan(self) -> Self {
@@ -612,6 +731,12 @@ impl Float for Float106 {
             return Self::nan();
         }
 
+        // Both arguments infinite: the diagonal of the quadrant their signs name. The quotient of
+        // two infinities has no value to read it from.
+        if self.is_infinite() && other.is_infinite() {
+            return self.signum().atan2(other.signum());
+        }
+
         // Both arguments zero. IEEE 754 fixes this case on the signs of the two zeros rather than
         // leaving it undefined, and the primitive floats follow it:
         //
@@ -637,7 +762,7 @@ impl Float for Float106 {
 
         // `other` zero and `self` not: the angle is a right angle, signed by `self`.
         if other.is_zero() {
-            return if self.hi > 0.0 || (self.hi == 0.0 && self.lo > 0.0) {
+            return if self.hi > 0.0 {
                 Self::FRAC_PI_2
             } else {
                 -Self::FRAC_PI_2
@@ -671,28 +796,23 @@ impl Float for Float106 {
     }
 
     fn sin_cos(self) -> (Self, Self) {
-        // sin(±0) = ±0 and cos(±0) = 1. The reduction below runs ±0 through a remainder and
-        // a subtraction, and `-0.0 + 0.0` is `+0.0`, so the sign is returned directly.
+        // sin(±0) = ±0 and cos(±0) = 1. The recombination below ends in a sum, and
+        // `-0.0 + 0.0` is `+0.0`, so the sign is returned directly.
         if self.is_zero() {
             return (self, Self::from(1.0));
         }
 
-        // Range reduction to [-π, π]
-        let reduced = self % Self::TWO_PI;
-        let x = if reduced.hi > Self::PI.hi {
-            reduced - Self::TWO_PI
-        } else if reduced.hi < -Self::PI.hi {
-            reduced + Self::TWO_PI
-        } else {
-            reduced
-        };
+        if !self.hi.is_finite() {
+            return (Self::nan(), Self::nan());
+        }
 
-        // Table-based reduction x = k·π/16 + s with |s| ≤ π/32, so the
-        // Taylor pair below converges in ~9 terms instead of the ~40+ a
-        // full-range argument needs.
-        let kf = (x.hi * (16.0 / core::f64::consts::PI)).round();
-        let s = x - Self::from(kf) * Self::FRAC_PI_16;
-        let k = kf as i32;
+        // Table-based reduction x = k·π/16 + s with |s| ≤ π/32, so the Taylor pair below converges
+        // in ~9 terms instead of the ~40+ a full-range argument needs.
+        let (k, s) = if self.hi.abs() < core::f64::consts::PI / 32.0 {
+            (0, self)
+        } else {
+            reduce_pi_16(self)
+        };
 
         // Taylor pair on the reduced argument, sharing s².
         let s2 = s * s;
@@ -701,7 +821,7 @@ impl Float for Float106 {
         let mut term = s;
         for i in 1..10 {
             let n = 2 * i;
-            term = -term * s2 / Self::from((n * (n + 1)) as f64);
+            term = -term * s2 / (n * (n + 1)) as f64;
             sin_s += term;
             if term.abs().hi < 1e-33 {
                 break;
@@ -712,7 +832,7 @@ impl Float for Float106 {
         let mut term = Self::from(1.0);
         for i in 1..10 {
             let n = 2 * i;
-            term = -term * s2 / Self::from((n * (n - 1)) as f64);
+            term = -term * s2 / (n * (n - 1)) as f64;
             cos_s += term;
             if term.abs().hi < 1e-33 {
                 break;
@@ -720,9 +840,8 @@ impl Float for Float106 {
         }
 
         // Recombine via angle addition with the precomputed sin/cos(k·π/16);
-        // sin is odd and cos is even in k. NaN input casts k to 0 and
-        // propagates through s.
-        let idx = (k.unsigned_abs() as usize).min(16);
+        // sin is odd and cos is even in k.
+        let idx = k.unsigned_abs() as usize;
         let sin_k = if k < 0 {
             -Self::SIN_K_PI_16[idx]
         } else {
@@ -743,7 +862,7 @@ impl Float for Float106 {
             let mut sum = self;
             let mut term = self;
             for i in 2..60 {
-                term = term * self / Self::from(i as f64);
+                term = term * self / i as f64;
                 sum += term;
                 if term.abs().hi < 1e-33 {
                     break;
@@ -756,115 +875,128 @@ impl Float for Float106 {
     }
 
     fn ln_1p(self) -> Self {
-        // ln_1p(±0) = ±0; the series adds `-0.0 + 0.0` and loses the sign.
-        if self.is_zero() {
+        // ln_1p(x) = x·(1 − x/2 + …), which is x itself once x/2 is below the last bit. That covers
+        // ±0, whose sign the series would lose, and the subnormals, which it could not halve.
+        if self.hi.abs() < f64::from_bits((1023 - 110) << 52) {
             return self;
         }
-        // For small x, use Taylor series directly
-        if self.abs().hi < 0.5 {
-            let mut sum = self;
-            let mut term = self;
-            for i in 2..80 {
-                term = -term * self * Self::from((i - 1) as f64) / Self::from(i as f64);
-                sum += term;
-                if term.abs().hi < 1e-33 {
-                    break;
-                }
-            }
-            sum
+        if self.hi > -0.25 && self.hi < 0.5 {
+            // ln(1 + x) = 2·atanh(x/(2 + x)), without rounding a small x into 1 + x.
+            atanh_series(self / (Self::from(2.0) + self)) * Self::from(2.0)
         } else {
             (Self::from(1.0) + self).ln()
         }
     }
 
     fn sinh(self) -> Self {
-        // sinh(x) = (e^x - e^{-x}) / 2
-        if !self.hi.is_finite() || self.is_zero() {
-            // sinh(±inf) = ±inf, sinh(NaN) = NaN, sinh(±0) = ±0. Without the first the
-            // subtraction below meets a NaN from the opposite-signed exponential and loses
-            // the sign; without the second it evaluates `(1 - 1) / 2`, a positive zero.
-            return self;
+        // Evaluated on |x| and signed afterwards, which carries the sign of a zero and of an
+        // infinity.
+        let x = self.abs();
+        let magnitude = if x.hi < 1.0 {
+            // sinh(x) = (m + m/(m + 1))/2 with m = e^x − 1, which does not cancel for a small x.
+            let m = x.exp_m1();
+            (m + m / (m + Self::from(1.0))) * Self::from(0.5)
+        } else if x.hi < ONE_SIDED_EXPONENTIAL {
+            (x.exp() - (-x).exp()) * Self::from(0.5)
+        } else {
+            // e^x/2, halved in the exponent: e^x overflows before sinh does.
+            exp_scaled(x, -1)
+        };
+        if is_negative(self) {
+            -magnitude
+        } else {
+            magnitude
         }
-        let exp_x = self.exp();
-        let exp_neg_x = (-self).exp();
-        (exp_x - exp_neg_x) * Self::from(0.5)
     }
 
     fn cosh(self) -> Self {
-        // cosh(x) = (e^x + e^{-x}) / 2
-        if self.hi.is_nan() {
-            return self;
+        // cosh is even, so both infinities give +inf; a NaN stays NaN.
+        let x = self.abs();
+        if x.hi < ONE_SIDED_EXPONENTIAL {
+            // cosh(x) = (e^x + e^{-x}) / 2
+            (x.exp() + (-x).exp()) * Self::from(0.5)
+        } else {
+            // e^x/2, halved in the exponent: e^x overflows before cosh does.
+            exp_scaled(x, -1)
         }
-        if self.hi.is_infinite() {
-            // cosh is even, so both infinities give +inf.
-            return Self::infinity();
-        }
-        let exp_x = self.exp();
-        let exp_neg_x = (-self).exp();
-        (exp_x + exp_neg_x) * Self::from(0.5)
     }
 
     fn tanh(self) -> Self {
-        // tanh(x) = (e^{2x} - 1) / (e^{2x} + 1), evaluated on |x| and signed afterwards.
-        //
-        // Taken directly on a signed argument the quotient is neither exactly odd — the two
-        // sign branches round differently in the last bits — nor total: for x above about 355
-        // the numerator and denominator both overflow and the quotient is NaN, where the true
-        // value has already saturated at 1. Both are avoided by reducing to the positive half.
+        // tanh(x) = m / (m + 2) with m = e^{2x} − 1, evaluated on |x| and signed afterwards, so
+        // that it is exactly odd. `m` keeps the digits of a small x.
         if self.hi.is_nan() {
             return self;
         }
-        let one = Self::from(1.0);
-        // `self.hi < 0.0` is false for `-0.0`, so tanh(-0.0) came back as `+0.0`; tanh is odd
-        // and IEEE 754 requires tanh(-0.0) = -0.0.
-        let negative = is_negative(self);
-        let magnitude = self.abs();
-        let result = if magnitude.hi.is_infinite() {
-            one
+        let x = self.abs();
+        let magnitude = if x.hi > ONE_SIDED_EXPONENTIAL {
+            Self::from(1.0)
         } else {
-            let exp_2a = (magnitude * Self::from(2.0)).exp();
-            if exp_2a.hi.is_infinite() {
-                one
-            } else {
-                (exp_2a - one) / (exp_2a + one)
-            }
+            let m = (x * Self::from(2.0)).exp_m1();
+            m / (m + Self::from(2.0))
         };
-        if negative { -result } else { result }
+        if is_negative(self) {
+            -magnitude
+        } else {
+            magnitude
+        }
     }
 
     fn asinh(self) -> Self {
-        // asinh(±0) = ±0; the formula below evaluates ln(±0 + 1) = +0 and loses the sign.
-        if self.is_zero() {
-            return self;
+        let one = Self::from(1.0);
+        // Evaluated on |x| and signed afterwards: for a negative x the sum x + sqrt(x² + 1) cancels.
+        let x = self.abs();
+        let magnitude = if x.hi > LARGE_SQUARE {
+            // asinh(x) = ln(2x), and x² may overflow.
+            x.ln() + Self::LN_2
+        } else {
+            // x + sqrt(x² + 1) = 1 + (x + x²/(1 + sqrt(x² + 1)))
+            let x2 = x * x;
+            (x + x2 / (one + (x2 + one).sqrt())).ln_1p()
+        };
+        if is_negative(self) {
+            -magnitude
+        } else {
+            magnitude
         }
-        // asinh(x) = ln(x + sqrt(x^2 + 1))
-        (self + (self * self + Self::from(1.0)).sqrt()).ln()
     }
 
     fn acosh(self) -> Self {
-        // acosh(x) = ln(x + sqrt(x^2 - 1)) for x >= 1
-        if self.hi < 1.0 {
+        let one = Self::from(1.0);
+        if self < one {
             return Self::nan();
         }
-        (self + (self * self - Self::from(1.0)).sqrt()).ln()
+        if self.hi > LARGE_SQUARE {
+            // acosh(x) = ln(2x), and x² may overflow.
+            return self.ln() + Self::LN_2;
+        }
+        // acosh(x) = ln(x + sqrt(x² − 1)) = ln(1 + t + sqrt(t·(t + 2))) with t = x − 1.
+        let t = self - one;
+        (t + (t * (t + Self::from(2.0))).sqrt()).ln_1p()
     }
 
     fn atanh(self) -> Self {
-        // atanh(±0) = ±0; the formula below evaluates 0.5·ln(1) = +0 and loses the sign.
+        // atanh(±0) = ±0; the series adds `-0.0 + 0.0` and loses the sign.
         if self.is_zero() {
             return self;
         }
-        // atanh(x) = 0.5 * ln((1+x)/(1-x)) for |x| < 1
-        if self.hi.abs() >= 1.0 {
-            if self.hi == 1.0 {
-                return Self::infinity();
-            } else if self.hi == -1.0 {
-                return Self::neg_infinity();
-            }
+        let one = Self::from(1.0);
+        let x = self.abs();
+        if x > one {
             return Self::nan();
         }
-        let one = Self::from(1.0);
-        ((one + self) / (one - self)).ln() * Self::from(0.5)
+        let magnitude = if x == one {
+            Self::infinity()
+        } else if x.hi < 0.25 {
+            atanh_series(x)
+        } else {
+            // atanh(x) = ln((1+x)/(1-x)) / 2
+            ((one + x) / (one - x)).ln() * Self::from(0.5)
+        };
+        if is_negative(self) {
+            -magnitude
+        } else {
+            magnitude
+        }
     }
 
     fn integer_decode(self) -> (u64, i16, i8) {

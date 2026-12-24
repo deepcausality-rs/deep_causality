@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_num::IntoFloat;
+use deep_causality_num::{FloatFromInt, IntoFloat};
 
 macro_rules! test_into_float {
     ($name:ident, $type:ty, $val:expr, $exponent:expr, $expected:expr) => {
@@ -79,4 +79,34 @@ mod u64_into_float_tests {
         -10,
         f64::from_bits(((1023 - 10) as u64) << 52 | 100)
     );
+}
+
+/// The value is `(1 + fraction / 2^52) * 2^exponent`, which lies in `[2^exponent, 2^(exponent+1))`.
+///
+/// Every factor is a dyadic rational the type holds, so the comparison is exact.
+#[test]
+fn test_u64_fraction_scales_the_power_of_two() {
+    for exponent in [-1022, -10, -1, 0, 1, 5, 1023] {
+        let scale = 2.0f64.powi(exponent);
+        for fraction in [0u64, 1, 10, 1 << 51, (1 << 51) + 1, (1 << 52) - 1] {
+            let significand = 1.0 + fraction as f64 * f64::EPSILON;
+            assert_eq!(
+                fraction.into_float_with_exponent(exponent),
+                significand * scale,
+                "fraction {fraction}, exponent {exponent}"
+            );
+        }
+    }
+}
+
+/// The cast rounds to nearest, ties to even, once the integer outgrows the significand.
+#[test]
+fn test_f64_cast_from_int_rounds_to_nearest() {
+    assert_eq!(f64::cast_from_int(0), 0.0);
+    assert_eq!(f64::cast_from_int(42), 42.0);
+    assert_eq!(
+        f64::cast_from_int(9_007_199_254_740_995u64),
+        9_007_199_254_740_996.0f64
+    );
+    assert_eq!(f64::cast_from_int(u64::MAX), 2.0f64.powi(64));
 }

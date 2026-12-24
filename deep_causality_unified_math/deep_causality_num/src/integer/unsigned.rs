@@ -46,6 +46,7 @@ pub trait UnsignedInt: Integer {
     /// Returns the smallest power of two greater than or equal to `self`.
     ///
     /// # Panics
-    /// Panics if the result would overflow.
+    /// Panics if the result would overflow and overflow checks are enabled, as in debug builds.
+    /// Without them the result is zero.
     fn next_power_of_two(self) -> Self;
 }

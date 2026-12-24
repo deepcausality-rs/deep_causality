@@ -81,7 +81,28 @@ impl<const N: i128> ConstScalarFromInt<N> for f32 {
 }
 
 impl<const N: i128> ConstScalarFromInt<N> for BFloat16 {
-    const VALUE: Self = BFloat16::round_from_f64(N as f64);
+    const VALUE: Self = BFloat16::round_from_f64(round_to_odd_f64(N));
+}
+
+/// `n` in `f64` under round to odd: exact if 53 bits hold it, otherwise the neighbour whose last
+/// significand bit is set.
+///
+/// The set bit records that something was dropped, so a later rounding to a narrower type sees
+/// which side of a midpoint `n` was on. `N as f64` rounds to nearest and can land on the midpoint
+/// itself, and the second rounding then ties the wrong way.
+const fn round_to_odd_f64(n: i128) -> f64 {
+    let magnitude = n.unsigned_abs();
+    let width = u128::BITS - magnitude.leading_zeros();
+    let odd = if width <= f64::MANTISSA_DIGITS {
+        magnitude
+    } else {
+        let shift = width - f64::MANTISSA_DIGITS;
+        let kept = magnitude >> shift;
+        let inexact = (kept << shift) != magnitude;
+        (kept | inexact as u128) << shift
+    };
+    // At most 53 significant bits remain, so the cast is exact.
+    if n < 0 { -(odd as f64) } else { odd as f64 }
 }
 
 impl<const N: i128> ConstScalarFromInt<N> for Float106 {

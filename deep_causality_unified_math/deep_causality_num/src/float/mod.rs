@@ -112,11 +112,6 @@ pub trait Float:
     ///
     /// assert_eq!(x, f64::EPSILON);
     /// ```
-    ///
-    /// # Panics
-    ///
-    /// The default implementation will panic if `f32::EPSILON` cannot
-    /// be cast to `Self`.
     fn epsilon() -> Self;
 
     /// Returns the constant π.
@@ -806,7 +801,7 @@ pub trait Float:
     /// let abs_difference_1 = (f.1 - x.cos()).abs();
     ///
     /// assert!(abs_difference_0 < 1e-10);
-    /// assert!(abs_difference_0 < 1e-10);
+    /// assert!(abs_difference_1 < 1e-10);
     /// ```
     fn sin_cos(self) -> (Self, Self);
 

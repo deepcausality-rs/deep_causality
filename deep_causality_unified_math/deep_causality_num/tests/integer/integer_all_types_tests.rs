@@ -167,8 +167,11 @@ macro_rules! test_integer {
                     assert_eq!(Integer::to_le(x), expected, "to_le({})", x);
                 }
                 // Exactly one of the two conversions is the identity on any target.
-                let sample = 0x12 as $ty;
-                assert!(Integer::to_le(sample) == sample || Integer::to_be(sample) == sample);
+                // The top bit alone is not a byte palindrome above one byte of width.
+                let top = (1 as $ty).wrapping_shl(<$ty>::BITS - 1);
+                if <$ty>::BITS > 8 {
+                    assert_ne!(Integer::to_le(top) == top, Integer::to_be(top) == top);
+                }
             }
 
             // -----------------------------------------------------------------
@@ -330,3 +333,189 @@ test_integer!(u32, u32_tests);
 test_integer!(u64, u64_tests);
 test_integer!(u128, u128_tests);
 test_integer!(usize, usize_tests);
+
+// =============================================================================
+// Range edges
+// =============================================================================
+
+// At `MAX` and `MIN` the checked, saturating and wrapping families give three different answers,
+// and with a negative operand the Euclidean and truncating divisions differ.
+
+macro_rules! test_signed_edges {
+    ($ty:ty, $mod_name:ident) => {
+        mod $mod_name {
+            use super::*;
+
+            const MIN: $ty = <$ty>::MIN;
+            const MAX: $ty = <$ty>::MAX;
+
+            #[test]
+            fn test_checked_family_reports_overflow_on_both_ends() {
+                assert_eq!(Integer::checked_add(MIN, -1), None);
+                assert_eq!(Integer::checked_add(MIN, MAX), Some(-1));
+                assert_eq!(Integer::checked_sub(MIN, 1), None);
+                assert_eq!(Integer::checked_sub(MAX, -1), None);
+                assert_eq!(Integer::checked_mul(MAX, 2), None);
+                assert_eq!(Integer::checked_mul(MIN, -1), None);
+                assert_eq!(Integer::checked_mul(MAX, -1), Some(MIN + 1));
+            }
+
+            #[test]
+            fn test_min_divided_by_minus_one_is_not_representable() {
+                // -MIN = MAX + 1 does not fit, and the remainder is refused with the quotient.
+                assert_eq!(Integer::checked_div(MIN, -1), None);
+                assert_eq!(Integer::checked_rem(MIN, -1), None);
+                assert_eq!(Integer::checked_div(MAX, -1), Some(MIN + 1));
+                assert_eq!(Integer::checked_div(MIN, 1), Some(MIN));
+            }
+
+            #[test]
+            fn test_saturating_family_clamps_to_the_near_end() {
+                assert_eq!(Integer::saturating_add(MIN, -1), MIN);
+                assert_eq!(Integer::saturating_sub(MIN, 1), MIN);
+                assert_eq!(Integer::saturating_sub(MAX, -1), MAX);
+                assert_eq!(Integer::saturating_mul(MAX, 2), MAX);
+                assert_eq!(Integer::saturating_mul(MAX, -2), MIN);
+                assert_eq!(Integer::saturating_mul(MIN, -1), MAX);
+            }
+
+            #[test]
+            fn test_wrapping_family_is_arithmetic_modulo_two_to_the_width() {
+                assert_eq!(Integer::wrapping_add(MAX, 1), MIN);
+                assert_eq!(Integer::wrapping_sub(MIN, 1), MAX);
+                // 2 * (2^(n-1) - 1) = 2^n - 2, congruent to -2.
+                assert_eq!(Integer::wrapping_mul(MAX, 2), -2);
+                assert_eq!(Integer::wrapping_mul(MIN, -1), MIN);
+            }
+
+            #[test]
+            fn test_division_conventions_differ_for_negative_operands() {
+                // Truncation toward zero: -7 = 3 * -2 - 1.
+                assert_eq!(Integer::checked_div(-7 as $ty, 3), Some(-2));
+                assert_eq!(Integer::checked_rem(-7 as $ty, 3), Some(-1));
+                // Euclidean, with 0 <= r < |b| for all four sign combinations.
+                for (a, b, q, r) in [
+                    (7 as $ty, 3 as $ty, 2, 1),
+                    (-7, 3, -3, 2),
+                    (7, -3, -2, 1),
+                    (-7, -3, 3, 2),
+                    (-6, 3, -2, 0),
+                ] {
+                    assert_eq!(Integer::div_euclid(a, b), q, "{a} div {b}");
+                    assert_eq!(Integer::rem_euclid(a, b), r, "{a} mod {b}");
+                }
+            }
+
+            #[test]
+            fn test_pow_keeps_the_sign_of_an_odd_power() {
+                assert_eq!(Integer::pow(-2 as $ty, 3), -8);
+                assert_eq!(Integer::pow(-3 as $ty, 2), 9);
+                // (-2)^(n-1) reaches MIN exactly, since n - 1 is odd at every width.
+                assert_eq!(Integer::pow(-2 as $ty, <$ty>::BITS - 1), MIN);
+            }
+        }
+    };
+}
+
+macro_rules! test_unsigned_edges {
+    ($ty:ty, $mod_name:ident) => {
+        mod $mod_name {
+            use super::*;
+
+            const MAX: $ty = <$ty>::MAX;
+
+            #[test]
+            fn test_checked_family_reports_overflow() {
+                assert_eq!(Integer::checked_sub(0 as $ty, 1), None);
+                assert_eq!(Integer::checked_sub(1 as $ty, 1), Some(0));
+                assert_eq!(Integer::checked_mul(MAX, 2), None);
+                assert_eq!(Integer::checked_mul(MAX / 2, 2), Some(MAX - 1));
+            }
+
+            #[test]
+            fn test_saturating_family_clamps_to_the_near_end() {
+                assert_eq!(Integer::saturating_sub(0 as $ty, 1), 0);
+                assert_eq!(Integer::saturating_mul(MAX, 2), MAX);
+            }
+
+            #[test]
+            fn test_wrapping_family_is_arithmetic_modulo_two_to_the_width() {
+                assert_eq!(Integer::wrapping_add(MAX, 1), 0);
+                assert_eq!(Integer::wrapping_sub(0 as $ty, 1), MAX);
+                // MAX is congruent to -1, so MAX * MAX = 1 and MAX * 2 = -2.
+                assert_eq!(Integer::wrapping_mul(MAX, MAX), 1);
+                assert_eq!(Integer::wrapping_mul(MAX, 2), MAX - 1);
+            }
+
+            #[test]
+            fn test_pow_reaches_the_top_bit_and_is_not_symmetric() {
+                assert_eq!(Integer::pow(3 as $ty, 2), 9);
+                assert_eq!(Integer::pow(2 as $ty, <$ty>::BITS - 1), MAX / 2 + 1);
+            }
+        }
+    };
+}
+
+test_signed_edges!(i8, i8_edges);
+test_signed_edges!(i16, i16_edges);
+test_signed_edges!(i32, i32_edges);
+test_signed_edges!(i64, i64_edges);
+test_signed_edges!(i128, i128_edges);
+test_signed_edges!(isize, isize_edges);
+test_unsigned_edges!(u8, u8_edges);
+test_unsigned_edges!(u16, u16_edges);
+test_unsigned_edges!(u32, u32_edges);
+test_unsigned_edges!(u64, u64_edges);
+test_unsigned_edges!(u128, u128_edges);
+test_unsigned_edges!(usize, usize_edges);
+
+// =============================================================================
+// Every pair at eight bits, against arithmetic in a type wide enough to be exact
+// =============================================================================
+
+macro_rules! test_every_eight_bit_pair {
+    ($ty:ty, $test_name:ident) => {
+        #[test]
+        #[cfg_attr(miri, ignore)] // 65536 pairs are slow to interpret.
+        fn $test_name() {
+            let (min, max) = (<$ty>::MIN as i32, <$ty>::MAX as i32);
+            // The exact result is reported, clamped, or reduced modulo 256.
+            let checked = |exact: i32| (min..=max).contains(&exact).then_some(exact as $ty);
+            let clamped = |exact: i32| exact.clamp(min, max) as $ty;
+            let reduced = |exact: i32| exact as $ty;
+            for a in <$ty>::MIN..=<$ty>::MAX {
+                for b in <$ty>::MIN..=<$ty>::MAX {
+                    let (x, y) = (a as i32, b as i32);
+
+                    assert_eq!(Integer::checked_add(a, b), checked(x + y), "{a} + {b}");
+                    assert_eq!(Integer::checked_sub(a, b), checked(x - y), "{a} - {b}");
+                    assert_eq!(Integer::checked_mul(a, b), checked(x * y), "{a} * {b}");
+                    assert_eq!(Integer::saturating_add(a, b), clamped(x + y), "{a} + {b}");
+                    assert_eq!(Integer::saturating_sub(a, b), clamped(x - y), "{a} - {b}");
+                    assert_eq!(Integer::saturating_mul(a, b), clamped(x * y), "{a} * {b}");
+                    assert_eq!(Integer::wrapping_add(a, b), reduced(x + y), "{a} + {b}");
+                    assert_eq!(Integer::wrapping_sub(a, b), reduced(x - y), "{a} - {b}");
+                    assert_eq!(Integer::wrapping_mul(a, b), reduced(x * y), "{a} * {b}");
+
+                    if y == 0 || checked(x / y).is_none() {
+                        assert_eq!(Integer::checked_div(a, b), None, "{a} / {b}");
+                        assert_eq!(Integer::checked_rem(a, b), None, "{a} % {b}");
+                        continue;
+                    }
+                    let q = Integer::checked_div(a, b).expect("defined quotient") as i32;
+                    let r = Integer::checked_rem(a, b).expect("defined remainder") as i32;
+                    assert_eq!(y * q + r, x, "{a} / {b}");
+                    assert!(r.abs() < y.abs() && r * x >= 0, "{a} % {b} = {r}");
+
+                    let q = Integer::div_euclid(a, b) as i32;
+                    let r = Integer::rem_euclid(a, b) as i32;
+                    assert_eq!(y * q + r, x, "{a} div {b}");
+                    assert!((0..y.abs()).contains(&r), "{a} mod {b} = {r}");
+                }
+            }
+        }
+    };
+}
+
+test_every_eight_bit_pair!(i8, test_every_i8_pair);
+test_every_eight_bit_pair!(u8, test_every_u8_pair);

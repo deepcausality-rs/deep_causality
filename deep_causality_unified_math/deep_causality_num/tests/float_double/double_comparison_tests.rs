@@ -221,3 +221,62 @@ fn test_f64_partial_cmp_doublefloat_greater() {
     let a = Float106::from(42.0);
     assert_eq!(43.0_f64.partial_cmp(&a), Some(Ordering::Greater));
 }
+
+// =============================================================================
+// Every operator over every order of the two words
+// =============================================================================
+
+/// Values in increasing order. Neighbours differ in the high word, in the low word, or in both
+/// with the low words the other way round.
+#[test]
+fn test_every_operator_agrees_with_the_order_of_the_values() {
+    let ascending = [
+        Float106::from(f64::NEG_INFINITY),
+        Float106::new(-42.0, -1e-20),
+        Float106::from(-42.0),
+        Float106::from(0.0),
+        Float106::new(41.0, 3e-20),
+        Float106::new(42.0, -1e-20),
+        Float106::from(42.0),
+        Float106::new(42.0, 1e-20),
+        Float106::new(43.0, -1e-20),
+        Float106::from(f64::INFINITY),
+    ];
+    for (i, a) in ascending.iter().enumerate() {
+        for (j, b) in ascending.iter().enumerate() {
+            assert_eq!(a.partial_cmp(b), i.partial_cmp(&j), "{a:?} cmp {b:?}");
+            assert_eq!(a == b, i == j, "{a:?} == {b:?}");
+            assert_eq!(a < b, i < j, "{a:?} < {b:?}");
+            assert_eq!(a <= b, i <= j, "{a:?} <= {b:?}");
+            assert_eq!(a > b, i > j, "{a:?} > {b:?}");
+            assert_eq!(a >= b, i >= j, "{a:?} >= {b:?}");
+        }
+    }
+}
+
+#[test]
+fn test_f64_comparisons_see_the_low_word() {
+    let above = Float106::new(42.0, 1e-20);
+    assert!(42.0_f64 != above);
+    assert_eq!(above.partial_cmp(&42.0_f64), Some(Ordering::Greater));
+    assert_eq!(42.0_f64.partial_cmp(&above), Some(Ordering::Less));
+}
+
+#[test]
+fn test_nan_is_unordered() {
+    let nan = Float106::from(f64::NAN);
+    for x in [nan, Float106::from(1.0), Float106::from(f64::INFINITY)] {
+        assert_eq!(nan.partial_cmp(&x), None);
+        assert_eq!(x.partial_cmp(&nan), None);
+        for holds in [nan < x, nan <= x, nan > x, nan >= x, nan == x] {
+            assert!(!holds, "NaN against {x:?}");
+        }
+    }
+}
+
+#[test]
+fn test_the_two_zeros_are_equal() {
+    let (pos, neg) = (Float106::from(0.0), Float106::from(-0.0));
+    assert_eq!(pos, neg);
+    assert_eq!(pos.partial_cmp(&neg), Some(Ordering::Equal));
+}

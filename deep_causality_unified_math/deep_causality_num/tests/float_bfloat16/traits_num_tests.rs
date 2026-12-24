@@ -103,6 +103,23 @@ fn test_from_small_integers_are_exact() {
 }
 
 #[test]
+fn test_integer_zero_is_positive_zero_at_every_width() {
+    // `-0.0 == 0.0`, so the bits are compared.
+    let zeros = [
+        BFloat16::from_isize(0),
+        BFloat16::from_i8(0),
+        BFloat16::from_i16(0),
+        BFloat16::from_i32(0),
+        BFloat16::from_i64(0),
+        BFloat16::from_i128(0),
+        BFloat16::from_u64(0),
+    ];
+    for zero in zeros {
+        assert_eq!(zero.expect("zero is representable").to_bits(), 0x0000);
+    }
+}
+
+#[test]
 fn test_from_integers_at_the_eight_bit_boundary() {
     // 255 has exactly eight bits and needs no rounding; 256 has nine with a zero tail; 128 has
     // eight with a single set bit. All three are exact.
@@ -125,6 +142,21 @@ fn test_from_integers_round_to_nearest_even() {
     assert_eq!(BFloat16::from_i64(1001).unwrap().to_f32(), 1000.0);
     assert_eq!(BFloat16::from_i64(1003).unwrap().to_f32(), 1004.0);
     assert_eq!(BFloat16::from_i64(1002).unwrap().to_f32(), 1000.0);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // 2^18 conversions are slow to interpret.
+fn test_from_integers_agrees_with_the_f64_rounding_wherever_f64_is_exact() {
+    // Every integer below 2^53 is an exact f64, and `round_from_f64` is established
+    // independently in `bfloat16_tests.rs`.
+    for n in 0..=(1i32 << 17) {
+        let expected = BFloat16::round_from_f64(n as f64).to_bits();
+        assert_eq!(BFloat16::from_i32(n).unwrap().to_bits(), expected, "{n}");
+        if n > 0 {
+            let negated = BFloat16::from_i32(-n).unwrap().to_bits();
+            assert_eq!(negated, expected | 0x8000, "-{n}");
+        }
+    }
 }
 
 #[test]
@@ -244,6 +276,14 @@ fn test_sum_is_not_product() {
     let product_by_ref: BFloat16 = xs.iter().product();
     assert_eq!(sum_by_ref.to_f32(), 7.0);
     assert_eq!(product_by_ref.to_f32(), 8.0);
+
+    // Adding 1, 2 and 4 to the starting value 1 also gives 8, so 3 and 5 pin the product fold:
+    // 3 * 5 = 15 against 1 + 3 + 5 = 9.
+    let ys = [BFloat16::round_from_f64(3.0), BFloat16::round_from_f64(5.0)];
+    let product: BFloat16 = ys.iter().copied().product();
+    let product_by_ref: BFloat16 = ys.iter().product();
+    assert_eq!(product.to_f32(), 15.0);
+    assert_eq!(product_by_ref.to_f32(), 15.0);
 }
 
 #[test]

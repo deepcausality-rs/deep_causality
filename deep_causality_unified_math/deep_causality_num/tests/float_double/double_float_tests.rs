@@ -10,10 +10,9 @@ use deep_causality_num::{Float, Float106};
 
 /// Both words of an exactly representable result.
 ///
-/// Every expectation rewritten to use this is a value the type holds exactly — a small integer,
-/// a dyadic fraction, or an exact root or logarithm — so the low word must be exactly zero.
-/// Comparing only the high word against a tolerance, as this file did, accepts any low word at
-/// all; that is how an implementation capped at `f64` accuracy passes a test on a 106-bit type.
+/// Every expectation that uses this is a value the type holds exactly — a small integer, a dyadic
+/// fraction, or an exact root or logarithm — so the low word must be exactly zero. A tolerance on
+/// the high word alone accepts any low word at all.
 fn assert_exact(got: Float106, want: f64) {
     assert_eq!(got.hi(), want, "high word");
     assert_eq!(
@@ -31,8 +30,8 @@ fn rel_err(got: Float106, want: Float106) -> f64 {
     f64::from(<Float106 as Float>::abs(got - want) / <Float106 as Float>::abs(want))
 }
 
-/// The relative accuracy `Float106` delivers; see `double_transcendental_tests`.
-const TOL: f64 = 1e-29;
+/// About 80 units of `2^-106`.
+const TOL: f64 = 1e-30;
 
 // =============================================================================
 // Special Values Tests
@@ -62,34 +61,37 @@ fn test_neg_infinity() {
 fn test_neg_zero() {
     let neg_zero = <Float106 as Float>::neg_zero();
     assert!(Float::is_sign_negative(neg_zero));
-    assert_eq!(neg_zero.hi(), -0.0);
+    assert_eq!(neg_zero, Float106::from(0.0));
 }
 
 #[test]
 fn test_min_value() {
     let min = <Float106 as Float>::min_value();
-    assert!(min.hi() < 0.0);
-    assert!(min.is_finite());
+    assert_exact(min, f64::MIN);
 }
 
 #[test]
 fn test_min_positive_value() {
     let min_pos = <Float106 as Float>::min_positive_value();
-    assert!(min_pos.hi() > 0.0);
-    assert!(min_pos.is_finite());
+    assert_exact(min_pos, f64::MIN_POSITIVE);
 }
 
 #[test]
 fn test_max_value() {
     let max = <Float106 as Float>::max_value();
-    assert!(max.hi() > 0.0);
-    assert!(max.is_finite());
+    assert_exact(max, f64::MAX);
 }
 
 #[test]
 fn test_epsilon() {
     let eps = <Float106 as Float>::epsilon();
-    assert!(eps.hi() > 0.0);
+    assert_exact(eps, 2f64.powi(-104));
+}
+
+#[test]
+fn test_constants_of_the_trait_are_the_double_double_ones() {
+    assert_eq!(<Float106 as Float>::pi(), Float106::PI);
+    assert_eq!(<Float106 as Float>::e(), Float106::E);
 }
 
 // =============================================================================
@@ -148,6 +150,45 @@ fn test_classify_infinite() {
 fn test_classify_nan() {
     let x = <Float106 as Float>::nan();
     assert_eq!(Float::classify(x), FpCategory::Nan);
+}
+
+/// Every predicate over one value of each category, against `f64`.
+#[test]
+fn test_predicates_follow_f64_in_every_category() {
+    for v in [
+        0.0,
+        -0.0,
+        5e-324,
+        -1e-310,
+        f64::MIN_POSITIVE,
+        -42.0,
+        f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+    ] {
+        let x = Float106::from(v);
+        assert_eq!(Float::is_nan(x), v.is_nan(), "is_nan({v})");
+        assert_eq!(Float::is_infinite(x), v.is_infinite(), "is_infinite({v})");
+        assert_eq!(Float::is_finite(x), v.is_finite(), "is_finite({v})");
+        assert_eq!(Float::is_normal(x), v.is_normal(), "is_normal({v})");
+        assert_eq!(
+            Float::is_subnormal(x),
+            v.is_subnormal(),
+            "is_subnormal({v})"
+        );
+        assert_eq!(Float::classify(x), v.classify(), "classify({v})");
+        assert_eq!(
+            Float::is_sign_positive(x),
+            v.is_sign_positive(),
+            "is_sign_positive({v})"
+        );
+        assert_eq!(
+            Float::is_sign_negative(x),
+            v.is_sign_negative(),
+            "is_sign_negative({v})"
+        );
+    }
 }
 
 // =============================================================================
@@ -242,17 +283,6 @@ fn test_signum_positive() {
 fn test_signum_negative() {
     let x = Float106::from(-42.0);
     assert_exact(Float::signum(x), -1.0);
-}
-
-#[test]
-fn test_signum_zero() {
-    let x = Float106::from(0.0);
-    // For positive zero, signum returns 1.0 (sign-preserving behavior)
-    let sig = Float::signum(x);
-    assert!(
-        sig.hi() == 1.0 || sig.hi() == 0.0,
-        "signum of zero should be 0.0 or 1.0"
-    );
 }
 
 #[test]
@@ -402,6 +432,14 @@ fn test_log10() {
     let x = Float106::from(1000.0);
     let result = Float::log10(x);
     assert_exact(result, 3.0);
+    // Every power of ten the type holds exactly, 5^45 being the last below 2^106.
+    let mut power = Float106::from(1.0);
+    for k in 0..=45 {
+        assert_exact(Float::log10(power), k as f64);
+        power *= Float106::from(10.0);
+    }
+    // A value next to a power of ten is not one.
+    assert!(Float::log10(Float106::new(1000.0, 1e-20)) > Float106::from(3.0));
 }
 
 // =============================================================================
@@ -463,31 +501,15 @@ fn test_signum_nan() {
 
 #[test]
 fn test_signum_neg_zero_lo() {
-    // hi == 0 && lo < 0 path
+    // `new` moves the low word up, so this is an ordinary negative value.
     let x = Float106::new(0.0, -1.0e-30);
     assert_exact(Float::signum(x), -1.0);
 }
 
 #[test]
 fn test_abs_neg_zero_lo() {
-    // hi == 0 && lo < 0 → negate path
     let x = Float106::new(0.0, -1.0e-30);
-    let r = Float::abs(x);
-    assert!(r.lo() >= 0.0);
-}
-
-#[test]
-fn test_powf_zero_positive_exponent() {
-    let x = Float106::from(0.0);
-    let n = Float106::from(2.0);
-    assert_eq!(Float::powf(x, n).hi(), 0.0);
-}
-
-#[test]
-fn test_powf_zero_nonpositive_exponent() {
-    let x = Float106::from(0.0);
-    let n = Float106::from(-1.0);
-    assert!(Float::powf(x, n).is_infinite());
+    assert_exact(Float::abs(x), 1.0e-30);
 }
 
 #[test]
@@ -568,26 +590,7 @@ fn test_min_nan_second() {
     assert_exact(Float::min(x, nan), 2.0);
 }
 
-#[test]
-fn test_atan_one_special() {
-    let x = Float106::from(1.0);
-    let r = Float::atan(x);
-    assert!((r.hi() - core::f64::consts::FRAC_PI_4).abs() < 1e-14);
-}
-
-#[test]
-fn test_atan_neg_one_special() {
-    let x = Float106::from(-1.0);
-    let r = Float::atan(x);
-    assert!((r.hi() - (-core::f64::consts::FRAC_PI_4)).abs() < 1e-14);
-}
-
 /// `atan2(+0, +0)` is `+0`, which is what `f64` returns for the same pair.
-///
-/// This test previously asserted a NaN, pinning an implementation that stood alone: `f32`, `f64`
-/// and `BFloat16` all reach the platform's `atan2` and answer `0.0` here, so the same source
-/// computed a finite angle at three precisions and a NaN at the fourth. IEEE 754 specifies the
-/// case rather than leaving it open, so the disagreement was this implementation's to resolve.
 #[test]
 fn test_atan2_zero_zero_is_zero() {
     let z = Float106::from(0.0);
@@ -602,7 +605,7 @@ fn test_atan2_positive_y_zero_x() {
     let y = Float106::from(1.0);
     let x = Float106::from(0.0);
     let r = Float::atan2(y, x);
-    assert!((r.hi() - core::f64::consts::FRAC_PI_2).abs() < 1e-14);
+    assert_eq!(r, Float106::FRAC_PI_2);
 }
 
 #[test]
@@ -610,37 +613,21 @@ fn test_atan2_negative_y_zero_x() {
     let y = Float106::from(-1.0);
     let x = Float106::from(0.0);
     let r = Float::atan2(y, x);
-    assert!((r.hi() - (-core::f64::consts::FRAC_PI_2)).abs() < 1e-14);
-}
-
-#[test]
-fn test_atan2_negative_x_positive_y() {
-    let y = Float106::from(1.0);
-    let x = Float106::from(-1.0);
-    let r = Float::atan2(y, x);
-    assert!((r.hi() - (3.0 * core::f64::consts::FRAC_PI_4)).abs() < 1e-10);
-}
-
-#[test]
-fn test_atan2_negative_x_negative_y() {
-    let y = Float106::from(-1.0);
-    let x = Float106::from(-1.0);
-    let r = Float::atan2(y, x);
-    assert!((r.hi() - (-3.0 * core::f64::consts::FRAC_PI_4)).abs() < 1e-10);
+    assert_eq!(r, -Float106::FRAC_PI_2);
 }
 
 #[test]
 fn test_asin_one() {
     let x = Float106::from(1.0);
     let r = Float::asin(x);
-    assert!((r.hi() - core::f64::consts::FRAC_PI_2).abs() < 1e-14);
+    assert_eq!(r, Float106::FRAC_PI_2);
 }
 
 #[test]
 fn test_asin_neg_one() {
     let x = Float106::from(-1.0);
     let r = Float::asin(x);
-    assert!((r.hi() - (-core::f64::consts::FRAC_PI_2)).abs() < 1e-14);
+    assert_eq!(r, -Float106::FRAC_PI_2);
 }
 
 #[test]
@@ -678,80 +665,6 @@ fn test_atanh_neg_one_neg_infinity() {
 fn test_atanh_out_of_range_nan() {
     let x = Float106::from(2.0);
     assert!(Float::atanh(x).is_nan());
-}
-
-#[test]
-fn test_sinh_basic() {
-    let x = Float106::from(1.0);
-    assert!((Float::sinh(x).hi() - 1.0_f64.sinh()).abs() < 1e-10);
-}
-
-#[test]
-fn test_cosh_basic() {
-    let x = Float106::from(1.0);
-    assert!((Float::cosh(x).hi() - 1.0_f64.cosh()).abs() < 1e-10);
-}
-
-#[test]
-fn test_tanh_basic() {
-    let x = Float106::from(0.5);
-    assert!((Float::tanh(x).hi() - 0.5_f64.tanh()).abs() < 1e-10);
-}
-
-#[test]
-fn test_asinh_basic() {
-    let x = Float106::from(0.5);
-    assert!((Float::asinh(x).hi() - 0.5_f64.asinh()).abs() < 1e-10);
-}
-
-#[test]
-fn test_acosh_basic() {
-    let x = Float106::from(2.0);
-    assert!((Float::acosh(x).hi() - 2.0_f64.acosh()).abs() < 1e-10);
-}
-
-#[test]
-fn test_atanh_basic() {
-    let x = Float106::from(0.5);
-    assert!((Float::atanh(x).hi() - 0.5_f64.atanh()).abs() < 1e-10);
-}
-
-#[test]
-fn test_sin_cos_basic() {
-    let x = Float106::from(0.5);
-    let (s, c) = Float::sin_cos(x);
-    assert!((s.hi() - 0.5_f64.sin()).abs() < 1e-12);
-    assert!((c.hi() - 0.5_f64.cos()).abs() < 1e-12);
-}
-
-#[test]
-fn test_exp_m1_small() {
-    let x = Float106::from(0.1);
-    assert!((Float::exp_m1(x).hi() - 0.1_f64.exp_m1()).abs() < 1e-12);
-}
-
-#[test]
-fn test_exp_m1_large() {
-    let x = Float106::from(2.0);
-    assert!((Float::exp_m1(x).hi() - 2.0_f64.exp_m1()).abs() < 1e-10);
-}
-
-#[test]
-fn test_ln_1p_small() {
-    let x = Float106::from(0.1);
-    assert!((Float::ln_1p(x).hi() - 0.1_f64.ln_1p()).abs() < 1e-12);
-}
-
-#[test]
-fn test_ln_1p_large() {
-    let x = Float106::from(2.0);
-    assert!((Float::ln_1p(x).hi() - 2.0_f64.ln_1p()).abs() < 1e-10);
-}
-
-#[test]
-fn test_tan_basic() {
-    let x = Float106::from(0.5);
-    assert!((Float::tan(x).hi() - 0.5_f64.tan()).abs() < 1e-12);
 }
 
 #[test]
@@ -842,6 +755,130 @@ fn test_trunc_integer_input() {
     let x = Float106::new(3.0, 0.8);
     let r = Float::trunc(x);
     assert_exact(r, 3.0);
+}
+
+/// Rounding where the low word decides. The value is `hi + lo`, and the expected integers are
+/// `(floor, ceil, round, trunc)` as pairs.
+#[test]
+fn test_rounding_reads_the_whole_value() {
+    type Pair = (f64, f64);
+    const BIG: f64 = 18014398509481984.0; // 2^54, where `f64` holds every fourth integer
+    let table: [(Pair, [Pair; 4]); 12] = [
+        (
+            (3.0, -1e-20),
+            [(2.0, 0.0), (3.0, 0.0), (3.0, 0.0), (2.0, 0.0)],
+        ),
+        (
+            (3.0, 1e-20),
+            [(3.0, 0.0), (4.0, 0.0), (3.0, 0.0), (3.0, 0.0)],
+        ),
+        (
+            (2.5, 1e-20),
+            [(2.0, 0.0), (3.0, 0.0), (3.0, 0.0), (2.0, 0.0)],
+        ),
+        (
+            (2.5, -1e-20),
+            [(2.0, 0.0), (3.0, 0.0), (2.0, 0.0), (2.0, 0.0)],
+        ),
+        (
+            (3.5, -1e-20),
+            [(3.0, 0.0), (4.0, 0.0), (3.0, 0.0), (3.0, 0.0)],
+        ),
+        ((2.5, 0.0), [(2.0, 0.0), (3.0, 0.0), (3.0, 0.0), (2.0, 0.0)]),
+        (
+            (2.25, 1e-20),
+            [(2.0, 0.0), (3.0, 0.0), (2.0, 0.0), (2.0, 0.0)],
+        ),
+        (
+            (2.75, -1e-20),
+            [(2.0, 0.0), (3.0, 0.0), (3.0, 0.0), (2.0, 0.0)],
+        ),
+        // A tie held by the low word alone goes away from zero.
+        ((BIG, 0.5), [(BIG, 0.0), (BIG, 1.0), (BIG, 1.0), (BIG, 0.0)]),
+        (
+            (BIG, -0.5),
+            [(BIG, -1.0), (BIG, 0.0), (BIG, 0.0), (BIG, -1.0)],
+        ),
+        (
+            (BIG, 0.75),
+            [(BIG, 0.0), (BIG, 1.0), (BIG, 1.0), (BIG, 0.0)],
+        ),
+        (
+            (BIG, -0.75),
+            [(BIG, -1.0), (BIG, 0.0), (BIG, -1.0), (BIG, -1.0)],
+        ),
+    ];
+    for ((hi, lo), [floor, ceil, round, trunc]) in table {
+        let x = Float106::from_raw(hi, lo);
+        let p = |(hi, lo)| Float106::from_raw(hi, lo);
+        assert_eq!(Float::floor(x), p(floor), "floor({hi}, {lo})");
+        assert_eq!(Float::ceil(x), p(ceil), "ceil({hi}, {lo})");
+        assert_eq!(Float::round(x), p(round), "round({hi}, {lo})");
+        assert_eq!(Float::trunc(x), p(trunc), "trunc({hi}, {lo})");
+        // Rounding commutes with negation, floor and ceil trading places.
+        assert_eq!(Float::floor(-x), -p(ceil), "floor(-({hi}, {lo}))");
+        assert_eq!(Float::ceil(-x), -p(floor), "ceil(-({hi}, {lo}))");
+        assert_eq!(Float::round(-x), -p(round), "round(-({hi}, {lo}))");
+        assert_eq!(Float::trunc(-x), -p(trunc), "trunc(-({hi}, {lo}))");
+        // The fraction is what truncation removes, and the two halves add up exactly.
+        let fract = Float::fract(x);
+        assert!(Float::abs(fract) < Float106::from(1.0));
+        assert_eq!(Float::trunc(x) + fract, x, "trunc + fract at ({hi}, {lo})");
+    }
+}
+
+#[test]
+fn test_round_to_zero_keeps_the_sign() {
+    // -0.5 + 1e-20 lies above the tie and rounds to a negative zero, as f64 rounds -0.25.
+    let r = Float::round(Float106::new(-0.5, 1e-20));
+    assert_eq!(r.hi().to_bits(), (-0.0f64).to_bits());
+    let r = Float::round(Float106::new(0.5, -1e-20));
+    assert_eq!(r.hi().to_bits(), 0.0f64.to_bits());
+}
+
+#[test]
+fn test_fract_is_exact_when_the_low_word_holds_the_fraction() {
+    let big = 2f64.powi(80);
+    assert_eq!(
+        Float::fract(Float106::from_raw(big, 0.25)),
+        Float106::from(0.25)
+    );
+    assert_eq!(
+        Float::fract(Float106::from_raw(big, -1e-20)),
+        Float106::new(1.0, -1e-20)
+    );
+    assert_eq!(
+        Float::fract(Float106::from_raw(-big, 1e-20)),
+        Float106::new(-1.0, 1e-20)
+    );
+}
+
+#[test]
+fn test_max_min_and_clamp_compare_the_low_word() {
+    let small = Float106::new(1.0, 1e-20);
+    let large = Float106::new(1.0, 2e-20);
+    assert_eq!(Float::max(small, large), large);
+    assert_eq!(Float::max(large, small), large);
+    assert_eq!(Float::min(small, large), small);
+    assert_eq!(Float::min(large, small), small);
+    assert_eq!(Float::clamp(Float106::from(1.0), small, large), small);
+    assert_eq!(Float::clamp(Float106::new(1.0, 3e-20), small, large), large);
+}
+
+/// A negative base has a real power for an integer exponent, signed by its parity, and an infinite
+/// exponent counts as even. Parity is read off the whole exponent.
+#[test]
+fn test_powf_of_a_negative_base() {
+    let f = |x: f64, n: Float106| Float::powf(Float106::from(x), n);
+    let d = Float106::from;
+    assert_exact(f(-2.0, d(3.0)), -8.0);
+    assert_exact(f(-2.0, d(4.0)), 16.0);
+    assert_exact(f(-2.0, d(-1.0)), -0.5);
+    assert!(f(-2.0, Float106::new(3.0, 1e-20)).is_nan());
+    // 2^60 + 1 is odd, and only the low word says so.
+    let odd = Float106::from_raw(2f64.powi(60), 1.0);
+    assert_exact(f(-1.0, odd), -1.0);
+    assert_exact(f(-1.0, d(2f64.powi(60))), 1.0);
 }
 
 // =============================================================================
@@ -1008,4 +1045,31 @@ fn test_mul_add_sum_overflows() {
 
     assert!(result.is_infinite());
     assert!(result.is_sign_positive());
+}
+
+#[test]
+fn test_round_reads_the_tie_off_the_whole_value() {
+    // 2^60 + 2.5 and its neighbours: the low word is a half with an integer part of its own, and
+    // the tie goes away from the zero of the whole value, whatever the sign of the low word.
+    let big = 2f64.powi(60);
+    for (hi, lo, want) in [
+        (big, 2.5, 3.0),
+        (big, -2.5, -2.0),
+        (-big, 2.5, 2.0),
+        (-big, -2.5, -3.0),
+    ] {
+        let got = Float::round(Float106::from_raw(hi, lo));
+        assert_eq!((got.hi(), got.lo()), (hi, want), "round({hi:e} + {lo})");
+    }
+}
+
+#[test]
+fn test_log10_follows_a_power_that_lost_its_low_word() {
+    // Near 10^-300 the low word is subnormal, so the rounded power is not 10^-300 and its logarithm
+    // is not the integer. ln shares no shortcut with log10.
+    for k in 272..=300 {
+        let x = Float::powi(Float106::from(10.0), -k);
+        let want = Float::ln(x) / <Float106 as Float>::ln(Float106::from(10.0));
+        assert!(rel_err(Float::log10(x), want) <= 1e-31, "log10(10^-{k})");
+    }
 }

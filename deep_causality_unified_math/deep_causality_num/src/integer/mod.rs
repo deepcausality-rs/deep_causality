@@ -94,10 +94,10 @@ pub trait Integer:
     /// Checked multiplication. Returns `None` on overflow.
     fn checked_mul(self, rhs: Self) -> Option<Self>;
 
-    /// Checked division. Returns `None` if `rhs == 0`.
+    /// Checked division. Returns `None` if `rhs == 0`, and for `MIN / -1`, which overflows.
     fn checked_div(self, rhs: Self) -> Option<Self>;
 
-    /// Checked remainder. Returns `None` if `rhs == 0`.
+    /// Checked remainder. Returns `None` if `rhs == 0`, and for `MIN % -1`, whose quotient overflows.
     fn checked_rem(self, rhs: Self) -> Option<Self>;
 
     /// Saturating addition. Clamps at `MAX` or `MIN`.
