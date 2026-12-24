@@ -5,7 +5,7 @@
 
 use deep_causality_algebra::Real;
 use deep_causality_calculus::{Scalar, quadrature};
-use deep_causality_num::Float106;
+use deep_causality_num::{BFloat16, Float106};
 use deep_causality_num_dual::Dual;
 use std::cell::RefCell;
 use std::f64::consts::PI;
@@ -220,4 +220,29 @@ fn test_quadrature_many_panels_f32() {
     // ∫₁² x³ dx = 15/4.
     let cubic = quadrature(|x: f32| x * x * x, 1.0, 2.0, 100_000);
     assert!((cubic - 3.75).abs() < 1e-4, "{cubic}");
+}
+
+#[test]
+fn test_quadrature_nodes_stay_in_the_interval_where_the_step_and_the_index_round() {
+    // An 8-bit significand rounds panel indices from 256 on, and the step at almost every count. On
+    // [-255, -155] with 276 panels the last unclamped node is -154.
+    let real = |x: f32| BFloat16::from_f32_exact(x).expect("a small integer");
+    for (a, b) in [(-255.0, -155.0), (255.0, 155.0), (0.0, 1.0), (1.0, 0.0)] {
+        let (a, b) = (real(a), real(b));
+        let (low, high) = if a < b { (a, b) } else { (b, a) };
+        for n in (2..600).step_by(2) {
+            quadrature(
+                |x: BFloat16| {
+                    assert!(
+                        low <= x && x <= high,
+                        "n = {n}: {x:?} left [{low:?}, {high:?}]"
+                    );
+                    x
+                },
+                a,
+                b,
+                n,
+            );
+        }
+    }
 }
