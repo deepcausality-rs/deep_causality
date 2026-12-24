@@ -15,7 +15,7 @@
 use deep_causality_algorithms::causal_discovery::surd::{
     MaxOrder, SurdResult, surd_states, surd_states_cdl,
 };
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 use std::collections::BTreeMap;
 
 const TOLERANCE: f64 = 1e-10;
@@ -826,4 +826,31 @@ fn test_none_cell_carries_no_probability_mass() {
     // the untouched table.
     let untouched = run(&table, &shape);
     assert!((untouched.mutual_info()[&vec![1, 2]] - dense.mutual_info()[&vec![1, 2]]).abs() > 1e-4);
+}
+
+/// A table stored with its source axes swapped and permuted back is the same distribution.
+#[test]
+fn test_a_permuted_view_decomposes_like_the_table_it_shows() {
+    let shape = [2, 3, 4];
+    let table = positive_table(&shape, 7);
+    let direct = CausalTensor::new(table, shape.to_vec()).expect("a full table");
+    let swapped = CausalTensor::from_shape_fn(&[2, 4, 3], |i| {
+        *direct.get(&[i[0], i[2], i[1]]).expect("inside the table")
+    });
+    let view = swapped.permute_axes(&[0, 2, 1]).expect("a permutation");
+    let optional = |t: &CausalTensor<f64>| {
+        let cells = t.as_slice().iter().copied().map(Some).collect();
+        CausalTensor::new(cells, t.shape().to_vec()).expect("a full table")
+    };
+
+    let want = surd_states(&direct, MaxOrder::Max).expect("a distribution");
+    let got = surd_states(&view, MaxOrder::Max).expect("a distribution");
+    assert_eq!(format!("{got:?}"), format!("{want:?}"));
+
+    let view = optional(&swapped)
+        .permute_axes(&[0, 2, 1])
+        .expect("a permutation");
+    let want = surd_states_cdl(&optional(&direct), MaxOrder::Max).expect("a distribution");
+    let got = surd_states_cdl(&view, MaxOrder::Max).expect("a distribution");
+    assert_eq!(format!("{got:?}"), format!("{want:?}"));
 }
