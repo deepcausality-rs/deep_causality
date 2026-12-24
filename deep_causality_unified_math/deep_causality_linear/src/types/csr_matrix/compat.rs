@@ -59,12 +59,31 @@ where
     ///
     /// [`LinearError::ShapeMismatch`] if the shapes differ.
     pub fn add_with_zero(&self, other: &Self, absent: T) -> Result<Self, LinearError> {
+        self.merge_with(other, absent, |a, b| a + b, |b| b)
+    }
+}
+
+impl<T> CsrMatrix<T>
+where
+    T: Clone + PartialEq,
+{
+    /// Merges the stored entries of two matrices, dropping every result equal to `absent`.
+    ///
+    /// `both` combines two entries at one position and `right` maps an entry only `other` stores.
+    /// An entry only `self` stores is kept as it is.
+    fn merge_with(
+        &self,
+        other: &Self,
+        absent: T,
+        both: impl Fn(T, T) -> T,
+        right: impl Fn(T) -> T,
+    ) -> Result<Self, LinearError> {
         if self.shape() != other.shape() {
             return Err(LinearError::ShapeMismatch(self.shape(), other.shape()));
         }
         let (rows, cols) = self.shape();
 
-        // Both operands keep each row's columns sorted, so the sum is a merge of two sorted runs.
+        // Both operands keep each row's columns sorted, so the result is a merge of two sorted runs.
         // Reading every position instead would cost `rows * cols` against a stored count that is
         // the whole reason for the representation.
         let max_nnz = self.values().len() + other.values().len();
@@ -84,13 +103,16 @@ where
                     (ca, self.values()[pa - 1].clone())
                 } else if cb < ca {
                     pb += 1;
-                    (cb, other.values()[pb - 1].clone())
+                    (cb, right(other.values()[pb - 1].clone()))
                 } else {
                     pa += 1;
                     pb += 1;
                     (
                         ca,
-                        self.values()[pa - 1].clone() + other.values()[pb - 1].clone(),
+                        both(
+                            self.values()[pa - 1].clone(),
+                            other.values()[pb - 1].clone(),
+                        ),
                     )
                 };
                 if val != absent {
@@ -108,7 +130,7 @@ where
                 pa += 1;
             }
             while pb < eb {
-                let val = other.values()[pb].clone();
+                let val = right(other.values()[pb].clone());
                 if val != absent {
                     col_indices.push(other.col_indices()[pb]);
                     values.push(val);
@@ -145,11 +167,12 @@ where
 
 impl<T> CsrMatrix<T>
 where
-    T: Copy + PartialEq + Zero + core::ops::Add<Output = T> + Neg<Output = T>,
+    T: Copy + PartialEq + Zero + core::ops::Sub<Output = T>,
 {
-    /// Entrywise subtraction.
+    /// Entrywise subtraction, over the stored entries of both sides.
     ///
-    /// Built as `self + (-rhs)`, so it inherits the merge above rather than walking every position.
+    /// Subtracts directly rather than adding a negation: over the bounded integers `-b` can
+    /// overflow where `a - b` does not, as in `-1 - i8::MIN`.
     ///
     /// # Panics
     ///
@@ -166,10 +189,7 @@ where
     ///
     /// [`LinearError::ShapeMismatch`] if the shapes differ.
     pub fn sub_matrix(&self, other: &Self) -> Result<Self, LinearError> {
-        if self.shape() != other.shape() {
-            return Err(LinearError::ShapeMismatch(self.shape(), other.shape()));
-        }
-        self.add_with_zero(&other.neg(), T::zero())
+        self.merge_with(other, T::zero(), |a, b| a - b, |b| T::zero() - b)
     }
 }
 

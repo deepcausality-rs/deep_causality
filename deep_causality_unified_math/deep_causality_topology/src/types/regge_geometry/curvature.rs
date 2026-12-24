@@ -269,15 +269,26 @@ where
 
         let det = determinant(&mat).map_err(TopologyError::from)?;
         let denom = <R as FromPrimitive>::from_f64(288.0).expect("288 representable");
-        let vol_sq = det / denom;
 
-        if vol_sq < R::zero() {
+        // The determinant is homogeneous of degree three in the squared lengths, so its rounding
+        // error is a small multiple of `ε·d³` for the longest one. A flat tetrahedron lands within
+        // that of zero, on either side.
+        let longest = [d_uv, d_uw, d_ux, d_vw, d_vx, d_wx]
+            .into_iter()
+            .fold(zero, |a, b| if b > a { b } else { a });
+        let slack = <R as FromPrimitive>::from_f64(64.0).expect("64 representable");
+        let rounding = slack * R::epsilon() * longest * longest * longest;
+
+        if det < -rounding {
             return Err(TopologyError::ManifoldError(
                 "Tetrahedron inequality violated (Vol^2 < 0)".to_string(),
             ));
         }
 
-        Ok(vol_sq.sqrt())
+        if det <= zero {
+            return Ok(zero);
+        }
+        Ok((det / denom).sqrt())
     }
 }
 

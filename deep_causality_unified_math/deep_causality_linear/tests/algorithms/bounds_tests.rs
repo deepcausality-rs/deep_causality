@@ -45,19 +45,14 @@ fn test_an_integer_determinant_that_overflows_is_reported_rather_than_wrapped() 
 
 #[test]
 fn test_the_integer_path_handles_i64_min_without_wrapping_silently() {
-    //  is partial on the signed integers: |i64::MIN| is 2^63, which the
-    // type cannot hold. The tower documents this. The determinant path must not turn it into a
-    // wrong number.
+    // `abs` is partial on the signed integers: |i64::MIN| is 2^63, which the type cannot hold. This
+    // determinant needs neither that value nor any other out of range.
     let m = DenseMatrix::from_vec(vec![i64::MIN, 0, 0, 1i64], 2, 2).unwrap();
-    match determinant_exact(&m) {
-        Ok(v) => assert_eq!(
-            v,
-            i64::MIN,
-            "det of diag(MIN, 1) is MIN, which is representable"
-        ),
-        Err(LinearError(LinearErrorEnum::Overflow { .. })) => {}
-        other => panic!("unexpected: {other:?}"),
-    }
+    assert_eq!(
+        determinant_exact(&m).unwrap(),
+        i64::MIN,
+        "det of diag(MIN, 1) is MIN, which is representable"
+    );
 }
 
 #[test]
@@ -86,44 +81,37 @@ fn test_a_determinant_of_subnormal_entries_underflows_to_zero_rather_than_to_nan
     let tiny = f64::MIN_POSITIVE;
     let m = DenseMatrix::from_vec(vec![tiny, 0.0, 0.0, tiny], 2, 2).unwrap();
     let d = determinant(&m).unwrap();
-    assert!(!d.is_nan(), "underflow must not produce NaN, got {d}");
-    assert!(
-        d >= 0.0,
-        "the determinant of a positive diagonal cannot be negative"
-    );
+    assert_eq!(d, 0.0, "2^-2044 is below the smallest subnormal");
 }
 
 #[test]
 fn test_a_norm_of_huge_entries_saturates_rather_than_wrapping() {
     let m = DenseMatrix::from_vec(vec![f64::MAX, f64::MAX, f64::MAX, f64::MAX], 2, 2).unwrap();
     let n = matrix_norm_frobenius(&m).unwrap();
-    assert!(
-        n.is_infinite() || n == f64::MAX,
-        "expected saturation, got {n}"
-    );
-    assert!(!n.is_nan());
+    // The norm is `2 · MAX`.
+    assert_eq!(n, f64::INFINITY);
 }
 
 #[test]
-fn test_a_norm_of_subnormal_entries_is_not_nan() {
+fn test_the_norms_of_a_vector_of_the_smallest_normal_value() {
     let v: DenseVector<f64> = DenseVector::from_vec(vec![f64::MIN_POSITIVE; 4]);
-    for n in [v.norm_l1(), v.norm_l2(), v.norm_inf(), v.norm_sq()] {
-        assert!(!n.is_nan(), "subnormal input produced NaN");
-        assert!(n >= 0.0, "a norm cannot be negative");
-    }
+    let x = f64::MIN_POSITIVE;
+    assert_eq!(v.norm_l1(), 4.0 * x);
+    assert_eq!(v.norm_l2(), 2.0 * x);
+    assert_eq!(v.norm_inf(), x);
+    assert_eq!(
+        v.norm_sq(),
+        0.0,
+        "4 · 2^-2044 is below the smallest subnormal"
+    );
 }
 
 #[test]
-fn test_a_matrix_containing_nan_does_not_silently_report_a_rank() {
-    // NaN compares false against everything, so a magnitude pivot search skips it. The rank that
-    // comes back must not claim the NaN column contributed.
+fn test_a_nan_entry_makes_the_determinant_nan() {
     let mut m: DenseMatrix<f64> = DenseMatrix::identity(2);
     m.set(0, 0, f64::NAN).unwrap();
     let d = determinant(&m).unwrap();
-    assert!(
-        d.is_nan() || d == 0.0,
-        "a NaN entry must not yield a confident number, got {d}"
-    );
+    assert!(d.is_nan(), "got {d}");
 }
 
 #[test]

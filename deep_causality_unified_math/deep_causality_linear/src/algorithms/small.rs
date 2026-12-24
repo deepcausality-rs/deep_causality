@@ -240,8 +240,8 @@ where
 /// The three eigenvalues of a **real symmetric** `3×3`, sorted descending.
 ///
 /// Only the upper triangle is read, so a caller holding a symmetric matrix in a full array need not
-/// symmetrise it first, and a caller that passes a non-symmetric matrix gets the eigenvalues of its
-/// symmetric part rather than a silently wrong answer for the matrix it passed.
+/// symmetrise it first, and a caller that passes a non-symmetric matrix gets the eigenvalues of the
+/// symmetric completion of its upper triangle, not of the matrix it passed.
 ///
 /// # Method
 ///
@@ -283,12 +283,12 @@ pub fn eigen_symmetric_3x3<T>(m: &[[T; 3]; 3]) -> Result<[T; 3], LinearError>
 where
     T: RealField + FromPrimitive,
 {
-    let third: T = constant(1.0 / 3.0)?;
     let half: T = constant(0.5)?;
     let two: T = constant(2.0)?;
     let three: T = constant(3.0)?;
+    let third = T::one() / three;
     let six: T = constant(6.0)?;
-    let two_pi_over_3: T = constant(2.0 * core::f64::consts::PI / 3.0)?;
+    let two_pi_over_3 = two * T::pi() / three;
 
     // Only the upper triangle is read, so the result is the spectrum of the symmetric completion.
     //

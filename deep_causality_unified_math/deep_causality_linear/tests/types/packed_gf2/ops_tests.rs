@@ -223,3 +223,16 @@ fn test_scaling_a_packed_matrix_by_one_in_place_leaves_every_bit() {
         }
     }
 }
+
+/// The module laws over every pair of scalars: `(r + s)·A = r·A + s·A` and `(r s)·A = r·(s·A)`.
+/// The pair `(1, 1)` is the one where `r + s` is zero while neither scalar is.
+#[test]
+fn test_scaling_satisfies_the_module_laws_over_every_scalar_pair() {
+    let a = packed(&[1, 0, 1, 0, 1, 1], 2, 3);
+    for r in [Gf2::ZERO, Gf2::ONE] {
+        for s in [Gf2::ZERO, Gf2::ONE] {
+            assert_eq!(a.clone() * (r + s), a.clone() * r + a.clone() * s);
+            assert_eq!(a.clone() * (r * s), (a.clone() * s) * r);
+        }
+    }
+}

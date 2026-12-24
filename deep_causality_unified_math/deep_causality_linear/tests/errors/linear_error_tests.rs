@@ -5,86 +5,122 @@
 
 use deep_causality_linear::{DenseMatrix, LinearError, LinearErrorEnum, MatrixBuild, MatrixView};
 
-#[test]
-fn test_index_out_of_bounds_names_the_position_and_the_shape() {
-    let e = LinearError::IndexOutOfBounds((3, 1), (2, 2));
-    let s = format!("{e}");
-    assert!(s.contains("3"), "must name the offending row: {s}");
-    assert!(s.contains('1'), "must name the offending column: {s}");
-    assert!(
-        s.contains("2x2"),
-        "must name the shape it was checked against: {s}"
-    );
+/// One value of every variant with its rendered text. Payload numbers are pairwise different within
+/// a variant, so two that are exchanged in the message, or in a constructor, change the text.
+fn every_variant() -> Vec<(LinearError, LinearErrorEnum, &'static str)> {
+    vec![
+        (
+            LinearError::IndexOutOfBounds((3, 1), (2, 5)),
+            LinearErrorEnum::IndexOutOfBounds {
+                index: (3, 1),
+                shape: (2, 5),
+            },
+            "Index out of bounds: (3, 1) is outside a 2x5 matrix.",
+        ),
+        (
+            LinearError::ShapeMismatch((2, 3), (4, 5)),
+            LinearErrorEnum::ShapeMismatch {
+                left: (2, 3),
+                right: (4, 5),
+            },
+            "Shape mismatch: left is 2x3, right is 4x5.",
+        ),
+        (
+            LinearError::InnerDimensionMismatch(3, 7),
+            LinearErrorEnum::InnerDimensionMismatch {
+                left_cols: 3,
+                right_rows: 7,
+            },
+            "Inner dimension mismatch: left has 3 columns, right has 7 rows.",
+        ),
+        (
+            LinearError::LengthMismatch(4, 9),
+            LinearErrorEnum::LengthMismatch {
+                expected: 4,
+                found: 9,
+            },
+            "Length mismatch: expected 4, found 9.",
+        ),
+        (
+            LinearError::NotSquare((2, 5)),
+            LinearErrorEnum::NotSquare { shape: (2, 5) },
+            "Not square: this operation needs a square matrix, got 2x5.",
+        ),
+        (
+            LinearError::Singular(6),
+            LinearErrorEnum::Singular { at_column: 6 },
+            "Singular: no pivot available in column 6.",
+        ),
+        (
+            LinearError::ZeroDiagonal(6),
+            LinearErrorEnum::ZeroDiagonal { at_index: 6 },
+            "Zero diagonal: entry 6 on the diagonal is zero, so the substitution cannot divide by it.",
+        ),
+        (
+            LinearError::WrongTriangle((0, 2)),
+            LinearErrorEnum::WrongTriangle { at: (0, 2) },
+            "Wrong triangle: a non-zero entry at (0, 2) is outside the expected triangle.",
+        ),
+        (
+            LinearError::NotBinary((0, 2)),
+            LinearErrorEnum::NotBinary { at: (0, 2) },
+            "Not binary: the entry at (0, 2) is outside {0, 1} and cannot be packed into GF(2).",
+        ),
+        (
+            LinearError::Overflow("fraction-free determinant"),
+            LinearErrorEnum::Overflow {
+                operation: "fraction-free determinant",
+            },
+            "Overflow: fraction-free determinant produced a value the scalar type cannot hold. The exact result exists in the unbounded structure; it does not fit this representation.",
+        ),
+        (
+            LinearError::NotPositiveDefinite(6),
+            LinearErrorEnum::NotPositiveDefinite { at_index: 6 },
+            "Not positive definite: the Cholesky radicand at diagonal entry 6 is not positive, so the matrix has no Cholesky factor. It may still be invertible.",
+        ),
+        (
+            LinearError::EmptyMatrix(),
+            LinearErrorEnum::EmptyMatrix,
+            "Empty matrix: the operation has no meaning on an empty matrix.",
+        ),
+    ]
 }
 
 #[test]
-fn test_shape_mismatch_names_both_shapes() {
-    let e = LinearError::ShapeMismatch((2, 3), (4, 5));
-    let s = format!("{e}");
-    assert!(s.contains("2x3") && s.contains("4x5"), "{s}");
+fn test_every_variant_renders_its_text_through_both_types() {
+    for (error, variant, text) in every_variant() {
+        assert_eq!(error.to_string(), text);
+        assert_eq!(variant.to_string(), text);
+    }
 }
 
 #[test]
-fn test_inner_dimension_mismatch_names_both_dimensions() {
-    let e = LinearError::InnerDimensionMismatch(3, 7);
-    let s = format!("{e}");
-    assert!(s.contains('3') && s.contains('7'), "{s}");
+fn test_every_named_constructor_builds_its_own_variant() {
+    for (error, variant, _) in every_variant() {
+        assert_eq!(error.kind(), &variant);
+        assert_eq!(LinearError::new(variant), error);
+    }
 }
 
 #[test]
-fn test_length_mismatch_names_expected_and_found() {
-    let e = LinearError::LengthMismatch(4, 9);
-    let s = format!("{e}");
-    assert!(s.contains('4') && s.contains('9'), "{s}");
+fn test_the_variants_are_pairwise_distinct_at_equal_payloads() {
+    // `Singular`, `ZeroDiagonal` and `NotPositiveDefinite` all carry 6 here, and `WrongTriangle`
+    // and `NotBinary` both carry (0, 2), so only the variant separates them.
+    let all = every_variant();
+    for (i, (a, _, _)) in all.iter().enumerate() {
+        for (j, (b, _, _)) in all.iter().enumerate() {
+            assert_eq!(a == b, i == j, "{a:?} against {b:?}");
+        }
+    }
 }
 
 #[test]
-fn test_not_square_names_the_shape() {
-    let e = LinearError::NotSquare((2, 5));
-    assert!(format!("{e}").contains("2x5"));
-}
-
-#[test]
-fn test_singular_names_the_column_elimination_stopped_at() {
-    let e = LinearError::Singular(2);
-    assert!(format!("{e}").contains('2'));
-}
-
-#[test]
-fn test_zero_diagonal_names_the_index() {
-    let e = LinearError::ZeroDiagonal(5);
-    assert!(format!("{e}").contains('5'));
-}
-
-#[test]
-fn test_wrong_triangle_names_the_first_offending_position() {
-    let e = LinearError::WrongTriangle((0, 2));
-    let s = format!("{e}");
-    assert!(s.contains('0') && s.contains('2'), "{s}");
-}
-
-#[test]
-fn test_not_binary_names_the_position_so_the_caller_need_not_rescan() {
-    let e = LinearError::NotBinary((1, 3));
-    let s = format!("{e}");
-    assert!(s.contains('1') && s.contains('3'), "{s}");
-    assert!(s.contains("GF(2)"), "must say what could not hold it: {s}");
-}
-
-#[test]
-fn test_overflow_names_the_operation_that_produced_it() {
-    let e = LinearError::Overflow("fraction-free determinant");
-    let s = format!("{e}");
-    assert!(
-        s.contains("fraction-free determinant"),
-        "must name the operation: {s}"
-    );
-    assert!(s.contains("Overflow"), "{s}");
-}
-
-#[test]
-fn test_empty_matrix_says_so() {
-    assert!(format!("{}", LinearError::EmptyMatrix()).contains("Empty"));
+fn test_no_variant_reports_an_underlying_source() {
+    use core::error::Error;
+    for (error, variant, _) in every_variant() {
+        assert!(error.source().is_none(), "{error:?}");
+        assert!(variant.source().is_none(), "{variant:?}");
+    }
 }
 
 #[test]
@@ -99,28 +135,6 @@ fn test_errors_compare_and_clone() {
 fn test_errors_are_debug() {
     let s = format!("{:?}", LinearError::NotSquare((1, 2)));
     assert!(s.contains("NotSquare"), "{s}");
-}
-
-#[test]
-fn test_not_positive_definite_names_the_diagonal_index_and_keeps_invertibility_open() {
-    // `diag(1, -1)` is invertible and indefinite, so "no Cholesky factor" and "no inverse" are
-    // different failures. The message has to say which one this is.
-    let e = LinearError::NotPositiveDefinite(3);
-    let s = format!("{e}");
-    assert!(s.contains('3'), "must name the diagonal index: {s}");
-    assert!(
-        s.contains("positive definite"),
-        "must name the classification: {s}"
-    );
-    assert!(
-        s.contains("invertible"),
-        "must not claim the matrix is singular: {s}"
-    );
-    assert_ne!(
-        e,
-        LinearError::Singular(3),
-        "the two failures are distinct at the same index"
-    );
 }
 
 #[test]
@@ -140,18 +154,4 @@ fn test_kind_reports_the_classification_of_an_error_an_operation_produced() {
         "got {:?}",
         e.kind()
     );
-}
-
-#[test]
-fn test_new_and_the_named_constructor_build_the_same_error() {
-    // Two routes to one value: the inner enum is public, so a caller may already hold a variant.
-    // They must not drift, or a match on one route stops matching a value built by the other.
-    let via_new = LinearError::new(LinearErrorEnum::ZeroDiagonal { at_index: 4 });
-    let via_named = LinearError::ZeroDiagonal(4);
-    assert_eq!(via_new, via_named);
-    assert_eq!(format!("{via_new}"), format!("{via_named}"));
-    assert!(matches!(
-        via_new.kind(),
-        LinearErrorEnum::ZeroDiagonal { at_index: 4 }
-    ));
 }

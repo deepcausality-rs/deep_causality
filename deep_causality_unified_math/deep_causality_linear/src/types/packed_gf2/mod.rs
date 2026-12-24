@@ -84,11 +84,19 @@ impl<W: NaturalNumber> PackedGf2<W> {
     }
 
     /// An all-zero matrix of the given shape, with the padding invariant established.
+    ///
+    /// # Panics
+    ///
+    /// If the word count does not fit a `usize`. A wrapped count would allocate fewer words than the
+    /// shape describes.
     pub(crate) fn allocate(rows: usize, cols: usize) -> Self {
         let bits = core::mem::size_of::<W>() * 8;
         let words_per_row = cols.div_ceil(bits);
+        let count = rows
+            .checked_mul(words_per_row)
+            .expect("the word count of the shape must fit a usize");
         Self {
-            words: alloc::vec![W::zero(); rows * words_per_row],
+            words: alloc::vec![W::zero(); count],
             rows,
             cols,
             words_per_row,
@@ -103,9 +111,10 @@ impl<W: NaturalNumber> PackedGf2<W> {
     ///
     /// # Errors
     ///
-    /// [`LinearError::ShapeMismatch`] if the buffer length is not `rows * cols`.
+    /// [`LinearError::ShapeMismatch`] if the buffer length is not `rows * cols`, which includes a
+    /// shape whose entry count does not fit a `usize`.
     pub fn from_i64_mod2(data: &[i64], rows: usize, cols: usize) -> Result<Self, LinearError> {
-        if data.len() != rows * cols {
+        if rows.checked_mul(cols) != Some(data.len()) {
             return Err(LinearError::ShapeMismatch((rows, cols), (data.len(), 1)));
         }
         let mut m = Self::allocate(rows, cols);
@@ -147,9 +156,10 @@ impl<W: NaturalNumber> PackedGf2<W> {
     ///
     /// # Errors
     ///
-    /// [`LinearError::ShapeMismatch`] if the buffer length is not `rows * cols`.
+    /// [`LinearError::ShapeMismatch`] if the buffer length is not `rows * cols`, which includes a
+    /// shape whose entry count does not fit a `usize`.
     pub fn from_slice(data: &[Gf2], rows: usize, cols: usize) -> Result<Self, LinearError> {
-        if data.len() != rows * cols {
+        if rows.checked_mul(cols) != Some(data.len()) {
             return Err(LinearError::ShapeMismatch((rows, cols), (data.len(), 1)));
         }
         let mut m = Self::allocate(rows, cols);

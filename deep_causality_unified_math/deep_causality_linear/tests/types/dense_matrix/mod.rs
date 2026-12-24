@@ -8,3 +8,5 @@ mod algebra_tests;
 mod mod_tests;
 #[cfg(test)]
 mod ops_tests;
+#[cfg(test)]
+mod rectangular_tests;

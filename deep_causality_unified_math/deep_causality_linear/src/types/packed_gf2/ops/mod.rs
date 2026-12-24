@@ -20,7 +20,6 @@ use crate::traits::matrix_view::MatrixView;
 use crate::traits::row_ops::RowOps;
 use crate::types::packed_gf2::PackedGf2;
 use core::ops::{Add, Mul, MulAssign, Neg, Sub};
-use deep_causality_algebra::Ring;
 use deep_causality_num::{Gf2, NaturalNumber, One, Zero};
 
 impl<W: NaturalNumber> MatrixView for PackedGf2<W> {
@@ -120,12 +119,17 @@ impl<W: NaturalNumber> RowOps for PackedGf2<W> {
         Ok(())
     }
 
-    /// Overridden to scan a word at a time rather than a bit at a time.
+    /// Overridden to read the bits directly, without the bounds check `get` makes per row.
     ///
-    /// It still searches. What the override changes is how the search reads memory, not whether it
-    /// happens — the first set bit at or below `from_row` is exactly what the default would find.
+    /// A column is one bit out of every row, so the search visits one word per row and returns the
+    /// first set bit at or below `from_row`, exactly as the default does. A column outside the shape
+    /// has no pivot; its bit position belongs to the padding or to another row.
     fn pivot_in_column(&self, col: usize, from_row: usize) -> Option<usize> {
-        (from_row..self.dims().0).find(|&r| self.bit_at(r, col))
+        let (r, c) = self.dims();
+        if col >= c {
+            return None;
+        }
+        (from_row..r).find(|&r| self.bit_at(r, col))
     }
 }
 
@@ -216,11 +220,11 @@ impl<W: NaturalNumber> Mul for PackedGf2<W> {
     }
 }
 
-impl<W: NaturalNumber, S: Ring + Copy> Mul<S> for PackedGf2<W> {
+/// Scaling by an element of 𝔽₂, the only ring whose action the matrix carries: `A + A = 0`, so a
+/// scalar `1 + 1` has to act as zero.
+impl<W: NaturalNumber> Mul<Gf2> for PackedGf2<W> {
     type Output = Self;
-    fn mul(self, scalar: S) -> Self {
-        // Scaling by a ring element: zero clears the matrix, anything else leaves it, because the
-        // only units of 𝔽₂ are 0 and 1.
+    fn mul(self, scalar: Gf2) -> Self {
         if scalar.is_zero() {
             let (r, c) = self.dims();
             return PackedGf2::allocate(r, c);
@@ -229,8 +233,8 @@ impl<W: NaturalNumber, S: Ring + Copy> Mul<S> for PackedGf2<W> {
     }
 }
 
-impl<W: NaturalNumber, S: Ring + Copy> MulAssign<S> for PackedGf2<W> {
-    fn mul_assign(&mut self, scalar: S) {
+impl<W: NaturalNumber> MulAssign<Gf2> for PackedGf2<W> {
+    fn mul_assign(&mut self, scalar: Gf2) {
         if scalar.is_zero() {
             for w in self.as_mut_words() {
                 *w = W::zero();

@@ -314,3 +314,127 @@ fn test_vector_applicative_monad_coherence() {
     });
     assert_eq!(via_apply, via_bind);
 }
+
+// ---- the laws on fixtures that are not square, not symmetric and not of equal length ------------
+
+type Fun = fn(i64) -> i64;
+
+/// Pairwise non-commuting, so an exchanged pairing or nesting changes the answer.
+const FUNS: [Fun; 3] = [|x| x + 7, |x| 3 * x, |x| x * x - 1];
+
+fn rectangle() -> DenseMatrix<i64> {
+    DenseMatrix::from_vec(vec![1, 2, 3, 4, 5, 6], 2, 3).expect("2x3 holds six")
+}
+
+fn function_rectangle(shift: usize) -> DenseMatrix<Fun> {
+    let fns = (0..6).map(|k| FUNS[(k + shift) % 3]).collect();
+    DenseMatrix::from_vec(fns, 2, 3).expect("2x3 holds six")
+}
+
+/// Reads the whole view as decimal digits, so the result depends on the order of every entry.
+fn digits(s: &[i64]) -> i64 {
+    s.iter().fold(0, |acc, x| 10 * acc + x)
+}
+
+#[test]
+fn test_matrix_applicative_laws_on_a_rectangle() {
+    use deep_causality_haft::Applicative;
+    type W = DenseMatrixWitness;
+    let functions = [W::pure(FUNS[1]), function_rectangle(0)];
+    for u in functions {
+        // Interchange: both sides take the shape of the functions.
+        let left = W::apply(u.clone(), W::pure(4));
+        assert_eq!(left, W::apply(W::pure(|f: Fun| f(4)), u.clone()));
+        assert_eq!(left, W::fmap(u.clone(), |f: Fun| f(4)), "shape of u");
+        for v in [W::pure(FUNS[0]), function_rectangle(1)] {
+            for w in [W::pure(9), rectangle()] {
+                let composed = W::fmap(u.clone(), |f: Fun| move |g: Fun| move |x: i64| f(g(x)));
+                assert_eq!(
+                    W::apply(W::apply(composed, v.clone()), w.clone()),
+                    W::apply(u.clone(), W::apply(v.clone(), w)),
+                    "composition"
+                );
+            }
+        }
+    }
+    assert_eq!(W::apply(W::pure(FUNS[2]), W::pure(4)), W::pure(15));
+}
+
+#[test]
+fn test_vector_applicative_laws_on_unequal_lengths() {
+    use deep_causality_haft::Applicative;
+    type W = DenseVectorWitness;
+    let us = [vec![], vec![FUNS[0]], FUNS.to_vec()].map(DenseVector::from_vec);
+    let vs = [vec![], vec![FUNS[2], FUNS[1]]].map(DenseVector::from_vec);
+    let ws = [vec![], vec![5i64], vec![1, 2, 3, 4]].map(DenseVector::from_vec);
+    for u in &us {
+        assert_eq!(
+            W::apply(u.clone(), W::pure(4)),
+            W::apply(W::pure(|f: Fun| f(4)), u.clone()),
+            "interchange"
+        );
+        for v in &vs {
+            for w in &ws {
+                let composed = W::fmap(u.clone(), |f: Fun| move |g: Fun| move |x: i64| f(g(x)));
+                let left = W::apply(W::apply(composed, v.clone()), w.clone());
+                assert_eq!(left, W::apply(u.clone(), W::apply(v.clone(), w.clone())));
+                assert_eq!(left.len(), u.len() * v.len() * w.len(), "cartesian");
+            }
+        }
+    }
+}
+
+#[test]
+fn test_matrix_extend_rotates_rows_and_columns_independently() {
+    let out = DenseMatrixWitness::extend(&rectangle(), |m| digits(m.as_slice()));
+    // The view at (i, j) starts at row i and column j and wraps within each axis.
+    assert_eq!(
+        out.as_slice(),
+        &[123456, 231564, 312645, 456123, 564231, 645312]
+    );
+    assert_eq!(out.shape(), (2, 3));
+}
+
+#[test]
+fn test_vector_extend_rotates_each_position_to_the_front() {
+    let out = DenseVectorWitness::extend(&vector(), |v| digits(v.as_slice()));
+    assert_eq!(out.as_slice(), &[123, 231, 312]);
+}
+
+#[test]
+fn test_the_remaining_comonad_laws() {
+    type M = DenseMatrixWitness;
+    type V = DenseVectorWitness;
+    // extract . extend(f) = f, and extend(g) . extend(f) = extend(g . extend(f)).
+    let f = |m: &DenseMatrix<i64>| digits(m.as_slice());
+    let g = |m: &DenseMatrix<i64>| 2 * m.as_slice()[1] - m.as_slice()[5];
+    let m = rectangle();
+    assert_eq!(M::extract(&M::extend(&m, f)), f(&m));
+    assert_eq!(
+        M::extend(&M::extend(&m, f), g),
+        M::extend(&m, |w| g(&M::extend(w, f)))
+    );
+
+    let p = |v: &DenseVector<i64>| digits(v.as_slice());
+    let q = |v: &DenseVector<i64>| 2 * v.as_slice()[1] - v.as_slice()[2];
+    let v = vector();
+    assert_eq!(V::extract(&V::extend(&v, p)), p(&v));
+    assert_eq!(
+        V::extend(&V::extend(&v, p), q),
+        V::extend(&v, |w| q(&V::extend(w, p)))
+    );
+}
+
+#[test]
+#[should_panic(expected = "no counit for an empty container")]
+fn test_extract_panics_on_an_empty_matrix() {
+    let empty: DenseMatrix<i64> = DenseMatrix::from_vec(vec![], 0, 3).expect("0x3 holds nothing");
+    let _ = DenseMatrixWitness::extract(&empty);
+}
+
+#[test]
+#[should_panic(expected = "no counit for an empty container")]
+fn test_extract_panics_on_an_empty_vector() {
+    let empty: DenseVector<i64> = DenseVector::from_vec(vec![]);
+    let _ = DenseVectorWitness::extract(&empty);
+}

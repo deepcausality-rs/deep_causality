@@ -61,6 +61,7 @@
 //! the dense path to a large sparse system silently allocates the square. These cover the symmetric
 //! positive-definite case, which is the one the workspace actually solves.
 
+use crate::algorithms::kernels::{apply_scale, unit_scale};
 use alloc::vec;
 use alloc::vec::Vec;
 use deep_causality_algebra::RealField;
@@ -209,7 +210,18 @@ where
     // Comparing against the raw tolerance instead makes the criterion `‖b‖` times stricter, so a
     // caller with a fixed iteration budget stops converging on systems it used to solve. `‖b‖ = 0`
     // has no scale to be relative to, so the tolerance is taken as given.
-    let b_norm = dot(b, b).sqrt();
+    //
+    // The norm is taken at unit scale, so a right-hand side whose squares underflow is not read as
+    // the zero one.
+    let b_scale = unit_scale(b);
+    let b_norm = b
+        .iter()
+        .fold(R::zero(), |acc, &x| {
+            let y = x * b_scale;
+            acc + y * y
+        })
+        .sqrt()
+        / b_scale;
     let abs_tol = if b_norm == R::zero() {
         tolerance
     } else {
@@ -228,13 +240,19 @@ where
         });
     }
     let mut r: Vec<R> = b.iter().zip(&ax).map(|(bb, a)| *bb - *a).collect();
+    // `rz` and `pᵀAp` are quadratic in the residual, so they leave the exponent range long before it
+    // does. The iteration runs on the residual at unit scale — `r`, `z` and `p` all carry `scale` —
+    // and each step is divided by it on the way into `x`. The factor is a power of two, so the
+    // iterates are the same bits wherever the unscaled products are in range.
+    let scale = unit_scale(&r);
+    apply_scale(&mut r, scale);
+    let scaled_tol = abs_tol * scale;
     let mut z = precondition(&r);
     let mut p = z.clone();
     let mut rz = dot(&r, &z);
 
     for iteration in 0..max_iterations {
-        let residual = dot(&r, &r).sqrt();
-        if residual <= abs_tol {
+        if dot(&r, &r).sqrt() <= scaled_tol {
             return Ok(x);
         }
         let ap = apply(&p);
@@ -250,7 +268,7 @@ where
         }
         let alpha = rz / denominator;
         for i in 0..n {
-            x[i] += alpha * p[i];
+            x[i] += alpha * p[i] / scale;
             r[i] -= alpha * ap[i];
         }
         z = precondition(&r);
@@ -263,12 +281,12 @@ where
     }
 
     let residual = dot(&r, &r).sqrt();
-    if residual <= abs_tol {
+    if residual <= scaled_tol {
         return Ok(x);
     }
     Err(CgFailure::NotConverged {
         iterations: max_iterations,
-        residual,
+        residual: residual / scale,
     })
 }
 

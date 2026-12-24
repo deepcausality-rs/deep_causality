@@ -18,14 +18,13 @@ impl HKT for DenseMatrixWitness {
     type Type<T> = DenseMatrix<T>;
 }
 
-// `Functor`, `Foldable`, `Pure`, `Applicative`, `Monad`, `CoMonad` and `Adjunction` follow, matching
-// `CsrMatrixWitness` member for member.
+// `Functor`, `Foldable`, `Pure`, `Applicative` and `CoMonad` follow, matching `CsrMatrixWitness`
+// member for member.
 //
 // Two of them carry a shape decision that the laws do not settle, and which the tests pin:
 //
 //   `pure` has to choose a shape for a single value. `CsrMatrixWitness` makes a 1x1. This does the
-//   same, so that a value round-tripping through `pure` then `extract` is unchanged and the monad
-//   identities hold at a shape both sides agree on.
+//   same, so that a value round-tripping through `pure` then `extract` is unchanged.
 //
 //   `extract` has to choose which entry of a matrix is "the" one. It is the (0, 0) entry, and it
 //   panics on an empty matrix — a comonad has no counit for an empty container, and returning a
@@ -70,6 +69,13 @@ impl Applicative<DenseMatrixWitness> for DenseMatrixWitness {
     /// single value to reach every function. Requiring matching shapes made the identity law
     /// panic on any matrix larger than `1 x 1`. The result takes the shape of whichever side is
     /// not the `1 x 1`.
+    ///
+    /// With several entries on both sides the pairing runs in row-major order, the result has the
+    /// shape of the values, and surplus functions are not called.
+    ///
+    /// # Panics
+    ///
+    /// If there are several values and several functions, but fewer functions than values.
     fn apply<A, B, Func>(ff: DenseMatrix<Func>, fa: DenseMatrix<A>) -> DenseMatrix<B>
     where
         A: Clone,

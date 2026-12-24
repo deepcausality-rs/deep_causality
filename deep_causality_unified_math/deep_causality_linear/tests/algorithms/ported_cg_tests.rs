@@ -3,36 +3,9 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! The conjugate-gradient suite ported from `deep_causality_sparse::solver::cg`.
-//!
-//! Covers all three entry points — plain, Jacobi-preconditioned and warm-started — across
-//! convergence on small SPD systems, the zero right-hand side, budget exhaustion, three precisions,
-//! and the operator-failure and breakdown guards.
-//!
-//! Four contract changes separate this file from its source, and each ported test carries a note
-//! where it is affected:
-//!
-//! Four divergences were recorded here when the port was written. Three have since been closed, and
-//! this header is kept as the record of which:
-//!
-//! 1. ~~Argument order was `(…, max_iterations, tolerance)`.~~ Restored to the sparse crate's
-//!    `(…, tolerance, max_iterations)`.
-//! 2. ~~The preconditioner argument was the **reciprocal** of the diagonal, and came after `b`.~~
-//!    Restored to the diagonal itself, before `b`.
-//! 3. ~~`tolerance` was absolute where the sparse crate scaled it by `‖b‖`.~~ Restored to relative.
-//!    This one outlived the other two: it changes no answer, only when the iteration stops, so it
-//!    was invisible to every test here — all of them use `‖b‖ ≈ 1`, where the two agree.
-//!    `cg_tests.rs` now pins the scaling directly.
-//! 4. `CgFailure` is an enum of three named cases, where the sparse crate had one struct carrying
-//!    `iterations` and `residual` for every failure mode. **This one stands** — it is the divergence
-//!    a re-export shim cannot hide, and the one consumer that destructures the struct is repointed
-//!    by hand rather than the type being widened back.
-//!
-//! A fifth was found while scouting phase 5 and is not a divergence but a defect: the operator's
-//! returned length went unchecked, so a short vector indexed past the end of the residual and
-//! panicked where the sparse crate returned a typed error. The tests below named that case and
-//! asserted the curvature guard's incidental rejection of the *long* direction, which is why the
-//! short one went unnoticed. Both directions are now checked.
+//! The three conjugate-gradient entry points — plain, Jacobi-preconditioned and warm-started — on
+//! small SPD systems, the zero right-hand side, budget exhaustion, three precisions, and the
+//! operator-failure and breakdown guards.
 
 use deep_causality_linear::{
     CgFailure, cg_solve, cg_solve_preconditioned, cg_solve_preconditioned_from,
@@ -53,10 +26,7 @@ fn dense_apply(a: &[[f64; 3]; 3], v: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-/// Tridiagonal SPD operator and the reciprocal of its diagonal, shared by the warm-start tests.
-///
-/// The sparse original returned the diagonal itself; this crate's preconditioner argument is its
-/// reciprocal, so the helper inverts once here rather than at every call site.
+/// Tridiagonal SPD operator and its diagonal, shared by the warm-start tests.
 fn tridiag(n: usize) -> (impl Fn(&[f64]) -> Vec<f64>, Vec<f64>) {
     let apply = move |v: &[f64]| -> Vec<f64> {
         (0..v.len())
@@ -72,7 +42,7 @@ fn tridiag(n: usize) -> (impl Fn(&[f64]) -> Vec<f64>, Vec<f64>) {
             })
             .collect()
     };
-    (apply, vec![1.0 / 2.5_f64; n])
+    (apply, vec![2.5_f64; n])
 }
 
 #[test]
@@ -200,9 +170,6 @@ fn test_cg_converges_at_float106_precision() {
 
 #[test]
 fn test_cg_failure_is_clonable_and_debug_printable() {
-    // The sparse crate's `CgFailure` was a struct with `iterations` and `residual` fields shared by
-    // every failure mode. Here the budget case is one variant of an enum, and the fields it carries
-    // are the same two.
     let f = CgFailure::NotConverged {
         iterations: 42_usize,
         residual: 1.23_f64,
@@ -224,15 +191,15 @@ fn test_cg_failure_is_clonable_and_debug_printable() {
 
 #[test]
 fn test_preconditioned_cg_solves_diagonally_scaled_system() {
-    // Badly scaled SPD diagonal system: Jacobi preconditioning makes it a one-iteration solve;
-    // plain CG needs many more.
+    // Badly scaled SPD diagonal system: Jacobi preconditioning makes it a one-iteration solve,
+    // which is the whole budget here.
     let diag = [1.0_f64, 100.0, 10_000.0, 0.01];
-    let inv_diag: Vec<f64> = diag.iter().map(|d| 1.0 / d).collect();
     let apply = |v: &[f64]| -> Vec<f64> { v.iter().zip(diag.iter()).map(|(x, d)| x * d).collect() };
     let b = [1.0, 2.0, 3.0, 4.0];
-    let x = cg_solve_preconditioned(apply, &inv_diag, &b, 1e-12, 50).unwrap();
+    let x = cg_solve_preconditioned(apply, &diag, &b, 1e-12, 1).unwrap();
     for (i, (xi, (bi, di))) in x.iter().zip(b.iter().zip(diag.iter())).enumerate() {
-        assert!((xi - bi / di).abs() < 1e-10, "x[{i}] = {xi}");
+        let want = bi / di;
+        assert!((xi - want).abs() < 1e-12 * want, "x[{i}] = {xi}");
     }
 }
 
@@ -251,28 +218,20 @@ fn test_preconditioned_cg_agrees_with_plain_cg() {
 
 #[test]
 fn test_preconditioned_cg_absorbs_a_degenerate_diagonal_row() {
-    // The sparse original passed the diagonal itself and the solver rewrote every entry at or below
-    // zero to 1, leaving that row unpreconditioned. This crate takes the reciprocal and applies it
-    // as given, so the caller supplies the 1 — the neutral value in the reciprocal convention.
+    // An entry at or below zero is treated as `1`, which is no preconditioning on that row. The
+    // operator is `2 I`, so the supplied diagonal is wrong in the middle row and the solve still
+    // reaches `b / 2`, by the same iterates as with the `1` written out.
     let apply = |v: &[f64]| -> Vec<f64> { vec![2.0 * v[0], 2.0 * v[1], 2.0 * v[2]] };
     let b = [2.0_f64, 4.0, 6.0];
-
-    let neutralised = [0.5_f64, 1.0, 0.5];
-    let x = cg_solve_preconditioned(apply, &neutralised, &b, 1e-12, 50).unwrap();
-    assert!((x[0] - 1.0).abs() < 1e-10);
-    assert!((x[1] - 2.0).abs() < 1e-10);
-    assert!((x[2] - 3.0).abs() < 1e-10);
-
-    // A degenerate entry is absorbed rather than reaching the caller: an entry at or below zero is
-    // treated as `1`, which is no preconditioning on that row and keeps the preconditioner positive
-    // definite. That is the documented behaviour of the code this moves from, so the solve still
-    // reaches the same answer.
-    let carried_through = [0.5_f64, 0.0, 0.5];
-    let x = cg_solve_preconditioned(apply, &carried_through, &b, 1e-12, 50)
-        .expect("a non-positive diagonal entry is neutralised, not reported");
-    assert!((x[0] - 1.0).abs() < 1e-10);
-    assert!((x[1] - 2.0).abs() < 1e-10);
-    assert!((x[2] - 3.0).abs() < 1e-10);
+    let neutral = cg_solve_preconditioned(apply, &[2.0, 1.0, 2.0], &b, 1e-12, 50).unwrap();
+    for (got, want) in neutral.iter().zip([1.0, 2.0, 3.0]) {
+        assert!((got - want).abs() < 1e-10, "{neutral:?}");
+    }
+    for degenerate in [0.0, -2.0] {
+        let diag = [2.0, degenerate, 2.0];
+        let x = cg_solve_preconditioned(apply, &diag, &b, 1e-12, 50).unwrap();
+        assert_eq!(x, neutral, "middle entry {degenerate}");
+    }
 }
 
 #[test]
@@ -292,9 +251,9 @@ fn test_preconditioned_cg_surfaces_budget_exhaustion() {
             })
             .collect()
     };
-    let inv_diag = vec![0.5_f64; n];
+    let diag_a = vec![2.0_f64; n];
     let b = vec![1.0_f64; n];
-    let err = cg_solve_preconditioned(apply, &inv_diag, &b, 1e-15, 1).unwrap_err();
+    let err = cg_solve_preconditioned(apply, &diag_a, &b, 1e-15, 1).unwrap_err();
     assert!(
         matches!(err, CgFailure::NotConverged { iterations: 1, .. }),
         "got {err:?}"
@@ -324,17 +283,13 @@ fn test_warm_started_cg_returns_immediately_from_the_exact_solution() {
     let b: Vec<f64> = (0..n).map(|i| i as f64 + 1.0).collect();
     let exact = cg_solve_preconditioned(&apply, &diag_a, &b, 1e-14, 200).unwrap();
     // Seeding with the exact solution: the initial residual is already below tolerance, so the
-    // solver returns the guess without iterating.
-    let warm = cg_solve_preconditioned_from(&apply, &diag_a, &b, &exact, 1e-10, 200).unwrap();
-    for (e, w) in exact.iter().zip(warm.iter()) {
-        assert!((e - w).abs() < 1e-12);
-    }
+    // solver returns the guess itself, within a budget of no iterations.
+    let warm = cg_solve_preconditioned_from(&apply, &diag_a, &b, &exact, 1e-10, 0).unwrap();
+    assert_eq!(warm, exact);
 }
 
 #[test]
 fn test_warm_started_cg_rejects_a_mismatched_initial_guess() {
-    // The sparse original reported this as a failure at iteration 0 with the residual `‖b‖`. Here
-    // the length check is its own variant and names both lengths.
     let (apply, diag_a) = tridiag(4);
     let b = vec![1.0_f64; 4];
     let x0 = vec![0.0_f64; 3]; // wrong length
@@ -367,12 +322,7 @@ fn test_warm_started_cg_surfaces_budget_exhaustion() {
 
 #[test]
 fn test_cg_solve_rejects_a_wrong_length_operator() {
-    // The operator returns a vector of the wrong length. Compared against `b.len()` and reported
-    // as a mismatch, as the sparse solver did.
-    //
-    // An earlier version of this crate had no such check: `zip` truncated the longer case against
-    // `b` and the curvature guard rejected the solve one step later for the wrong reason, while the
-    // shorter case indexed past the end of the residual and panicked.
+    // The operator returns a vector longer, then shorter, than `b`.
     let b = vec![1.0_f64, 2.0];
     let long = |_v: &[f64]| -> Vec<f64> { vec![0.0; 5] };
     assert_eq!(
@@ -382,7 +332,6 @@ fn test_cg_solve_rejects_a_wrong_length_operator() {
             found: 5
         }
     );
-    // The direction that used to panic rather than truncate.
     let short = |_v: &[f64]| -> Vec<f64> { vec![0.0; 1] };
     assert_eq!(
         cg_solve(short, &b, 1e-12, 50).unwrap_err(),
@@ -410,18 +359,18 @@ fn test_cg_solve_breaks_down_on_a_singular_operator() {
 fn test_preconditioned_cg_returns_zero_for_zero_rhs() {
     // b = 0 leaves the initial residual at 0, which clears any tolerance and converges immediately.
     let apply = |v: &[f64]| v.to_vec();
-    let inv_diag = vec![1.0_f64, 1.0];
+    let diag_a = vec![1.0_f64, 1.0];
     let b = vec![0.0_f64, 0.0];
-    let x = cg_solve_preconditioned(apply, &inv_diag, &b, 1e-12, 50).unwrap();
+    let x = cg_solve_preconditioned(apply, &diag_a, &b, 1e-12, 50).unwrap();
     assert_eq!(x, vec![0.0, 0.0]);
 }
 
 #[test]
 fn test_preconditioned_cg_rejects_a_wrong_length_operator() {
-    let inv_diag = vec![1.0_f64, 1.0];
+    let diag_a = vec![1.0_f64, 1.0];
     let b = vec![1.0_f64, 2.0];
     let apply = |_v: &[f64]| -> Vec<f64> { vec![0.0; 7] };
-    let err = cg_solve_preconditioned(apply, &inv_diag, &b, 1e-12, 50).unwrap_err();
+    let err = cg_solve_preconditioned(apply, &diag_a, &b, 1e-12, 50).unwrap_err();
     assert_eq!(
         err,
         CgFailure::LengthMismatch {
@@ -431,7 +380,7 @@ fn test_preconditioned_cg_rejects_a_wrong_length_operator() {
     );
     let short = |_v: &[f64]| -> Vec<f64> { vec![0.0; 1] };
     assert_eq!(
-        cg_solve_preconditioned(short, &inv_diag, &b, 1e-12, 50).unwrap_err(),
+        cg_solve_preconditioned(short, &diag_a, &b, 1e-12, 50).unwrap_err(),
         CgFailure::LengthMismatch {
             expected: 2,
             found: 1
@@ -441,10 +390,10 @@ fn test_preconditioned_cg_rejects_a_wrong_length_operator() {
 
 #[test]
 fn test_preconditioned_cg_breaks_down_on_a_singular_operator() {
-    let inv_diag = vec![1.0_f64, 1.0];
+    let diag_a = vec![1.0_f64, 1.0];
     let b = vec![1.0_f64, 1.0];
     let apply = |_v: &[f64]| -> Vec<f64> { vec![0.0, 0.0] };
-    let err = cg_solve_preconditioned(apply, &inv_diag, &b, 1e-12, 50).unwrap_err();
+    let err = cg_solve_preconditioned(apply, &diag_a, &b, 1e-12, 50).unwrap_err();
     assert_eq!(err, CgFailure::NotPositiveDefinite { iteration: 0 });
 }
 
@@ -452,10 +401,10 @@ fn test_preconditioned_cg_breaks_down_on_a_singular_operator() {
 fn test_warm_started_cg_returns_zero_for_zero_rhs() {
     // b = 0, x0 = 0: r₀ = 0 clears the tolerance and converges immediately.
     let apply = |v: &[f64]| v.to_vec();
-    let inv_diag = vec![1.0_f64, 1.0];
+    let diag_a = vec![1.0_f64, 1.0];
     let b = vec![0.0_f64, 0.0];
     let x0 = vec![0.0_f64, 0.0];
-    let x = cg_solve_preconditioned_from(apply, &inv_diag, &b, &x0, 1e-12, 50).unwrap();
+    let x = cg_solve_preconditioned_from(apply, &diag_a, &b, &x0, 1e-12, 50).unwrap();
     assert_eq!(x, vec![0.0, 0.0]);
 }
 
@@ -463,11 +412,11 @@ fn test_warm_started_cg_returns_zero_for_zero_rhs() {
 fn test_warm_started_cg_rejects_a_wrong_length_operator_on_the_initial_residual() {
     // The very first application (A·x₀) returns the wrong length, and is caught there rather than
     // being carried into the residual.
-    let inv_diag = vec![1.0_f64, 1.0];
+    let diag_a = vec![1.0_f64, 1.0];
     let b = vec![1.0_f64, 2.0];
     let x0 = vec![0.0_f64, 0.0];
     let apply = |_v: &[f64]| -> Vec<f64> { vec![0.0; 9] };
-    let err = cg_solve_preconditioned_from(apply, &inv_diag, &b, &x0, 1e-12, 50).unwrap_err();
+    let err = cg_solve_preconditioned_from(apply, &diag_a, &b, &x0, 1e-12, 50).unwrap_err();
     assert_eq!(
         err,
         CgFailure::LengthMismatch {
@@ -486,10 +435,10 @@ fn test_warm_started_cg_rejects_a_wrong_length_operator_inside_the_loop() {
         calls.set(n + 1);
         if n == 0 { v.to_vec() } else { vec![0.0; 9] }
     };
-    let inv_diag = vec![1.0_f64, 1.0];
+    let diag_a = vec![1.0_f64, 1.0];
     let b = vec![1.0_f64, 2.0];
     let x0 = vec![0.0_f64, 0.0];
-    let err = cg_solve_preconditioned_from(apply, &inv_diag, &b, &x0, 1e-12, 50).unwrap_err();
+    let err = cg_solve_preconditioned_from(apply, &diag_a, &b, &x0, 1e-12, 50).unwrap_err();
     assert_eq!(
         err,
         CgFailure::LengthMismatch {
@@ -504,9 +453,9 @@ fn test_warm_started_cg_rejects_a_wrong_length_operator_inside_the_loop() {
 fn test_warm_started_cg_breaks_down_on_a_singular_operator() {
     // A·x₀ = 0 (x₀ = 0) gives a non-zero residual, then A·p = 0 trips the breakdown guard.
     let apply = |_v: &[f64]| -> Vec<f64> { vec![0.0, 0.0] };
-    let inv_diag = vec![1.0_f64, 1.0];
+    let diag_a = vec![1.0_f64, 1.0];
     let b = vec![1.0_f64, 1.0];
     let x0 = vec![0.0_f64, 0.0];
-    let err = cg_solve_preconditioned_from(apply, &inv_diag, &b, &x0, 1e-12, 50).unwrap_err();
+    let err = cg_solve_preconditioned_from(apply, &diag_a, &b, &x0, 1e-12, 50).unwrap_err();
     assert_eq!(err, CgFailure::NotPositiveDefinite { iteration: 0 });
 }

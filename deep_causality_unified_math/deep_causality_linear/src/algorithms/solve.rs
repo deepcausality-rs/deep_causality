@@ -68,11 +68,13 @@ where
 
         for col in 0..n {
             // Pivot by magnitude, searching at or below the current row. Never the diagonal on
-            // faith: a Cayley-Menger matrix has a zero there and is not singular.
+            // faith: a Cayley-Menger matrix has a zero there and is not singular. The modulus and not
+            // its square: a square underflows to zero for a candidate that is itself representable,
+            // and the search would then report a non-singular matrix as singular.
             let mut best = col;
-            let mut best_mag = a[col * n + col].modulus_squared();
+            let mut best_mag = a[col * n + col].modulus();
             for r in (col + 1)..n {
-                let mag = a[r * n + col].modulus_squared();
+                let mag = a[r * n + col].modulus();
                 if mag > best_mag {
                     best = r;
                     best_mag = mag;

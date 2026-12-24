@@ -10,8 +10,8 @@ use deep_causality_algebra::CommutativeSemiring;
 /// Renders the matrix as a padded grid, structural zeros included.
 ///
 /// The format is the one the crate this moves from produces, character for character: a header line
-/// with the shape, then one bracketed row per line with each entry right-padded to eight columns and
-/// three decimal places. A zero-dimension matrix is a single line ending in `[Empty]`.
+/// with the shape, then one bracketed row per line with each entry right-aligned in eight
+/// columns with three decimal places. A zero-dimension matrix is a single line ending in `[Empty]`.
 ///
 /// # Why the format is copied rather than chosen
 ///

@@ -19,8 +19,7 @@
 //!
 //! # Corner cases, enumerated before the suite
 //!
-//! The hand-computed product; a wrong-length vector in both directions, which is the behaviour
-//! change this replaces; an empty shape; a row storing nothing; a matrix of all zeros; a `0`
+//! The hand-computed product; a wrong-length vector in both directions; an empty shape; a row storing nothing; a matrix of all zeros; a `0`
 //! stored explicitly, which is a stored entry that contributes nothing; negative signs; and the
 //! result at a non-`f64` scalar, since the sign is lifted into whatever `R` the caller works in.
 
@@ -41,8 +40,7 @@ fn test_the_product_against_its_hand_computed_value() {
 
 #[test]
 fn test_a_short_vector_is_refused_rather_than_truncated() {
-    // The behaviour this replaces: the callers guarded with `if col < vector.len()` and dropped the
-    // term, returning (2, 3) here instead of refusing — a plausible answer to a malformed question.
+    // Dropping the out-of-range term would give (2, 3), a plausible answer to a malformed question.
     let err = signs().vec_mult_real(&[2.0f64, 3.0]).unwrap_err();
     assert!(
         matches!(
@@ -75,7 +73,13 @@ fn test_a_long_vector_is_refused_too() {
 fn test_an_empty_vector_against_a_matrix_with_columns_is_refused() {
     let err = signs().vec_mult_real::<f64>(&[]).unwrap_err();
     assert!(
-        matches!(err.kind(), LinearErrorEnum::LengthMismatch { .. }),
+        matches!(
+            err.kind(),
+            LinearErrorEnum::LengthMismatch {
+                expected: 3,
+                found: 0
+            }
+        ),
         "got {err:?}"
     );
 }

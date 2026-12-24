@@ -8,10 +8,6 @@
 //! Covers entrywise addition, scalar multiplication, the matrix–vector and matrix–matrix products,
 //! and the transpose — including the array-level shape of the result, which is where a CSR
 //! reimplementation is most likely to drift from the original.
-//!
-//! `sub_matrix` has no counterpart here: `deep_causality_linear` offers subtraction through the
-//! `Sub` operator alone, so the three sparse tests for it are recorded as a divergence rather than
-//! rewritten against the operator.
 
 use deep_causality_linear::{CsrMatrix, LinearError};
 

@@ -78,7 +78,7 @@ pub trait RowOps: MatrixView {
     /// # The search is not optional
     ///
     /// The default searches. An implementation may override this to search *differently* — the
-    /// bit-packed matrix scans a word at a time rather than a bit at a time — but it may not
+    /// bit-packed matrix tests one bit per row without building a scalar — but it may not
     /// override it to take `self.get(from_row, col)` and stop.
     ///
     /// This is load-bearing rather than a quality nicety. Both Laplace determinants in

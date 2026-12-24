@@ -10,9 +10,11 @@
 //! container that implemented some of the trait set and not the rest would compose in some pipelines
 //! and not others, which is worse than being uniformly absent.
 //!
-//! `CsrMatrixWitness` already implements `HKT`, `Functor`, `Foldable`, `Pure`, `Applicative`,
-//! `Monad`, `CoMonad` and `Adjunction`. The three new witnesses match it, or document at the impl
-//! site which member they cannot support and why.
+//! `CsrMatrixWitness` and `DenseMatrixWitness` implement `HKT`, `Functor`, `Foldable`, `Pure`,
+//! `Applicative` and `CoMonad`. `DenseVectorWitness` adds `Monad`, `Collectable`, `Traversable` and
+//! `DiagonalTraversable`. `ZipDenseVectorWitness` carries `Functor`, `Foldable`, `Semigroupal`,
+//! `Convolutional` and `MonoidalApplicative`. Each impl site documents the members its witness
+//! cannot support and why.
 //!
 //! # `PackedGf2` has no witness, and that is the documented shortfall
 //!

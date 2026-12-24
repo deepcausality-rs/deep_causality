@@ -64,7 +64,13 @@ fn test_zero_leading_entry_3x3_has_a_zero_at_0_0_and_is_non_singular() {
 
 #[test]
 fn test_near_zero_pivot_2x2_has_a_much_larger_candidate_below() {
-    let (d, _, _): (Vec<f64>, _, _) = near_zero_pivot_2x2();
+    let (d, r, c): (Vec<f64>, _, _) = near_zero_pivot_2x2();
+    assert_eq!((r, c), (2, 2));
+    assert_eq!(
+        d[0] * d[3] - d[1] * d[2],
+        -1.0,
+        "1e-18 - 1 rounds to -1, so the matrix is far from singular"
+    );
     assert!(d[0].abs() < 1e-15, "first candidate is near zero");
     assert!(d[2].abs() > 0.5, "the candidate below it is not");
     assert!(
@@ -75,7 +81,9 @@ fn test_near_zero_pivot_2x2_has_a_much_larger_candidate_below() {
 
 #[test]
 fn test_singular_2x2_second_row_is_twice_the_first() {
-    let (d, _, _) = singular_2x2();
+    let (d, r, c) = singular_2x2();
+    assert_eq!((r, c), (2, 2));
+    assert!(d.iter().all(|&v| v != 0.0), "rank one, not zero");
     assert_eq!(d[2], 2.0 * d[0]);
     assert_eq!(d[3], 2.0 * d[1]);
     // ad - bc = 1*4 - 2*2 = 0

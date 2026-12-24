@@ -64,7 +64,8 @@ impl Applicative<CsrMatrixWitness> for CsrMatrixWitness {
     /// `pure` builds the `1 x 1`, so the applicative identity law `apply(pure(id), m) == m`
     /// requires that lone function to reach every stored entry of `m`, and interchange requires
     /// a lone stored value to reach every function. The result keeps the structure of whichever
-    /// side supplied the entries.
+    /// side supplied the entries: against a `1 x 1` value that is the functions' side, even when
+    /// it stores a single function in a larger shape.
     ///
     /// Truncating to the shorter side also left the matrix malformed: the row pointers were
     /// carried over untouched while `col_indices` and `values` were cut, so the last pointer no
@@ -79,7 +80,7 @@ impl Applicative<CsrMatrixWitness> for CsrMatrixWitness {
         let (ri, ci, values, shape) = fa.into_parts();
 
         match (fns.len(), values.len()) {
-            (1, _) => {
+            (1, n) if n != 1 || shape != (1, 1) => {
                 let g = &mut fns[0];
                 let out: Vec<B> = values.into_iter().map(g).collect();
                 CsrMatrix::from_raw_parts(ri, ci, out, shape)

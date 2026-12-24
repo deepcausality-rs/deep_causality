@@ -3,16 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! The `core::ops` operators on `CsrMatrix`, ported from `deep_causality_sparse`.
-//!
-//! The source file covered every ownership form of each operator: owned, borrowed, and the two
-//! mixed forms, plus `AddAssign`, `SubAssign` and `MulAssign<Self>`. `deep_causality_linear`
-//! implements the owned form of `Add`, `Sub`, `Neg` and `Mul`, the owned scalar `Mul<S>`, and
-//! `MulAssign<S>` for a scalar. The forms this crate carries are exercised below; the ones it does
-//! not carry are named in the port's skip list rather than approximated here.
-//!
-//! Where a skipped test asserted values no surviving test covered, those assertions were kept and
-//! restated over the owned operator.
+//! The `core::ops` operators on `CsrMatrix`, in their owned, borrowed, mixed and assigning forms.
 
 use deep_causality_linear::CsrMatrix;
 
@@ -105,14 +96,10 @@ fn test_scalar_mul_assign_scales_in_place() {
     assert_eq!(x.get_value_at(1, 1), 8.0);
 }
 
-// ---- restored: the borrowing and assigning forms ------------------------------------------------
-//
-// The port skipped sixteen tests because only the owned operator forms existed. The borrowing and
-// assigning forms are now present, so these come back. Phase 5 repoints 102 import sites, and
-// `&a + &b` is the common shape at a call site that consumes neither operand.
+// ---- the borrowing and assigning forms ----------------------------------------------------------
 
 #[cfg(test)]
-mod restored_reference_forms {
+mod reference_forms {
     use deep_causality_linear::CsrMatrix;
 
     fn a() -> CsrMatrix<f64> {

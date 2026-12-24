@@ -132,3 +132,22 @@ fn test_the_default_row_major_buffer_stops_at_the_first_entry_the_view_refuses()
         "got {e:?}"
     );
 }
+
+#[test]
+fn test_the_defaulted_shape_queries_follow_rows_and_cols() {
+    for (rows, cols, len, empty, square) in [
+        (2, 3, 6, false, false),
+        (3, 2, 6, false, false),
+        (3, 3, 9, false, true),
+        (0, 4, 0, true, false),
+        (4, 0, 0, true, false),
+        (0, 0, 0, true, true),
+        (2, usize::MAX, usize::MAX, false, false),
+    ] {
+        let v = HilbertView { rows, cols };
+        assert_eq!(v.shape(), (rows, cols));
+        assert_eq!(v.len(), len, "{rows}x{cols}");
+        assert_eq!(v.is_empty(), empty, "{rows}x{cols}");
+        assert_eq!(v.is_square(), square, "{rows}x{cols}");
+    }
+}

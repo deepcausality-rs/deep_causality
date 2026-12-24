@@ -68,7 +68,7 @@ where
     ///
     /// # Errors
     ///
-    /// [`LinearError::overflow`] if `rows * cols` exceeds a `usize`. A sparse matrix can hold such
+    /// [`LinearError::Overflow`] if `rows * cols` exceeds a `usize`. A sparse matrix can hold such
     /// a shape in three words — `CsrMatrix::with_capacity(2, usize::MAX, 0)` — and the dense buffer
     /// it asks for here cannot exist. The default reached the same shape with a saturated capacity
     /// hint and pushed until the allocator gave out; a typed refusal says what was wrong instead.
@@ -201,8 +201,7 @@ where
 {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self {
-        let neg = rhs.scalar_mult(T::zero() - T::one());
-        self.add_matrix(&neg)
+        self.sub_matrix(&rhs)
             .expect("CsrMatrix shape mismatch in sub")
     }
 }
@@ -332,8 +331,7 @@ where
 {
     type Output = CsrMatrix<T>;
     fn sub(self, rhs: Self) -> CsrMatrix<T> {
-        let negated = rhs.scalar_mult(T::zero() - T::one());
-        self.add_matrix(&negated)
+        self.sub_matrix(rhs)
             .expect("CsrMatrix shape mismatch in sub")
     }
 }
@@ -344,8 +342,7 @@ where
 {
     type Output = CsrMatrix<T>;
     fn sub(self, rhs: &CsrMatrix<T>) -> CsrMatrix<T> {
-        let negated = rhs.scalar_mult(T::zero() - T::one());
-        self.add_matrix(&negated)
+        self.sub_matrix(rhs)
             .expect("CsrMatrix shape mismatch in sub")
     }
 }
@@ -356,8 +353,7 @@ where
 {
     type Output = CsrMatrix<T>;
     fn sub(self, rhs: CsrMatrix<T>) -> CsrMatrix<T> {
-        let negated = rhs.scalar_mult(T::zero() - T::one());
-        self.add_matrix(&negated)
+        self.sub_matrix(&rhs)
             .expect("CsrMatrix shape mismatch in sub")
     }
 }
@@ -367,9 +363,8 @@ where
     T: CommutativeRing + Copy + PartialEq,
 {
     fn sub_assign(&mut self, rhs: Self) {
-        let negated = rhs.scalar_mult(T::zero() - T::one());
         *self = self
-            .add_matrix(&negated)
+            .sub_matrix(&rhs)
             .expect("CsrMatrix shape mismatch in sub_assign");
     }
 }
@@ -379,9 +374,8 @@ where
     T: CommutativeRing + Copy + PartialEq,
 {
     fn sub_assign(&mut self, rhs: &CsrMatrix<T>) {
-        let negated = rhs.scalar_mult(T::zero() - T::one());
         *self = self
-            .add_matrix(&negated)
+            .sub_matrix(rhs)
             .expect("CsrMatrix shape mismatch in sub_assign");
     }
 }

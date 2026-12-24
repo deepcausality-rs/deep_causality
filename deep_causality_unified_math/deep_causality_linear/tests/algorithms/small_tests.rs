@@ -176,7 +176,17 @@ fn test_dot_refuses_a_length_mismatch_in_both_directions() {
 fn test_dot_refuses_an_empty_slice_against_a_non_empty_one() {
     // The boundary of the empty case: zero is the answer for two empties, not for one.
     let empty: [f64; 0] = [];
-    assert!(dot(&empty, &[1.0]).is_err());
+    let e = dot(&empty, &[1.0]).unwrap_err();
+    assert!(
+        matches!(
+            e.kind(),
+            LinearErrorEnum::LengthMismatch {
+                expected: 0,
+                found: 1
+            }
+        ),
+        "got {e}"
+    );
 }
 
 #[test]
@@ -1148,6 +1158,77 @@ fn test_eigen_symmetric_3x3_is_scale_equivariant_over_the_whole_range() {
                     "α={alpha:e}, i={i}: {} vs {want}",
                     e[i]
                 );
+            }
+        }
+    }
+}
+
+/// The closed form at double-double precision, against a spectrum that is exact in the integers.
+///
+/// `diag(2) ⊕ [[3, 4], [4, 9]]` has the spectrum `(11, 2, 1)`. An `f64` constant anywhere in the
+/// cubic, for a third or for π, limits the answer to about `1e-16`.
+#[test]
+fn test_eigen_symmetric_3x3_reaches_float106_precision() {
+    use deep_causality_num::Float106;
+    let f = |x: f64| Float106::from(x);
+    let z = f(0.0);
+    let m = [[f(2.0), z, z], [z, f(3.0), f(4.0)], [z, f(4.0), f(9.0)]];
+    let e = eigen_symmetric_3x3(&m).unwrap();
+    for (got, want) in e.iter().zip([11.0, 2.0, 1.0]) {
+        let miss = (*got - f(want)).to_f64().abs();
+        assert!(miss < 1e-29, "{got:?} misses {want} by {miss:e}");
+    }
+}
+
+/// `A · adj(A) = det(A) · I`, with the inverse taken over an exact field.
+#[test]
+fn test_the_fixed_size_inverses_are_exact_over_the_rationals() {
+    use deep_causality_num_rational::Rational;
+    let q = |x: f64| Rational::new(x as i128, 1);
+    let delta = |i: usize, j: usize| Rational::new(i128::from(i == j), 1);
+
+    let a = A.map(|row| row.map(q));
+    let inv = inverse_3x3(&a).unwrap();
+    let m = M4.map(|row| row.map(q));
+    let inv4 = inverse_4x4(&m).unwrap();
+    for (i, row) in a.iter().enumerate() {
+        for j in 0..3 {
+            let col = [inv[0][j], inv[1][j], inv[2][j]];
+            assert_eq!(dot_n(row, &col), delta(i, j), "3x3 at ({i}, {j})");
+        }
+    }
+    for (i, row) in m.iter().enumerate() {
+        for j in 0..4 {
+            let col = [inv4[0][j], inv4[1][j], inv4[2][j], inv4[3][j]];
+            assert_eq!(dot_n(row, &col), delta(i, j), "4x4 at ({i}, {j})");
+        }
+    }
+}
+
+/// `α I ± v vᵀ` has the spectrum `α ± |v|²`, `α`, `α`. The double root puts the cosine at `+1` for
+/// one sign and `−1` for the other, so over a sweep of `v` rounding passes both ends of the domain
+/// of `acos`.
+///
+/// A double root of a cubic is determined to the square root of the working precision, which is the
+/// tolerance.
+#[test]
+fn test_eigen_symmetric_3x3_at_a_double_root_on_either_side() {
+    let shift = 0.7_f64;
+    for code in 1..343 {
+        let v = [code / 49, code / 7 % 7, code % 7].map(|x| x as f64 * 0.3 - 0.9);
+        let len_sq: f64 = v.iter().map(|x| x * x).sum();
+        for sign in [1.0, -1.0] {
+            let mut m = [[0.0; 3]; 3];
+            for (i, row) in m.iter_mut().enumerate() {
+                for (j, x) in row.iter_mut().enumerate() {
+                    *x = sign * v[i] * v[j] + if i == j { shift } else { 0.0 };
+                }
+            }
+            let mut want = [shift + sign * len_sq, shift, shift];
+            want.sort_by(|a, b| b.total_cmp(a));
+            let got = eigen_symmetric_3x3(&m).unwrap();
+            for (g, w) in got.iter().zip(want) {
+                assert!((g - w).abs() < 1e-7, "v = {v:?}, {sign}: {got:?}, {want:?}");
             }
         }
     }

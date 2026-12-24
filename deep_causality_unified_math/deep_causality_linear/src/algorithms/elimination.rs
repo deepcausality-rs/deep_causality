@@ -131,7 +131,8 @@ where
 ///
 /// This is the conventional relative bound: `eps * scale * max(rows, cols)`, where `scale` is the
 /// largest modulus in the matrix. It moves with the data, so a matrix multiplied through by `1e6`
-/// gets a threshold `1e6` times larger and reports the same rank.
+/// gets a threshold `1e6` times larger and reports the same rank. It is formed from moduli rather
+/// than squared moduli, so that holds wherever the entries themselves are representable.
 ///
 /// The exact paths — [`rref`], [`rank`], and everything over 𝔽₂ and ℤ — use no threshold at all,
 /// because they have no rounding to absorb.
@@ -144,28 +145,26 @@ where
     for r in 0..m.rows() {
         for c in 0..m.cols() {
             if let Ok(v) = m.get(r, c) {
-                let mag = v.modulus_squared();
+                let mag = v.modulus();
                 if mag > scale {
                     scale = mag;
                 }
             }
         }
     }
-    // `scale` is a squared modulus, so the comparison below is squared too.
     let n = m.rows().max(m.cols()).max(1);
     let mut n_real = <M::Scalar as Normed>::Real::zero();
     for _ in 0..n {
         n_real += <M::Scalar as Normed>::Real::one();
     }
     let eps = <M::Scalar as Normed>::Real::epsilon();
-    let rel = eps * n_real;
-    scale * rel * rel
+    scale * (eps * n_real)
 }
 
 /// The stable pivot rule: the largest modulus at or below `from_row`, ignoring what is negligible.
 ///
-/// `modulus_squared` lands in an ordered real, which is what lets this work over ℂ without the
-/// scalar itself being ordered.
+/// `modulus` lands in an ordered real, which is what lets this work over ℂ without the scalar itself
+/// being ordered.
 fn pivot_stable_with<M>(
     m: &M,
     col: usize,
@@ -179,7 +178,7 @@ where
     let mut best: Option<(usize, <M::Scalar as Normed>::Real)> = None;
     for r in from_row..m.rows() {
         let Ok(v) = m.get(r, col) else { continue };
-        let mag = v.modulus_squared();
+        let mag = v.modulus();
         if mag <= floor {
             continue;
         }
@@ -205,8 +204,8 @@ where
 
 /// Reduces `m` to reduced row echelon form in place, pivoting on the largest modulus.
 ///
-/// Bounded on [`NormedScalar`], which supplies `modulus_squared` landing in an ordered real. That is
-/// what lets the pivot be chosen by magnitude over ℂ without requiring the scalar itself to be
+/// Bounded on [`NormedScalar`], which supplies a `modulus` landing in an ordered real. That is what
+/// lets the pivot be chosen by magnitude over ℂ without requiring the scalar itself to be
 /// ordered — ℂ has no order, and comparing moduli does not need one.
 pub fn rref_stable<M>(m: &mut M) -> Result<Reduced, LinearError>
 where
@@ -304,6 +303,14 @@ where
 /// and introduces no pivoting round-off at all, which is the same reason
 /// `deep_causality_physics` keeps five fixed-size inverses of its own.
 ///
+/// # No rank tolerance
+///
+/// Only a column whose remaining entries are all exactly zero makes the result zero. A small pivot
+/// is a factor of the determinant and not evidence that it vanishes: `diag(1e20, 1, 1, 1)` has
+/// determinant `1e20`. A matrix that is singular in exact arithmetic can therefore return a value at
+/// rounding level, of either sign; a caller deciding singularity compares against its own scale or
+/// asks for the [`rank`].
+///
 /// # Errors
 ///
 /// [`LinearError::NotSquare`] if the matrix is not square. The determinant of the `0x0` matrix is
@@ -339,7 +346,7 @@ where
 
     // Forward elimination, pivoting by search. The product of the pivots, negated once per swap.
     let mut work = m.clone();
-    let floor = negligible_below(&work);
+    let floor = <M::Scalar as Normed>::Real::zero();
     let mut det = M::Scalar::one();
     for col in 0..cols {
         let Some(p) = pivot_stable_with(&work, col, col, floor) else {

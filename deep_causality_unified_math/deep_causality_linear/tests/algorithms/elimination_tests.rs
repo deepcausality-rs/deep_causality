@@ -188,13 +188,6 @@ fn test_determinant_of_a_one_by_one_is_its_entry() {
     assert_eq!(determinant(&m).unwrap(), -3.0);
 }
 
-#[test]
-fn test_a_six_by_six_determinant_uses_elimination_rather_than_expansion() {
-    // Cubic rather than factorial: at order 6 a Laplace expansion is 720 terms.
-    let m: DenseMatrix<f64> = DenseMatrix::identity(6);
-    assert!((determinant(&m).unwrap() - 1.0).abs() < 1e-12);
-}
-
 // ---- the exact entry points --------------------------------------------------------------------
 
 #[test]
@@ -443,4 +436,41 @@ fn test_a_small_but_genuine_pivot_is_not_swallowed_by_the_noise_floor() {
         3,
         "1e-9 is nine orders above the double-precision floor and is a real pivot"
     );
+}
+
+/// `det(diag(d)) = ∏ dᵢ` whatever the spread of the entries, and `det(sA) = sⁿ det(A)`.
+#[test]
+fn test_a_small_pivot_is_a_factor_of_the_determinant_and_not_a_rank_decision() {
+    let diag = |d: [f64; 4]| {
+        let mut m = DenseMatrix::<f64>::zeros(4, 4);
+        for (i, x) in d.into_iter().enumerate() {
+            m.set(i, i, x).unwrap();
+        }
+        m
+    };
+    let big = 2f64.powi(66);
+    assert_eq!(determinant(&diag([big, 1.0, 1.0, 1.0])).unwrap(), big);
+    assert_eq!(
+        determinant(&diag([1.0, 1.0 / big, 3.0, 1.0])).unwrap(),
+        3.0 / big
+    );
+    assert_eq!(determinant(&diag([1.0, 0.0, 3.0, 1.0])).unwrap(), 0.0);
+
+    // A regular tetrahedron of edge a: 288 V² = 4 a⁶, so the determinant is 4 a⁶ at every scale.
+    for k in [-40, -27, 0, 27, 40] {
+        let d = 4f64.powi(k);
+        let cm = (0..25)
+            .map(|t| match (t / 5, t % 5) {
+                (i, j) if i == j => 0.0,
+                (0, _) | (_, 0) => 1.0,
+                _ => d,
+            })
+            .collect();
+        let det = determinant(&DenseMatrix::from_vec(cm, 5, 5).unwrap()).unwrap();
+        let want = 4.0 * d * d * d;
+        assert!(
+            (det / want - 1.0).abs() < 1e-14,
+            "edge 2^{k}: {det} against {want}"
+        );
+    }
 }

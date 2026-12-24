@@ -97,20 +97,9 @@ fn test_the_singular_values_of_a_matrix_whose_squared_column_norms_multiply_belo
 /// sub-column below it. The comment on that floor says reflecting such a column makes `vᴴv`
 /// denormal and `β = 2/(vᴴv)` overflow, poisoning the result with NaN.
 ///
-/// Nothing tested it. Mutating the Frobenius accumulation from `+=` to `-=` makes the floor
-/// negative, so `norm_sq <= floor` never fires and no column is ever skipped — and every QR case
-/// still passed, because the smallest column under test was an ordinary zero, which a later guard
-/// catches on its own.
-///
-/// What this test does and does not establish. It pins that a QR with a subnormal column returns a
-/// finite, correct factorisation, which is a property worth holding whatever the floor does. It
-/// does NOT kill the mutant: the mutated code passes this test in both of the repo's profiles. A
-/// standalone crate built with cargo's default release settings (`lto = false`,
-/// `codegen-units = 16`, unlike this workspace's `lto = true, codegen-units = 1`) did return a
-/// non-finite `Q R` at `1e-320` under the mutation, so the guard is not obviously dead — but that
-/// is a statement about one optimisation configuration, not about this build, and no input has
-/// been found that demonstrates the mutation is wrong here.
-///
+/// This pins that a QR with such a column returns a finite, correct factorisation, whichever guard
+/// does the skipping. The input only the floor catches is in
+/// `test_a_sub_column_with_a_denormal_squared_norm_is_skipped_rather_than_reflected`.
 #[test]
 fn test_a_subnormal_column_is_skipped_and_the_factorisation_stays_finite() {
     for exponent in [-150_i32, -280, -320] {
@@ -253,11 +242,7 @@ fn test_a_tall_dense_svd_satisfies_its_defining_properties() {
 
 /// A non-empty all-zero matrix decomposes to all-zero singular values, with no NaN.
 ///
-/// The rescale block is guarded by `max_diag > 0 && max_diag.is_finite()`. Both halves matter and
-/// neither was tested: the suite's only zero matrices have a zero *dimension*, which returns early
-/// and never reaches the kernel. Weakening the guard to `||` lets a zero matrix enter the rescale,
-/// where `max_diag` stays zero however many times it is multiplied, the loop runs to its step
-/// bound, and the scale reaches infinity — after which every entry is `0 · ∞`.
+/// There is no scale to bring a zero matrix to, so the rescale has to leave it alone.
 #[test]
 fn test_an_all_zero_matrix_has_zero_singular_values() {
     for (rows, cols) in [(3_usize, 3_usize), (4, 2), (2, 5)] {
@@ -277,10 +262,8 @@ fn test_an_all_zero_matrix_has_zero_singular_values() {
 
 /// A matrix whose squared column norm overflows still decomposes.
 ///
-/// The other half of the same guard. An entry above `√MAX` squares to infinity, so `max_diag` is
-/// infinite; the rescale is skipped and the sweep works at the caller's scale rather than trying
-/// to bring an infinity into range. Weakening the guard sends it into the loop, where `∞ · ¼` is
-/// still `∞`, the step bound is what stops it, and the scale underflows to zero.
+/// An entry above `√MAX` squares to infinity, so every column norm is infinite at the caller's scale.
+/// The sweep runs at unit scale, which is read from the largest modulus and not from a squared norm.
 #[test]
 fn test_a_matrix_whose_squared_norm_overflows_still_decomposes() {
     // 1e200 squares to 1e400, beyond f64's range.
