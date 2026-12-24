@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use crate::complex::scaling::{is_safe_square, max_abs};
 use crate::{DivisionAlgebra, Octonion, One, Quaternion, RealField, Zero};
 use core::iter::{Product, Sum};
 use core::ops::{Add, Div, Mul, Sub};
@@ -447,7 +448,12 @@ impl<F: RealField> MulAssign<F> for Octonion<F> {
 impl<F: RealField> Div for Octonion<F> {
     type Output = Self;
     fn div(self, other: Self) -> Self {
-        self * other.inverse()
+        if is_safe_square(other._norm_sqr_impl()) {
+            return self * other._inverse_impl();
+        }
+        // Scaling both operands keeps the inverse of a very large or very small divisor in range.
+        let max = max_abs(other._components());
+        (self / max) * (other / max)._inverse_impl()
     }
 }
 
@@ -503,8 +509,16 @@ impl<F: RealField> DivAssign for Octonion<F> {
 impl<F: RealField> Div<F> for Octonion<F> {
     type Output = Self;
     fn div(self, scalar: F) -> Self {
-        let inv_scalar = F::one() / scalar;
-        self * inv_scalar
+        Self {
+            s: self.s / scalar,
+            e1: self.e1 / scalar,
+            e2: self.e2 / scalar,
+            e3: self.e3 / scalar,
+            e4: self.e4 / scalar,
+            e5: self.e5 / scalar,
+            e6: self.e6 / scalar,
+            e7: self.e7 / scalar,
+        }
     }
 }
 

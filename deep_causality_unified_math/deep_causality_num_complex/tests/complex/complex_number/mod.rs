@@ -23,6 +23,8 @@ mod debug_tests;
 #[cfg(test)]
 mod display_tests;
 #[cfg(test)]
+mod extreme_magnitude_tests;
+#[cfg(test)]
 mod from_primitives_tests;
 #[cfg(test)]
 mod identity_tests;
@@ -34,6 +36,9 @@ mod normed_nonfinite_tests;
 mod num_cast_tests;
 #[cfg(test)]
 mod ordering_tests;
+#[cfg(test)]
 mod rotation_tests;
 #[cfg(test)]
 mod to_primitive_tests;
+#[cfg(test)]
+mod transcendental_reference_tests;

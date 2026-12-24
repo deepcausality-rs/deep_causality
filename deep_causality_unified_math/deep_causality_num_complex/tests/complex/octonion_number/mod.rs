@@ -4,6 +4,8 @@
  */
 
 #[cfg(test)]
+mod algebra_law_tests;
+#[cfg(test)]
 mod algebra_tests;
 #[cfg(test)]
 mod arithmetic_assign_tests;
@@ -21,6 +23,7 @@ mod display_tests;
 mod from_primitives_tests;
 #[cfg(test)]
 mod identity_tests;
+#[cfg(test)]
 mod multiplication_bug_repro_tests;
 #[cfg(test)]
 mod neg_tests;
@@ -30,6 +33,7 @@ mod num_cast_tests;
 mod octonion_number_tests;
 #[cfg(test)]
 mod part_ord_tests;
+#[cfg(test)]
 mod rotation_tests;
 #[cfg(test)]
 mod to_primitive_tests;

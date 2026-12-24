@@ -5,10 +5,9 @@
 
 //! The laws that pin octonion multiplication.
 //!
-//! These replace a set of hand-written basis-product expectations. Those expectations named four
-//! products and said nothing about the rest, and a table can satisfy them while still failing the
-//! law that defines the algebra. The tests here check the laws instead: they hold for every pair,
-//! and they fix the table up to a relabelling of the basis.
+//! A few basis products say nothing about the rest: a table can satisfy them while failing the law
+//! that defines the algebra. The laws here hold for every pair, and they fix the table up to a
+//! relabelling of the basis.
 
 use deep_causality_num_complex::Octonion;
 

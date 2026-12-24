@@ -8,3 +8,4 @@ mod extensions;
 #[cfg(not(miri))]
 mod formalization_lean;
 mod hom;
+mod utils_tests;

@@ -55,8 +55,8 @@ fn test_div_assign() {
 #[test]
 fn test_mul_assign_scalar() {
     let mut q = Quaternion::new(1.0, 2.0, 3.0, 4.0);
-    q *= 2.0_f64;
-    assert_eq!(q, Quaternion::new(2.0, 4.0, 6.0, 8.0));
+    q *= 3.0_f64;
+    assert_eq!(q, Quaternion::new(3.0, 6.0, 9.0, 12.0));
 }
 
 #[test]

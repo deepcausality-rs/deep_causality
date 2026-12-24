@@ -126,3 +126,38 @@ fn test_complex_product_empty() {
     assert_eq!(product.re(), 1.0);
     assert_eq!(product.im(), 0.0);
 }
+
+/// Operands whose components all differ in size and sign, so no two operations agree on them.
+#[test]
+fn test_every_operator_on_distinct_components() {
+    let a = Complex::new(7.0, -3.0);
+    let b = Complex::new(-2.0, 5.0);
+    assert_eq!(a + b, Complex::new(5.0, 2.0));
+    assert_eq!(a - b, Complex::new(9.0, -8.0));
+    assert_eq!(a * b, Complex::new(1.0, 41.0));
+    assert_eq!(a - 4.0, Complex::new(3.0, -3.0));
+    assert_eq!(a / 4.0, Complex::new(1.75, -0.75));
+
+    let mut c = a;
+    c -= b;
+    assert_eq!(c, a - b);
+    c = a;
+    c *= b;
+    assert_eq!(c, a * b);
+    c = a;
+    c *= -3.0;
+    assert_eq!(c, Complex::new(-21.0, 9.0));
+}
+
+/// `(a b) c` for factors that have no unit among them.
+#[test]
+fn test_product_multiplies_every_factor() {
+    let factors = [
+        Complex::new(2.0, 1.0),
+        Complex::new(3.0, -1.0),
+        Complex::new(1.0, 2.0),
+    ];
+    // (2 + i)(3 - i) = 7 + i, and (7 + i)(1 + 2i) = 5 + 15i
+    let product: Complex<f64> = factors.into_iter().product();
+    assert_eq!(product, Complex::new(5.0, 15.0));
+}

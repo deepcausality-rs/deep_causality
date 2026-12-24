@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
+use crate::complex::scaling::{is_safe_square, max_abs};
 use crate::{One, Quaternion, RealField, Zero};
 use core::iter::{Product, Sum};
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Sub, SubAssign};
@@ -117,7 +118,12 @@ impl<F: RealField> Div for Quaternion<F> {
     type Output = Self;
 
     fn div(self, other: Self) -> Self {
-        self * other._inverse_impl()
+        if is_safe_square(other._norm_sqr_impl()) {
+            return self * other._inverse_impl();
+        }
+        // Scaling both operands keeps the inverse of a very large or very small divisor in range.
+        let max = max_abs([other.w, other.x, other.y, other.z]);
+        (self / max) * (other / max)._inverse_impl()
     }
 }
 
@@ -133,12 +139,11 @@ impl<F: RealField> Div<F> for Quaternion<F> {
     type Output = Self;
 
     fn div(self, scalar: F) -> Self {
-        let inv_scalar = F::one() / scalar;
         Quaternion {
-            w: self.w * inv_scalar,
-            x: self.x * inv_scalar,
-            y: self.y * inv_scalar,
-            z: self.z * inv_scalar,
+            w: self.w / scalar,
+            x: self.x / scalar,
+            y: self.y / scalar,
+            z: self.z / scalar,
         }
     }
 }

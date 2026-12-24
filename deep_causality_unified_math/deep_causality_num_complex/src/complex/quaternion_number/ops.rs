@@ -4,7 +4,8 @@
  */
 
 use crate::complex::quaternion_number::Quaternion;
-use crate::{Matrix3, One, RealField, Vector3};
+use crate::complex::scaling::{euclidean_norm, is_safe_square, max_abs};
+use crate::{Complex, Matrix3, One, RealField, Vector3, Zero};
 
 impl<T: RealField> Quaternion<T> {
     /// Computes the norm (magnitude or absolute value) of the quaternion.
@@ -20,7 +21,7 @@ impl<T: RealField> Quaternion<T> {
     /// assert_eq!(q.norm(), (1.0f64*1.0f64 + 2.0f64*2.0f64 + 3.0f64*3.0f64 + 4.0f64*4.0f64).sqrt());
     /// ```
     pub fn norm(&self) -> T {
-        self._norm_sqr_impl().sqrt()
+        euclidean_norm([self.w, self.x, self.y, self.z])
     }
 
     /// Returns a normalized quaternion (unit quaternion).
@@ -41,8 +42,15 @@ impl<T: RealField> Quaternion<T> {
     /// assert_eq!(zero_q.normalize(), zero_q);
     /// ```
     pub fn normalize(&self) -> Self {
-        let n = self.norm();
-        if n.is_zero() { *self } else { *self / n }
+        if self.is_zero() {
+            return *self;
+        }
+        let n_sqr = self._norm_sqr_impl();
+        if is_safe_square(n_sqr) {
+            return *self / n_sqr.sqrt();
+        }
+        let unit = *self / max_abs([self.w, self.x, self.y, self.z]);
+        unit / unit.norm()
     }
 
     /// Computes the dot product with another quaternion.
@@ -72,8 +80,8 @@ impl<T: RealField> Quaternion<T> {
     /// Returns a tuple containing a 3-element array representing the rotation axis
     /// and the rotation angle in radians.
     ///
-    /// If the quaternion is an identity quaternion (or very close to it),
-    /// the angle will be 0 and the axis will be an arbitrary unit vector (e.g., `[1.0, 0.0, 0.0]`).
+    /// The angle is in `[0, π]`. If the vector part is zero, the angle is 0 and the axis is the
+    /// arbitrary unit vector `[1.0, 0.0, 0.0]`.
     ///
     /// # Examples
     ///
@@ -98,17 +106,14 @@ impl<T: RealField> Quaternion<T> {
             q = -q;
         }
 
-        // If quaternion is close to identity, angle is zero.
-        if q.w > T::one() - T::epsilon() {
+        let s = euclidean_norm([q.x, q.y, q.z]);
+        if s.is_zero() {
             return ([T::one(), T::zero(), T::zero()], T::zero());
         }
 
-        let angle = two * q.w.acos();
-        let s = (T::one() - q.w * q.w).sqrt();
-
-        // s is guaranteed to be non-trivial here due to the check above.
-        let inv_s = T::one() / s;
-        ([q.x * inv_s, q.y * inv_s, q.z * inv_s], angle)
+        // The arc tangent resolves small angles, where w differs from one by less than an ulp.
+        let angle = two * s.atan2(q.w);
+        ([q.x / s, q.y / s, q.z / s], angle)
     }
 
     /// Converts the quaternion to a 3x3 rotation matrix.
@@ -212,146 +217,96 @@ impl<T: RealField> Quaternion<T> {
         (q1 * s1) + (q2 * s2)
     }
 
+    /// Applies a complex analytic function `f` in the complex plane this quaternion spans.
+    ///
+    /// `q = w + v` lies in the plane of `1` and `v/|v|`, which is a copy of ℂ with `v/|v|` in the
+    /// role of `i`. So `f(q) = re(f(w + i|v|)) + v/|v| · im(f(w + i|v|))`. A real quaternion lies in
+    /// every such plane, and the `i` axis stands in for the undetermined direction.
+    #[inline]
+    fn map_complex_plane<F>(self, f: F) -> Self
+    where
+        F: FnOnce(Complex<T>) -> Complex<T>,
+    {
+        let v_norm = euclidean_norm([self.x, self.y, self.z]);
+        let r = f(Complex::new(self.w, v_norm));
+        if v_norm.is_zero() {
+            return Self::new(r.re, r.im, T::zero(), T::zero());
+        }
+        Self::new(
+            r.re,
+            self.x / v_norm * r.im,
+            self.y / v_norm * r.im,
+            self.z / v_norm * r.im,
+        )
+    }
+
+    /// Computes the sine of the quaternion.
     pub fn sin(self) -> Self {
-        let v_norm = (self.x * self.x + self.y * self.y + self.z * self.z).sqrt();
-        if v_norm.is_zero() {
-            return Self::new(self.w.sin(), T::zero(), T::zero(), T::zero());
-        }
-
-        let scalar_part = self.w.sin() * v_norm.cosh();
-        let vector_scale = self.w.cos() * v_norm.sinh() / v_norm;
-
-        Self::new(
-            scalar_part,
-            self.x * vector_scale,
-            self.y * vector_scale,
-            self.z * vector_scale,
-        )
+        self.map_complex_plane(Complex::sin)
     }
 
+    /// Computes the cosine of the quaternion.
     pub fn cos(self) -> Self {
-        let v_norm = (self.x * self.x + self.y * self.y + self.z * self.z).sqrt();
-        if v_norm.is_zero() {
-            return Self::new(self.w.cos(), T::zero(), T::zero(), T::zero());
-        }
-
-        let scalar_part = self.w.cos() * v_norm.cosh();
-        let vector_scale = -self.w.sin() * v_norm.sinh() / v_norm;
-
-        Self::new(
-            scalar_part,
-            self.x * vector_scale,
-            self.y * vector_scale,
-            self.z * vector_scale,
-        )
+        self.map_complex_plane(Complex::cos)
     }
 
+    /// Computes the tangent of the quaternion.
     pub fn tan(self) -> Self {
-        self.sin() / self.cos()
+        self.map_complex_plane(Complex::tan)
     }
 
+    /// Computes the hyperbolic sine of the quaternion.
     pub fn sinh(self) -> Self {
-        let v_norm = (self.x * self.x + self.y * self.y + self.z * self.z).sqrt();
-        if v_norm.is_zero() {
-            return Self::new(self.w.sinh(), T::zero(), T::zero(), T::zero());
-        }
-
-        let scalar_part = self.w.sinh() * v_norm.cos();
-        let vector_scale = self.w.cosh() * v_norm.sin() / v_norm;
-
-        Self::new(
-            scalar_part,
-            self.x * vector_scale,
-            self.y * vector_scale,
-            self.z * vector_scale,
-        )
+        self.map_complex_plane(Complex::sinh)
     }
 
+    /// Computes the hyperbolic cosine of the quaternion.
     pub fn cosh(self) -> Self {
-        let v_norm = (self.x * self.x + self.y * self.y + self.z * self.z).sqrt();
-        if v_norm.is_zero() {
-            return Self::new(self.w.cosh(), T::zero(), T::zero(), T::zero());
-        }
-
-        let scalar_part = self.w.cosh() * v_norm.cos();
-        let vector_scale = self.w.sinh() * v_norm.sin() / v_norm;
-
-        Self::new(
-            scalar_part,
-            self.x * vector_scale,
-            self.y * vector_scale,
-            self.z * vector_scale,
-        )
+        self.map_complex_plane(Complex::cosh)
     }
 
+    /// Computes the hyperbolic tangent of the quaternion.
     pub fn tanh(self) -> Self {
-        self.sinh() / self.cosh()
+        self.map_complex_plane(Complex::tanh)
     }
 
+    /// Computes the principal arc cosine of the quaternion, so `q.acos().cos()` is `q`.
+    ///
+    /// A real quaternion outside `[-1, 1]` gives `NaN` in the scalar part: its arc cosine is not
+    /// real and has no distinguished vector direction.
     pub fn acos(self) -> Self {
-        let v_norm = (self.x * self.x + self.y * self.y + self.z * self.z).sqrt();
-
-        if v_norm.is_zero() {
-            return Self::new(self.w.acos(), T::zero(), T::zero(), T::zero());
-        }
-
-        let angle = self.w.acos();
-        let scale = -angle / v_norm;
-
-        Self::new(T::zero(), self.x * scale, self.y * scale, self.z * scale)
-    }
-
-    pub fn ln(self) -> Self {
-        let q_norm = self.norm();
-        let v_norm = (self.x * self.x + self.y * self.y + self.z * self.z).sqrt();
-
-        if v_norm.is_zero() {
-            if self.w >= T::zero() {
-                return Self::new(self.w.ln(), T::zero(), T::zero(), T::zero());
+        self.map_complex_plane(|z| {
+            if z.im.is_zero() {
+                Complex::new(z.re.acos(), T::zero())
             } else {
-                return Self::new((-self.w).ln(), T::pi(), T::zero(), T::zero());
+                z._acos_impl()
             }
-        }
-
-        let scalar_part = q_norm.ln();
-        let angle = (self.w / q_norm).acos();
-        let vector_scale = angle / v_norm;
-
-        Self::new(
-            scalar_part,
-            self.x * vector_scale,
-            self.y * vector_scale,
-            self.z * vector_scale,
-        )
+        })
     }
 
+    /// Computes the principal natural logarithm of the quaternion.
+    ///
+    /// The vector part has a length in `[0, π]`. For a negative real quaternion it is `π` along
+    /// the `i` axis.
+    pub fn ln(self) -> Self {
+        self.map_complex_plane(Complex::ln)
+    }
+
+    /// Computes `e^(self)`.
+    ///
+    /// `exp(a + b) = exp(a) · exp(b)` holds only for `a` and `b` that commute.
     pub fn exp(self) -> Self {
-        let w_exp = self.w.exp();
-        let v_norm = (self.x * self.x + self.y * self.y + self.z * self.z).sqrt();
-
-        if v_norm.is_zero() {
-            return Self::new(w_exp, T::zero(), T::zero(), T::zero());
-        }
-
-        let scalar_part = w_exp * v_norm.cos();
-        let vector_scale = w_exp * v_norm.sin() / v_norm;
-
-        Self::new(
-            scalar_part,
-            self.x * vector_scale,
-            self.y * vector_scale,
-            self.z * vector_scale,
-        )
+        self.map_complex_plane(Complex::exp)
     }
 
+    /// Raises to an integer power.
+    ///
+    /// `q.powi(0)` is one for every `q`. A negative power of zero is `NaN`.
     pub fn powi(&self, n: i32) -> Self {
-        if n == 0 {
-            return Self::one();
-        }
-
+        // Inverting the base keeps a small result representable where `q^|n|` overflows.
+        let mut base = if n < 0 { self._inverse_impl() } else { *self };
         let mut res = Self::one();
-        let mut base = *self;
-        let mut n_abs = n.abs();
+        let mut n_abs = n.unsigned_abs();
 
         while n_abs > 0 {
             if n_abs % 2 == 1 {
@@ -360,15 +315,26 @@ impl<T: RealField> Quaternion<T> {
             base = base * base;
             n_abs /= 2;
         }
-
-        if n < 0 { res._inverse_impl() } else { res }
+        res
     }
 
+    /// Raises to a real (scalar) power, `exp(n · ln(q))`.
+    ///
+    /// `q.powf(0)` is one for every `q`.
     pub fn powf(&self, n: T) -> Self {
+        if n.is_zero() {
+            return Self::one();
+        }
         (self.ln() * n).exp()
     }
 
+    /// Raises to a quaternion power, `exp(p · ln(q))`, with the exponent as the left factor.
+    ///
+    /// `q.powc(0)` is one for every `q`.
     pub fn powc(&self, p: Self) -> Self {
+        if p.is_zero() {
+            return Self::one();
+        }
         (p * self.ln()).exp()
     }
 }

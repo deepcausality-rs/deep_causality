@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use crate::complex::scaling::euclidean_norm;
 use crate::{
     Annihilating, Associative, Commutative, Complex, ComplexField, Distributive, DivisionAlgebra,
     Invertible, RealField,
@@ -70,7 +71,7 @@ impl<T: RealField> ComplexField<T> for Complex<T> {
 
     #[inline]
     fn norm(&self) -> T {
-        self._norm_sqr_impl().sqrt()
+        euclidean_norm([self.re, self.im])
     }
 
     #[inline]

@@ -40,3 +40,10 @@ fn test_display_octonion_scalar_only() {
     let o = Octonion::new(1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     assert_eq!(format!("{}", o), "1");
 }
+
+/// A leading imaginary term carries its sign without spaces.
+#[test]
+fn test_display_octonion_leading_negative_unit() {
+    let o = Octonion::new(0.0, -1.5, 0.0, 2.25, 0.0, 0.0, 0.0, 0.0);
+    assert_eq!(format!("{}", o), "-1.5e₁ + 2.25e₃");
+}
