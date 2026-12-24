@@ -21,9 +21,9 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "shiki": "4.8.1",
+    "shiki": "4.8.2",
     "typescript": "^6.0.3",
-    "wrangler": "4.176.2"
+    "wrangler": "4.177.0"
   },
   "packageManager": "pnpm@11.9.0"
 }
