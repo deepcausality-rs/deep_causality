@@ -41,8 +41,10 @@ pub fn detect_convention(metric: &Metric) -> Option<bool> {
     let time_sign = metric.sign_of_sq(0);
     let space_sign = metric.sign_of_sq(1);
 
-    // A space generator of the opposite sign makes the signature neither convention.
-    if (2..dim).any(|i| metric.sign_of_sq(i) == -space_sign) {
+    // A space generator of the opposite sign makes the signature neither convention. The
+    // masks of `Custom` reach 64 generators and leave +1 beyond, and in the other variants no later
+    // generator contradicts a first pair of opposite signs, so generator 64 speaks for the rest.
+    if (2..dim.min(65)).any(|i| metric.sign_of_sq(i) == -space_sign) {
         return None;
     }
 

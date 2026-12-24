@@ -98,6 +98,42 @@ fn test_detect_convention_in_two_dimensions() {
     assert_eq!(detect_convention(&Metric::Lorentzian(2)), Some(true));
 }
 
+/// The answer does not take a scan of the whole dimension.
+#[test]
+fn test_detect_convention_in_the_largest_dimension() {
+    let dim = usize::MAX;
+    let east = Metric::Custom {
+        dim,
+        neg_mask: 1,
+        zero_mask: 0,
+    };
+    let west = Metric::Generic {
+        p: 1,
+        q: dim - 1,
+        r: 0,
+    };
+    for (metric, east) in [
+        (Metric::Minkowski(dim), false),
+        (Metric::Lorentzian(dim), true),
+        (east, true),
+        (west, false),
+    ] {
+        assert_eq!(detect_convention(&metric), Some(east), "for {:?}", metric);
+    }
+}
+
+/// The masks reach generators 0 to 63, and every later one squares to +1.
+#[test]
+fn test_detect_convention_at_the_end_of_the_masks() {
+    let west = |dim| Metric::Custom {
+        dim,
+        neg_mask: !1,
+        zero_mask: 0,
+    };
+    assert_eq!(detect_convention(&west(64)), Some(false));
+    assert_eq!(detect_convention(&west(65)), None);
+}
+
 #[test]
 fn test_detect_refuses_a_mixed_signature() {
     // Generators 0 and 1 look like one of the conventions; the last one contradicts it. The
