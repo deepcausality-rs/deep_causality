@@ -211,7 +211,10 @@ pub(crate) fn sym_eig<T: ConjugateScalar>(mat: &[T], n: usize) -> (Vec<T>, Vec<T
             }
         }
     }
-    let mut evals: Vec<T> = (0..n).map(|i| a[i * n + i]).collect();
+    // The rotations leave a rounding-size imaginary part on the diagonal.
+    let mut evals: Vec<T> = (0..n)
+        .map(|i| T::from_real(a[i * n + i].real_part()))
+        .collect();
     apply_scale(&mut evals, one / scale);
     (evals, v)
 }

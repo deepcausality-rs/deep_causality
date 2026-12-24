@@ -411,7 +411,7 @@ fn check_eigen<S: ConjugateScalar + Debug>(what: &str, a: &[S], n: usize) -> Vec
         .iter()
         .map(|x| {
             let re = x.real_part();
-            assert!((*x - S::from_real(re)).modulus() <= tol, "{what}: {x:?}");
+            assert_eq!(*x, S::from_real(re), "{what}: an eigenvalue is real");
             re
         })
         .collect();
