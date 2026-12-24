@@ -3,13 +3,115 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+//! [`Xoshiro256`] against the published algorithm.
+//!
+//! The generator is xoshiro256** (Blackman and Vigna, "Scrambled Linear Pseudorandom Number
+//! Generators", ACM TOMS 47(4), 2021), its state expanded from one 64-bit seed by SplitMix64
+//! (Steele, Lea and Flood, "Fast Splittable Pseudorandom Number Generators", OOPSLA 2014). The
+//! vectors below come from a separate Python implementation of the two reference listings. That
+//! implementation reproduces the vector of `rand_xoshiro` for xoshiro256** at state `[1, 2, 3, 4]`
+//! (11520, 0, 1509978240, 1215971899390074240, ...) and the well-known SplitMix64 vector at seed
+//! 1234567 (6457827717110365317, 3203168211198807973, 9817491932198370423, ...).
+
 use deep_causality_rand::types::Xoshiro256;
-use deep_causality_rand::{Distribution, Rng, RngCore, StandardWord};
+use deep_causality_rand::{Rng, RngCore};
+
+const REFERENCE: [(u64, [u64; 8]); 4] = [
+    (
+        0,
+        [
+            0x99ec_5f36_cb75_f2b4,
+            0xbf6e_1f78_4956_452a,
+            0x1a5f_849d_4933_e6e0,
+            0x6aa5_94f1_262d_2d2c,
+            0xbba5_ad4a_1f84_2e59,
+            0xffef_8375_d9eb_caca,
+            0x6c16_0dee_d2f5_4c98,
+            0x8920_ad64_8fc3_0a3f,
+        ],
+    ),
+    (
+        1,
+        [
+            0xb3f2_af6d_0fc7_10c5,
+            0x853b_5596_4736_4cea,
+            0x92f8_9756_082a_4514,
+            0x642e_1c7b_c266_a3a7,
+            0xb27a_48e2_9a23_3673,
+            0x24c1_2312_6ffd_a722,
+            0x1230_04ef_8df5_10e6,
+            0x6195_4dcc_47b1_e89d,
+        ],
+    ),
+    (
+        42,
+        [
+            0x1578_0b2e_0c2e_c716,
+            0x6104_d986_6d11_3a7e,
+            0xae17_5332_39e4_99a1,
+            0xecb8_ad47_03b3_60a1,
+            0xfde6_dc7f_e2ec_5e64,
+            0xc50d_a531_0179_5238,
+            0xb821_5485_5a65_ddb2,
+            0xd99a_2743_ebe6_0087,
+        ],
+    ),
+    (
+        u64::MAX,
+        [
+            0x8f55_20d5_2a7e_ad08,
+            0xc476_a018_caa1_802d,
+            0x81de_31c0_d260_469e,
+            0xbf65_8d7e_065f_3c2f,
+            0x9135_93fd_a1bc_a32a,
+            0xbb53_5e93_941b_a525,
+            0x5ecd_a415_c3c6_dfde,
+            0xc487_398f_c9de_9ae2,
+        ],
+    ),
+];
 
 #[test]
-fn test_xoshiro256_default() {
-    let _rng = Xoshiro256::default();
-    // This covers the default() implementation.
+fn test_xoshiro256_matches_the_reference_vectors() {
+    for (seed, words) in REFERENCE {
+        let mut rng = Xoshiro256::from_seed(seed);
+        for (i, word) in words.into_iter().enumerate() {
+            assert_eq!(rng.next_u64(), word, "seed {seed}, draw {i}");
+        }
+    }
+}
+
+#[test]
+fn test_xoshiro256_next_u32_is_the_high_half_of_the_word() {
+    for (seed, words) in REFERENCE {
+        let mut rng = Xoshiro256::from_seed(seed);
+        for (i, word) in words.into_iter().enumerate() {
+            assert_eq!(
+                u64::from(rng.next_u32()),
+                word >> 32,
+                "seed {seed}, draw {i}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_xoshiro256_fill_bytes_is_the_word_stream_at_every_length() {
+    // Each started group of eight bytes takes one word, so a tail shorter than eight takes the
+    // leading bytes of its word and drops the rest.
+    let words = REFERENCE[2].1;
+    let stream: Vec<u8> = words.iter().flat_map(|w| w.to_ne_bytes()).collect();
+    for len in 0..=33 {
+        let mut rng = Xoshiro256::from_seed(42);
+        let mut buffer = vec![0u8; len];
+        rng.fill_bytes(&mut buffer);
+        assert_eq!(buffer, stream[..len], "length {len}");
+        assert_eq!(
+            rng.next_u64(),
+            words[len.div_ceil(8)],
+            "length {len} consumed the wrong number of words"
+        );
+    }
 }
 
 #[test]
@@ -22,231 +124,55 @@ fn test_xoshiro256_from_seed_is_reproducible() {
     }
 }
 
-#[test]
-fn test_xoshiro256_from_seed_differs_by_seed() {
-    // Different seeds produce different streams (first draw suffices in practice).
-    let mut a = Xoshiro256::from_seed(1);
-    let mut b = Xoshiro256::from_seed(2);
-    assert_ne!(a.next_u64(), b.next_u64());
+// ---------------------------------------------------------------------------------------------
+// Ambient seeding. The seed is not known, so these compare streams with each other. Two distinct
+// 256-bit states agree on four consecutive words with probability of about 2^-256.
+// ---------------------------------------------------------------------------------------------
+
+fn first_words(mut rng: Xoshiro256) -> [u64; 4] {
+    core::array::from_fn(|_| rng.next_u64())
 }
 
 #[test]
-fn test_xoshiro256_next_u32() {
-    let mut rng = Xoshiro256::new();
-    let val = rng.next_u32();
-    // We cannot assert a specific value, but we can assert it's not zero (highly unlikely for a random u32)
-    // and that it doesn't panic.
-    assert_ne!(
-        val, 0,
-        "next_u32 should produce a non-zero value (highly probable)"
-    );
+fn test_xoshiro256_new_and_default_give_distinct_streams() {
+    let streams = [
+        first_words(Xoshiro256::new()),
+        first_words(Xoshiro256::new()),
+        first_words(Xoshiro256::default()),
+        first_words(Xoshiro256::default()),
+    ];
+    for i in 0..streams.len() {
+        for j in 0..i {
+            assert_ne!(streams[i], streams[j], "streams {i} and {j} coincide");
+        }
+    }
 }
 
 #[test]
-fn test_xoshiro256_next_u64_produces_non_zero() {
-    let mut rng = Xoshiro256::new();
-    let val = rng.next_u64();
-    assert_ne!(val, 0, "next_u64 should produce a non-zero value");
+fn test_xoshiro256_new_gives_distinct_streams_across_threads() {
+    let here = first_words(Xoshiro256::new());
+    let there = std::thread::spawn(|| first_words(Xoshiro256::new()))
+        .join()
+        .expect("the thread draws four words and returns");
+    assert_ne!(here, there);
 }
 
-#[test]
-fn test_xoshiro256_random_range_produces_value_in_range() {
-    let mut rng = Xoshiro256::new();
-    let range = 10u64..20u64; // Explicitly use u64
-    let val = rng.random_range(range.clone());
-    assert!(
-        val >= range.start && val < range.end,
-        "random_range should produce a value within the specified range"
-    );
-}
+// ---------------------------------------------------------------------------------------------
+// The range draws reach the generator
+// ---------------------------------------------------------------------------------------------
 
 #[test]
-fn test_xoshiro256_random_range_single_value_range() {
-    let mut rng = Xoshiro256::new();
-    let range = 5u32..6u32;
-    let val = rng.random_range(range.clone());
-    assert_eq!(val, 5, "random_range for 5..6 should always return 5");
-}
-
-#[test]
-fn test_xoshiro256_random_range_zero_to_one() {
-    let mut rng = Xoshiro256::new();
-    let range = 0.0f64..1.0f64;
-    let val = rng.random_range(range.clone());
-    assert!(
-        val >= range.start && val < range.end,
-        "random_range for 0.0..1.0 should produce a value within the specified range"
-    );
-}
-
-#[test]
-fn test_xoshiro256_next_u64_produces_different_values() {
-    let mut rng = Xoshiro256::new();
-    let val1 = rng.next_u64();
-    let val2 = rng.next_u64();
-    assert_ne!(
-        val1, val2,
-        "Consecutive calls to next_u64 should produce different values (highly probable)"
-    );
+fn test_xoshiro256_random_range_masks_and_offsets_the_word() {
+    // `0..16` keeps the low four bits of each word, so the draws are the last hex digits of the
+    // reference vector at seed 42.
+    let mut rng = Xoshiro256::from_seed(42);
+    let drawn: Vec<u64> = (0..8).map(|_| rng.random_range(100u64..116)).collect();
+    assert_eq!(drawn, [106, 114, 101, 101, 104, 108, 102, 107]);
 }
 
 #[test]
 #[should_panic(expected = "cannot sample empty range")]
 fn test_xoshiro256_random_range_empty_panics() {
-    let mut rng = Xoshiro256::new();
+    let mut rng = Xoshiro256::from_seed(42);
     let _ = rng.random_range(10u64..10u64);
-}
-
-#[test]
-fn test_xoshiro256_fill_bytes() {
-    let mut rng = Xoshiro256::new();
-    let mut buffer = [0u8; 16];
-    rng.fill_bytes(&mut buffer);
-    // Cannot assert specific values, but can assert it's not all zeros (highly probable)
-    assert!(
-        !buffer.iter().all(|&x| x == 0),
-        "Buffer should not be all zeros"
-    );
-}
-
-#[test]
-fn test_xoshiro256_fill_bytes_different_sizes() {
-    let mut rng = Xoshiro256::new();
-    let mut buffer_small = [0u8; 4];
-    rng.fill_bytes(&mut buffer_small);
-    assert!(
-        !buffer_small.iter().all(|&x| x == 0),
-        "Small buffer should not be all zeros"
-    );
-
-    let mut buffer_large = [0u8; 100];
-    rng.fill_bytes(&mut buffer_large);
-    assert!(
-        !buffer_large.iter().all(|&x| x == 0),
-        "Large buffer should not be all zeros"
-    );
-}
-
-#[test]
-fn test_xoshiro256_random_bool() {
-    let mut rng = Xoshiro256::new();
-    let mut true_count = 0;
-    let mut false_count = 0;
-    const NUM_SAMPLES: usize = 1000;
-
-    for _ in 0..NUM_SAMPLES {
-        if rng.random_bool(0.5) {
-            true_count += 1;
-        } else {
-            false_count += 1;
-        }
-    }
-    // Check for rough balance
-    assert!((true_count as f64 - false_count as f64).abs() < (NUM_SAMPLES as f64 * 0.2));
-}
-
-#[test]
-fn test_xoshiro256_random_bool_edge_cases() {
-    let mut rng = Xoshiro256::new();
-    assert!(rng.random_bool(1.0), "Should always be true for p=1.0");
-    assert!(!rng.random_bool(0.0), "Should always be false for p=0.0");
-
-    // Test panic for invalid p
-    let mut rng_panic = Xoshiro256::new();
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        rng_panic.random_bool(1.1);
-    }));
-    assert!(result.is_err(), "Should panic for p > 1.0");
-
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        rng_panic.random_bool(-0.1);
-    }));
-    assert!(result.is_err(), "Should panic for p < 0.0");
-}
-
-#[test]
-fn test_xoshiro256_random_ratio() {
-    let mut rng = Xoshiro256::new();
-    let mut true_count = 0;
-    let mut false_count = 0;
-    const NUM_SAMPLES: usize = 1000;
-
-    for _ in 0..NUM_SAMPLES {
-        if rng.random_ratio(1, 2) {
-            true_count += 1;
-        } else {
-            false_count += 1;
-        }
-    }
-    // Check for rough balance (1/2 ratio)
-    assert!((true_count as f64 - false_count as f64).abs() < (NUM_SAMPLES as f64 * 0.2));
-}
-
-#[test]
-fn test_xoshiro256_random_ratio_edge_cases() {
-    let mut rng = Xoshiro256::new();
-    assert!(
-        rng.random_ratio(1, 1),
-        "Should always be true for 1/1 ratio"
-    );
-    assert!(
-        !rng.random_ratio(0, 1),
-        "Should always be false for 0/1 ratio"
-    );
-
-    // Test panic for invalid ratio
-    let mut rng_panic = Xoshiro256::new();
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        rng_panic.random_ratio(2, 1);
-    }));
-    assert!(result.is_err(), "Should panic for numerator > denominator");
-
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        rng_panic.random_ratio(1, 0);
-    }));
-    assert!(result.is_err(), "Should panic for denominator == 0");
-}
-
-#[test]
-fn test_xoshiro256_random_u32() {
-    let mut rng = Xoshiro256::new();
-    let val: u32 = rng.random_word();
-    assert_ne!(val, 0, "random() for u32 should produce a non-zero value");
-}
-
-#[test]
-fn test_xoshiro256_sample_iter_u32() {
-    let mut rng = Xoshiro256::new();
-    let mut iter = rng.sample_iter(StandardWord);
-    let val1: u32 = iter.next().unwrap();
-    let val2: u32 = iter.next().unwrap();
-    assert_ne!(val1, val2, "sample_iter should produce different values");
-}
-
-#[test]
-fn test_xoshiro256_map_u32_to_u64() {
-    let mut rng = Xoshiro256::new();
-    let mapped_dist = rng.map_word(|x: u32| x as u64);
-    let val: u64 = mapped_dist.sample(&mut rng);
-    assert_ne!(val, 0, "Mapped u32 to u64 should produce a non-zero value");
-}
-
-#[test]
-fn test_rng_random_iter() {
-    let mut rng = Xoshiro256::new();
-    let mut iter = rng.random_word_iter::<u32>();
-    let val1 = iter.next().unwrap();
-    let val2 = iter.next().unwrap();
-    assert_ne!(val1, val2, "random_iter should produce different values");
-}
-
-#[test]
-fn test_rng_fill() {
-    let mut rng = Xoshiro256::new();
-    let mut buffer = [0u8; 32];
-    rng.fill_bytes(&mut buffer[..]);
-    assert!(
-        !buffer.iter().all(|&x| x == 0),
-        "Buffer should not be all zeros after fill"
-    );
 }

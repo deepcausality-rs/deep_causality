@@ -7,3 +7,5 @@
 mod os_random_rng_tests;
 #[cfg(test)]
 mod std_rng_tests;
+#[cfg(test)]
+mod thread_rng_tests;

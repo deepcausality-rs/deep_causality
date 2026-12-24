@@ -88,6 +88,9 @@ impl SobolSequence {
     /// rounds away the low 8 bits of every coordinate and the sequence's low-discrepancy
     /// structure degrades with it. That is a real trade-off and the reason this returns at the
     /// caller's scalar rather than picking one.
+    ///
+    /// Where that rounding would reach `1.0`, the largest value below one is returned instead, so
+    /// the coordinate stays in `[0, 1)` at every scalar.
     pub fn coordinate<T: RandScalar>(&self, index: u64, dim_index: usize) -> T {
         debug_assert!(dim_index < self.dim, "dimension index out of range");
         debug_assert!(index < (1u64 << BITS), "index exceeds the 2^32 period");
@@ -104,8 +107,14 @@ impl SobolSequence {
         }
 
         // Formed in `f64`, where a 32-bit integer times `2^-32` is exact, and converted once.
-        T::from_f64((value ^ self.shift[dim_index]) as f64 * INV_TWO_POW_32)
-            .expect("a value in [0, 1) converts to every supported scalar")
+        let coordinate = T::from_f64((value ^ self.shift[dim_index]) as f64 * INV_TWO_POW_32)
+            .expect("a value in [0, 1) converts to every supported scalar");
+        if coordinate < T::one() {
+            coordinate
+        } else {
+            // The spacing just below one is half of epsilon, which is the spacing just above it.
+            T::one() - T::epsilon() / (T::one() + T::one())
+        }
     }
 
     /// Fills `out[0..dim]` with the coordinates of point `index`, at the caller's scalar.

@@ -47,6 +47,7 @@ pub trait Rng: RngCore {
     ///
     /// If the range is empty, because there is no value to return and no sentinel that would not
     /// be a lie. `#[track_caller]` puts the panic at the call site rather than here.
+    /// If a bound of a float range is infinite or NaN.
     ///
     /// A range written with distinct endpoints can still be empty, and a narrow scalar is where
     /// that happens: `1000.0..1001.0` at `BFloat16` has both endpoints at 1000, because the

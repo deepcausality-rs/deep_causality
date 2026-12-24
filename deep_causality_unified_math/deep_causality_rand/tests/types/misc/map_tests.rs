@@ -2,8 +2,10 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
+
 use core::marker::PhantomData;
 use deep_causality_rand::types::map::Map;
+use deep_causality_rand::{Distribution, RngCore, StandardWord, Xoshiro256};
 
 // Dummy types for testing
 #[derive(Debug, Clone)]
@@ -13,18 +15,21 @@ struct DummyDistr;
 struct DummyFunc;
 
 #[test]
-fn test_map_creation_and_access() {
-    let distr = DummyDistr;
-    let func = DummyFunc;
+fn test_map_applies_its_function_to_each_draw() {
     let map = Map {
-        distr: distr.clone(),
-        func: func.clone(),
-        phantom: PhantomData::<(f64, u32)>,
+        distr: StandardWord,
+        func: |w: u64| (w >> 32) as u32,
+        phantom: PhantomData,
     };
-
-    // Test field access
-    assert!(format!("{:?}", map.distr).contains("DummyDistr"));
-    assert!(format!("{:?}", map.func).contains("DummyFunc"));
+    let mut mapped = Xoshiro256::from_seed(42);
+    let mut plain = Xoshiro256::from_seed(42);
+    for _ in 0..5 {
+        assert_eq!(
+            u64::from(map.sample(&mut mapped)),
+            plain.next_u64() >> 32,
+            "the map changed the draw it was given"
+        );
+    }
 }
 
 #[test]

@@ -25,7 +25,9 @@ where
     T: SampleUniform<K> + PartialOrd + Copy,
 {
     fn sample_single<R: Rng + ?Sized>(self, rng: &mut R) -> Result<T, RngError> {
-        if self.is_empty() {
+        // Named by its trait: `Range` has an inherent `is_empty` that takes precedence and answers
+        // `true` for a NaN bound, which the sampler reports as `NonFinite`.
+        if SampleRange::is_empty(&self) {
             return Err(RngError::InvalidRange(
                 UniformDistributionError::InvalidRange,
             ));

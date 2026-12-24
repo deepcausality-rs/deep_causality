@@ -41,8 +41,6 @@ struct MockDistribution {
 
 impl Distribution<u32> for MockDistribution {
     fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> u32 {
-        // In a real scenario, this would use rng to generate a sample.
-        // For testing, we can make it predictable or use the rng directly.
         rng.next_u32() + self.value
     }
 }
@@ -66,7 +64,7 @@ fn test_distribution_sample_iter() {
     assert_eq!(iter.next().unwrap(), 11);
     assert_eq!(iter.next().unwrap(), 21);
     assert_eq!(iter.next().unwrap(), 31);
-    assert_eq!(iter.next().unwrap(), 11); // Should loop back due to MockRng
+    assert_eq!(iter.next().unwrap(), 11); // The mock cycles through its values
 }
 
 #[test]

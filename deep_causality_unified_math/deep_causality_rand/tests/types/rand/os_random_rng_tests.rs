@@ -3,231 +3,78 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+//! [`OsRandomRng`] draws from the operating system, so no value can be stated in advance. Each
+//! test here asserts a property that holds for every output, or one whose failure probability on
+//! a working source is below `2^-240`.
+
 #[cfg(feature = "os-random")]
 use deep_causality_rand::types::OsRandomRng;
 #[cfg(feature = "os-random")]
-use deep_causality_rand::{Distribution, Rng, RngCore, StandardWord};
+use deep_causality_rand::{Rng, RngCore};
 
 #[cfg(feature = "os-random")]
-#[test]
-fn test_os_random_rng_new_ok() {
-    let _rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    // This test covers the Ok branch of OsRandomRng::new()
+fn os_rng() -> OsRandomRng {
+    OsRandomRng::new().expect("the OS generator holds no state to initialise")
 }
 
 #[cfg(feature = "os-random")]
 #[test]
-fn test_os_random_rng_next_u32_produces_value() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let val = rng.next_u32();
-    // We cannot assert a specific value, but we can assert it's not zero (highly unlikely for a random u32)
-    // and that it doesn't panic.
-    assert_ne!(
-        val, 0,
-        "next_u32 should produce a non-zero value (highly probable)"
-    );
+fn test_os_random_rng_next_u32_drives_every_bit() {
+    // A bit that stays constant over 256 fair draws has probability 2^-255.
+    let mut rng = os_rng();
+    let (or, and) = (0..256)
+        .map(|_| rng.next_u32())
+        .fold((0, u32::MAX), |(or, and), w| (or | w, and & w));
+    assert_eq!(or, u32::MAX, "some bit was never set");
+    assert_eq!(and, 0, "some bit was never clear");
 }
 
 #[cfg(feature = "os-random")]
 #[test]
-fn test_os_random_rng_next_u64_produces_non_zero() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let val = rng.next_u64();
-    assert_ne!(val, 0, "next_u64 should produce a non-zero value");
+fn test_os_random_rng_next_u64_drives_every_bit() {
+    let mut rng = os_rng();
+    let (or, and) = (0..256)
+        .map(|_| rng.next_u64())
+        .fold((0, u64::MAX), |(or, and), w| (or | w, and & w));
+    assert_eq!(or, u64::MAX, "some bit was never set");
+    assert_eq!(and, 0, "some bit was never clear");
 }
 
 #[cfg(feature = "os-random")]
 #[test]
-fn test_os_random_rng_random_range_produces_value_in_range() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let range = 10u64..20u64; // Explicitly use u64
-    let val = rng.random_range(range.clone());
-    assert!(
-        val >= range.start && val < range.end,
-        "random_range should produce a value within the specified range"
-    );
-}
-
-#[cfg(feature = "os-random")]
-#[test]
-fn test_os_random_rng_random_range_single_value_range() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let range = 5u32..6u32;
-    let val = rng.random_range(range.clone());
-    assert_eq!(val, 5, "random_range for 5..6 should always return 5");
-}
-
-#[cfg(feature = "os-random")]
-#[test]
-fn test_os_random_rng_random_range_zero_to_one() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let range = 0.0f64..1.0f64;
-    let val = rng.random_range(range.clone());
-    assert!(
-        val >= range.start && val < range.end,
-        "random_range for 0.0..1.0 should produce a value within the specified range"
-    );
-}
-
-#[cfg(feature = "os-random")]
-#[test]
-fn test_os_random_rng_next_u64_produces_different_values() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let val1 = rng.next_u64();
-    let val2 = rng.next_u64();
-    assert_ne!(
-        val1, val2,
-        "Consecutive calls to next_u64 should produce different values (highly probable)"
-    );
-}
-
-#[cfg(feature = "os-random")]
-#[test]
-#[should_panic(expected = "cannot sample empty range")]
-fn test_os_random_rng_random_range_empty_panics() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let _ = rng.random_range(10u64..10u64);
-}
-
-#[cfg(feature = "os-random")]
-#[test]
-fn test_os_random_rng_fill_bytes() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let mut buffer = [0u8; 16];
-    rng.fill_bytes(&mut buffer);
-    // Cannot assert specific values, but can assert it's not all zeros (highly probable)
-    assert!(
-        !buffer.iter().all(|&x| x == 0),
-        "Buffer should not be all zeros"
-    );
-}
-
-#[cfg(feature = "os-random")]
-#[test]
-fn test_os_random_rng_fill_bytes_different_sizes() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let mut buffer_small = [0u8; 4];
-    rng.fill_bytes(&mut buffer_small);
-    assert!(
-        !buffer_small.iter().all(|&x| x == 0),
-        "Small buffer should not be all zeros"
-    );
-
-    let mut buffer_large = [0u8; 100];
-    rng.fill_bytes(&mut buffer_large);
-    assert!(
-        !buffer_large.iter().all(|&x| x == 0),
-        "Large buffer should not be all zeros"
-    );
-}
-
-#[cfg(feature = "os-random")]
-#[test]
-fn test_os_random_rng_random_bool() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let mut true_count = 0;
-    let mut false_count = 0;
-    const NUM_SAMPLES: usize = 1000;
-
-    for _ in 0..NUM_SAMPLES {
-        if rng.random_bool(0.5) {
-            true_count += 1;
-        } else {
-            false_count += 1;
+fn test_os_random_rng_fill_bytes_reaches_every_byte() {
+    // 13 is not a multiple of eight, so the last five bytes come from a partial word.
+    let mut rng = os_rng();
+    let mut seen = [0u8; 13];
+    for _ in 0..256 {
+        let mut buffer = [0u8; 13];
+        rng.fill_bytes(&mut buffer);
+        for (s, b) in seen.iter_mut().zip(buffer) {
+            *s |= b;
         }
     }
-    // Check for rough balance
-    assert!((true_count as f64 - false_count as f64).abs() < (NUM_SAMPLES as f64 * 0.2));
+    assert_eq!(seen, [u8::MAX; 13], "some byte was never written");
 }
 
 #[cfg(feature = "os-random")]
 #[test]
-fn test_os_random_rng_random_bool_edge_cases() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    assert!(rng.random_bool(1.0), "Should always be true for p=1.0");
-    assert!(!rng.random_bool(0.0), "Should always be false for p=0.0");
-
-    // Test panic for invalid p
-    let mut rng_panic = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        rng_panic.random_bool(1.1);
-    }));
-    assert!(result.is_err(), "Should panic for p > 1.0");
-
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        rng_panic.random_bool(-0.1);
-    }));
-    assert!(result.is_err(), "Should panic for p < 0.0");
-}
-
-#[cfg(feature = "os-random")]
-#[test]
-fn test_os_random_rng_random_ratio() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let mut true_count = 0;
-    let mut false_count = 0;
-    const NUM_SAMPLES: usize = 1000;
-
-    for _ in 0..NUM_SAMPLES {
-        if rng.random_ratio(1, 2) {
-            true_count += 1;
-        } else {
-            false_count += 1;
-        }
+fn test_os_random_rng_range_draws_respect_their_bounds() {
+    let mut rng = os_rng();
+    for _ in 0..1_000 {
+        assert!((10..20).contains(&rng.random_range(10u64..20)));
+        assert_eq!(rng.random_range(5u32..6), 5);
+        assert!((0.0..1.0).contains(&rng.random_range(0.0f64..1.0)));
     }
-    // Check for rough balance (1/2 ratio)
-    assert!((true_count as f64 - false_count as f64).abs() < (NUM_SAMPLES as f64 * 0.2));
 }
 
 #[cfg(feature = "os-random")]
 #[test]
-fn test_os_random_rng_random_ratio_edge_cases() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    assert!(
-        rng.random_ratio(1, 1),
-        "Should always be true for 1/1 ratio"
-    );
-    assert!(
-        !rng.random_ratio(0, 1),
-        "Should always be false for 0/1 ratio"
-    );
-
-    // Test panic for invalid ratio
-    let mut rng_panic = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        rng_panic.random_ratio(2, 1);
-    }));
-    assert!(result.is_err(), "Should panic for numerator > denominator");
-
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        rng_panic.random_ratio(1, 0);
-    }));
-    assert!(result.is_err(), "Should panic for denominator == 0");
-}
-
-#[cfg(feature = "os-random")]
-#[test]
-fn test_os_random_rng_random_u32() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let val: u32 = rng.random_word();
-    assert_ne!(val, 0, "random() for u32 should produce a non-zero value");
-}
-
-#[cfg(feature = "os-random")]
-#[test]
-fn test_os_random_rng_sample_iter_u32() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let mut iter = rng.sample_iter(StandardWord);
-    let val1: u32 = iter.next().unwrap();
-    let val2: u32 = iter.next().unwrap();
-    assert_ne!(val1, val2, "sample_iter should produce different values");
-}
-
-#[cfg(feature = "os-random")]
-#[test]
-fn test_os_random_rng_map_u32_to_u64() {
-    let mut rng = OsRandomRng::new().expect("Failed to create OsRandomRng");
-    let mapped_dist = rng.map_word(|x: u32| x as u64);
-    let val: u64 = mapped_dist.sample(&mut rng);
-    assert_ne!(val, 0, "Mapped u32 to u64 should produce a non-zero value");
+fn test_os_random_rng_certain_and_impossible_events() {
+    let mut rng = os_rng();
+    for _ in 0..1_000 {
+        assert!(rng.random_bool(1.0));
+        assert!(!rng.random_bool(0.0));
+        assert!(rng.random_ratio(1, 1));
+        assert!(!rng.random_ratio(0, 1));
+    }
 }
