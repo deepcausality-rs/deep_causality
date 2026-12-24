@@ -20,9 +20,7 @@ where
     where
         T: RealField + Zero + Sum + Copy,
     {
-        let sum_sq: T = self.data.iter().map(|&x| x * x).sum();
-
-        sum_sq.sqrt()
+        deep_causality_linear::vector_norm_l2(&self.data)
     }
 
     pub(in crate::types::causal_tensor) fn norm_sq_impl(&self) -> T
@@ -46,12 +44,11 @@ where
             }
         }
 
+        let data = self.row_major_data();
+
         // Special case: sum all elements to a scalar tensor. This works for empty tensors too.
         if axes.is_empty() {
-            let total_sum = self
-                .data
-                .iter()
-                .fold(T::default(), |acc, x| acc + x.clone());
+            let total_sum = data.iter().fold(T::default(), |acc, x| acc + x.clone());
             // A scalar tensor has an empty shape `[]` but contains one data element.
             return CausalTensor::new(vec![total_sum], vec![]);
         }
@@ -80,10 +77,7 @@ where
 
         // Iterate through all multi-dimensional indices of the *source* tensor.
         let mut current_index = vec![0; self.num_dim()];
-        for i in 0..self.len() {
-            // Get the value at the current flat index.
-            let value = self.data[i].clone();
-
+        for value in data.iter() {
             // Map the source index to the destination index by removing axis components.
             let mut result_index = Vec::new();
             for (axis_idx, &idx_val) in current_index.iter().enumerate() {
@@ -94,7 +88,7 @@ where
 
             // Add the value to the corresponding position in the result tensor.
             if let Some(res_val) = result_tensor.get_mut(&result_index) {
-                *res_val = res_val.clone() + value;
+                *res_val = res_val.clone() + value.clone();
             }
 
             // --- Increment the multi-dimensional index ---
@@ -125,14 +119,13 @@ where
         let count = if axes.is_empty() {
             self.len()
         } else {
-            let mut c: usize = 1;
-            for &axis in axes {
-                if axis >= self.num_dim() {
-                    return Err(CausalTensorError::AxisOutOfBounds);
-                }
-                c *= self.shape[axis];
-            }
-            c
+            // An axis named twice is summed once, so its extent counts once.
+            self.shape
+                .iter()
+                .enumerate()
+                .filter(|(axis, _)| axes.contains(axis))
+                .map(|(_, &dim)| dim)
+                .product()
         };
 
         if count == 0 {

@@ -60,6 +60,31 @@ fn test_error_display_and_debug() {
             "InvalidParameter(\"Invalid input\")",
         ),
         (
+            CausalTensorError::BondDimensionMismatch,
+            "CausalTensorError: Tensor-train bond dimension mismatch",
+            "BondDimensionMismatch",
+        ),
+        (
+            CausalTensorError::NotCanonical,
+            "CausalTensorError: Tensor train is not in the required canonical form",
+            "NotCanonical",
+        ),
+        (
+            CausalTensorError::RankExceeded,
+            "CausalTensorError: Dense materialization exceeds the element-count guard",
+            "RankExceeded",
+        ),
+        (
+            CausalTensorError::CrossSampleFailure,
+            "CausalTensorError: TT-cross oracle returned a non-finite value",
+            "CrossSampleFailure",
+        ),
+        (
+            CausalTensorError::SweepDidNotConverge,
+            "CausalTensorError: ALS/DMRG sweep did not converge within the sweep budget",
+            "SweepDidNotConverge",
+        ),
+        (
             CausalTensorError::EinSumError(EinSumValidationError::ShapeMismatch {
                 message: "Test EinSum Shape Mismatch".to_string(),
             }),

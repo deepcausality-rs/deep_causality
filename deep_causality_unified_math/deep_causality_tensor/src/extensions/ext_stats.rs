@@ -24,13 +24,6 @@ use deep_causality_stats::{
 /// a row-major matrix as observations and variables, and handing the result back as a tensor. That
 /// is the line the statistics crate is drawn along: it owns the reductions over slices, and the
 /// container that has axes owns the naming of them.
-///
-/// This reverses design decision **D7**, which kept five implementations here because delegating
-/// would move `tensor` to tier 5, `multivector` to 6 and `topology` to 7. That renumbering is real
-/// and has been done. The judgement changed because five duplicated statistics are a maintenance
-/// surface that grows, and consolidating them is worth a row moving in a table. There was never a
-/// cycle to prevent it: `deep_causality_stats` reaches only `num`, `algebra`, `haft` and `linear`,
-/// none of which reach `tensor`.
 pub trait CausalTensorStatsExt<T> {
     /// Computes the per-column (per-variable) sample means.
     ///
@@ -68,7 +61,8 @@ pub trait CausalTensorStatsExt<T> {
     ///
     /// # Returns
     /// A `CausalTensor` of element-wise log-densities with the same shape as
-    /// `self`.
+    /// `self`, or `InvalidParameter` when an element, the mean or the variance is
+    /// not finite.
     fn gaussian_log_density(
         &self,
         mean: T,
@@ -90,8 +84,10 @@ pub trait CausalTensorStatsExt<T> {
     ///
     /// # Returns
     /// The conditional variance, or a `CausalTensorError` if `self` is not a
-    /// square 2-D matrix or any index is out of bounds. An empty parent set
-    /// returns the target's marginal variance `Σ_yy`.
+    /// square 2-D matrix or any index is out of bounds. A repeated parent, or the
+    /// target among its parents, is a `DimensionMismatch`; collinear parents at
+    /// `ridge = 0` are an `InvalidParameter`. An empty parent set returns the
+    /// target's marginal variance `Σ_yy`.
     fn conditional_variance(
         &self,
         target: usize,
@@ -106,13 +102,13 @@ where
 {
     fn sample_mean(&self) -> Result<CausalTensor<T>, CausalTensorError> {
         let (n, k) = observations_shape(self)?;
-        let means = column_means(self.as_slice(), n, k).map_err(stats_error)?;
+        let means = column_means(&self.row_major_data(), n, k).map_err(stats_error)?;
         Ok(CausalTensor::from_slice(&means, &[k]))
     }
 
     fn sample_covariance(&self) -> Result<CausalTensor<T>, CausalTensorError> {
         let (n, k) = observations_shape(self)?;
-        let cov = covariance_matrix(self.as_slice(), n, k).map_err(stats_error)?;
+        let cov = covariance_matrix(&self.row_major_data(), n, k).map_err(stats_error)?;
         Ok(CausalTensor::from_slice(&cov, &[k, k]))
     }
 
@@ -131,13 +127,14 @@ where
         // The floor stays here rather than moving into the statistics crate. That crate refuses a
         // non-positive variance, which is the right contract for a density asked about one; this
         // method's contract is to return a finite density for every element it is handed.
-        let var = if variance > T::zero() {
-            variance
-        } else {
+        // A NaN variance is not floored: it reaches the statistics crate, which refuses it.
+        let var = if variance <= T::zero() {
             variance_floor::<T>()
+        } else {
+            variance
         };
         let new_data: Vec<T> = self
-            .as_slice()
+            .row_major_data()
             .iter()
             .map(|&x| gaussian_log_density(x, mean, var).map_err(stats_error))
             .collect::<Result<Vec<T>, CausalTensorError>>()?;
@@ -161,7 +158,7 @@ where
         if target >= m || !parents.iter().all(|&p| p < m) {
             return Err(CausalTensorError::IndexOutOfBounds);
         }
-        conditional_variance(self.as_slice(), m, target, parents, ridge).map_err(stats_error)
+        conditional_variance(&self.row_major_data(), m, target, parents, ridge).map_err(stats_error)
     }
 }
 

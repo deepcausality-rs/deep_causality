@@ -77,7 +77,7 @@ pub fn fit<T: ConjugateScalar>(
 ///
 /// When `A` is **square** (`in_dims == out_dims`) the local Galerkin systems use `A` and `b`
 /// directly, so the conditioning is `cond(A)`. For a rectangular `A` it falls back to the symmetric
-/// positive-definite normal equations `G x = c` with `G = Aᵀ∘A`, `c = Aᵀ·b` (conditioning
+/// positive-definite normal equations `G x = c` with `G = Aᴴ∘A`, `c = Aᴴ·b` (conditioning
 /// `cond(A)²`) — the original AMEn-Part-I setting.
 ///
 /// Reference: S. V. Dolgov and D. V. Savostyanov, "Alternating minimal energy methods for linear
@@ -102,8 +102,8 @@ pub fn linear<T: ConjugateScalar>(
     let (op, rhs) = if a.in_dims() == a.out_dims() {
         (a.clone(), b.clone())
     } else {
-        let at = a.transpose();
-        (at.compose(a, &exact)?, at.apply(b, &exact)?)
+        let ah = adjoint(a)?;
+        (ah.compose(a, &exact)?, ah.apply(b, &exact)?)
     };
 
     let shape = a.in_dims().to_vec();
@@ -116,6 +116,9 @@ pub fn linear<T: ConjugateScalar>(
     // Enrichment rounding: cap at max_rank and drop directions below the tolerance (rank-adaptive).
     let enrich_trunc = Truncation::new(max_rank, config.tol(), Re::<T>::zero())?;
     let rhs_norm = rhs.norm()?.real_part();
+    if rhs_norm == Re::<T>::zero() {
+        return Ok(CausalTensorTrain::zeros(&shape));
+    }
 
     for _sweep in 0..config.max_sweeps() {
         // ALS optimization of the cores at the current rank.
@@ -126,7 +129,7 @@ pub fn linear<T: ConjugateScalar>(
         let xt = CausalTensorTrain::from_cores_raw(x.clone(), CanonicalForm::None);
         let ox = op.apply(&xt, &exact)?;
         let res = rhs.add(&ox.scale(-T::one()))?;
-        let rnorm = res.norm()?.real_part() / (rhs_norm + Re::<T>::epsilon());
+        let rnorm = residual_norm(&res)? / rhs_norm;
         if rnorm <= config.tol() {
             return CausalTensorTrain::from_cores(x);
         }
@@ -193,7 +196,7 @@ pub fn eigen<T: ConjugateScalar>(
         let ax = a.apply(&xt, &exact)?;
         let lambda = xt.inner(&ax)? / T::from_real(xx);
         let res = ax.add(&xt.scale(-lambda))?;
-        let rnorm = res.norm()?.real_part() / xx.sqrt();
+        let rnorm = residual_norm(&res)? / xx.sqrt();
         if rnorm <= config.tol() {
             // Normalize the eigenvector before returning. No re-truncation here: `xt` already has
             // bond ≤ max_rank from the previous enrichment round, and a tol-based round would drop
@@ -225,6 +228,8 @@ pub fn eigen<T: ConjugateScalar>(
 /// # Errors
 /// - [`CausalTensorError::ShapeMismatch`] if `op` is not square or its dimensions do not match the
 ///   state's physical dimensions.
+/// - [`CausalTensorError::InvalidParameter`] if a local generator scaled by `dt` is not finite. The
+///   state is left as it was.
 /// - Propagates SVD/reshape errors.
 pub fn tdvp_step<T: ConjugateScalar>(
     op: &CausalTensorTrainOperator<T>,
@@ -242,7 +247,7 @@ pub fn tdvp_step<T: ConjugateScalar>(
     if d == 1 {
         // Single core: evolve by the full effective generator (the operator matrix itself).
         let (h, n) = build_local_h(&x, op, 0);
-        let e = expm_scaled(&h, n, dt);
+        let e = expm_scaled(&h, n, dt)?;
         let shape = x[0].shape().to_vec();
         let v = mat_vec(&e, x[0].as_slice(), n);
         x[0] = CausalTensor::new(v, shape)?;
@@ -259,7 +264,7 @@ pub fn tdvp_step<T: ConjugateScalar>(
         // Θ = x[k]·x[k+1] over the shared bond, then forward two-site evolution.
         let theta = contract_two(&x[k], &x[k + 1]);
         let (h2, n2) = build_local_h2(&x, op, k);
-        let e2 = expm_scaled(&h2, n2, dt);
+        let e2 = expm_scaled(&h2, n2, dt)?;
         let theta_e = mat_vec(&e2, &theta, n2);
 
         // Truncated SVD split: x[k] ← U (left-orthonormal); center ← diag(S)·Vt.
@@ -283,7 +288,7 @@ pub fn tdvp_step<T: ConjugateScalar>(
         // Backward single-site evolution of the center (all blocks but the last).
         if k < d - 2 {
             let (h1, n1) = build_local_h(&x, op, k + 1);
-            let e1 = expm_scaled(&h1, n1, -dt);
+            let e1 = expm_scaled(&h1, n1, -dt)?;
             let cvec = mat_vec(&e1, x[k + 1].as_slice(), n1);
             x[k + 1] = CausalTensor::new(cvec, vec![q, nk1, rk2])?;
         }
@@ -321,7 +326,8 @@ fn fit_site<T: ConjugateScalar>(
         let y = &mut blocks_y[i0];
         for a in 0..rk {
             for b in 0..rkp {
-                let phi = ls[a] * rs[b];
+                // The test function is conjugated (Hermitian normal equations).
+                let phi = (ls[a] * rs[b]).conjugate();
                 y[a * rkp + b] += *val * phi;
                 for a2 in 0..rk {
                     for b2 in 0..rkp {
@@ -417,10 +423,26 @@ fn rms_residual<T: ConjugateScalar>(
 // linear internals
 // ============================================================================
 
+/// The adjoint operator `Aᴴ`: the transpose with conjugated entries.
+fn adjoint<T: ConjugateScalar>(
+    a: &CausalTensorTrainOperator<T>,
+) -> Result<CausalTensorTrainOperator<T>, CausalTensorError> {
+    let cores = a
+        .transpose()
+        .cores()
+        .iter()
+        .map(|c| {
+            let data = c.as_slice().iter().map(|x| x.conjugate()).collect();
+            CausalTensor::new(data, c.shape().to_vec())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    CausalTensorTrainOperator::from_cores(cores)
+}
+
 /// Builds the dense single-site effective operator `H_eff` for site `k`:
 /// `H[(a,i,b),(a',i',b')] = Σ gl[a,gl_,a']·op[gl_,i,i',gr_]·gr[b,gr_,b']`, the projection of the
 /// MPO `op` onto the current cores of `x` at site `k`. Returns the row-major `n×n` matrix
-/// (`n = r_k·n_k·r_{k+1}`) and `n`. Shared by the linear solve (`op = AᵀA`) and the DMRG3S
+/// (`n = r_k·n_k·r_{k+1}`) and `n`. Shared by the linear solve (`op = A` or `AᴴA`) and the DMRG3S
 /// eigensolver (`op = A`).
 fn build_local_h<T: ConjugateScalar>(
     x: &[CausalTensor<T>],
@@ -877,7 +899,8 @@ fn build_local_h2<T: ConjugateScalar>(
 /// `exp(dt·M)` for a row-major `n×n` matrix by scaling-and-squaring with an order-18 Taylor series.
 /// The matrix is scaled so its norm is `≤ 1/8` before the Taylor sum, then squared back; this reaches
 /// machine precision across `f32`/`f64`/`Float106` (the Taylor remainder is `≤ (1/8)^19/19!`).
-fn expm_scaled<T: ConjugateScalar>(m: &[T], n: usize, dt: T) -> Vec<T> {
+/// Refuses a row sum of `dt·M` that is not finite: halving never brings it under `1/8`.
+fn expm_scaled<T: ConjugateScalar>(m: &[T], n: usize, dt: T) -> Result<Vec<T>, CausalTensorError> {
     // B = dt·M.
     let mut b: Vec<T> = m.iter().map(|&x| x * dt).collect();
     // Max-modulus row-sum norm (real).
@@ -886,6 +909,11 @@ fn expm_scaled<T: ConjugateScalar>(m: &[T], n: usize, dt: T) -> Vec<T> {
         let mut row = Re::<T>::zero();
         for j in 0..n {
             row += b[i * n + j].modulus();
+        }
+        if !row.is_finite() {
+            return Err(CausalTensorError::InvalidParameter(
+                "the generator scaled by the time step is not finite".to_string(),
+            ));
         }
         if row > norm {
             norm = row;
@@ -926,7 +954,7 @@ fn expm_scaled<T: ConjugateScalar>(m: &[T], n: usize, dt: T) -> Vec<T> {
     for _ in 0..s {
         e = mat_mul(&e, &e, n);
     }
-    e
+    Ok(e)
 }
 
 /// Row-major `n×n` identity.
@@ -971,6 +999,19 @@ fn mat_vec<T: ConjugateScalar>(m: &[T], v: &[T], n: usize) -> Vec<T> {
 // ============================================================================
 // shared helpers
 // ============================================================================
+
+/// The Frobenius norm of a residual train, read from the centre core of its right-canonical form.
+///
+/// A residual is a sum of nearly cancelling trains. `⟨r|r⟩` cancels only after squaring and so
+/// resolves `‖r‖` no better than `√ε` of the summands; the orthogonal sweep cancels them first and
+/// resolves it to `ε`.
+fn residual_norm<T: ConjugateScalar>(r: &CausalTensorTrain<T>) -> Result<Re<T>, CausalTensorError> {
+    let canonical = r.right_canonicalize()?;
+    let center = &canonical.cores()[0];
+    let flat = center.reshape(&[1, center.len(), 1])?;
+    let norm = CausalTensorTrain::from_cores_raw(vec![flat], CanonicalForm::None).norm()?;
+    Ok(norm.real_part())
+}
 
 /// Per-bond ranks: `r_0 = r_d = 1`, interior `r_k = min(max_rank, ∏ left dims, ∏ right dims)`.
 fn bond_ranks(shape: &[usize], max_rank: usize) -> Vec<usize> {

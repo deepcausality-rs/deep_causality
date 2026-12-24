@@ -63,10 +63,13 @@ where
         T: Clone,
     {
         let len = self.data.len();
+        if len == 0 {
+            return self.clone();
+        }
         let shift = flat_index % len; // Safety check
 
-        // 1. Clone the data (Since we are currently owning)
-        let mut new_data = self.data.clone();
+        // 1. Copy the elements out in row-major order
+        let mut new_data = self.row_major_data().into_owned();
 
         // 2. Rotate the vector
         // Rust's native rotate_left handles the wrapping logic efficiently.
@@ -74,11 +77,7 @@ where
         // Now index 0 holds 'B', which was previously at index 1.
         new_data.rotate_left(shift);
 
-        // 3. Return new Tensor (Shape and Strides remain identical)
-        Self {
-            data: new_data,
-            shape: self.shape.clone(),
-            strides: self.strides.clone(),
-        }
+        // 3. Return new Tensor of the same shape
+        Self::from_vec_and_shape_unchecked(new_data, self.shape())
     }
 }

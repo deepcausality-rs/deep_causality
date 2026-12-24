@@ -7,6 +7,7 @@ use alloc::vec;
 use deep_causality_algebra::{Additive, Multiplicative};
 
 use crate::CausalTensor;
+use crate::types::causal_tensor::expect_element_count;
 use deep_causality_algebra::{Annihilating, Associative, Commutative, Distributive, Ring};
 
 // Implement Associative marker trait
@@ -28,10 +29,10 @@ impl<T> Distributive for CausalTensor<T> where T: Distributive + Copy {}
 // requires it and cannot derive it (see `Annihilating`).
 impl<T> Annihilating for CausalTensor<T> where T: Annihilating + Copy {}
 
-// Ring is automatically implemented by blanket impl in deep_causality_num
+// Ring is automatically implemented by blanket impl in deep_causality_algebra
 // because CausalTensor implements AbelianGroup, MulMonoid (via One+Associative+Mul), Distributive.
 
-// Module is automatically implemented by blanket impl in deep_causality_num
+// Module is automatically implemented by blanket impl in deep_causality_algebra
 // because CausalTensor implements AbelianGroup and Mul<S>.
 
 impl<T> CausalTensor<T>
@@ -49,9 +50,9 @@ where
         }
 
         let data = self
-            .data
+            .row_major_data()
             .iter()
-            .zip(rhs.data.iter())
+            .zip(rhs.row_major_data().iter())
             .map(|(a, b)| *a * *b)
             .collect();
 
@@ -60,7 +61,7 @@ where
 
     /// Creates a tensor of ones with the specified shape.
     pub fn one(shape: &[usize]) -> Self {
-        let size: usize = shape.iter().product();
+        let size = expect_element_count(shape);
         let data = vec![T::one(); size];
         Self::from_vec_and_shape_unchecked(data, shape)
     }
@@ -71,11 +72,11 @@ where
     }
 
     /// Creates an identity matrix (square tensor with 1s on diagonal).
-    /// Typically 2D, but can be higher dim (generalized).
-    /// For 2D: (N, N)
+    ///
+    /// Returns `DimensionMismatch` when `shape` is not 2-dimensional and `ShapeMismatch` when it is
+    /// not square.
     pub fn identity(shape: &[usize]) -> Result<Self, crate::CausalTensorError> {
         if shape.len() != 2 {
-            // For now support only 2D identity
             return Err(crate::CausalTensorError::DimensionMismatch);
         }
         if shape[0] != shape[1] {

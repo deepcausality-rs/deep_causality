@@ -14,14 +14,14 @@ Einstein summation and a tensor-train (MPS/MPO) layer.
 
 * [Design & Details](../deep_causality_tensor/README.md)
 * [Benchmark](benches/benchmarks/causal_tensor_type)
-* [Examples](../deep_causality_tensor/examples)
+* [Examples](../../examples/mathematics_examples)
 * [Test](../deep_causality_tensor/tests)
 
 
 ## Scalar generality (tensor-network layer)
 
 Precision and scalar *kind* are a parameter throughout the tensor-train (MPS/MPO) layer, via the
-[`deep_causality_num::ConjugateScalar`] bridge trait (arithmetic, conjugation, and a real modulus). One
+`deep_causality_algebra::ConjugateScalar` bridge trait (arithmetic, conjugation, and a real modulus). One
 generic implementation serves three families:
 
 | Scalar | What you get |
@@ -36,7 +36,7 @@ generic implementation serves three families:
 Create a `CausalTensor` from a flat vector of data and a vector defining its shape.
 
 ```rust
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 
 fn main() {
     // 1. Create a 2x3 tensor.
@@ -65,7 +65,7 @@ fn main() {
     // A [1, 3] tensor...
     let t2 = CausalTensor::new(vec![10, 20, 30], vec![1, 3]).unwrap(); 
     // ...is broadcasted across the rows of the [2, 3] tensor.
-    let result = (&t1 + &t2).unwrap();
+    let result = &t1 + &t2;
     assert_eq!(result.as_slice(), &[11, 22, 33, 14, 25, 36]);
     println!("Tensor-Tensor Add with Broadcast: {}", result);
 
@@ -81,8 +81,7 @@ fn main() {
 The `ein_sum` function performs tensor operations such as matrix multiplication and dot products by evaluating an Abstract Syntax Tree (AST) of operations.
 
 ```rust
-use deep_causality_tensor::CausalTensor;
-use deep_causality_tensor::types::causal_tensor::op_tensor_ein_sum::EinSumOp;
+use deep_causality_tensor::{CausalTensor, EinSumOp, Tensor};
 
 fn main() {
     // Example: Matrix Multiplication using ein_sum
@@ -93,15 +92,16 @@ fn main() {
     let rhs_tensor = CausalTensor::new(rhs_data, vec![2, 2]).unwrap();
 
     // Construct the AST for matrix multiplication
-    let mat_mul_ast = EinSumOp::mat_mul(lhs_tensor, rhs_tensor);
+    let mat_mul_ast = EinSumOp::<f64>::mat_mul(lhs_tensor, rhs_tensor);
 
     // Execute the Einstein summation
     let result = CausalTensor::ein_sum(&mat_mul_ast).unwrap();
 
     println!("Result of Matrix Multiplication:\n{:?}", result);
-    // Expected: CausalTensor { data: [19.0, 22.0, 43.0, 50.0], shape: [2, 2], strides: [2, 1] }
-    
-     // Example: Dot Product
+    assert_eq!(result.shape(), &[2, 2]);
+    assert_eq!(result.as_slice(), &[19.0, 22.0, 43.0, 50.0]);
+
+    // Example: Dot Product
     let vec1_data = vec![1.0, 2.0, 3.0];
     let vec1_shape = vec![3];
     let vec1_tensor = CausalTensor::new(vec1_data, vec1_shape).unwrap();
@@ -111,8 +111,9 @@ fn main() {
     let vec2_tensor = CausalTensor::new(vec2_data, vec2_shape).unwrap();
     
     // Execute the Einstein summation for dot product 
-    let result_dot_prod = CausalTensor::ein_sum(&EinSumOp::dot_prod(vec1_tensor, vec2_tensor)).unwrap();
+    let result_dot_prod = CausalTensor::ein_sum(&EinSumOp::<f64>::dot_prod(vec1_tensor, vec2_tensor)).unwrap();
     println!("Result of Dot Product:\n{:?}", result_dot_prod);
+    assert_eq!(result_dot_prod.as_slice(), &[32.0]);
 }
 ```
 
@@ -139,27 +140,27 @@ fn main() {
     let opt = Some(5);
     println!("Original Option: {:?}", opt);
     let proc_opt = triple_value::<OptionWitness>(opt);
-    println!("Doubled Option: {:?}", proc_opt);
+    println!("Tripled Option: {:?}", proc_opt);
     assert_eq!(proc_opt, Some(15));
 
     // Using triple_value with Result
     let res = Ok(5);
     println!("Original Result: {:?}", res);
     let proc_res = triple_value::<ResultWitness<i32>>(res);
-    println!("Doubled Result: {:?}", proc_res);
+    println!("Tripled Result: {:?}", proc_res);
     assert_eq!(proc_res, Ok(15));
 
     // Using triple_value with CausalTensor
     let tensor = CausalTensor::new(vec![1, 2, 3], vec![3]).unwrap();
     println!("Original CausalTensor: {:?}", tensor);
     let proc_tensor = triple_value::<CausalTensorWitness>(tensor);
-    println!("Doubled CausalTensor: {:?}", proc_tensor);
+    println!("Tripled CausalTensor: {:?}", proc_tensor);
     assert_eq!(proc_tensor.data(), &[3, 6, 9]);
 }
 ```
-Functional composition of HKT tensors works best through an effect system that captures side effects and records errors and logs for each processing step. In the example below, tensors are composed, and the container `MyMonadEffect3` captures the final tensor value, optional errors, and the logs from each step.
+Functional composition of HKT tensors works best through an effect system that captures side effects and records errors and logs for each processing step. In the example below, tensors are composed, and the container `MyMonadEffect3` captures the final tensor value, optional errors, and the logs from each step. The complete program is [`effect_system_causal_tensor`](../../examples/mathematics_examples/2_composition/chaining/effect_system_causal_tensor/main.rs).
 
-```rust
+```rust,ignore
     // ... Truncated  
       
     // 4. Chain Operations using Monad::bind
@@ -246,7 +247,11 @@ fn main() {
     let id = CausalTensorTrainOperator::<f64>::identity(&[2, 2]);
     let y = id.apply(&x, &trunc).unwrap();
 
-    assert_eq!(y.to_dense().unwrap().as_slice(), x.to_dense().unwrap().as_slice());
+    // Equal up to the rounding of the recompression.
+    let (y_dense, x_dense) = (y.to_dense().unwrap(), x.to_dense().unwrap());
+    for (a, b) in y_dense.as_slice().iter().zip(x_dense.as_slice()) {
+        assert!((a - b).abs() < 1e-12);
+    }
     println!("MPO·MPS bond dimensions: {:?}", y.bond_dims());
 }
 ```
@@ -254,7 +259,7 @@ fn main() {
 Beyond these, the layer provides QR/SVD canonicalization, `cross` (build a train from an oracle),
 and a `solve` module: `linear` (AMEn `A·x = b`), `fit` (ALS completion from samples), `eigen`
 (DMRG3S ground state), and `tdvp_step` (two-site time evolution). Every operation is generic over the
-scalar via [`deep_causality_num::ConjugateScalar`], so the same code runs at `f32`/`f64`/`Float106`,
+scalar via `deep_causality_algebra::ConjugateScalar`, so the same code runs at `f32`/`f64`/`Float106`,
 forward-mode AD (`Dual`), and the full Hermitian complex stack (`Complex`).
 
 ## Performance
@@ -278,7 +283,7 @@ The following benchmarks were run on a `CausalTensor` of size 100x100 (10,000 `f
 ### Key Observations
 1.  **Element Access (`get`):** A single access takes ~2 ns, the cost of the stride-based index calculation.
 2.  **Shape Manipulation (`reshape`):** The operation adjusts only metadata (shape and strides); the benchmark time includes a clone of the data vector.
-3.  **Arithmetic Operations:** The `binary_op` function broadcasts tensor-tensor operations without allocating in the inner loop.
+3.  **Arithmetic Operations:** The broadcasting kernel evaluates tensor-tensor operations without allocating in the inner loop.
 
 ### CausalTensorTrain Performance
 
@@ -404,21 +409,23 @@ requested tolerance (verified), and the deterministic kernel stays the **default
 ## Technical Implementation
 
 ### Strides
-`CausalTensor` stores its data in a stride-based memory layout. For a shape such as `[d1, d2, d3]`, the strides give the number of elements to skip in the flat data vector to move one step along each dimension. For a row-major layout, the strides are `[d2*d3, d3, 1]`, and the flat index of any multi-dimensional index `[i, j, k]` is the dot product `i*strides[0] + j*strides[1] + k*strides[2]`.
+`CausalTensor` stores its data in a stride-based memory layout. For a shape such as `[d1, d2, d3]`, the strides give the number of elements to skip in the flat data vector to move one step along each dimension. For a row-major layout, the strides are `[d2*d3, d3, 1]`. The flat index of any multi-dimensional index `[i, j, k]` is the dot product `i*strides[0] + j*strides[1] + k*strides[2]`. `permute_axes` permutes the shape and the strides and keeps the buffer, so `as_slice()` on its result is not in row-major order; `reshape` to the same shape puts it there.
 
 ### Broadcasting
 Binary operations support broadcasting under rules similar to NumPy's. `CausalTensor` compares the shapes of two tensors dimension by dimension, from right to left. Two dimensions are compatible if:
 1. They are equal.
 2. One of them is 1.
 
-The smaller tensor's data is conceptually repeated along the dimensions where its size is 1 to match the larger tensor's shape, without copying the data. `binary_op` does this by adjusting how it calculates each tensor's flat index inside the computation loop.
+The smaller tensor's data is conceptually repeated along the dimensions where its size is 1 to match the larger tensor's shape, without copying the data. The broadcasting kernel does this by adjusting how it calculates each tensor's flat index inside the computation loop.
+
+Shapes that do not broadcast make the operators panic. A tensor divided by a tensor panics when a divisor element is zero; a tensor divided by a scalar, and a scalar divided by a tensor, follow the element type, so a float gives an infinity or NaN and an integer panics.
 
 ### API Overview
 The `CausalTensor` API:
 -   **Constructor:** `CausalTensor::new(data: Vec<T>, shape: Vec<usize>)`
 -   **Inspectors:** `shape()`, `num_dim()`, `len()`, `is_empty()`, `as_slice()`
 -   **Indexing:** `get()`, `get_mut()`
--   **Shape Manipulation:** `reshape()`, `ravel()`
+-   **Shape Manipulation:** `reshape()`, `ravel()`, `permute_axes()`, `slice()`, `stack()`
 -   **Reduction Operations:** `sum_axes()`, `mean_axes()`, `arg_sort()`
 -   **Arithmetic:** Overloaded `+`, `-`, `*`, `/` operators for both tensor-scalar and tensor-tensor operations.
 

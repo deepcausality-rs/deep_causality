@@ -10,9 +10,10 @@ use deep_causality_algebra::Real;
 
 /// Controls for TT-cross construction of a tensor train from an oracle.
 ///
-/// TT-cross convergence is heuristic; these bound the work and the accepted accuracy. The cross
-/// stops when a sweep leaves the sampled residual below `tol` or when `max_sweeps` is reached, and
-/// no bond dimension exceeds `rank_cap`.
+/// TT-cross convergence is heuristic; these bound the work. The cross stops when a sweep leaves its
+/// index sets unchanged or when `max_sweeps` is reached, and no bond dimension exceeds `rank_cap`.
+/// `tol` does not stop it: the caller compares the returned residual estimate with
+/// [`Self::tol`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CrossConfig<T> {
     max_sweeps: usize,

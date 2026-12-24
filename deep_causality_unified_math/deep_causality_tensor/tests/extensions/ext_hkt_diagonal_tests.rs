@@ -10,7 +10,7 @@
 //! assertion here is on values.
 
 use deep_causality_haft::{DiagonalTraversable, Traversable};
-use deep_causality_tensor::{CausalTensor, CausalTensorWitness, ZipTensorWitness};
+use deep_causality_tensor::{CausalTensor, CausalTensorWitness, Tensor, ZipTensorWitness};
 
 const DRAWS: usize = 50;
 
@@ -156,6 +156,18 @@ fn a_single_cell_field_is_the_ensemble_itself() {
     for (i, want) in [7, 8, 9].iter().enumerate() {
         assert_eq!(out.as_slice()[i].as_slice(), &[*want]);
         assert_eq!(out.as_slice()[i].shape(), &[1]);
+    }
+}
+
+#[test]
+fn a_strided_field_keeps_each_cell_at_its_index() {
+    // Cell k of the source holds 100k.. at [0,0], [0,1], [1,0], [1,1]; the view swaps the axes.
+    let view = field().permute_axes(&[1, 0]).expect("a permutation");
+    let out = CausalTensorWitness::sequence_zip::<i32, ZipTensorWitness>(view, seed(DRAWS));
+    for (i, f) in out.as_slice().iter().enumerate() {
+        let i = i as i32;
+        assert_eq!(f.shape(), &[2, 2]);
+        assert_eq!(f.as_slice(), &[i, 200 + i, 100 + i, 300 + i], "field {i}");
     }
 }
 

@@ -173,3 +173,79 @@ fn test_cholesky_decomposition_1x1_not_positive() {
     let result = a.cholesky_decomposition();
     assert!(matches!(result, Err(CausalTensorError::SingularMatrix)));
 }
+
+/// `L` is lower triangular with a positive diagonal and `L Lᵀ = A`, for a Gram matrix `A` of five
+/// variables at both ends of the exponent range.
+#[test]
+fn test_cholesky_reconstructs_across_scales() {
+    let n = 5;
+    for scale in [1e-300, 1.0, 1e300] {
+        // tridiag(-1, 2.5, -1) plus a corner entry: positive definite and not constant along
+        // diagonals.
+        let a = CausalTensor::from_shape_fn(&[n, n], |x| {
+            scale
+                * match x[0].abs_diff(x[1]) {
+                    0 => 2.5 + x[0] as f64,
+                    1 => -1.0,
+                    4 => 0.5,
+                    _ => 0.0,
+                }
+        });
+        let l = a.cholesky_decomposition().unwrap();
+        for i in 0..n {
+            assert!(l.as_slice()[i * n + i] > 0.0);
+            for j in 0..n {
+                if j > i {
+                    assert_eq!(l.as_slice()[i * n + j], 0.0);
+                }
+                let entry: f64 = (0..n)
+                    .map(|k| l.as_slice()[i * n + k] * l.as_slice()[j * n + k])
+                    .sum();
+                assert_approx_eq(entry / scale, a.as_slice()[i * n + j] / scale, 1e-14);
+            }
+        }
+    }
+}
+
+/// The least-squares residual is orthogonal to every column of the design matrix, and adding a
+/// residual-direction vector to `b` leaves the solution unchanged.
+#[test]
+fn test_least_squares_residual_is_orthogonal_to_the_columns() {
+    let (m, n) = (7, 3);
+    let a = CausalTensor::from_shape_fn(&[m, n], |x| {
+        let t = x[0] as f64 - 2.5;
+        t.powi(x[1] as i32)
+    });
+    let b = CausalTensor::from_shape_fn(&[m, 1], |x| ((x[0] * x[0]) as f64 * 0.9).sin());
+    let x = CausalTensor::solve_least_squares_cholsky(&a, &b).unwrap();
+    assert_eq!(x.shape(), &[n, 1]);
+
+    let residual = &b - &a.matmul(&x).unwrap();
+    assert!(residual.norm_l2() > 0.1, "the data is not a parabola");
+    for j in 0..n {
+        let dot: f64 = (0..m)
+            .map(|i| a.as_slice()[i * n + j] * residual.as_slice()[i])
+            .sum();
+        assert_approx_eq(dot, 0.0, 1e-13);
+    }
+
+    let moved = CausalTensor::solve_least_squares_cholsky(&a, &(&b + &residual)).unwrap();
+    assert_tensor_approx_eq(&moved, &x, 1e-13);
+}
+
+/// The design matrix and the observations are read through their strides.
+#[test]
+fn test_least_squares_on_strided_views() {
+    // The points (0, 1), (1, 2), (2, 3), (3, 5), stored as rows and viewed as columns.
+    let a = CausalTensor::new(vec![0.0, 1.0, 2.0, 3.0, 1.0, 1.0, 1.0, 1.0], vec![2, 4])
+        .unwrap()
+        .permute_axes(&[1, 0])
+        .unwrap();
+    let b = CausalTensor::new(vec![1.0, 2.0, 3.0, 5.0], vec![1, 4])
+        .unwrap()
+        .permute_axes(&[1, 0])
+        .unwrap();
+    let x = CausalTensor::solve_least_squares_cholsky(&a, &b).unwrap();
+    let expected = CausalTensor::new(vec![1.3, 0.8], vec![2, 1]).unwrap();
+    assert_tensor_approx_eq(&x, &expected, 1e-14);
+}

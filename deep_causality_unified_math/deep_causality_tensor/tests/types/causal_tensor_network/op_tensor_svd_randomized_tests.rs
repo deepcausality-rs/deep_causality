@@ -90,8 +90,7 @@ fn check_randomized_svd_lowrank<T: RealField + FromPrimitive + ConjugateScalar<R
         .unwrap()
         .randomized(6, 0xABCD_1234);
     let (u, s, vt) = mat.svd_truncated(&trunc).unwrap();
-    // Low rank is detected: at most a couple of singular values survive.
-    assert!(s.len() <= 3, "expected ~rank-2, got {}", s.len());
+    assert_eq!(s.len(), 2);
     let rec = reconstruct(&u, &s, &vt);
     for (g, w) in rec.iter().zip(mat.as_slice()) {
         approx(*g, *w);
@@ -108,7 +107,7 @@ fn check_randomized_svd_adaptive_growth<
         .unwrap()
         .randomized(1, 0x55AA);
     let (u, s, vt) = mat.svd_truncated(&trunc).unwrap();
-    assert!(s.len() >= 3, "rank-3 range not captured: {}", s.len());
+    assert_eq!(s.len(), 3);
     let rec = reconstruct(&u, &s, &vt);
     for (g, w) in rec.iter().zip(mat.as_slice()) {
         approx(*g, *w);
@@ -251,7 +250,7 @@ fn complex_randomized_svd_lowrank() {
         .unwrap()
         .randomized(6, 0xC0FFEE);
     let (u, s, vt) = mat.svd_truncated(&trunc).unwrap();
-    assert!(s.len() <= 3, "expected ~rank-2, got {}", s.len());
+    assert_eq!(s.len(), 2);
 
     // Reconstruct U · diag(S) · Vᴴ (S real, injected on the real axis).
     let k = s.len();
@@ -641,4 +640,161 @@ fn randomized_svd_grows_against_absolute_floor_f64() {
 #[test]
 fn randomized_svd_grows_against_absolute_floor_float106() {
     check_randomized_svd_grows_against_absolute_floor::<Float106>();
+}
+
+// ---- the residual test across the exponent range, and against the spectrum --------------------
+
+/// The range finder grows the sketch from 2 to the rank of the data wherever the entries sit in the
+/// exponent range, including where their squares leave it.
+fn check_randomized_svd_grows_at_scale<T: RealField + FromPrimitive + ConjugateScalar<Real = T>>(
+    scale: f64,
+) {
+    let (data, m, n) = low_rank(20, 18, 3);
+    let unit = v::<T>(scale);
+    let mat =
+        CausalTensor::new(data.iter().map(|&x| v::<T>(x) * unit).collect(), vec![m, n]).unwrap();
+    let trunc = Truncation::<T>::by_tol(v::<T>(1e-5))
+        .unwrap()
+        .randomized(1, 0x55AA);
+    let (u, s, vt) = mat.svd_truncated(&trunc).unwrap();
+    assert_eq!(s.len(), 3, "scale {scale:e}");
+    for (g, w) in reconstruct(&u, &s, &vt).iter().zip(mat.as_slice()) {
+        approx(*g / unit, *w / unit);
+    }
+}
+
+#[test]
+fn randomized_svd_grows_at_every_scale() {
+    for scale in [1e-30, 1e-25, 1.0, 1e25, 1e35] {
+        check_randomized_svd_grows_at_scale::<f32>(scale);
+    }
+    for scale in [1e-280, 1e-200, 1.0, 1e200, 1e300] {
+        check_randomized_svd_grows_at_scale::<f64>(scale);
+    }
+    for scale in [1e-200, 1e200] {
+        check_randomized_svd_grows_at_scale::<Float106>(scale);
+    }
+}
+
+/// A 16×12 matrix with the spectrum `4^-i`, built from two orthonormal bases.
+fn decaying() -> (CausalTensor<f64>, Vec<f64>) {
+    let basis = |rows: usize, w: f64| {
+        CausalTensor::from_shape_fn(&[rows, 12], |x| {
+            let k = (x[0] * 12 + x[1] + 1) as f64;
+            (k * k * w).sin()
+        })
+        .qr()
+        .unwrap()
+        .0
+    };
+    let (u, w) = (basis(16, 0.7), basis(12, 1.9));
+    let sigma: Vec<f64> = (0..12).map(|i| 0.25_f64.powi(i)).collect();
+    let mut a = vec![0.0; 16 * 12];
+    for i in 0..16 {
+        for j in 0..12 {
+            a[i * 12 + j] = (0..12)
+                .map(|t| u.as_slice()[i * 12 + t] * sigma[t] * w.as_slice()[j * 12 + t])
+                .sum();
+        }
+    }
+    (CausalTensor::new(a, vec![16, 12]).unwrap(), sigma)
+}
+
+/// The sketch stops growing at the tolerance, so on data of full numerical rank the total error is
+/// bounded by the projection residual and the discarded weight together:
+/// `‖A − UΣVᴴ‖² ≤ (tol · ‖A‖)² + Σ_{i ≥ k} σᵢ²`, and each singular value is within the projection
+/// residual of the true one (Weyl).
+#[test]
+fn randomized_svd_error_is_bounded_by_the_tolerance() {
+    let (a, sigma) = decaying();
+    let norm = sigma.iter().map(|s| s * s).sum::<f64>().sqrt();
+    for tol in [1e-1, 1e-3, 1e-5] {
+        for seed in [1, 2, 3, 4] {
+            for policy in [
+                Truncation::<f64>::by_tol(tol).unwrap(),
+                Truncation::<f64>::new(usize::MAX, 0.0, tol * norm).unwrap(),
+            ] {
+                let (u, s, vt) = a.svd_truncated(&policy.randomized(1, seed)).unwrap();
+                let k = s.len();
+                for (got, want) in s.as_slice().iter().zip(&sigma) {
+                    assert!((got - want).abs() <= tol * norm, "tol {tol:e}, seed {seed}");
+                }
+                let error_sq: f64 = reconstruct(&u, &s, &vt)
+                    .iter()
+                    .zip(a.as_slice())
+                    .map(|(g, w)| (g - w) * (g - w))
+                    .sum();
+                let discarded_sq: f64 = sigma[k..].iter().map(|x| x * x).sum();
+                let bound = ((tol * norm).powi(2) + discarded_sq).sqrt();
+                assert!(
+                    error_sq.sqrt() <= bound * (1.0 + 1e-9),
+                    "tol {tol:e}, seed {seed}: {:e} > {bound:e}",
+                    error_sq.sqrt()
+                );
+            }
+        }
+    }
+}
+
+/// The zero matrix has rank one under the policy that keeps at least one value, and that value is
+/// zero.
+#[test]
+fn randomized_svd_of_the_zero_matrix() {
+    let zero = CausalTensor::<f64>::new(vec![0.0; 30], vec![6, 5]).unwrap();
+    let trunc = Truncation::<f64>::new(8, 1e-9, 1e-9)
+        .unwrap()
+        .randomized(1, 3);
+    let (u, s, vt) = zero.svd_truncated(&trunc).unwrap();
+    assert_eq!(s.as_slice(), &[0.0]);
+    assert_eq!(u.shape(), &[6, 1]);
+    assert_eq!(vt.shape(), &[1, 5]);
+}
+
+/// The residual of projecting the `n × n` identity onto any `ℓ`-dimensional range is `√(n − ℓ)`
+/// whatever the sketch, so the size at which the sketch stops is known in closed form, and it caps
+/// the number of singular values returned: they are all 1 and pass every gate.
+///
+/// For `n = 16` and a relative tolerance of 0.9 the threshold is `0.9 · 4 = 3.6`, which lies between
+/// `√14` (`ℓ = 2`) and `√12` (`ℓ = 4`).
+#[test]
+fn randomized_svd_sketch_size_on_the_identity() {
+    let n = 16;
+    let identity = CausalTensor::from_shape_fn(&[n, n], |x| if x[0] == x[1] { 1.0 } else { 0.0 });
+    let rank = |max_bond: usize, oversample: usize| {
+        let trunc = Truncation::<f64>::new(max_bond, 0.9, 0.0)
+            .unwrap()
+            .randomized(oversample, 0x1D);
+        let (_, s, _) = identity.svd_truncated(&trunc).unwrap();
+        assert!(s.as_slice().iter().all(|x| (x - 1.0).abs() < 1e-14));
+        s.len()
+    };
+    // Without a cap the sketch starts at twice the oversampling and doubles.
+    assert_eq!(rank(usize::MAX, 1), 4);
+    assert_eq!(rank(usize::MAX, 3), 6);
+    // A cap at the full rank does not constrain anything.
+    assert_eq!(rank(n, 1), 4);
+    // A cap below it starts the sketch at the cap plus the oversampling, and the cap is reached.
+    assert_eq!(rank(5, 1), 5);
+}
+
+/// A residual equal to the threshold meets it: on the zero matrix at zero tolerance the sketch keeps
+/// its initial size of twice the oversampling.
+#[test]
+fn randomized_svd_accepts_a_residual_at_the_threshold() {
+    let zero = CausalTensor::<f64>::new(vec![0.0; 64], vec![8, 8]).unwrap();
+    let trunc = Truncation::<f64>::by_tol(0.0).unwrap().randomized(1, 3);
+    let (_, s, _) = zero.svd_truncated(&trunc).unwrap();
+    assert_eq!(s.as_slice(), &[0.0, 0.0]);
+}
+
+/// The absolute floor is in the units of the entries: on data of size 1e6 a floor of 1e-2 still
+/// needs the full rank-3 range.
+#[test]
+fn randomized_svd_absolute_floor_is_in_the_units_of_the_data() {
+    let (data, m, n) = low_rank(20, 18, 3);
+    let mat = CausalTensor::new(data.iter().map(|x| x * 1e6).collect(), vec![m, n]).unwrap();
+    let trunc = Truncation::<f64>::new(usize::MAX, 0.0, 1e-2)
+        .unwrap()
+        .randomized(1, 0x9911);
+    assert_eq!(mat.svd_truncated(&trunc).unwrap().1.len(), 3);
 }

@@ -3,7 +3,8 @@
  * Copyright (c) "2025" . The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_tensor::CausalTensor;
+use deep_causality_num::Zero;
+use deep_causality_tensor::{CausalTensor, Tensor};
 
 #[test]
 fn test_add_tensors_same_shape() {
@@ -330,29 +331,38 @@ fn test_binary_op_vector_division_by_scalar() {
 }
 
 #[test]
-#[should_panic(expected = "Broadcast failed in Add")]
-fn test_binary_op_different_dims_no_broadcasting() {
-    // This should result in a ShapeMismatch error
-    let t1 = CausalTensor::new(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]).unwrap();
-    let t2 = CausalTensor::new(vec![10.0, 20.0, 30.0], vec![3]).unwrap();
-
-    let _result = &t1 + &t2;
-}
-
-#[test]
 fn test_binary_op_empty_tensors() {
     let t1: CausalTensor<i32> = CausalTensor::new(vec![], vec![0]).unwrap();
     let t2: CausalTensor<i32> = CausalTensor::new(vec![], vec![0]).unwrap();
 
     let result = &t1 + &t2;
     assert!(result.is_empty());
-    assert_eq!(result.shape(), &[0]); // Expect scalar empty tensor
+    assert_eq!(result.shape(), &[0]);
+}
+
+#[test]
+fn test_binary_op_zero_extents_broadcast_like_any_other() {
+    let empty = |shape: &[usize]| CausalTensor::<f64>::new(vec![], shape.to_vec()).unwrap();
+    // The additive identity is a scalar, and it leaves the shape of an empty tensor alone.
+    assert_eq!(
+        empty(&[2, 0]) + <CausalTensor<f64> as Zero>::zero(),
+        empty(&[2, 0])
+    );
+    assert_eq!(
+        <CausalTensor<f64> as Zero>::zero() + empty(&[0, 3]),
+        empty(&[0, 3])
+    );
+    // An extent of one takes the other extent, on either side.
+    assert_eq!(empty(&[2, 0]) + empty(&[1, 0]), empty(&[2, 0]));
+    assert_eq!(empty(&[1, 0]) + empty(&[4, 1, 0]), empty(&[4, 1, 0]));
+    let ones = CausalTensor::new(vec![1.0; 3], vec![3, 1]).unwrap();
+    assert_eq!(&ones + &empty(&[0]), empty(&[3, 0]));
 }
 
 #[test]
 #[should_panic(expected = "Broadcast failed in Add")]
-fn test_binary_op_one_empty_tensor() {
-    let t1 = CausalTensor::new(vec![1.0], vec![]).unwrap();
+fn test_binary_op_zero_extent_does_not_match_a_larger_one() {
+    let t1 = CausalTensor::new(vec![1.0, 2.0], vec![2]).unwrap();
     let t2 = CausalTensor::new(vec![], vec![0]).unwrap();
 
     let _result = &t1 + &t2;
@@ -360,7 +370,6 @@ fn test_binary_op_one_empty_tensor() {
 
 #[test]
 fn test_binary_op_large_tensors_with_broadcasting() {
-    // Test with larger tensors to ensure performance and correctness
     let t1 = CausalTensor::new((0..1000).map(|i| i as f64).collect(), vec![10, 10, 10]).unwrap();
     let t2 = CausalTensor::new((0..10).map(|i| i as f64).collect(), vec![10]).unwrap(); // Vector to broadcast
 
@@ -407,4 +416,80 @@ fn test_binary_op_division() {
     let result = &t1 / &t2;
     assert_eq!(result.as_slice(), expected_data.as_slice());
     assert_eq!(result.shape(), expected_shape.as_slice());
+}
+
+// --- Order of the operands under broadcasting, with every extent distinct ---
+
+#[test]
+fn test_sub_and_div_keep_the_operand_order_when_either_side_broadcasts() {
+    // column [100, 200] against row [1, 2, 4]
+    let column = CausalTensor::new(vec![100, 200], vec![2, 1]).unwrap();
+    let row = CausalTensor::new(vec![1, 2, 4], vec![3]).unwrap();
+
+    let expected = |data: Vec<i32>| CausalTensor::new(data, vec![2, 3]).unwrap();
+    assert_eq!(&column - &row, expected(vec![99, 98, 96, 199, 198, 196]));
+    assert_eq!(
+        &row - &column,
+        expected(vec![-99, -98, -96, -199, -198, -196])
+    );
+    assert_eq!(&column / &row, expected(vec![100, 50, 25, 200, 100, 50]));
+
+    let big_row = CausalTensor::new(vec![600, 1200, 1800], vec![3]).unwrap();
+    assert_eq!(&big_row / &column, expected(vec![6, 12, 18, 3, 6, 9]));
+}
+
+#[test]
+fn test_every_operator_reads_a_permuted_operand_by_index() {
+    // p is [[1, 2, 3], [4, 5, 6]] transposed, so [[1, 4], [2, 5], [3, 6]].
+    let p = CausalTensor::new(vec![1, 2, 3, 4, 5, 6], vec![2, 3])
+        .unwrap()
+        .permute_axes(&[1, 0])
+        .unwrap();
+    let t = CausalTensor::new(vec![60, 120, 180, 240, 300, 360], vec![3, 2]).unwrap();
+    let expected = |data: Vec<i32>| CausalTensor::new(data, vec![3, 2]).unwrap();
+
+    assert_eq!(&t + &p, expected(vec![61, 124, 182, 245, 303, 366]));
+    assert_eq!(&t - &p, expected(vec![59, 116, 178, 235, 297, 354]));
+    assert_eq!(&p - &t, expected(vec![-59, -116, -178, -235, -297, -354]));
+    assert_eq!(&t * &p, expected(vec![60, 480, 360, 1200, 900, 2160]));
+    assert_eq!(&t / &p, expected(vec![60, 30, 90, 48, 100, 60]));
+}
+
+#[test]
+fn test_multiplication_and_division_are_inverse_on_exact_quotients() {
+    let a = CausalTensor::new(vec![3.0_f64, -5.0, 7.5, 0.0, 11.0, -13.0], vec![2, 3]).unwrap();
+    let b = CausalTensor::new(vec![2.0_f64, -4.0, 0.5], vec![3]).unwrap();
+    assert_eq!(&(&a * &b) / &b, a);
+}
+
+#[test]
+#[should_panic(expected = "Broadcast failed or division by zero in Div")]
+fn test_division_panics_when_a_later_divisor_is_zero() {
+    let a = CausalTensor::new(vec![1, 2, 3], vec![3]).unwrap();
+    let b = CausalTensor::new(vec![1, 1, 0], vec![3]).unwrap();
+    let _ = &a / &b;
+}
+
+#[test]
+#[should_panic(expected = "Broadcast failed or division by zero in Div")]
+fn test_division_panics_on_a_shape_mismatch() {
+    let a = CausalTensor::new(vec![1, 2, 3], vec![3]).unwrap();
+    let b = CausalTensor::new(vec![1, 1], vec![2]).unwrap();
+    let _ = &a / &b;
+}
+
+#[test]
+#[should_panic(expected = "Broadcast failed in Sub")]
+fn test_subtraction_panics_on_a_shape_mismatch() {
+    let a = CausalTensor::new(vec![1, 2, 3], vec![3]).unwrap();
+    let b = CausalTensor::new(vec![1, 1], vec![2]).unwrap();
+    let _ = &a - &b;
+}
+
+#[test]
+#[should_panic(expected = "Broadcast failed in Mul")]
+fn test_multiplication_panics_on_a_shape_mismatch() {
+    let a = CausalTensor::new(vec![1, 2, 3], vec![3]).unwrap();
+    let b = CausalTensor::new(vec![1, 1], vec![2]).unwrap();
+    let _ = &a * &b;
 }

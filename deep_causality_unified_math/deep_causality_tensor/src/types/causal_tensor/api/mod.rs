@@ -317,7 +317,8 @@ impl<T> Tensor<T> for CausalTensor<T> {
     }
     /// Flattens the tensor into a 1-dimensional tensor (vector).
     ///
-    /// This is a metadata-only operation; it does not copy or reallocate the underlying data.
+    /// The elements are in the row-major order of the shape. The buffer is reused, except for a
+    /// tensor returned by `permute_axes`, whose elements are moved into that order.
     /// The resulting tensor will have a shape of `[self.len()]`.
     ///
     /// # Examples
@@ -465,7 +466,6 @@ impl<T> Tensor<T> for CausalTensor<T> {
     /// - `CausalTensorError::DimensionMismatch`: If the tensor is not 2-dimensional.
     /// - `CausalTensorError::ShapeMismatch`: If the tensor is not a square matrix.
     /// - `CausalTensorError::SingularMatrix`: If the matrix is singular and cannot be inverted.
-    /// - `CausalTensorError::DivisionByZero`: If a pivot element is zero during elimination.
     fn inverse(&self) -> Result<Self, CausalTensorError>
     where
         T: Clone + RealField + Zero + One + Sum + PartialEq + FromPrimitive,

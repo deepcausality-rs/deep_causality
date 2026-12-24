@@ -164,3 +164,73 @@ fn test_operators_f64() {
 fn test_operators_float106() {
     check_operators::<Float106>();
 }
+
+/// Core entries of a train, for bit-exact comparison of operator results.
+fn entries(t: &CausalTensorTrain<f64>) -> Vec<f64> {
+    t.cores()
+        .iter()
+        .flat_map(|c| c.as_slice().to_vec())
+        .collect()
+}
+
+/// `0` and `1` are neutral and `0` annihilates, on either side and against each other. The shared
+/// physical dimensions are preserved, so the identity itself never leaks into the result.
+#[test]
+fn test_identities_under_every_operator() {
+    let a = sample::<f64>(1.0);
+    let zero = CausalTensorTrain::<f64>::zero;
+    let one = CausalTensorTrain::<f64>::one;
+
+    assert_eq!(a.clone() - zero(), a);
+    assert_eq!(zero() - a.clone(), -a.clone());
+    let negated: Vec<f64> = (-a.clone())
+        .to_dense()
+        .unwrap()
+        .as_slice()
+        .iter()
+        .map(|x| -x)
+        .collect();
+    assert_eq!(negated, a.to_dense().unwrap().as_slice());
+
+    assert!((a.clone() * zero()).is_zero());
+    assert!((zero() * a.clone()).is_zero());
+    assert!((zero() * one()).is_zero());
+    assert!((one() * zero()).is_zero());
+    assert!((one() * one()).is_one());
+    assert!((-zero()).is_zero());
+    assert!((zero() * 3.0).is_zero());
+    assert!(!one().is_zero());
+    assert!(!zero().is_one());
+}
+
+#[test]
+fn test_sub_is_elementwise() {
+    let (a, b) = (sample::<f64>(1.0), sample::<f64>(-2.0));
+    // The two samples differ by the constant 3.
+    for x in (a - b).to_dense().unwrap().as_slice() {
+        assert!((x - 3.0).abs() <= 1e-12);
+    }
+}
+
+#[test]
+fn test_mul_assign_scales_a_train_and_keeps_the_zero() {
+    let a = sample::<f64>(1.0);
+    let mut b = a.clone();
+    b *= -2.5;
+    assert_eq!(b, a.scale(-2.5));
+    assert_ne!(b, a);
+    let mut z = CausalTensorTrain::<f64>::zero();
+    z *= 2.0;
+    assert!(z.is_zero());
+}
+
+#[test]
+fn test_is_zero_requires_every_entry_to_vanish() {
+    assert!(CausalTensorTrain::<f64>::zeros(&[2, 3]).is_zero());
+    let mut data = vec![0.0; 6];
+    data[5] = 1e-300;
+    let core = CausalTensor::new(data, vec![1, 6, 1]).unwrap();
+    let t = CausalTensorTrain::from_cores(vec![core]).unwrap();
+    assert!(!t.is_zero());
+    assert_eq!(entries(&t)[5], 1e-300);
+}

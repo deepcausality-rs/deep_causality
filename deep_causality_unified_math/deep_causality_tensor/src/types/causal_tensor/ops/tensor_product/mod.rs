@@ -44,8 +44,10 @@ where
         let mut result_data = Vec::with_capacity(result_len);
 
         // Iterate through all elements of self and rhs, performing the multiplication.
-        for self_val in self.data.iter() {
-            for rhs_val in rhs.data.iter() {
+        let lhs_data = self.row_major_data();
+        let rhs_data = rhs.row_major_data();
+        for self_val in lhs_data.iter() {
+            for rhs_val in rhs_data.iter() {
                 result_data.push(self_val.clone() * rhs_val.clone());
             }
         }

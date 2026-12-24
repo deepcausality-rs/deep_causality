@@ -215,15 +215,19 @@ fn test_a_permuted_tensor_reads_row_major_through_its_strides() {
 
 #[test]
 fn test_a_decomposition_of_a_permuted_tensor_matches_the_same_matrix_built_directly() {
-    // The consequence of the above: before it held, `singular_values` of the permuted view gave
-    // (9.5255, 0.5143) against the matrix's true (9.5080, 0.7729) — silently, because the shape
-    // was right and nothing errored.
+    // The singular values of [[1, 4], [2, 5], [3, 6]] are (9.5080, 0.7729). Reading the buffer in
+    // physical order instead gives (9.5255, 0.5143), with the right shape and no error.
     let a = CausalTensor::new(vec![1.0f64, 2.0, 3.0, 4.0, 5.0, 6.0], vec![2, 3]).unwrap();
     let permuted = a.permute_axes(&[1, 0]).unwrap();
     let direct = CausalTensor::new(vec![1.0f64, 4.0, 2.0, 5.0, 3.0, 6.0], vec![3, 2]).unwrap();
 
     let from_view = deep_causality_linear::singular_values(&permuted).unwrap();
     let from_direct = deep_causality_linear::singular_values(&direct).unwrap();
+
+    // s1² + s2² = 91, the sum of the squared entries, and s1·s2 = √det(AᵀA) = √(14·77 − 32²) = √54.
+    let (s1, s2) = (from_view.as_slice()[0], from_view.as_slice()[1]);
+    assert!((s1 * s1 + s2 * s2 - 91.0).abs() < 1e-12);
+    assert!((s1 * s2 - 54.0_f64.sqrt()).abs() < 1e-12);
 
     assert_eq!(from_view.len(), from_direct.len());
     for (v, d) in from_view.as_slice().iter().zip(from_direct.as_slice()) {

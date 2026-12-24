@@ -9,14 +9,16 @@ use alloc::vec::Vec;
 
 use crate::traits::tensor_train::TensorTrain;
 use crate::types::causal_tensor_network::canonical_form::CanonicalForm;
-use crate::types::causal_tensor_network::causal_tensor_train::construct::MAX_DENSE_ELEMS;
+use crate::types::causal_tensor_network::causal_tensor_train::construct::{
+    MAX_DENSE_ELEMS, element_count,
+};
 use crate::types::causal_tensor_network::causal_tensor_train::linalg::{matmul, transpose};
 use crate::types::causal_tensor_network::causal_tensor_train::{CausalTensorTrain, Identity};
 use crate::types::causal_tensor_network::cross_config::CrossConfig;
 use crate::types::causal_tensor_network::truncation::{RoundStrategy, Truncation};
 use crate::{CausalTensor, CausalTensorError, Tensor};
 use deep_causality_algebra::{ConjugateScalar, Real, Scalar};
-use deep_causality_num::Zero;
+use deep_causality_num::{One, Zero};
 
 /// The real magnitude type of a conjugate scalar.
 type Re<T> = <T as ConjugateScalar>::Real;
@@ -34,6 +36,17 @@ fn identity<T: ConjugateScalar>(k: usize) -> Vec<T> {
         m[i * k + i] = T::one();
     }
     m
+}
+
+/// Product of two order-0 identities: `1` when both are the multiplicative identity, else `0`.
+fn order_zero_product<T: ConjugateScalar>(
+    a: &CausalTensorTrain<T>,
+    b: &CausalTensorTrain<T>,
+) -> CausalTensorTrain<T> {
+    match (a.identity_kind(), b.identity_kind()) {
+        (Identity::MultiplicativeOne, Identity::MultiplicativeOne) => a.clone(),
+        _ => CausalTensorTrain::identity_train(Identity::AdditiveZero),
+    }
 }
 
 /// In-place left-orthonormalize core `k` via QR, absorbing `R` into core `k+1`.
@@ -112,8 +125,7 @@ where
             };
             return CausalTensor::new(vec![val], vec![]);
         }
-        let total: usize = self.phys_dims().iter().product();
-        if total > MAX_DENSE_ELEMS {
+        if element_count(self.phys_dims()) > MAX_DENSE_ELEMS {
             return Err(CausalTensorError::RankExceeded);
         }
         let cores = self.cores();
@@ -129,7 +141,7 @@ where
             rows *= n;
             rk = rr;
         }
-        // rk == 1 here, so acc has `total` entries.
+        // rk == 1 here, so acc has one entry per multi-index.
         CausalTensor::new(acc, self.phys_dims().to_vec())
     }
 
@@ -171,8 +183,12 @@ where
 
     fn left_canonicalize(&self) -> Result<Self, CausalTensorError> {
         let d = self.order();
+        // An order-0 identity has no cores to orthogonalize.
+        if d == 0 {
+            return Ok(self.clone());
+        }
         let mut cores = self.cores().to_vec();
-        for k in 0..d.saturating_sub(1) {
+        for k in 0..d - 1 {
             qr_step(&mut cores, k)?;
         }
         Ok(Self::from_cores_unchecked(
@@ -183,6 +199,9 @@ where
 
     fn right_canonicalize(&self) -> Result<Self, CausalTensorError> {
         let d = self.order();
+        if d == 0 {
+            return Ok(self.clone());
+        }
         let mut cores = self.cores().to_vec();
         for k in (1..d).rev() {
             lq_step(&mut cores, k)?;
@@ -209,16 +228,19 @@ where
     }
 
     fn round(&self, trunc: &Truncation<Re<T>>) -> Result<Self, CausalTensorError> {
+        let d = self.order();
+        if d == 0 {
+            return Ok(self.clone());
+        }
         // The randomized strategy uses randomize-then-orthogonalize, which sketches the train first and
         // never canonicalizes the full high-bond cores (the deterministic sweep below would). The inner
         // trim it performs uses a deterministic policy, so there is no recursion.
         if let RoundStrategy::Randomized { oversample, seed } = trunc.strategy() {
             return self.round_randomized(trunc, oversample, seed);
         }
-        let d = self.order();
         let mut cores = self.cores().to_vec();
         // Left-canonicalize, then a right-to-left truncated-SVD sweep.
-        for k in 0..d.saturating_sub(1) {
+        for k in 0..d - 1 {
             qr_step(&mut cores, k)?;
         }
         for k in (1..d).rev() {
@@ -245,22 +267,51 @@ where
     }
 
     fn norm(&self) -> Result<T, CausalTensorError> {
-        // ‖x‖² = ⟨x|x⟩ is a non-negative real (its imaginary part is zero up to rounding); take the
-        // real part and clamp before the square root, so the norm is always real and never `NaN`
-        // (a tiny negative from catastrophic cancellation on a near-zero train would otherwise
-        // produce `NaN`). The result is returned as `T` (real-valued for a complex train).
+        // ‖x‖² = ⟨x|x⟩ is a non-negative real (its imaginary part is zero up to rounding). The
+        // result is returned as `T` (real-valued for a complex train).
         let sq = self.inner(self)?.real_part();
-        let sq = if sq < Re::<T>::zero() {
-            Re::<T>::zero()
-        } else {
-            sq
-        };
-        Ok(T::from_real(sq.sqrt()))
+        let eps = Re::<T>::epsilon();
+        if sq.is_finite() && sq > eps * eps {
+            return Ok(T::from_real(sq.sqrt()));
+        }
+        // The square is zero, negative by cancellation, or outside the range where it is accurate:
+        // take the norm of the train with every core scaled to unit maximum modulus, and multiply
+        // the scales back in.
+        let mut scale = Re::<T>::one();
+        let mut cores = Vec::with_capacity(self.order());
+        for core in self.cores() {
+            let max = core
+                .as_slice()
+                .iter()
+                .map(|x| x.modulus())
+                .fold(Re::<T>::zero(), |m, a| if a > m { a } else { m });
+            if max == Re::<T>::zero() {
+                return Ok(T::zero());
+            }
+            let data = core
+                .as_slice()
+                .iter()
+                .map(|&x| x / T::from_real(max))
+                .collect();
+            cores.push(CausalTensor::new(data, core.shape().to_vec())?);
+            scale *= max;
+        }
+        let unit = Self::from_cores_unchecked(cores, CanonicalForm::None);
+        let sq = unit.inner(&unit)?.real_part();
+        // Clamp a negative rounding residue of a cancelling train before the square root.
+        if sq <= Re::<T>::zero() {
+            return Ok(T::zero());
+        }
+        Ok(T::from_real(sq.sqrt() * scale))
     }
 
     fn inner(&self, other: &Self) -> Result<T, CausalTensorError> {
         if self.phys_dims() != other.phys_dims() {
             return Err(CausalTensorError::ShapeMismatch);
+        }
+        // Two order-0 identities: the product of their scalars.
+        if self.cores().is_empty() {
+            return Ok(self.eval(&[])? * other.eval(&[])?);
         }
         let a = self.cores();
         let b = other.cores();
@@ -415,6 +466,9 @@ where
         if self.phys_dims() != other.phys_dims() {
             return Err(CausalTensorError::ShapeMismatch);
         }
+        if self.cores().is_empty() {
+            return Ok(order_zero_product(self, other));
+        }
         let a = self.cores();
         let b = other.cores();
         let mut cores = Vec::with_capacity(a.len());
@@ -456,6 +510,9 @@ where
     ) -> Result<Self, CausalTensorError> {
         if self.phys_dims() != other.phys_dims() {
             return Err(CausalTensorError::ShapeMismatch);
+        }
+        if self.cores().is_empty() {
+            return Ok(order_zero_product(self, other));
         }
         let a = self.cores();
         let b = other.cores();

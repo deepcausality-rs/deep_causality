@@ -3,7 +3,7 @@
  * Copyright (c) "2025" . The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_tensor::{CausalTensor, Tensor};
+use deep_causality_tensor::{CausalTensor, Tensor, utils_tests};
 
 // --- mod.rs constructors: from_shape_fn / from_slice / zeros ---
 
@@ -72,12 +72,12 @@ fn test_to_vec() {
 
 #[test]
 fn test_matmul_2d() {
-    // [[1, 2], [3, 4]] x [[5, 6], [7, 8]] = [[19, 22], [43, 50]]
-    let a = CausalTensor::new(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]).unwrap();
-    let b = CausalTensor::new(vec![5.0, 6.0, 7.0, 8.0], vec![2, 2]).unwrap();
+    // [[1, 2, 3], [4, 5, 6]] x [[1, 0], [2, 1], [0, 3]] = [[5, 11], [14, 23]]
+    let a = CausalTensor::new(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0], vec![2, 3]).unwrap();
+    let b = CausalTensor::new(vec![1.0, 0.0, 2.0, 1.0, 0.0, 3.0], vec![3, 2]).unwrap();
     let c = a.matmul(&b).unwrap();
     assert_eq!(c.shape(), &[2, 2]);
-    assert_eq!(c.as_slice(), &[19.0, 22.0, 43.0, 50.0]);
+    assert_eq!(c.as_slice(), &[5.0, 11.0, 14.0, 23.0]);
 }
 
 #[test]
@@ -117,4 +117,25 @@ fn test_reshape_non_contiguous_to_vector() {
     let flat = transposed.reshape(&[6]).unwrap();
     assert_eq!(flat.shape(), &[6]);
     assert_eq!(flat.as_slice(), &[1, 4, 2, 5, 3, 6]);
+}
+
+// --- utils_tests: the shared fixtures ---
+
+#[test]
+fn test_the_fixtures_carry_their_data_and_shape() {
+    let scalar = utils_tests::scalar_tensor(4.0);
+    assert_eq!(scalar, CausalTensor::new(vec![4.0], vec![]).unwrap());
+
+    let vector = utils_tests::vector_tensor(vec![1.0, 2.0, 3.0]);
+    assert_eq!(
+        vector,
+        CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap()
+    );
+
+    let data: Vec<f64> = (1..=6).map(f64::from).collect();
+    let matrix = utils_tests::matrix_tensor(data.clone(), 2, 3);
+    assert_eq!(matrix, CausalTensor::new(data.clone(), vec![2, 3]).unwrap());
+
+    let cube = utils_tests::tensor_3d(data.clone(), 1, 2, 3);
+    assert_eq!(cube, CausalTensor::new(data, vec![1, 2, 3]).unwrap());
 }

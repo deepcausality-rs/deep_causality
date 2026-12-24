@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 
 use crate::types::causal_tensor_network::canonical_form::CanonicalForm;
 use crate::types::causal_tensor_network::causal_tensor_train::CausalTensorTrain;
+use crate::types::causal_tensor_network::causal_tensor_train::construct::element_count;
 use crate::types::causal_tensor_network::causal_tensor_train::linalg::matmul;
 use crate::types::causal_tensor_network::cross_config::CrossConfig;
 use crate::{CausalTensor, CausalTensorError};
@@ -63,7 +64,7 @@ where
             let mut data = Vec::with_capacity(n);
             for i in 0..n {
                 let val = oracle(&[i]);
-                if !val.modulus_squared().is_finite() {
+                if !val.modulus().is_finite() {
                     return Err(CausalTensorError::CrossSampleFailure);
                 }
                 data.push(val);
@@ -158,7 +159,7 @@ where
             for (b, ridx) in right.iter().enumerate() {
                 fill_index(&mut full, lidx, i, ridx);
                 let val = oracle(&full);
-                if !val.modulus_squared().is_finite() {
+                if !val.modulus().is_finite() {
                     return Err(CausalTensorError::CrossSampleFailure);
                 }
                 c[(a * nk + i) * rcols + b] = val;
@@ -192,7 +193,7 @@ where
             for (a, lidx) in left.iter().enumerate() {
                 fill_index(&mut full, lidx, i, ridx);
                 let val = oracle(&full);
-                if !val.modulus_squared().is_finite() {
+                if !val.modulus().is_finite() {
                     return Err(CausalTensorError::CrossSampleFailure);
                 }
                 dmat[(i * rright + b) * rk + a] = val;
@@ -223,6 +224,11 @@ where
         let rk = left.len();
         let (c, rows) = eval_cross(shape, &left, k, &right[k + 1], oracle)?;
         let rcols = right[k + 1].len();
+
+        // Every sampled fiber of the first site vanishes: the interpolant is the zero tensor.
+        if k == 0 && c.iter().all(|x| *x == T::zero()) {
+            return Ok(CausalTensorTrain::zeros(shape).into_cores());
+        }
 
         if k < d - 1 {
             let pivots = pivot_rows(&c, rows, rcols, rcols);
@@ -284,7 +290,8 @@ fn extend_right(right: &IndexSet, pivots: &[usize]) -> IndexSet {
 }
 
 /// Selects up to `target` independent pivot rows of a row-major `rows × cols` matrix by Gaussian
-/// elimination with partial pivoting (rank-revealing). Returns the pivot row indices.
+/// elimination with partial pivoting (rank-revealing). Returns the pivot row indices. A zero matrix
+/// yields its first row, so the index sets of the sweeps never become empty.
 fn pivot_rows<T: ConjugateScalar>(a: &[T], rows: usize, cols: usize, target: usize) -> Vec<usize> {
     let limit = target.min(cols).min(rows);
     let mut work = a.to_vec();
@@ -301,12 +308,18 @@ fn pivot_rows<T: ConjugateScalar>(a: &[T], rows: usize, cols: usize, target: usi
             max_abs = ax;
         }
     }
+    if max_abs == Re::<T>::zero() {
+        return vec![0];
+    }
     let mut threshold = max_abs * Re::<T>::epsilon();
     for _ in 0..6 {
         threshold = threshold + threshold; // · 64
     }
 
-    for c in 0..limit {
+    for c in 0..cols {
+        if pivots.len() == limit {
+            break;
+        }
         // Largest-magnitude unused entry in column c.
         let mut best: Option<usize> = None;
         let mut best_val = Re::<T>::zero();
@@ -322,7 +335,8 @@ fn pivot_rows<T: ConjugateScalar>(a: &[T], rows: usize, cols: usize, target: usi
         }
         let p = match best {
             Some(p) if best_val > threshold => p,
-            _ => break, // rank exhausted
+            // Column c depends on the columns already pivoted; a later one may not.
+            _ => continue,
         };
         used[p] = true;
         pivots.push(p);
@@ -399,8 +413,8 @@ fn invert_square<T: ConjugateScalar>(a: &[T], n: usize) -> Option<Vec<T>> {
     Some(inv)
 }
 
-/// Estimates the relative residual `max|f(idx) − train.eval(idx)| / (max|f| + ε)` on
-/// `check_samples` random indices.
+/// Estimates the relative residual `max|f(idx) − train.eval(idx)| / max|f|` on `check_samples`
+/// random indices. When every sampled value of `f` is zero, the absolute error is returned.
 fn estimate_residual<T, F>(
     train: &CausalTensorTrain<T>,
     shape: &[usize],
@@ -421,7 +435,7 @@ where
             *slot = rand_below(state, n);
         }
         let want = oracle(&idx);
-        if !want.modulus_squared().is_finite() {
+        if !want.modulus().is_finite() {
             return Err(CausalTensorError::CrossSampleFailure);
         }
         let got = train.eval(&idx)?;
@@ -435,13 +449,15 @@ where
             max_val = av;
         }
     }
-    Ok(max_err / (max_val + Re::<T>::epsilon()))
+    if max_val == Re::<T>::zero() {
+        return Ok(max_err);
+    }
+    Ok(max_err / max_val)
 }
 
 /// `count` distinct random multi-indices over `dims` (or all of them if fewer exist).
 fn random_multi_indices(dims: &[usize], count: usize, state: &mut u64) -> IndexSet {
-    let total: usize = dims.iter().product();
-    let target = count.min(total).max(1);
+    let target = count.min(element_count(dims)).max(1);
     let mut out: IndexSet = Vec::with_capacity(target);
     let mut attempts = 0usize;
     while out.len() < target && attempts < target * 32 + 16 {

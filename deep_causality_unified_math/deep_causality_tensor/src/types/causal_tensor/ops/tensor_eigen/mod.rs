@@ -42,8 +42,8 @@ where
     /// the columns of the `n×n` tensor `V` are the corresponding orthonormal eigenvectors, so
     /// `A = V · diag(λ) · Vᴴ`.
     ///
-    /// The input is **assumed** (numerically) Hermitian: only the strict upper triangle and the
-    /// real part of the diagonal are read, so a non-Hermitian input yields an unspecified
+    /// The input is **assumed** (numerically) Hermitian. The rotations are chosen from the upper
+    /// triangle and applied to the whole matrix, so a non-Hermitian input yields an unspecified
     /// decomposition (it is not silently symmetrized). Callers that need the guarantee should
     /// validate `A == Aᴴ` first.
     ///

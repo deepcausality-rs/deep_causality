@@ -95,16 +95,17 @@ pub trait CausalTensorMathExt<T> {
     ///
     /// This method handles the `0.0 / 0.0` case by returning `0.0`, which is the
     /// correct interpretation in an information-theoretic context where an impossible
-    /// event provides zero information. It will still panic on other divisions by zero
-    /// (e.g., `x / 0` where `x > 0`), as this represents a malformed probability.
+    /// event provides zero information. A magnitude below `T::epsilon()` counts as zero.
+    ///
+    /// # Errors
+    ///
+    /// * `DivisionByZero` when a non-zero element is divided by zero (e.g., `x / 0` where
+    ///   `x > 0`), as this represents a malformed probability.
+    /// * `ShapeMismatch` when the shapes do not broadcast.
     fn safe_div(&self, rhs: &CausalTensor<T>) -> Result<CausalTensor<T>, CausalTensorError>;
 }
 
-/// Single generic implementation over any real field `T: RealField`.
-///
-/// This replaces the previous per-type `f32`/`f64` implementations, so the math
-/// extension now composes with every precision in the numerical stack
-/// (`f32`, `f64`, `Float106`, and future real types) without code change.
+/// Implemented for every real field, so for every precision in the numerical stack.
 impl<T> CausalTensorMathExt<T> for CausalTensor<T>
 where
     T: RealField,
@@ -113,7 +114,7 @@ where
         if self.is_empty() {
             return Ok(CausalTensor::from_slice(&[], self.shape()));
         }
-        let new_data: Vec<T> = self.as_slice().iter().map(|&val| val.ln()).collect();
+        let new_data: Vec<T> = self.row_major_data().iter().map(|&val| val.ln()).collect();
         Ok(CausalTensor::from_slice(&new_data, self.shape()))
     }
 
@@ -121,7 +122,11 @@ where
         if self.is_empty() {
             return Ok(CausalTensor::from_slice(&[], self.shape()));
         }
-        let new_data: Vec<T> = self.as_slice().iter().map(|&val| val.log2()).collect();
+        let new_data: Vec<T> = self
+            .row_major_data()
+            .iter()
+            .map(|&val| val.log2())
+            .collect();
         Ok(CausalTensor::from_slice(&new_data, self.shape()))
     }
 
@@ -129,7 +134,11 @@ where
         if self.is_empty() {
             return Ok(CausalTensor::from_slice(&[], self.shape()));
         }
-        let new_data: Vec<T> = self.as_slice().iter().map(|&val| val.log10()).collect();
+        let new_data: Vec<T> = self
+            .row_major_data()
+            .iter()
+            .map(|&val| val.log10())
+            .collect();
         Ok(CausalTensor::from_slice(&new_data, self.shape()))
     }
 
@@ -139,7 +148,7 @@ where
         }
         let zero = T::zero();
         let new_data: Vec<T> = self
-            .as_slice()
+            .row_major_data()
             .iter()
             .map(|&val| if val == zero { zero } else { val.log2() })
             .collect();
@@ -147,7 +156,7 @@ where
     }
 
     fn safe_div(&self, rhs: &CausalTensor<T>) -> Result<CausalTensor<T>, CausalTensorError> {
-        // Type-scaled near-zero tolerance, infallible for any real field (matches `safe_div_cdl`).
+        // Type-scaled near-zero tolerance.
         let eps = T::epsilon();
         let zero = T::zero();
         self.broadcast_op(rhs, move |numerator: T, denominator: T| {

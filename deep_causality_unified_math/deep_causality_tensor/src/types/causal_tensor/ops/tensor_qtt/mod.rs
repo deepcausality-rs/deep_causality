@@ -56,7 +56,7 @@ where
                 "levels must be in 1..usize::BITS".to_string(),
             ));
         }
-        if axis + levels > shape.len() {
+        if levels > shape.len() || axis > shape.len() - levels {
             return Err(CausalTensorError::AxisOutOfBounds);
         }
         if shape[axis..axis + levels].iter().any(|&d| d != 2) {

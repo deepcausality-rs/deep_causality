@@ -12,7 +12,7 @@ use crate::types::causal_tensor_network::truncation::{RoundStrategy, Truncation}
 use crate::{CausalTensor, CausalTensorError};
 use deep_causality_algebra::{ConjugateScalar, Real};
 use deep_causality_linear::MatrixView;
-use deep_causality_num::Zero;
+use deep_causality_num::{One, Zero};
 
 /// The real magnitude type of a conjugate scalar (`Self` for reals, the underlying real for complex).
 type Re<T> = <T as ConjugateScalar>::Real;
@@ -62,8 +62,6 @@ where
         }
     }
 
-    /// Deterministic one-sided Jacobi truncated SVD — the default kernel behind
-    /// [`CausalTensor::svd_truncated`]. See that method for the contract.
     /// Deterministic one-sided Jacobi truncated SVD — the default kernel behind
     /// [`CausalTensor::svd_truncated`]. See that method for the contract.
     ///
@@ -120,7 +118,8 @@ where
     ) -> Result<(Self, CausalTensor<Re<T>>, Self), CausalTensorError> {
         let rows = self.shape()[0];
         let cols = self.shape()[1];
-        let a = self.as_slice();
+        let a = self.row_major_data();
+        let a = a.as_ref();
         let maxr = rows.min(cols);
 
         // A real bond cap fixes the target rank; otherwise the rank is tolerance-driven and the
@@ -132,12 +131,20 @@ where
             oversample.max(1).saturating_mul(2).min(maxr).max(1)
         };
 
-        // ‖A‖_F for the relative residual test.
-        let mut norm_a_sq = Re::<T>::zero();
-        for &x in a {
-            norm_a_sq += x.modulus_squared();
+        // The residual test runs in units of the largest entry modulus. The squares behind the two
+        // Frobenius norms then stay inside the exponent range wherever the entries themselves do.
+        let mut unit = Re::<T>::zero();
+        for x in a {
+            let modulus = x.modulus();
+            if modulus > unit {
+                unit = modulus;
+            }
         }
-        let norm_a = norm_a_sq.sqrt();
+        if unit == Re::<T>::zero() {
+            unit = Re::<T>::one();
+        }
+        let norm_a = frobenius_in_units(a.iter().copied(), unit);
+        let abs_tol = trunc.abs_tol() / unit;
 
         // Range-finding loop: grow ℓ until the projection residual meets the tolerance.
         let (q, qd, b) = loop {
@@ -155,17 +162,9 @@ where
             if ell < maxr {
                 // Residual ‖A − Q·B‖_F: Q·B is the rank-ℓ projection of A onto the sketch range.
                 let qb = matmul(q.as_slice(), rows, qd, &b, cols);
-                let mut res_sq = Re::<T>::zero();
-                for (av, qbv) in a.iter().zip(qb.iter()) {
-                    res_sq += (*av - *qbv).modulus_squared();
-                }
-                let res = res_sq.sqrt();
+                let res = frobenius_in_units(a.iter().zip(&qb).map(|(&x, &y)| x - y), unit);
                 let rel = trunc.rel_tol() * norm_a;
-                let threshold = if rel > trunc.abs_tol() {
-                    rel
-                } else {
-                    trunc.abs_tol()
-                };
+                let threshold = if rel > abs_tol { rel } else { abs_tol };
                 if res > threshold {
                     ell = ell.saturating_mul(2).min(maxr);
                     continue;
@@ -182,6 +181,16 @@ where
         let u = CausalTensor::new(u, vec![rows, k])?;
         Ok((u, s, vt))
     }
+}
+
+/// `‖x‖_F / unit`, with every entry divided by `unit` before it is squared.
+fn frobenius_in_units<T: ConjugateScalar>(entries: impl Iterator<Item = T>, unit: Re<T>) -> Re<T> {
+    let mut sum = Re::<T>::zero();
+    for x in entries {
+        let ratio = x.modulus() / unit;
+        sum += ratio * ratio;
+    }
+    sum.sqrt()
 }
 
 /// Conjugate-transposes a row-major `rows × cols` buffer into `cols × rows` (plain transpose for a

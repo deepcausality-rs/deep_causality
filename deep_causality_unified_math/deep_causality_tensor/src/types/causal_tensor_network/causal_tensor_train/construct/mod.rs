@@ -18,6 +18,11 @@ use deep_causality_algebra::ConjugateScalar;
 /// elements fail with [`CausalTensorError::RankExceeded`] rather than allocate `nᵈ`.
 pub(crate) const MAX_DENSE_ELEMS: usize = 1 << 24; // 16,777,216
 
+/// The number of entries of a tensor with the given extents, saturating at `usize::MAX`.
+pub(crate) fn element_count(dims: &[usize]) -> usize {
+    dims.iter().fold(1usize, |acc, &n| acc.saturating_mul(n))
+}
+
 impl<T> CausalTensorTrain<T>
 where
     T: ConjugateScalar,
@@ -104,8 +109,7 @@ where
         if shape.is_empty() || shape.contains(&0) {
             return Err(CausalTensorError::EmptyTensor);
         }
-        let total: usize = shape.iter().product();
-        if total > MAX_DENSE_ELEMS {
+        if element_count(shape) > MAX_DENSE_ELEMS {
             return Err(CausalTensorError::RankExceeded);
         }
         let dense = CausalTensor::from_shape_fn(shape, f);

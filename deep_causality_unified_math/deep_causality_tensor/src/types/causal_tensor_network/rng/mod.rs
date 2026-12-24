@@ -38,21 +38,23 @@ fn next_block(state: &mut u64) -> u64 {
 
 /// A full-precision uniform in `[0, 1)` in the real scalar `R`, assembled from 53-bit blocks until
 /// the next block would fall below `R`'s epsilon (so the mantissa is filled at the working precision).
+/// A draw that rounds up to `1` in `R` is discarded.
 fn uniform_unit<R: Scalar>(state: &mut u64) -> R {
     let two53 = <R as FromPrimitive>::from_f64((1u64 << 53) as f64).unwrap();
     let inv = R::one() / two53; // 2^-53, exact (power of two)
     let eps = R::epsilon();
-    let mut u = R::zero();
-    let mut scale = R::one();
     loop {
-        scale *= inv; // 2^-53, 2^-106, …
-        let block = <R as FromPrimitive>::from_f64(next_block(state) as f64).unwrap();
-        u += block * scale;
-        if scale <= eps {
-            break;
+        let mut u = R::zero();
+        let mut scale = R::one();
+        while scale > eps {
+            scale *= inv; // 2^-53, 2^-106, …
+            let block = <R as FromPrimitive>::from_f64(next_block(state) as f64).unwrap();
+            u += block * scale;
+        }
+        if u < R::one() {
+            return u;
         }
     }
-    u
 }
 
 /// A precision-generic sample uniform in `[-1, 1)`, injected into `T` on the real axis.

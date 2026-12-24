@@ -54,7 +54,7 @@ impl Functor<CausalTensorWitness> for CausalTensorWitness {
         Func: FnMut(A) -> B,
     {
         let shape = m_a.shape().to_vec();
-        let new_data: Vec<B> = m_a.into_vec().into_iter().map(f).collect();
+        let new_data: Vec<B> = m_a.into_row_major_vec().into_iter().map(f).collect();
         CausalTensor::from_vec(new_data, &shape)
     }
 }
@@ -64,7 +64,7 @@ impl Foldable<CausalTensorWitness> for CausalTensorWitness {
     where
         Func: FnMut(B, A) -> B,
     {
-        fa.into_vec().into_iter().fold(init, f)
+        fa.into_row_major_vec().into_iter().fold(init, f)
     }
 }
 
@@ -130,7 +130,7 @@ impl Monad<CausalTensorWitness> for CausalTensorWitness {
         let mut result_data = Vec::with_capacity(count);
         let mut every_step_gave_one = true;
         let mut only_step_shape: Option<Vec<usize>> = None;
-        for a in m_a.into_vec() {
+        for a in m_a.into_row_major_vec() {
             let mb = f(a);
             if mb.len() != 1 {
                 every_step_gave_one = false;
@@ -138,7 +138,7 @@ impl Monad<CausalTensorWitness> for CausalTensorWitness {
             if count == 1 {
                 only_step_shape = Some(mb.shape().to_vec());
             }
-            result_data.extend(mb.into_vec());
+            result_data.extend(mb.into_row_major_vec());
         }
         let len = result_data.len();
 
@@ -184,8 +184,8 @@ impl Traversable<CausalTensorWitness> for CausalTensorWitness {
     /// answer. The `bind` corner cases documented above are therefore not an inconsistency with
     /// this impl; they arise from a choice `sequence` never faces.
     ///
-    /// The shape is read before `into_vec` consumes the tensor — the borrow checker enforces that
-    /// ordering rather than leaving it to a convention.
+    /// The shape is read before the tensor is consumed — the borrow checker enforces that ordering
+    /// rather than leaving it to a convention.
     ///
     /// # Cost
     ///
@@ -202,7 +202,7 @@ impl Traversable<CausalTensorWitness> for CausalTensorWitness {
     {
         let shape = fa.shape().to_vec();
         let mut acc: M::Type<Vec<A>> = M::pure(Vec::new());
-        for m_a in fa.into_vec() {
+        for m_a in fa.into_row_major_vec() {
             acc = M::apply(
                 M::fmap(acc, |v: Vec<A>| {
                     move |a: A| {
@@ -236,9 +236,11 @@ impl CoMonad<CausalTensorWitness> for CausalTensorWitness {
     {
         let len = fa.len();
         let shape = fa.shape().to_vec();
+        // `shifted_view` rotates the buffer, so the buffer has to be in logical order.
+        let base = CausalTensor::from_vec(fa.row_major_data().into_owned(), &shape);
         let new_data: Vec<B> = (0..len)
             .map(|i| {
-                let view = fa.shifted_view(i);
+                let view = base.shifted_view(i);
                 f(&view)
             })
             .collect();
@@ -260,8 +262,8 @@ impl Applicative<CausalTensorWitness> for CausalTensorWitness {
         Func: FnMut(A) -> B,
     {
         let shape = f_a.shape().to_vec();
-        let funcs = f_ab.into_vec();
-        let args = f_a.into_vec();
+        let funcs = f_ab.into_row_major_vec();
+        let args = f_a.into_row_major_vec();
         let n_funcs = funcs.len();
 
         let mut data: Vec<B> = Vec::with_capacity(n_funcs.saturating_mul(args.len()));
@@ -288,8 +290,8 @@ impl DiagonalTraversable<CausalTensorWitness> for CausalTensorWitness {
     ///
     /// The accumulator carries partial fields as flat tensors while the fold runs, because their
     /// shape is not the input's until every cell has been appended. One `fmap` at the end gives
-    /// each completed field the structure's shape — the shape is read before `into_vec` consumes
-    /// the tensor, which the borrow checker enforces rather than a convention.
+    /// each completed field the structure's shape — the shape is read before the tensor is
+    /// consumed, which the borrow checker enforces rather than a convention.
     ///
     /// Cost is one `zip_with` per cell, each linear in the ensemble length: `O(cells × draws)`,
     /// with no clone of the accumulator. That is the difference [`Semigroupal::zip_with`]'s
@@ -303,7 +305,7 @@ impl DiagonalTraversable<CausalTensorWitness> for CausalTensorWitness {
         M: Semigroupal<M> + HKT,
     {
         let shape = fa.shape().to_vec();
-        let cells = fa.into_vec();
+        let cells = fa.into_row_major_vec();
 
         // No cells, nothing to zip. Without a `Pure` there is nothing to derive an answer from
         // either, so the seed is the answer — returned before the reshape below, which would
@@ -315,7 +317,7 @@ impl DiagonalTraversable<CausalTensorWitness> for CausalTensorWitness {
         let mut acc = seed;
         for cell in cells {
             acc = M::zip_with(acc, cell, |field, a| {
-                let mut values = field.into_vec();
+                let mut values = field.into_row_major_vec();
                 values.push(a);
                 let len = values.len();
                 CausalTensor::from_vec(values, &[len])
