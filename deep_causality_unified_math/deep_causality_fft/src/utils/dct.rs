@@ -16,13 +16,12 @@
 //! Pairings: `DCT-III(DCT-II(x)) = (n/2)·x`; `DCT-I(DCT-I(x)) = ((n−1)/2)·x`.
 
 use crate::traits::fft_scalar::FftScalar;
+use crate::utils::twiddles::{mul_mod, twiddle};
 use alloc::vec::Vec;
 
-fn cos_pi_ratio<R: FftScalar>(numer: usize, denom: usize) -> R {
-    let pi = R::pi();
-    let n = R::from_usize(numer).expect("index is representable");
-    let d = R::from_usize(denom).expect("length is representable");
-    (pi * n / d).cos()
+/// `cos(π·a·b/denom)`.
+fn cos_pi_ratio<R: FftScalar>(a: usize, b: usize, denom: usize) -> R {
+    twiddle::<R>(mul_mod(a, b, 2 * denom), 2 * denom).re
 }
 
 /// Naïve DCT-I (unnormalized). Requires `input.len() >= 2`.
@@ -42,7 +41,7 @@ pub fn naive_dct_i<R: FftScalar>(input: &[R]) -> Vec<R> {
                 })
                 * half;
             for (j, &x) in input.iter().enumerate().take(m).skip(1) {
-                acc += x * cos_pi_ratio::<R>((j * k) % (2 * m), m);
+                acc += x * cos_pi_ratio::<R>(j, k, m);
             }
             acc
         })
@@ -56,7 +55,7 @@ pub fn naive_dct_ii<R: FftScalar>(input: &[R]) -> Vec<R> {
         .map(|k| {
             let mut acc = R::zero();
             for (j, &x) in input.iter().enumerate() {
-                acc += x * cos_pi_ratio::<R>(((2 * j + 1) * k) % (4 * n), 2 * n);
+                acc += x * cos_pi_ratio::<R>(2 * j + 1, k, 2 * n);
             }
             acc
         })
@@ -72,7 +71,7 @@ pub fn naive_dct_iii<R: FftScalar>(input: &[R]) -> Vec<R> {
         .map(|k| {
             let mut acc = input[0] * half;
             for (j, &x) in input.iter().enumerate().skip(1) {
-                acc += x * cos_pi_ratio::<R>((j * (2 * k + 1)) % (4 * n), 2 * n);
+                acc += x * cos_pi_ratio::<R>(j, 2 * k + 1, 2 * n);
             }
             acc
         })

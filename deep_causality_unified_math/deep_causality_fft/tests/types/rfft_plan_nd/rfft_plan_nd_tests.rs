@@ -3,72 +3,163 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_fft::{FftError, FftPlanNd, RfftPlanNd};
+use deep_causality_fft::utils_tests::oracle::{
+    Precision, dft, error_in_eps, norm, real_error_in_eps, real_signal, widen_real,
+};
+use deep_causality_fft::{FftError, RfftPlanNd};
+use deep_causality_num::Float106;
 use deep_causality_num_complex::Complex;
 
-fn rbuf(n: usize) -> Vec<f64> {
-    (0..n)
-        .map(|i| ((i as f64) * 0.37).sin() + 0.25 * ((i as f64) * 1.7).cos())
-        .collect()
+/// Extents are distinct within each shape, so a swapped axis order or stride changes the result.
+/// The set has unit axes at the front, in the middle and at the end, and small, Stockham and
+/// Bluestein transforms on last and non-last axes.
+const SHAPES: [&[usize]; 14] = [
+    &[7],
+    &[1, 1],
+    &[2, 3],
+    &[5, 4],
+    &[1, 7, 2],
+    &[3, 1, 4],
+    &[3, 8, 1],
+    &[2, 3, 5],
+    &[6, 5, 4],
+    &[4, 9, 7],
+    &[5, 4, 3, 2],
+    &[2, 1, 3, 5, 4],
+    &[64, 3],
+    &[3, 66],
+];
+
+/// A scratch buffer that is longer than required and holds no usable value.
+fn scratch<R: Precision>(plan: &RfftPlanNd<R>) -> Vec<Complex<R>> {
+    let nan = R::narrow(f64::NAN);
+    vec![Complex::new(nan, nan); plan.scratch_len() + 3]
 }
 
-/// The half-spectrum of the real N-D transform must match the
-/// corresponding bins of the full complex N-D transform.
-fn assert_matches_complex_nd(shape: &[usize], tol: f64) {
+/// Compares the forward transform with the direct sum, and the inverse of the rounded direct sum
+/// with the signal, so neither direction is judged by the other. Errors are in `eps·‖x‖₂`; the
+/// bound is about twice the largest value over the shapes.
+fn assert_matches_direct_sum<R: Precision>(shape: &[usize], narrow: fn(Float106) -> R) {
+    const BOUND: f64 = 32.0;
     let n: usize = shape.iter().product();
-    let d = shape.len();
-    let n_last = shape[d - 1];
-    let hl = n_last / 2 + 1;
+    let n_last = shape[shape.len() - 1];
+    let bins = n_last / 2 + 1;
+    let plan = RfftPlanNd::<R>::new(shape).expect("the extents are positive");
 
-    let rplan = RfftPlanNd::<f64>::new(shape).unwrap();
-    assert_eq!(rplan.shape(), shape);
-    assert_eq!(rplan.len(), n);
-    assert!(!rplan.is_empty());
-    assert_eq!(rplan.spectrum_shape()[d - 1], hl);
-    assert_eq!(rplan.spectrum_len(), n / n_last * hl);
+    let x = real_signal::<R>(n, 1);
+    let wide = widen_real(&x);
+    let half: Vec<Complex<Float106>> = dft(&wide, shape)
+        .chunks_exact(n_last)
+        .flat_map(|line| line[..bins].to_vec())
+        .collect();
 
-    let input = rbuf(n);
-    let mut spec = vec![Complex::new(0.0, 0.0); rplan.spectrum_len()];
-    let mut scratch = vec![Complex::new(0.0, 0.0); rplan.scratch_len()];
-    rplan.execute(&input, &mut spec, &mut scratch).unwrap();
+    let mut spectrum = vec![Complex::new(R::zero(), R::zero()); half.len()];
+    plan.execute(&x, &mut spectrum, &mut scratch(&plan))
+        .expect("the buffers fit the plan");
+    let error = error_in_eps(&spectrum, &half, norm(&wide));
+    assert!(error < BOUND, "forward, {shape:?}: {error} eps");
 
-    // Reference: complex N-D transform of the realified input.
-    let cplan = FftPlanNd::<f64>::new(shape).unwrap();
-    let mut full: Vec<Complex<f64>> = input.iter().map(|&x| Complex::new(x, 0.0)).collect();
-    let mut cscratch = vec![Complex::new(0.0, 0.0); cplan.scratch_len()];
-    cplan.execute(&mut full, &mut cscratch).unwrap();
+    let mut spectrum: Vec<Complex<R>> = half
+        .iter()
+        .map(|z| Complex::new(narrow(z.re), narrow(z.im)))
+        .collect();
+    let mut back = vec![R::zero(); n];
+    plan.execute_inverse(&mut spectrum, &mut back, &mut scratch(&plan))
+        .expect("the buffers fit the plan");
+    let expected: Vec<Float106> = wide.iter().map(|z| z.re).collect();
+    let error = real_error_in_eps(&back, &expected, norm(&wide));
+    assert!(error < BOUND, "inverse, {shape:?}: {error} eps");
+}
 
-    for (line_idx, (spec_line, full_line)) in spec
-        .chunks_exact(hl)
-        .zip(full.chunks_exact(n_last))
-        .enumerate()
-    {
-        for (k, (a, b)) in spec_line.iter().zip(full_line.iter().take(hl)).enumerate() {
-            assert!(
-                (a.re - b.re).abs() < tol && (a.im - b.im).abs() < tol,
-                "shape {shape:?}, line {line_idx}, bin {k}: {a:?} vs {b:?}"
-            );
+#[test]
+// Ignored under Miri: the O(N^2) direct sums at Float106 are interpreter-pathological.
+#[cfg_attr(miri, ignore)]
+fn test_shapes_match_the_direct_sum() {
+    for shape in SHAPES {
+        assert_matches_direct_sum::<f32>(shape, f32::from);
+        assert_matches_direct_sum::<f64>(shape, f64::from);
+        assert_matches_direct_sum::<Float106>(shape, |v| v);
+    }
+}
+
+#[test]
+fn test_inverse_ignores_an_imaginary_mean() {
+    // The inverse is the real part of the full inverse transform, to which an imaginary DC bin
+    // adds an imaginary constant.
+    for shape in [[3usize, 4], [4, 5]] {
+        let plan = RfftPlanNd::<f64>::new(&shape).expect("the extents are positive");
+        let x = rbuf(shape[0] * shape[1]);
+        let mut spectrum = vec![Complex::new(0.0, 0.0); plan.spectrum_len()];
+        plan.execute(&x, &mut spectrum, &mut scratch(&plan))
+            .expect("the buffers fit the plan");
+        spectrum[0].im = 6.0;
+        let mut back = vec![0.0; x.len()];
+        plan.execute_inverse(&mut spectrum, &mut back, &mut scratch(&plan))
+            .expect("the buffers fit the plan");
+        for (a, b) in x.iter().zip(&back) {
+            assert!((a - b).abs() < 1e-14, "{shape:?}: {a} vs {b}");
         }
     }
 }
 
 #[test]
-fn test_2d_matches_complex_nd() {
-    assert_matches_complex_nd(&[4, 8], 1e-10);
-    assert_matches_complex_nd(&[8, 4], 1e-10);
-    assert_matches_complex_nd(&[5, 6], 1e-10);
+fn test_layout_and_scratch_by_shape() {
+    // The real transform of the last axis needs its own scratch. Any other axis needs one block,
+    // its length times the half-spectrum extents after it, plus its transform's scratch.
+    let table: [(&[usize], &[usize], usize); 5] = [
+        (&[16], &[9], 8),
+        (&[1, 8], &[1, 5], 4),
+        (&[5, 6], &[5, 4], 20 + 16),
+        (&[2, 33], &[2, 17], 33 + 128 + 128),
+        (&[4, 3, 2], &[4, 3, 2], 24),
+    ];
+    for (shape, spectrum, scratch) in table {
+        let plan = RfftPlanNd::<f64>::new(shape).expect("the extents are positive");
+        assert_eq!(plan.shape(), shape);
+        assert_eq!(plan.spectrum_shape(), spectrum);
+        assert_eq!(plan.len(), shape.iter().product::<usize>());
+        assert_eq!(plan.spectrum_len(), spectrum.iter().product::<usize>());
+        assert_eq!(plan.scratch_len(), scratch, "{shape:?}");
+        assert!(!plan.is_empty());
+    }
 }
 
 #[test]
-fn test_3d_matches_complex_nd() {
-    assert_matches_complex_nd(&[4, 4, 4], 1e-10);
-    assert_matches_complex_nd(&[8, 4, 16], 1e-10);
+fn test_buffer_lengths_are_checked_in_both_directions() {
+    let zero = Complex::new(0.0f64, 0.0);
+    // Shape [5, 6]: 30 real elements, 20 bins and 36 of scratch.
+    let plan = RfftPlanNd::<f64>::new(&[5, 6]).expect("the extents are positive");
+    let both = |n: usize, bins: usize, work: usize, expected: Result<(), FftError>| {
+        let (mut real, mut spectrum) = (vec![0.0; n], vec![zero; bins]);
+        let mut scratch = vec![zero; work];
+        assert_eq!(plan.execute(&real, &mut spectrum, &mut scratch), expected);
+        assert_eq!(
+            plan.execute_inverse(&mut spectrum, &mut real, &mut scratch),
+            expected
+        );
+    };
+    both(30, 20, 36, Ok(()));
+    for got in [29, 31] {
+        let expected = 30;
+        both(got, 20, 36, Err(FftError::LengthMismatch { expected, got }));
+    }
+    for got in [19, 21] {
+        let expected = 20;
+        both(30, got, 36, Err(FftError::LengthMismatch { expected, got }));
+    }
+    let (required, got) = (36, 35);
+    both(
+        30,
+        20,
+        got,
+        Err(FftError::ScratchTooSmall { required, got }),
+    );
 }
 
-#[test]
-fn test_1d_shape() {
-    assert_matches_complex_nd(&[16], 1e-10);
-    assert_matches_complex_nd(&[9], 1e-10);
+fn rbuf(n: usize) -> Vec<f64> {
+    (0..n)
+        .map(|i| ((i as f64) * 0.37).sin() + 0.25 * ((i as f64) * 1.7).cos())
+        .collect()
 }
 
 #[test]
@@ -95,50 +186,6 @@ fn test_round_trip_3d() {
 }
 
 #[test]
-fn test_odd_last_axis_round_trip() {
-    let shape = [4usize, 9];
-    let n = 36;
-    let rplan = RfftPlanNd::<f64>::new(&shape).unwrap();
-    let input = rbuf(n);
-    let mut spec = vec![Complex::new(0.0, 0.0); rplan.spectrum_len()];
-    let mut scratch = vec![Complex::new(0.0, 0.0); rplan.scratch_len()];
-    rplan.execute(&input, &mut spec, &mut scratch).unwrap();
-    let mut back = vec![0.0f64; n];
-    rplan
-        .execute_inverse(&mut spec, &mut back, &mut scratch)
-        .unwrap();
-    for (a, b) in input.iter().zip(back.iter()) {
-        assert!((a - b).abs() < 1e-11);
-    }
-}
-
-/// A non-last axis of length 1 is a no-op: it must be skipped both when the
-/// plan is built and when the complex axes are transformed. Exercises the
-/// `len == 1 { continue }` branches in `new` and `complex_axes`.
-#[test]
-fn test_unit_leading_axis() {
-    // Forward half-spectrum still matches the full complex transform.
-    assert_matches_complex_nd(&[1, 8], 1e-10);
-    assert_matches_complex_nd(&[1, 1, 8], 1e-10);
-
-    // And the transform round-trips through the inverse.
-    let shape = [1usize, 16];
-    let n = 16;
-    let rplan = RfftPlanNd::<f64>::new(&shape).unwrap();
-    let input = rbuf(n);
-    let mut spec = vec![Complex::new(0.0, 0.0); rplan.spectrum_len()];
-    let mut scratch = vec![Complex::new(0.0, 0.0); rplan.scratch_len()];
-    rplan.execute(&input, &mut spec, &mut scratch).unwrap();
-    let mut back = vec![0.0f64; n];
-    rplan
-        .execute_inverse(&mut spec, &mut back, &mut scratch)
-        .unwrap();
-    for (a, b) in input.iter().zip(back.iter()) {
-        assert!((a - b).abs() < 1e-11, "shape {shape:?}: {a} vs {b}");
-    }
-}
-
-#[test]
 fn test_invalid_shapes_rejected() {
     assert_eq!(
         RfftPlanNd::<f64>::new(&[]).unwrap_err(),
@@ -147,46 +194,6 @@ fn test_invalid_shapes_rejected() {
     assert_eq!(
         RfftPlanNd::<f64>::new(&[4, 0]).unwrap_err(),
         FftError::InvalidLength(0)
-    );
-}
-
-#[test]
-fn test_buffer_validation() {
-    let plan = RfftPlanNd::<f64>::new(&[4, 8]).unwrap();
-    let input = rbuf(32);
-    let mut scratch = vec![Complex::new(0.0, 0.0); plan.scratch_len()];
-
-    let mut bad_spec = vec![Complex::new(0.0, 0.0); 3];
-    assert_eq!(
-        plan.execute(&input, &mut bad_spec, &mut scratch)
-            .unwrap_err(),
-        FftError::LengthMismatch {
-            expected: 20,
-            got: 3
-        }
-    );
-
-    let mut spec = vec![Complex::new(0.0, 0.0); 20];
-    assert_eq!(
-        plan.execute(&rbuf(8), &mut spec, &mut scratch).unwrap_err(),
-        FftError::LengthMismatch {
-            expected: 32,
-            got: 8
-        }
-    );
-
-    let mut tiny: Vec<Complex<f64>> = Vec::new();
-    let err = plan.execute(&input, &mut spec, &mut tiny).unwrap_err();
-    assert!(matches!(err, FftError::ScratchTooSmall { .. }));
-
-    let mut out = vec![0.0f64; 16];
-    assert_eq!(
-        plan.execute_inverse(&mut spec, &mut out, &mut scratch)
-            .unwrap_err(),
-        FftError::LengthMismatch {
-            expected: 32,
-            got: 16
-        }
     );
 }
 

@@ -15,7 +15,7 @@ use deep_causality_num_complex::Complex;
 
 use crate::traits::fft_scalar::FftScalar;
 use crate::utils::complex_ops::{czero, scale};
-use crate::utils::twiddles::twiddle;
+use crate::utils::twiddles::{mul_mod, twiddle};
 
 /// Forward DFT by direct summation: `X_k = Σ_j x_j · e^{-2πi·jk/n}`.
 /// Unnormalized, matching the crate's forward contract.
@@ -25,7 +25,7 @@ pub fn naive_dft<R: FftScalar>(input: &[Complex<R>]) -> Vec<Complex<R>> {
     for (k, out_k) in out.iter_mut().enumerate() {
         let mut acc = czero::<R>();
         for (j, x) in input.iter().enumerate() {
-            acc += *x * twiddle::<R>(j * k, n);
+            acc += *x * twiddle::<R>(mul_mod(j, k, n), n);
         }
         *out_k = acc;
     }
@@ -45,7 +45,7 @@ pub fn naive_idft<R: FftScalar>(input: &[Complex<R>]) -> Vec<Complex<R>> {
         let mut acc = czero::<R>();
         for (k, x) in input.iter().enumerate() {
             // e^{+iθ} is the conjugate twiddle.
-            let w = twiddle::<R>(j * k, n);
+            let w = twiddle::<R>(mul_mod(j, k, n), n);
             acc += *x * Complex::new(w.re, -w.im);
         }
         *out_j = scale(acc, inv_n);

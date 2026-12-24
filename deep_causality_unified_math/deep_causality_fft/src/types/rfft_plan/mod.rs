@@ -137,6 +137,9 @@ impl<R: FftScalar> RfftPlan<R> {
     /// Inverse transform: half-spectrum `spectrum` (length `n/2 + 1`) to
     /// real `output` (length `n`), scaled by `1/n`.
     ///
+    /// The DC bin and, for even `n`, the Nyquist bin of a real signal are
+    /// real. Their imaginary parts are ignored.
+    ///
     /// # Errors
     /// `FftError::LengthMismatch` / `FftError::ScratchTooSmall` on buffer
     /// size violations.
@@ -152,6 +155,7 @@ impl<R: FftScalar> RfftPlan<R> {
                 let (buf, rest) = scratch.split_at_mut(self.n);
                 let hl = self.spectrum_len();
                 buf[..hl].copy_from_slice(spectrum);
+                buf[0] = Complex::new(spectrum[0].re, R::zero());
                 for k in hl..self.n {
                     buf[k] = conj(spectrum[self.n - k]);
                 }
@@ -165,8 +169,13 @@ impl<R: FftScalar> RfftPlan<R> {
                 let (z, rest) = scratch.split_at_mut(h);
                 let half = R::from_f64(0.5).expect("0.5 is exactly representable");
                 for (k, zk) in z.iter_mut().enumerate() {
-                    let xk = spectrum[k];
-                    let xmk = conj(spectrum[h - k]);
+                    let (xk, xmk) = if k == 0 {
+                        // DC and Nyquist enter through their real parts only.
+                        let real = |c: Complex<R>| Complex::new(c.re, R::zero());
+                        (real(spectrum[0]), real(spectrum[h]))
+                    } else {
+                        (spectrum[k], conj(spectrum[h - k]))
+                    };
                     let e = scale(xk + xmk, half);
                     // O_k = conj(W^k)·(X_k − conj X_{h−k})/2; Z_k = E_k + i·O_k.
                     let wo = scale(xk - xmk, half);
