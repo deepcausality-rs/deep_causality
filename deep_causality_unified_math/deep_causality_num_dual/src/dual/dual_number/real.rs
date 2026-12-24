@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
+use super::range::is_out_of_range;
 use crate::{Dual, Real};
 use core::ops::Div;
 
@@ -99,14 +100,17 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
     #[inline]
     fn ln(self) -> Self {
         // d/dx ln x = 1/x
-        Self::new(self.re.ln(), self.du / self.re)
+        logarithm(self.re.ln(), self.du / self.re)
     }
 
     #[inline]
     fn log(self, base: Self) -> Self {
         // d log_b x = (dx/x − log_b(x)·db/b) / ln b. A constant base contributes nothing, also
-        // where log_b(x) is infinite.
+        // where log_b(x) is infinite. A logarithm that does not exist has no slope.
         let value = self.re.log(base.re);
+        if value.is_nan() {
+            return Self::new(value, value);
+        }
         let slope = self.du / self.re;
         let slope = if base.du.is_zero() {
             slope
@@ -120,7 +124,7 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
     fn log2(self) -> Self {
         // d/dx log₂ x = 1 / (x · ln 2)
         let two = T::one() + T::one();
-        Self::new(self.re.log2(), self.du / (self.re * two.ln()))
+        logarithm(self.re.log2(), self.du / (self.re * two.ln()))
     }
 
     #[inline]
@@ -133,7 +137,7 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
         let two = T::one() + T::one();
         let three = two + T::one();
         let ten = three * three + T::one();
-        Self::new(self.re.log10(), self.du / (self.re * ten.ln()))
+        logarithm(self.re.log10(), self.du / (self.re * ten.ln()))
     }
 
     #[inline]
@@ -141,18 +145,42 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
         // d xⁿ = n·xⁿ⁻¹·dx + xⁿ·ln(x)·dn. Each partial is formed only where it contributes, because
         // its other factor may be infinite or NaN there:
         // - `n = 0`: x⁰ is constant in x, including at x = 0 where x⁻¹ is infinite.
+        // - `dx = 0`: a constant base contributes nothing, also where xⁿ⁻¹ is infinite.
         // - `dn = 0`: a constant exponent needs no ln x, which is NaN for a negative base.
-        // - `xⁿ = 0`: xⁿ·ln x tends to 0, while ln x is infinite at x = 0 and at x = ∞.
+        // - `xⁿ = 0` at x = 0 or x = ∞: xⁿ·ln x tends to 0, while ln x is infinite.
         let value = self.re.powf(n.re);
-        let by_base = if n.re.is_zero() {
+        if value.is_nan() {
+            return Self::new(value, value);
+        }
+        let is_interior = !self.re.is_zero() && !self.re.is_infinite();
+        let by_base = if n.re.is_zero() || self.du.is_zero() {
             T::zero()
         } else {
-            n.re * self.re.powf(n.re - T::one()) * self.du
+            let power = self.re.powf(n.re - T::one());
+            if is_out_of_range(power) && is_interior && value.is_finite() && !value.is_zero() {
+                // xⁿ⁻¹ leaves the range where n·xⁿ⁻¹·dx need not. A tiny x divides the smaller of
+                // n and dx, a huge one the larger, so the quotient stays in range.
+                let is_tiny = self.re.abs() < T::one();
+                let (a, b) = if (n.re.abs() < self.du.abs()) == is_tiny {
+                    (n.re, self.du)
+                } else {
+                    (self.du, n.re)
+                };
+                value * (a / self.re * b)
+            } else {
+                n.re * power * self.du
+            }
         };
-        let by_exponent = if n.du.is_zero() || value.is_zero() {
+        let by_exponent = if n.du.is_zero() {
             T::zero()
-        } else {
+        } else if !value.is_zero() {
             value * self.re.ln() * n.du
+        } else if is_interior {
+            // xⁿ underflows. Its square root does not, and the other factors can offset it.
+            let root = self.re.powf(n.re / (T::one() + T::one()));
+            root * self.re.ln() * n.du * root
+        } else {
+            T::zero()
         };
         Self::new(value, by_base + by_exponent)
     }
@@ -246,5 +274,16 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
     #[inline]
     fn epsilon() -> Self {
         Self::new(T::epsilon(), T::zero())
+    }
+}
+
+/// A logarithm and its slope. The quotient that gives the slope is finite at a negative argument,
+/// where the logarithm does not exist and has no slope.
+#[inline]
+fn logarithm<T: Real>(value: T, slope: T) -> Dual<T> {
+    if value.is_nan() {
+        Dual::new(value, value)
+    } else {
+        Dual::new(value, slope)
     }
 }
