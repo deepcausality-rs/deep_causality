@@ -69,10 +69,8 @@ fn density_between_any_two_rationals() {
 
 #[test]
 fn ordering_does_not_overflow_at_the_top_of_the_range() {
-    // The regression this pins: `Ord` used to compare `a/b` against `c/d` as `a·d` against `c·b`.
-    // For `i64::MAX/1` against `1/2` that forms `i64::MAX · 2`, which panics in debug and wraps to
-    // `-2` in release — reporting `i64::MAX` as the *smaller* of the two. A comparison that
-    // silently inverts corrupts every `sort`, `max`, and binary search built on it.
+    // Cross-multiplying `i64::MAX/1` against `1/2` forms `i64::MAX · 2`, which does not fit. In a
+    // release build it would wrap to `-2` and invert the answer.
     let huge = Rational::from_integer(i64::MAX);
     let half = Rational::new(1_i64, 2);
 
@@ -111,8 +109,8 @@ fn ordering_separates_values_whose_cross_products_do_not_fit() {
 #[test]
 fn ordering_agrees_with_exact_cross_multiplication_in_a_wider_width() {
     // `i128` has room for the products an `i32` does not, so this checks the *value* of every
-    // comparison rather than merely that it does not panic — which is what catches the release
-    // build, where the old implementation wrapped instead of aborting.
+    // comparison rather than merely that it does not panic — which also covers a
+    // release build, where overflow wraps instead of aborting.
     let vals = [
         (0_i32, 1_i32),
         (1, 1),
@@ -137,6 +135,66 @@ fn ordering_agrees_with_exact_cross_multiplication_in_a_wider_width() {
                 .cmp(&(i128::from(*b.numer()) * i128::from(*a.denom())));
             assert_eq!(a.cmp(&b), expected, "disagreed on {an}/{ad} vs {bn}/{bd}");
             assert_eq!(a.partial_cmp(&b), Some(expected));
+        }
+    }
+}
+
+#[test]
+fn ordering_agrees_with_cross_multiplication_across_a_narrow_width() {
+    // A sample of all canonical `Rational<i8>` values, against `a·d` and `c·b` in `i32`.
+    let sample: Vec<Rational<i8>> = (1..=i8::MAX)
+        .flat_map(|d| (-i8::MAX..=i8::MAX).filter_map(move |n| Rational::try_new(n, d)))
+        .step_by(61)
+        .collect();
+    for a in &sample {
+        for b in &sample {
+            let left = i32::from(*a.numer()) * i32::from(*b.denom());
+            let right = i32::from(*b.numer()) * i32::from(*a.denom());
+            assert_eq!(a.cmp(b), left.cmp(&right), "{a} vs {b}");
+            assert_eq!(a == b, left == right, "{a} vs {b}");
+        }
+    }
+}
+
+#[test]
+fn ordering_descends_through_the_longest_continued_fractions() {
+    // Ratios of consecutive Fibonacci numbers have every partial quotient equal to one, so they
+    // take the most steps to separate. F(92) is the largest Fibonacci number in an `i64`.
+    let mut fib = vec![1_i64, 1];
+    while fib.len() < 92 {
+        fib.push(fib[fib.len() - 1] + fib[fib.len() - 2]);
+    }
+    let ratios: Vec<Rational<i64>> = fib
+        .windows(2)
+        .flat_map(|w| [Rational::new(w[1], w[0]), Rational::new(-w[1], w[0])])
+        .collect();
+    for a in &ratios {
+        for b in &ratios {
+            let left = i128::from(*a.numer()) * i128::from(*b.denom());
+            let right = i128::from(*b.numer()) * i128::from(*a.denom());
+            assert_eq!(a.cmp(b), left.cmp(&right), "{a} vs {b}");
+        }
+    }
+}
+
+#[test]
+fn ordering_is_compatible_with_the_field_operations() {
+    // a < b gives a + c < b + c for every c, a·c < b·c for c > 0, and the reverse for c < 0.
+    let values: Vec<Rational<i64>> = (1..=5)
+        .flat_map(|d| (-4..=4).map(move |n| Rational::new(n, d)))
+        .collect();
+    for &a in &values {
+        for &b in &values {
+            for &c in &values {
+                let order = a.cmp(&b);
+                assert_eq!((a + c).cmp(&(b + c)), order, "{a}, {b}, {c}");
+                let scaled = match c.cmp(&Rational::zero()) {
+                    Ordering::Greater => order,
+                    Ordering::Equal => Ordering::Equal,
+                    Ordering::Less => order.reverse(),
+                };
+                assert_eq!((a * c).cmp(&(b * c)), scaled, "{a}, {b}, {c}");
+            }
         }
     }
 }
