@@ -27,12 +27,14 @@ impl Float106 {
         if self.is_nan() {
             return Self::nan();
         }
-        if self.hi == 0.0 {
+        // The high word of the canonical pair carries the sign and the size of the value.
+        let x = Self::new(self.hi, self.lo);
+        if x.hi == 0.0 {
             // erf is odd, so the sign of a zero survives it.
-            return self;
+            return x;
         }
 
-        let ax = self.abs();
+        let ax = x.abs();
         let magnitude = if ax.hi < SERIES_TAIL_CROSSOVER {
             erf_series(ax)
         } else {
@@ -41,7 +43,7 @@ impl Float106 {
             Self::from(1.0) - erfc_tail(ax)
         };
 
-        if self.is_sign_negative() {
+        if x.is_sign_negative() {
             -magnitude
         } else {
             magnitude

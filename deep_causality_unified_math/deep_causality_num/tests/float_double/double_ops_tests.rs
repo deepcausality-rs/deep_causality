@@ -635,6 +635,18 @@ fn test_fused_multiply_add_where_the_product_alone_overflows() {
         d(f64::NEG_INFINITY)
     );
     assert_eq!(Float::mul_add(two, max, max), d(f64::INFINITY));
+    assert_eq!(Float::mul_add(max, max, -max), d(f64::INFINITY));
+}
+
+/// `s² − 2¹⁰²³` at `s = 2⁵¹²(1 + 2⁻⁶⁰)` is `2¹⁰²³(1 + 2⁻⁵⁸ + 2⁻¹¹⁹)`. The second term comes from the low
+/// words of the factors alone.
+#[test]
+fn test_fused_multiply_add_keeps_the_low_words_where_the_product_alone_overflows() {
+    let s = Float106::new(2f64.powi(512), 2f64.powi(452));
+    let b = d(2f64.powi(1023));
+    let want = Float106::new(2f64.powi(1023), 2f64.powi(965));
+    assert_eq!(Float::mul_add(s, s, -b), want);
+    assert_eq!(Float::mul_add(-s, s, b), -want);
 }
 
 // =============================================================================

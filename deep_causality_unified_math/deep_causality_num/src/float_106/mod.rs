@@ -95,7 +95,8 @@ impl Float106 {
     /// `self · 2^k`, exact unless the result overflows or falls into the subnormal range.
     ///
     /// The factor is applied in two halves, so a `k` whose power of two lies outside `f64` still
-    /// scales a value whose result lies inside it.
+    /// scales a value whose result lies inside it. Both halves must be normal powers of two, which
+    /// holds for `k` in `-2044..=2046`.
     pub(crate) fn scale_binary(self, k: i32) -> Self {
         let half = k / 2;
         self * exp2_int(half) * exp2_int(k - half)

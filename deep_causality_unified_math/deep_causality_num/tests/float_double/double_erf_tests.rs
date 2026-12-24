@@ -275,3 +275,10 @@ fn test_erfc_where_the_square_rounds_worst() {
         assert_close(r(x_hi, x_lo).erfc(), r(hi, lo), 1e-30);
     }
 }
+
+#[test]
+fn test_erf_reads_the_low_word_beside_a_zero_high_word() {
+    for x in [1e-30, -1e-30] {
+        assert_eq!(Float106::from_raw(0.0, x).erf(), d(x).erf(), "x = {x:e}");
+    }
+}

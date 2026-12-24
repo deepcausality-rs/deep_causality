@@ -228,8 +228,11 @@ impl FromPrimitive for Float106 {
 // =============================================================================
 
 impl NumCast for Float106 {
-    /// Exact for every integer the type holds. [`ToPrimitive`] hands a fraction over as an `f64`, so
-    /// a `Float106` source arrives rounded to one.
+    /// Exact for every integer the type holds.
+    ///
+    /// [`ToPrimitive`] has no method that hands over both words of a `Float106`, so a fraction in
+    /// one does not survive: below `2⁵³` the value arrives rounded to an `f64`, and from there to the
+    /// end of the 128-bit integers it arrives truncated to its integer part.
     #[inline]
     fn from<T: ToPrimitive>(n: T) -> Option<Self> {
         /// `2⁵³`, the first magnitude at which an `f64` skips integers.
