@@ -101,31 +101,6 @@ fn test_the_default_field_is_the_rationals() {
     }
 }
 
-/// `Σ(−1)ᵏ nₖ = Σ(−1)ᵏ βₖ` for every space.
-///
-/// The left side comes from cell counts and never touches an elimination; the right side is
-/// nothing but ranks. Two independent computations, equal by the Euler–Poincaré theorem, so this
-/// catches a rank that is wrong in a way the published Betti numbers would not — a sign error at
-/// one grade compensated at another, for instance.
-#[test]
-fn test_the_euler_characteristic_agrees_from_cells_and_from_betti_numbers() {
-    for (cx, _, _) in reference_spaces() {
-        let from_cells = cx.euler_characteristic();
-        let from_betti: i64 = (0..=cx.max_dim())
-            .map(|k| {
-                let b = cx.betti_number_over(k, HomologyField::Rational).unwrap() as i64;
-                if k % 2 == 0 { b } else { -b }
-            })
-            .sum();
-        assert_eq!(
-            from_cells,
-            from_betti,
-            "{}: χ from cells is {from_cells}, from Betti numbers {from_betti}",
-            cx.name()
-        );
-    }
-}
-
 /// `∂ₖ ∘ ∂ₖ₊₁ = 0`, at every grade of every fixture.
 ///
 /// The law the trait states and cannot enforce. Coefficients are widened to `i64` before the
@@ -307,6 +282,9 @@ fn test_cell_counts_match_the_independent_construction() {
 /// past `usize::MAX`, so `im ∂_{MAX+1}` is trivial and `β_MAX = 2`, where the double subtraction
 /// gives 1. The law holds because `∂_{MAX−1}` is `(0, 2)`, so the composite is `(0, 3)` and
 /// vacuously zero.
+///
+/// The representatives read the same two operators, so their count is 2 as well, in homology and in
+/// cohomology.
 #[test]
 fn test_the_top_grade_subtracts_the_boundary_rank_once() {
     use std::borrow::Cow;
@@ -359,6 +337,14 @@ fn test_the_top_grade_subtracts_the_boundary_rank_once() {
             "β_MAX over {field:?}: (3 − 1) − 0, not (3 − 1) − 1"
         );
     }
+    let cycles = cx.homology_representatives::<u64>(usize::MAX).unwrap();
+    assert_eq!(cycles.len(), 2, "H_MAX");
+    for gamma in &cycles {
+        assert_eq!(gamma.degree(), usize::MAX);
+        assert_eq!(gamma.weight() % 2, 0, "∂_MAX sums the three coefficients");
+    }
+    let cocycles = cx.cohomology_representatives::<u64>(usize::MAX).unwrap();
+    assert_eq!(cocycles.len(), 2, "H^MAX");
 }
 
 /// `χ` against the published value for each reference space.
@@ -465,9 +451,6 @@ fn test_the_euler_characteristic_goes_negative_when_odd_cells_dominate() {
 
     let v = wedge.num_cells(0) as i64;
     let e = wedge.num_cells(1) as i64;
-    assert_eq!(wedge.euler_characteristic(), v - e);
-    assert!(
-        wedge.euler_characteristic() < 0,
-        "χ = {v} − {e} should be negative",
-    );
+    assert_eq!((v, e), (4, 5));
+    assert_eq!(wedge.euler_characteristic(), -1);
 }

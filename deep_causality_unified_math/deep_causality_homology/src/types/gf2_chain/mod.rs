@@ -171,7 +171,7 @@ impl<W: NaturalNumber> Gf2Chain<W> {
     /// # Errors
     ///
     /// [`HomologyErrorEnum::ChainGroupMismatch`] if the
-    /// degrees differ, and `LinearAlgebraError` if the lengths do.
+    /// degrees or the lengths differ.
     pub fn add(&self, rhs: &Self) -> Result<Self, HomologyError> {
         self.same_group(rhs)?;
         Ok(Self {
