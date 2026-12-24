@@ -38,7 +38,7 @@ use crate::types::dense_matrix::DenseMatrix;
 use crate::types::dense_vector::DenseVector;
 use alloc::vec::Vec;
 use deep_causality_algebra::{ConjugateScalar, Real};
-use deep_causality_num::Zero;
+use deep_causality_num::{One, Zero};
 
 /// The real type carrying magnitudes for a scalar.
 type Re<T> = <T as ConjugateScalar>::Real;
@@ -126,10 +126,13 @@ where
     let n = cols;
     let mut flat = flatten(a)?;
     // The normal equations square the entries, so they are formed from `s·A` at unit scale. If `y`
-    // minimises `‖(s·A) y − b‖` then `x = s·y` minimises `‖A x − b‖`.
+    // minimises `‖(s·A) y − t·b‖` then `x = (s/t)·y` minimises `‖A x − b‖`. The right-hand side
+    // carries its own scale `t`, so the products in `Aᴴb` stay in range as well.
     let scale = unit_scale(&flat);
     apply_scale(&mut flat, scale);
-    let rhs = b.as_slice();
+    let mut rhs = b.as_slice().to_vec();
+    let rhs_scale = unit_scale(&rhs);
+    apply_scale(&mut rhs, rhs_scale);
 
     // AᴴA, an n × n Hermitian matrix. Formed directly rather than by transposing and multiplying,
     // which would allocate the transpose for nothing.
@@ -175,7 +178,14 @@ where
         }
         x[i] = (z[i] - sum) / lf[i * n + i].conjugate();
     }
-    apply_scale(&mut x, scale);
+    let ratio = scale / rhs_scale;
+    if ratio.is_finite() && ratio > Re::<M::Scalar>::zero() {
+        apply_scale(&mut x, ratio);
+    } else {
+        // The ratio leaves the exponent range and `x` need not.
+        apply_scale(&mut x, scale);
+        apply_scale(&mut x, Re::<M::Scalar>::one() / rhs_scale);
+    }
 
     Ok(DenseVector::from_vec(x))
 }

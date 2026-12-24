@@ -305,11 +305,11 @@ where
 ///
 /// # No rank tolerance
 ///
-/// Only a column whose remaining entries are all exactly zero makes the result zero. A small pivot
-/// is a factor of the determinant and not evidence that it vanishes: `diag(1e20, 1, 1, 1)` has
-/// determinant `1e20`. A matrix that is singular in exact arithmetic can therefore return a value at
-/// rounding level, of either sign; a caller deciding singularity compares against its own scale or
-/// asks for the [`rank`].
+/// The elimination returns zero early only for a column whose remaining entries are all exactly
+/// zero. A small pivot is a factor of the determinant and not evidence that it vanishes:
+/// `diag(1e20, 1, 1, 1)` has determinant `1e20`. At any order, a matrix that is singular in exact
+/// arithmetic can return zero or a value at rounding level, of either sign; a caller deciding
+/// singularity compares against its own scale or asks for [`rank_stable`].
 ///
 /// # Errors
 ///
@@ -364,7 +364,14 @@ where
             if factor.is_zero() {
                 continue;
             }
-            let neg = M::Scalar::zero() - factor * inv;
+            // The reciprocal of a subnormal pivot overflows; the quotient, at most one in modulus,
+            // does not.
+            let ratio = if inv.modulus().is_finite() {
+                factor * inv
+            } else {
+                factor / head
+            };
+            let neg = M::Scalar::zero() - ratio;
             work.axpy_rows(other, col, &neg, col)?;
         }
     }

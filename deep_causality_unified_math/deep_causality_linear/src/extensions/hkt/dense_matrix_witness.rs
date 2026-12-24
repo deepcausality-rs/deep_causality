@@ -75,7 +75,8 @@ impl Applicative<DenseMatrixWitness> for DenseMatrixWitness {
     ///
     /// # Panics
     ///
-    /// If there are several values and several functions, but fewer functions than values.
+    /// If there are several values and fewer functions than values, unless there is exactly one
+    /// function. An empty matrix of functions against several values is such a case.
     fn apply<A, B, Func>(ff: DenseMatrix<Func>, fa: DenseMatrix<A>) -> DenseMatrix<B>
     where
         A: Clone,

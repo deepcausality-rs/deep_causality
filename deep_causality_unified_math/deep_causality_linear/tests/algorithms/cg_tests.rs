@@ -437,3 +437,54 @@ fn test_a_later_direction_of_negative_curvature_is_reported_at_its_iteration() {
         CgFailure::NotPositiveDefinite { iteration: 1 }
     );
 }
+
+/// `‖b‖` passes the maximum although every entry of `b` is finite. The tolerance stays relative to
+/// it: the identity is solved by `b` itself, and a guess that is wrong by half is not accepted.
+#[test]
+fn test_a_right_hand_side_with_a_norm_above_the_maximum_is_solved() {
+    let identity = |v: &[f64]| v.to_vec();
+    let b = [f64::MAX, f64::MAX];
+    assert_eq!(cg_solve(identity, &b, 1e-12, 10).expect("the identity"), b);
+
+    let half = [f64::MAX / 2.0; 2];
+    let x = cg_solve_preconditioned_from(identity, &[1.0; 2], &b, &half, 1e-12, 10);
+    assert_eq!(x.expect("the identity"), b);
+}
+
+/// `A = [[2, 1], [1, 2]]` and `b = s·(1, 2)` have the solution `s·(0, 1)`, and the number of
+/// iterations does not depend on `s`. At `s = 2^−1060` the product of the tolerance and `‖b‖`
+/// is below the smallest subnormal.
+#[test]
+fn test_the_tolerance_is_relative_to_a_subnormal_right_hand_side() {
+    let apply = |v: &[f64]| vec![2.0 * v[0] + v[1], v[0] + 2.0 * v[1]];
+    for e in [0, -1060] {
+        let s = 2f64.powi(e / 2) * 2f64.powi(e / 2);
+        // The first step leaves `‖r‖ = ‖b‖ / √14.0`, which a tolerance of 0.3 accepts.
+        for (tolerance, budget) in [(0.3, 1), (1e-6, 2)] {
+            let x = cg_solve(apply, &[s, 2.0 * s], tolerance, budget);
+            assert!(x.is_ok(), "2^{e} at {tolerance}: {x:?}");
+        }
+        assert!(cg_solve(apply, &[s, 2.0 * s], 0.1, 1).is_err(), "2^{e}");
+    }
+}
+
+/// A zero tolerance accepts an exact solution and nothing else, also where the residual of the guess
+/// is more than the whole exponent range below `b`.
+#[test]
+fn test_a_zero_tolerance_accepts_only_a_zero_residual() {
+    let identity = |v: &[f64]| v.to_vec();
+    let b = [f64::MAX, 1e-300];
+    let x = cg_solve_preconditioned_from(identity, &[1.0; 2], &b, &[f64::MAX, 0.0], 0.0, 1);
+    assert_eq!(x.expect("one step on the identity"), b);
+}
+
+/// A zero right-hand side has no norm to be relative to, and the tolerance bounds the residual
+/// itself: that of the guess `0.001` is `0.001`.
+#[test]
+fn test_the_tolerance_is_absolute_for_a_zero_right_hand_side() {
+    let identity = |v: &[f64]| v.to_vec();
+    let from =
+        |tolerance| cg_solve_preconditioned_from(identity, &[1.0], &[0.0], &[1e-3], tolerance, 0);
+    assert_eq!(from(1e-2).expect("within the tolerance"), [1e-3]);
+    assert!(from(1e-4).is_err());
+}
