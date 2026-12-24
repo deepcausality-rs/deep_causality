@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use crate::complex::scaling::{is_safe_square, max_abs};
+use crate::complex::scaling::{is_safe_square, max_abs, reciprocal_of_infinite};
 use crate::{Complex, RealField};
 
 impl<T: RealField> Complex<T> {
@@ -20,27 +20,25 @@ impl<T: RealField> Complex<T> {
 
     /// Computes the multiplicative inverse of an element.
     ///
-    /// Zero has no inverse and gives `NaN` in both components.
+    /// Zero has no inverse and gives `NaN` in both components. The inverse of an infinite number is
+    /// zero.
     #[inline]
     pub(crate) fn _inverse_impl(&self) -> Self {
         let norm_sqr = self._norm_sqr_impl();
         if is_safe_square(norm_sqr) {
             return self._conjugate_impl() * norm_sqr.inverse();
         }
-        // Dividing by the largest component keeps |z|² representable. For zero it is 0/0.
         let max = max_abs([self.re, self.im]);
+        if max.is_infinite() {
+            let conj = self._conjugate_impl();
+            return Self::new(
+                reciprocal_of_infinite(conj.re),
+                reciprocal_of_infinite(conj.im),
+            );
+        }
+        // Dividing by the largest component keeps |z|² representable. For zero it is 0/0.
         let unit = *self / max;
         unit._conjugate_impl() * unit._norm_sqr_impl().inverse() / max
-    }
-
-    /// Divides by `rhs`, scaling both operands when `|rhs|²` leaves the safe range.
-    #[inline]
-    pub(crate) fn _div_impl(self, rhs: Self) -> Self {
-        if is_safe_square(rhs._norm_sqr_impl()) {
-            return self * rhs._inverse_impl();
-        }
-        let max = max_abs([rhs.re, rhs.im]);
-        (self / max) * (rhs / max)._inverse_impl()
     }
 
     /// The principal arc cosine of a number in the open upper half plane.
@@ -52,10 +50,14 @@ impl<T: RealField> Complex<T> {
         let sqrt_minus = Self::new(T::one() - self.re, -self.im).sqrt();
         let sqrt_plus = Self::new(T::one() + self.re, self.im).sqrt();
         let two = T::one() + T::one();
-        Self::new(
-            two * sqrt_minus.re.atan2(sqrt_plus.re),
-            asinh(sqrt_plus.re * sqrt_minus.im - sqrt_plus.im * sqrt_minus.re),
-        )
+        let sinh = sqrt_plus.re * sqrt_minus.im - sqrt_plus.im * sqrt_minus.re;
+        let im = if sinh.is_infinite() {
+            // asinh(x) = ln(2|x|) to working precision, and |x| rounds to |z|.
+            -(self.ln().re + two.ln())
+        } else {
+            asinh(sinh)
+        };
+        Self::new(two * sqrt_minus.re.atan2(sqrt_plus.re), im)
     }
 }
 
@@ -88,5 +90,5 @@ fn asinh<T: RealField>(x: T) -> T {
         let sqr = a * a;
         ln_1p(a + sqr / (one + (one + sqr).sqrt()))
     };
-    if x < T::zero() { -r } else { r }
+    if has_negative_sign(x) { -r } else { r }
 }

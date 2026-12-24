@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
-use crate::complex::scaling::{is_safe_square, max_abs};
+use crate::complex::scaling::quotient;
 use crate::{One, Quaternion, RealField, Zero};
 use core::iter::{Product, Sum};
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Sub, SubAssign};
@@ -113,17 +113,11 @@ impl<F: RealField> MulAssign<F> for Quaternion<F> {
 }
 
 // Div (Quaternion division)
-#[allow(clippy::suspicious_arithmetic_impl)]
 impl<F: RealField> Div for Quaternion<F> {
     type Output = Self;
 
     fn div(self, other: Self) -> Self {
-        if is_safe_square(other._norm_sqr_impl()) {
-            return self * other._inverse_impl();
-        }
-        // Scaling both operands keeps the inverse of a very large or very small divisor in range.
-        let max = max_abs([other.w, other.x, other.y, other.z]);
-        (self / max) * (other / max)._inverse_impl()
+        quotient(self, other, |q| [q.w, q.x, q.y, q.z])
     }
 }
 

@@ -241,3 +241,29 @@ fn test_scalar_product_by_operator_and_by_assignment() {
     o *= -3.0;
     assert_eq!(o, expected);
 }
+
+/// `1/∞ = 0`, with the signs of the conjugate, for an infinite component in every position.
+#[test]
+fn test_inverse_of_an_infinite_octonion_is_zero() {
+    for i in 0..8 {
+        for infinite in [f64::INFINITY, f64::NEG_INFINITY] {
+            let mut c = X;
+            c[i] = infinite;
+            let inverse = components(oct(c).inverse());
+            for (j, (got, c)) in inverse.into_iter().zip(c).enumerate() {
+                assert_eq!(got, 0.0, "component {j}, infinite {i}");
+                let is_negative = c.is_sign_negative() != (j > 0);
+                assert_eq!(got.is_sign_negative(), is_negative, "component {j}");
+            }
+        }
+    }
+}
+
+/// `a(1 + e₁ + e₂ - e₃) / ((1 + e₁ + e₂ + e₃)/2) = a(1 - e₁ + e₂ - e₃)`, at an `a` whose partial sums
+/// overflow.
+#[test]
+fn test_quotient_with_overflowing_terms() {
+    let a = 1.75 * pow2(1023);
+    let q = oct([a, a, a, -a, 0.0, 0.0, 0.0, 0.0]) / oct([0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(q, oct([a, -a, a, -a, 0.0, 0.0, 0.0, 0.0]));
+}

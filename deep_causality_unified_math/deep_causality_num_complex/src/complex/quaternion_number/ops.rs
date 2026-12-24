@@ -4,7 +4,7 @@
  */
 
 use crate::complex::quaternion_number::Quaternion;
-use crate::complex::scaling::{euclidean_norm, is_safe_square, max_abs};
+use crate::complex::scaling::{direction, euclidean_norm, four, is_safe_square, max_abs};
 use crate::{Complex, Matrix3, One, RealField, Vector3, Zero};
 
 impl<T: RealField> Quaternion<T> {
@@ -82,6 +82,7 @@ impl<T: RealField> Quaternion<T> {
     ///
     /// The angle is in `[0, π]`. If the vector part is zero, the angle is 0 and the axis is the
     /// arbitrary unit vector `[1.0, 0.0, 0.0]`.
+    /// A `NaN` scalar part gives a `NaN` angle.
     ///
     /// # Examples
     ///
@@ -106,8 +107,13 @@ impl<T: RealField> Quaternion<T> {
             q = -q;
         }
 
-        let s = euclidean_norm([q.x, q.y, q.z]);
-        if s.is_zero() {
+        let mut s = euclidean_norm([q.x, q.y, q.z]);
+        if s.is_infinite() {
+            // The rotation does not depend on |q|, and a quarter of the vector part has a finite norm.
+            q = q / four::<T>();
+            s = euclidean_norm([q.x, q.y, q.z]);
+        }
+        if s.is_zero() && !q.w.is_nan() {
             return ([T::one(), T::zero(), T::zero()], T::zero());
         }
 
@@ -232,12 +238,8 @@ impl<T: RealField> Quaternion<T> {
         if v_norm.is_zero() {
             return Self::new(r.re, r.im, T::zero(), T::zero());
         }
-        Self::new(
-            r.re,
-            self.x / v_norm * r.im,
-            self.y / v_norm * r.im,
-            self.z / v_norm * r.im,
-        )
+        let [x, y, z] = direction([self.x, self.y, self.z], v_norm);
+        Self::new(r.re, x * r.im, y * r.im, z * r.im)
     }
 
     /// Computes the sine of the quaternion.
@@ -275,12 +277,21 @@ impl<T: RealField> Quaternion<T> {
     /// A real quaternion outside `[-1, 1]` gives `NaN` in the scalar part: its arc cosine is not
     /// real and has no distinguished vector direction.
     pub fn acos(self) -> Self {
-        self.map_complex_plane(|z| {
+        let direct = self.map_complex_plane(|z| {
             if z.im.is_zero() {
                 Complex::new(z.re.acos(), T::zero())
             } else {
                 z._acos_impl()
             }
+        });
+        if direct.x.is_finite() {
+            return direct;
+        }
+        // |v| overflows, which leaves no component of the vector part finite. For a large z in the
+        // upper half plane, acos(4z) = acos(z) - i·ln 4.
+        (self / four::<T>()).map_complex_plane(|z| {
+            let r = z._acos_impl();
+            Complex::new(r.re, r.im - four::<T>().ln())
         })
     }
 
@@ -289,7 +300,13 @@ impl<T: RealField> Quaternion<T> {
     /// The vector part has a length in `[0, π]`. For a negative real quaternion it is `π` along
     /// the `i` axis.
     pub fn ln(self) -> Self {
-        self.map_complex_plane(Complex::ln)
+        let direct = self.map_complex_plane(Complex::ln);
+        if direct.w.is_finite() {
+            return direct;
+        }
+        // Either q is zero or not finite, or |v| overflows: ln(4q) = ln(q) + ln 4.
+        let r = (self / four::<T>()).map_complex_plane(Complex::ln);
+        Self::new(r.w + four::<T>().ln(), r.x, r.y, r.z)
     }
 
     /// Computes `e^(self)`.

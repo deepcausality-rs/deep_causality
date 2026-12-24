@@ -688,3 +688,55 @@ fn test_every_power_with_exponent_zero_is_one() {
         assert_eq!(q.powc(Quaternion::zero()), Quaternion::one());
     }
 }
+
+// ---- The end of the range -----------------------------------------------------------------------
+
+/// Every component is finite and `|v| = √3 f64::MAX` is not. The plane of `q` is that of `v/|v|`.
+#[test]
+fn test_functions_of_a_quaternion_whose_norm_overflows() {
+    let m = f64::MAX;
+    let third = 3f64.sqrt().recip();
+    let along = |w: f64, v: f64| Quaternion::new(w, v * third, -v * third, v * third);
+    let ln_max = m.ln();
+    let pi = std::f64::consts::PI;
+
+    // |q| = √3 MAX at an angle of π/2, and 2 MAX at 2π/3 from the real axis.
+    let q = Quaternion::new(0.0, m, -m, m);
+    let want = along(3f64.ln() / 2.0 + ln_max, pi / 2.0);
+    assert_close(q.ln(), want, REL_TOL, "ln(v)");
+    let q = Quaternion::new(-m, m, -m, m);
+    let want = along(2f64.ln() + ln_max, 2.0 * pi / 3.0);
+    assert_close(q.ln(), want, REL_TOL, "ln(w + v)");
+    // acos(z) = arg(z) - i ln(2|z|) for a large z in the upper half plane.
+    let want = along(2.0 * pi / 3.0, -(4f64.ln() + ln_max));
+    assert_close(q.acos(), want, REL_TOL, "acos(w + v)");
+    // tan(w + v) tends to v/|v|.
+    assert_close(q.tan(), along(0.0, 1.0), REL_TOL, "tan(w + v)");
+    // sin(w + v) overflows along v/|v| with the sign of cos(w).
+    let s = Quaternion::new(1.0, m, -m, m).sin();
+    let inf = f64::INFINITY;
+    assert_eq!(s, Quaternion::new(inf, inf, -inf, inf));
+}
+
+/// `|v|` is representable and `|z| = √2 f64::MAX` is not.
+#[test]
+fn test_acos_where_only_the_full_norm_overflows() {
+    let m = f64::MAX;
+    let want = Quaternion::new(
+        std::f64::consts::FRAC_PI_4,
+        0.0,
+        -(1.5 * 2f64.ln() + m.ln()),
+        0.0,
+    );
+    let got = Quaternion::new(m, 0.0, m, 0.0).acos();
+    assert_close(got, want, REL_TOL, "acos");
+}
+
+/// `acos(iy) = π/2 - iy` for a tiny `y`. At the smallest `y` the vector part rounds to a zero, which
+/// keeps the sign.
+#[test]
+fn test_acos_keeps_the_sign_of_a_vanishing_vector_part() {
+    let r = Quaternion::new(0.0, 5e-324, 0.0, 0.0).acos();
+    assert_eq!(r.w, std::f64::consts::FRAC_PI_2);
+    assert!(r.x.is_sign_negative() && r.x.abs() <= 5e-324, "{r:?}");
+}

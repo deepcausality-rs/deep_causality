@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 use crate::complex::complex_number::ops_shared::{has_negative_sign, ln_1p};
-use crate::complex::scaling::{euclidean_norm, is_safe_square, max_abs};
+use crate::complex::scaling::{euclidean_norm, four, is_safe_square, max_abs};
 use crate::{Complex, One, RealField, Zero};
 
 impl<T: RealField> Complex<T> {
@@ -65,7 +65,8 @@ impl<T: RealField> Complex<T> {
     /// Computes the principal square root of a complex number.
     ///
     /// The branch cut is the negative real axis. The sign of the imaginary part selects the side,
-    /// the sign of a zero included, so `conj(z).sqrt() == conj(z.sqrt())` for every `z`.
+    /// the sign of a zero included, so `conj(z).sqrt() == conj(z.sqrt())` for every `z`. Infinite
+    /// components follow `csqrt` in C99, annex G.6.4.2.
     #[inline]
     pub fn sqrt(self) -> Self {
         if self.is_zero() {
@@ -73,6 +74,22 @@ impl<T: RealField> Complex<T> {
         }
         if is_safe_square(self._norm_sqr_impl()) {
             return self.sqrt_in_safe_range();
+        }
+        if self.im.is_infinite() {
+            return Self::new(self.im.abs(), self.im);
+        }
+        if self.re.is_infinite() {
+            // ±0 for a finite imaginary part, NaN for NaN.
+            let small = self.im / self.re.abs();
+            if self.re > T::zero() {
+                return Self::new(self.re, small);
+            }
+            let large = if has_negative_sign(self.im) {
+                self.re
+            } else {
+                -self.re
+            };
+            return Self::new(small.abs(), large);
         }
         let max = max_abs([self.re, self.im]);
         (self / max).sqrt_in_safe_range() * max.sqrt()
@@ -207,5 +224,10 @@ fn growth_product<T: RealField>(growth: T, x: T, weight: T, t: T) -> T {
         return weight * t;
     }
     let root = (x.abs() / (T::one() + T::one())).exp();
+    if root.is_infinite() {
+        // A subnormal `t` offsets an exponent whose half overflows as well.
+        let root = (x.abs() / four()).exp();
+        return t * root * weight * root * root * root;
+    }
     root * weight * t * root
 }

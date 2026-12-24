@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
+use crate::complex::scaling::quotient;
 use crate::{Complex, RealField};
 use core::iter::{Product, Sum};
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
@@ -136,7 +137,7 @@ impl<T: RealField> Div for Complex<T> {
     type Output = Self;
     #[inline]
     fn div(self, rhs: Self) -> Self {
-        self._div_impl(rhs)
+        quotient(self, rhs, |z| [z.re, z.im])
     }
 }
 
@@ -144,7 +145,7 @@ impl<T: RealField> Div for Complex<T> {
 impl<T: RealField> DivAssign for Complex<T> {
     #[inline]
     fn div_assign(&mut self, rhs: Self) {
-        *self = self._div_impl(rhs);
+        *self = *self / rhs;
     }
 }
 

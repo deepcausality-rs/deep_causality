@@ -147,3 +147,39 @@ fn test_iterator_product_multiplies_from_the_left() {
     assert_eq!(product, quat(A) * quat(B) * quat(C));
     assert_ne!(product, quat(C) * quat(B) * quat(A));
 }
+
+/// `1/∞ = 0`, with the signs of the conjugate, for an infinite component in every position.
+#[test]
+fn test_inverse_of_an_infinite_quaternion_is_zero() {
+    for i in 0..4 {
+        for infinite in [f64::INFINITY, f64::NEG_INFINITY] {
+            let mut c = [2.0, -3.0, 5.0, -7.0];
+            c[i] = infinite;
+            let q = quat(c).inverse();
+            for (j, (got, c)) in [q.w, q.x, q.y, q.z].into_iter().zip(c).enumerate() {
+                assert_eq!(got, 0.0, "component {j}, infinite {i}");
+                let is_negative = c.is_sign_negative() != (j > 0);
+                assert_eq!(got.is_sign_negative(), is_negative, "component {j}");
+            }
+        }
+    }
+}
+
+/// `a(1 + i + j - k) / ((1 + i + j + k)/2) = a(1 - i + j - k)`, at an `a` whose partial sums overflow.
+#[test]
+fn test_quotient_with_overflowing_terms() {
+    let a = 1.75 * 2f64.powi(1023);
+    let q = quat([a, a, a, -a]) / quat([0.5; 4]);
+    assert_eq!(q, quat([a, -a, a, -a]));
+    // |1 + (i + j + k)/2|² = 7/4, with a divisor of size one: the operands scale by a finite factor.
+    let a = 2f64.powi(1023);
+    let b = quat([1.0, 0.5, 0.5, 0.5]);
+    let unit = quat([1.75, 1.75, 1.75, -1.75]) / b;
+    let q = quat([1.75 * a, 1.75 * a, 1.75 * a, -1.75 * a]) / b;
+    for (got, want) in [(q.w, 1.5), (q.x, unit.x), (q.y, unit.y), (q.z, unit.z)] {
+        assert!(
+            (got / a - want).abs() <= 8.0 * f64::EPSILON,
+            "{got:e}, {want}"
+        );
+    }
+}

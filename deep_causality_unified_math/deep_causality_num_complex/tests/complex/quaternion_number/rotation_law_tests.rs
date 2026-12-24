@@ -269,3 +269,29 @@ fn test_axis_angle_of_a_pure_quaternion_keeps_the_axis() {
     assert_eq!(axis, [0.6, 0.0, -0.8]);
     assert_eq!(angle, PI);
 }
+
+/// Neither the length of an axis nor that of a quaternion changes the rotation, also where the
+/// length is not representable.
+#[test]
+fn test_axis_angle_with_a_norm_that_overflows() {
+    let m = f64::MAX;
+    let axis = [1.0, -1.0, 1.0].map(|c| c / 3f64.sqrt());
+    let q = Quaternion::from_axis_angle([m, -m, m], 1.0);
+    let expected = Quaternion::from_axis_angle([1.0, -1.0, 1.0], 1.0);
+    assert_quat_close(q, expected, TOL, "from_axis_angle");
+
+    // The half angle has the tangent |v|/w = √3.
+    let (got, angle) = Quaternion::new(m, m, -m, m).to_axis_angle();
+    assert!((angle - 2.0 * PI / 3.0).abs() <= TOL, "{angle}");
+    for (got, want) in got.into_iter().zip(axis) {
+        assert!((got - want).abs() <= TOL, "{got}, want {want}");
+    }
+}
+
+/// A `NaN` is not a rotation.
+#[test]
+fn test_axis_angle_of_a_nan_scalar_part() {
+    let (axis, angle) = Quaternion::new(f64::NAN, 0.0, 0.0, 0.0).to_axis_angle();
+    assert!(axis.into_iter().all(f64::is_nan), "{axis:?}");
+    assert!(angle.is_nan());
+}

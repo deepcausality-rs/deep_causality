@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use crate::complex::scaling::{is_safe_square, max_abs};
+use crate::complex::scaling::{is_safe_square, max_abs, reciprocal_of_infinite};
 use crate::{Quaternion, RealField};
 
 impl<T: RealField> Quaternion<T> {
@@ -25,8 +25,17 @@ impl<T: RealField> Quaternion<T> {
         if is_safe_square(n_sqr) {
             return self._conjugate_impl() / n_sqr;
         }
-        // Dividing by the largest component keeps |q|² representable. For zero it is 0/0.
         let max = max_abs([self.w, self.x, self.y, self.z]);
+        if max.is_infinite() {
+            let conj = self._conjugate_impl();
+            return Self {
+                w: reciprocal_of_infinite(conj.w),
+                x: reciprocal_of_infinite(conj.x),
+                y: reciprocal_of_infinite(conj.y),
+                z: reciprocal_of_infinite(conj.z),
+            };
+        }
+        // Dividing by the largest component keeps |q|² representable. For zero it is 0/0.
         let unit = *self / max;
         unit._conjugate_impl() / unit._norm_sqr_impl() / max
     }
