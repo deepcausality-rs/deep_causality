@@ -1205,3 +1205,76 @@ fn test_equal_width_just_below_an_edge_stays_under_it() {
     let bins = bin_equal_width(&[0.0, 1.0, 1.575, 2.1], 4).expect("a finite column");
     assert_eq!(bins, [0.0, 1.0, 2.0, 3.0]);
 }
+
+/// The third of four edges of this range is a double, and neither difference that leads to it is
+/// one: `x − lo` and `hi − lo` both round.
+#[test]
+fn test_equal_width_edge_between_rounded_differences_opens_its_bin() {
+    let (lo, hi) = (-9.352749526286891e-79, 1.540448458153026e-79);
+    let edge: f64 = -1.1828510379569533e-79;
+    let bins = bin_equal_width(&[lo, edge.next_down(), edge, edge.next_up(), hi], 4)
+        .expect("a finite column");
+    assert_eq!(bins, [0.0, 2.0, 3.0, 3.0, 3.0]);
+}
+
+/// The bin of `x` is `⌊(x − lo) · bins / (hi − lo)⌋` in exact arithmetic, for the doubles at and
+/// next to every edge.
+///
+/// Every value is an integer below `2^62`, so it is exact in an `i128`, where the products cannot
+/// overflow either.
+fn case_width_exact_at_every_edge<T: RealField + FromPrimitive + Debug>() {
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut draw = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let sign = if state & 1 == 0 { 1.0 } else { -1.0 };
+        sign * ((state >> 11) as f64) * 2f64.powi((state >> 3 & 7) as i32 + 1)
+    };
+    for round in 0..400usize {
+        let (a, b) = (draw(), draw());
+        let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+        let bins = 2 + round % 60;
+        let span = hi as i128 - lo as i128;
+        let mut data = vec![lo; bins];
+        data.push(hi);
+        for k in 1..bins as i128 {
+            let edge = (lo as i128 + k * span / bins as i128) as f64;
+            let near = [edge.next_down(), edge, edge.next_up()];
+            data.extend(near.iter().filter(|x| x.fract() == 0.0));
+        }
+        let lifted: Vec<T> = data.iter().map(|&x| lift(x)).collect();
+        let got = bin_equal_width(&lifted, bins).expect("more observations than bins");
+        for (&x, q) in data.iter().zip(got) {
+            let want = ((x as i128 - lo as i128) * bins as i128 / span).min(bins as i128 - 1);
+            assert_eq!(q, lift::<T>(want as f64), "{x} of [{lo}, {hi}] in {bins}");
+        }
+    }
+}
+
+#[test]
+fn test_equal_width_is_exact_at_every_edge() {
+    case_width_exact_at_every_edge::<f64>();
+    case_width_exact_at_every_edge::<Float106>();
+}
+
+/// The same law on the whole numbers of `[−100, 100]`, with bin counts at which the quotient at
+/// `BFloat16` is off by more than one bin.
+#[test]
+fn test_equal_width_is_exact_for_narrow_scalars_and_many_bins() {
+    fn check<T: RealField + FromPrimitive + Debug>() {
+        let data: Vec<i64> = (-100..=100).collect();
+        let lifted: Vec<T> = data.iter().map(|&x| lift(x as f64)).collect();
+        for bins in 2..=201 {
+            let got = bin_equal_width(&lifted, bins).expect("201 observations");
+            for (&x, q) in data.iter().zip(got) {
+                let want = ((x + 100) * bins as i64 / 200).min(bins as i64 - 1);
+                assert_eq!(q, lift::<T>(want as f64), "{x} in {bins} bins");
+            }
+        }
+    }
+    check::<BFloat16>();
+    check::<f32>();
+    check::<f64>();
+    check::<Float106>();
+}
