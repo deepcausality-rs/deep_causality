@@ -41,6 +41,11 @@ pub fn detect_convention(metric: &Metric) -> Option<bool> {
     let time_sign = metric.sign_of_sq(0);
     let space_sign = metric.sign_of_sq(1);
 
+    // A space generator of the opposite sign makes the signature neither convention.
+    if (2..dim).any(|i| metric.sign_of_sq(i) == -space_sign) {
+        return None;
+    }
+
     match (time_sign, space_sign) {
         (-1, 1) => Some(true),  // East Coast
         (1, -1) => Some(false), // West Coast

@@ -26,9 +26,7 @@ fn test_schwarzschild_differs_by_mass() {
 }
 
 #[test]
-fn test_kerr_differs_by_spin_at_equal_mass() {
-    // Spin is the parameter that separates Kerr from Schwarzschild, so two Kerr metrics of equal
-    // mass and unequal spin must not compare equal.
+fn test_kerr_differs_by_each_parameter_independently() {
     let still = MetricFamily::Kerr {
         mass: 1.0,
         spin: 0.0,
@@ -38,7 +36,13 @@ fn test_kerr_differs_by_spin_at_equal_mass() {
         spin: 0.5,
     };
 
+    let heavy = MetricFamily::Kerr {
+        mass: 2.0,
+        spin: 0.5,
+    };
+
     assert_ne!(still, spinning);
+    assert_ne!(spinning, heavy);
 }
 
 #[test]

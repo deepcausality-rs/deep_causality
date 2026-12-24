@@ -53,12 +53,18 @@ pub enum Metric {
     /// dim: Total dimension
     /// neg_mask: bit is 1 if e_i² = -1
     /// zero_mask: bit is 1 if e_i² = 0
-    /// (If both bits are 0, default is +1)
+    /// (If both bits are 0, default is +1. This includes every index from 64 on, which the masks
+    /// do not reach.)
     Custom {
         dim: usize,
         neg_mask: u64,
         zero_mask: u64,
     },
+}
+
+/// Reads bit `i` of a sign mask. Indices beyond the 64-bit capacity read as unset.
+fn mask_bit(mask: u64, i: usize) -> bool {
+    i < 64 && (mask >> i) & 1 == 1
 }
 
 impl Metric {
@@ -128,12 +134,12 @@ impl Metric {
                 neg_mask,
                 zero_mask,
             } => {
-                let is_zero = (zero_mask >> i) & 1 == 1;
+                let is_zero = mask_bit(*zero_mask, i);
                 if is_zero {
                     return 0;
                 }
 
-                let is_neg = (neg_mask >> i) & 1 == 1;
+                let is_neg = mask_bit(*neg_mask, i);
                 if is_neg {
                     return -1;
                 }
@@ -151,9 +157,10 @@ impl Metric {
         match self {
             Metric::Euclidean(n) => (*n, 0, 0),
             Metric::NonEuclidean(n) => (0, *n, 0),
-            Metric::Minkowski(n) => (1, n.saturating_sub(1), 0),
-            Metric::Lorentzian(n) => (n.saturating_sub(1), 1, 0),
-            Metric::PGA(n) => (n.saturating_sub(1), 0, 1),
+            // The distinguished generator e0 exists only from dimension 1 on.
+            Metric::Minkowski(n) => ((*n).min(1), n.saturating_sub(1), 0),
+            Metric::Lorentzian(n) => (n.saturating_sub(1), (*n).min(1), 0),
+            Metric::PGA(n) => (n.saturating_sub(1), 0, (*n).min(1)),
             Metric::Generic { p, q, r } => (*p, *q, *r),
             Metric::Custom {
                 dim,
@@ -164,9 +171,9 @@ impl Metric {
                 let mut q = 0usize;
                 let mut r = 0usize;
                 for i in 0..*dim {
-                    if (zero_mask >> i) & 1 == 1 {
+                    if mask_bit(*zero_mask, i) {
                         r += 1;
-                    } else if (neg_mask >> i) & 1 == 1 {
+                    } else if mask_bit(*neg_mask, i) {
                         q += 1;
                     } else {
                         p += 1;
@@ -184,9 +191,16 @@ impl Metric {
     pub fn flip_time_space(&self) -> Self {
         let dim = self.dimension();
         if dim > 64 {
-            // Cannot represent in bitmask, return Generic
-            let (p, q, r) = self.signature();
-            return Metric::Generic { p: q, q: p, r };
+            // Beyond the bitmask capacity. Minkowski and Lorentzian are each other's exact flip;
+            // every other variant falls back to Generic, which orders its generators (+), (-), (0).
+            return match self {
+                Metric::Minkowski(n) => Metric::Lorentzian(*n),
+                Metric::Lorentzian(n) => Metric::Minkowski(*n),
+                _ => {
+                    let (p, q, r) = self.signature();
+                    Metric::Generic { p: q, q: p, r }
+                }
+            };
         }
 
         let mut neg_mask = 0u64;
