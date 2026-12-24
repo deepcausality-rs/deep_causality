@@ -10,6 +10,11 @@ use deep_causality_calculus::{
     Rk4, Scalar,
 };
 use deep_causality_num::Float106;
+use deep_causality_num_dual::Dual;
+
+fn lift<R: Scalar>(x: f64) -> R {
+    R::from_f64(x).expect("finite literal")
+}
 
 // f(x) = x·sin(x) → f'(x) = sin x + x·cos x, f''(x) = 2·cos x − x·sin x
 struct XSinX;
@@ -82,7 +87,8 @@ fn test_precision_float106() {
     let x = Float106::from(0.7);
     let got = XSinX.derivative(x);
     let want = x.sin() + x * x.cos();
-    assert!((got - want).abs() < Float106::from(1e-15));
+    // A few ulp of Float106 (ε ≈ 1e-32).
+    assert!((got - want).abs() < Float106::from(1e-30));
 }
 
 #[test]
@@ -185,6 +191,20 @@ fn test_impact_speed_sensitivity_through_the_solver() {
 
     // More drag decelerates the fall → lower speed after a fixed time → ∂ < 0.
     assert!(d_speed_d_cd < 0.0);
+
+    // Closed form of w' = g − k·w², k = ½·ρ·cd·A/m:
+    //   w(t) = V·tanh(ωt + φ), V = √(g/k), ω = √(g·k), φ = atanh(w₀/V),
+    // and its derivative in k, with k proportional to cd.
+    let (g, w0, t) = (9.81_f64, 3.0_f64, DT * STEPS as f64);
+    let k = 0.5 * 1.225 * cd0 * 12.0 / 1200.0;
+    let (terminal, omega) = ((g / k).sqrt(), (g * k).sqrt());
+    let phase = omega * t + (w0 / terminal).atanh();
+    let phase_dk = omega * t / (2.0 * k) + w0 / (2.0 * k * terminal * (1.0 - w0 * w0 * k / g));
+    let speed_dk =
+        -terminal / (2.0 * k) * phase.tanh() + terminal / phase.cosh().powi(2) * phase_dk;
+    // RK4 truncation error at ω·dt ≈ 0.012.
+    assert!((speed - terminal * phase.tanh()).abs() < 1e-7);
+    assert!((d_speed_d_cd - speed_dk * k / cd0).abs() < 1e-7);
 }
 
 #[test]
@@ -206,6 +226,14 @@ fn test_descent_reaches_ground_via_iterate_until() {
     );
     assert!(touchdown.h <= 0.0);
     assert!(touchdown.v < 0.0); // still moving downward at impact
+
+    // The march stops at the first state below ground, less than one step of travel deep.
+    assert!(touchdown.h > touchdown.v * 0.05);
+    // Speed against distance fallen s: v² = V² + (v₀² − V²)·e^(−2ks), with V² = g/k.
+    let k = half * rho * cd * area / mass;
+    let fallen = 800.0 - touchdown.h;
+    let v_squared = g / k + (9.0 - g / k) * (-2.0 * k * fallen).exp();
+    assert!((touchdown.v + v_squared.sqrt()).abs() < 1e-6);
 }
 
 // ============================================================================
@@ -466,4 +494,140 @@ fn test_hessian_precision_float106_transcendental() {
     let hxy = c - x * y * s + e;
     assert!((h[0][1] - hxy).abs() < f(1e-28));
     assert!((h[1][1] - (-x * x * s + x * e)).abs() < f(1e-28));
+}
+
+// ============================================================================
+// Differentiation rules and Jacobians
+// ============================================================================
+
+// f(x) = ln(1 + sin²x) → f'(x) = sin 2x/(1 + sin²x),
+// f''(x) = (2·cos 2x·(1 + sin²x) − sin²2x)/(1 + sin²x)²
+struct LogOnePlusSinSquared;
+impl DifferentiableArrow for LogOnePlusSinSquared {
+    fn run<S: Scalar>(&self, x: S) -> S {
+        let s = x.sin();
+        (S::one() + s * s).ln()
+    }
+}
+
+fn assert_nested_chain_rule<R: Scalar>() {
+    for x in [-2.1, 0.4, 1.1, 2.6].map(lift::<R>) {
+        let two = lift::<R>(2.0);
+        let (sin2, cos2) = ((two * x).sin(), (two * x).cos());
+        let den = R::one() + x.sin() * x.sin();
+        let d1 = sin2 / den;
+        let d2 = (two * cos2 * den - sin2 * sin2) / (den * den);
+        // Rounding of a few operations on terms up to 4 in size.
+        let tol = lift::<R>(32.0) * R::epsilon();
+        assert!((LogOnePlusSinSquared.derivative(x) - d1).abs() < tol);
+        assert!((LogOnePlusSinSquared.second_derivative(x) - d2).abs() < tol);
+    }
+}
+
+#[test]
+fn test_first_and_second_derivative_of_a_nested_composition() {
+    assert_nested_chain_rule::<f32>();
+    assert_nested_chain_rule::<f64>();
+    assert_nested_chain_rule::<Float106>();
+}
+
+// h(x) = 3·f(x) − 2·g(x), f = x·sin x, g = ln(1 + sin²x)
+struct Combination;
+impl DifferentiableArrow for Combination {
+    fn run<S: Scalar>(&self, x: S) -> S {
+        lift::<S>(3.0) * XSinX.run(x) - lift::<S>(2.0) * LogOnePlusSinSquared.run(x)
+    }
+}
+
+#[test]
+fn test_derivatives_are_linear_in_the_model() {
+    let x = 1.1_f64;
+    let first = 3.0 * XSinX.derivative(x) - 2.0 * LogOnePlusSinSquared.derivative(x);
+    assert!((Combination.derivative(x) - first).abs() < 1e-14);
+    let second = 3.0 * XSinX.second_derivative(x) - 2.0 * LogOnePlusSinSquared.second_derivative(x);
+    assert!((Combination.second_derivative(x) - second).abs() < 1e-14);
+}
+
+#[test]
+fn test_third_derivative_by_nesting() {
+    // f = x·sin x has f‴ = −3·sin x − x·cos x, read from `second_derivative` evaluated over `Dual`.
+    let x = 0.9_f64;
+    let y = XSinX.second_derivative(Dual::variable(x));
+    assert!((y.value() - (2.0 * x.cos() - x * x.sin())).abs() < 1e-14);
+    assert!((y.derivative() - (-3.0 * x.sin() - x * x.cos())).abs() < 1e-14);
+}
+
+fn assert_gradient_and_directional_derivative<R: Scalar + core::fmt::Debug>() {
+    // f(x, y, z) = x²y + 3yz³ + xz has ∇f = (2xy + z, x² + 3z³, 9yz² + x).
+    let p = [1.0, 2.0, 3.0].map(lift::<R>);
+    assert_eq!(Cubic3.gradient(&p), [7.0, 82.0, 163.0].map(lift::<R>));
+    // ∇f·(2, −1, ½) = 14 − 82 + 81.5 = 13.5.
+    let dir = [2.0, -1.0, 0.5].map(lift::<R>);
+    assert_eq!(Cubic3.directional_derivative(&p, &dir), lift(13.5));
+}
+
+#[test]
+fn test_gradient_and_directional_derivative_of_an_asymmetric_field() {
+    assert_gradient_and_directional_derivative::<f32>();
+    assert_gradient_and_directional_derivative::<f64>();
+    assert_gradient_and_directional_derivative::<Float106>();
+}
+
+// The polar map (r, θ) ↦ (r·cos θ, r·sin θ) and its inverse, one field per component.
+struct PolarX;
+impl DifferentiableField<2> for PolarX {
+    fn run<S: Scalar>(&self, p: &[S; 2]) -> S {
+        p[0] * p[1].cos()
+    }
+}
+struct PolarY;
+impl DifferentiableField<2> for PolarY {
+    fn run<S: Scalar>(&self, p: &[S; 2]) -> S {
+        p[0] * p[1].sin()
+    }
+}
+struct Radius;
+impl DifferentiableField<2> for Radius {
+    fn run<S: Scalar>(&self, p: &[S; 2]) -> S {
+        (p[0] * p[0] + p[1] * p[1]).sqrt()
+    }
+}
+struct Angle;
+impl DifferentiableField<2> for Angle {
+    fn run<S: Scalar>(&self, p: &[S; 2]) -> S {
+        p[1].atan2(p[0])
+    }
+}
+
+fn assert_polar_jacobians<R: Scalar>() {
+    let (r, theta) = (lift::<R>(2.5), lift::<R>(0.7));
+    // Rounding of a few operations on terms up to 2.5 in size.
+    let tol = lift::<R>(16.0) * R::epsilon();
+
+    // Row i is the gradient of component i: J = [[cos θ, −r·sin θ], [sin θ, r·cos θ]].
+    let forward = [PolarX.gradient(&[r, theta]), PolarY.gradient(&[r, theta])];
+    let want = [
+        [theta.cos(), -r * theta.sin()],
+        [theta.sin(), r * theta.cos()],
+    ];
+
+    // Inverse function theorem: the Jacobian of the inverse map at the image point is J⁻¹.
+    let image = [PolarX.run(&[r, theta]), PolarY.run(&[r, theta])];
+    let inverse = [Radius.gradient(&image), Angle.gradient(&image)];
+
+    for i in 0..2 {
+        for j in 0..2 {
+            assert!((forward[i][j] - want[i][j]).abs() < tol);
+            let product = inverse[i][0] * forward[0][j] + inverse[i][1] * forward[1][j];
+            let identity = if i == j { R::one() } else { R::zero() };
+            assert!((product - identity).abs() < tol, "(J⁻¹·J)[{i}][{j}]");
+        }
+    }
+}
+
+#[test]
+fn test_polar_jacobian_and_its_inverse() {
+    assert_polar_jacobians::<f32>();
+    assert_polar_jacobians::<f64>();
+    assert_polar_jacobians::<Float106>();
 }
