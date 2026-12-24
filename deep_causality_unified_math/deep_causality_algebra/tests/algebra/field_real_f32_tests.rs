@@ -11,8 +11,8 @@
 
 use deep_causality_algebra::{DivisionAlgebra, Real};
 
-/// Relative agreement to four ulps of `f32`. The `libm` and `std` routines behind `Float` each
-/// carry about one ulp of error.
+/// Relative agreement to `4ε`, which is four to eight ulps depending on the place of `want` in its
+/// binade. The `libm` and `std` routines behind `Float` each carry about one ulp of error.
 fn assert_close(got: f32, want: f64) {
     let err = (f64::from(got) - want).abs();
     assert!(

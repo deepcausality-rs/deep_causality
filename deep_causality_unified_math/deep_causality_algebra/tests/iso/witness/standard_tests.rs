@@ -28,8 +28,9 @@ fn standard_iso_new_is_zero_sized() {
 }
 
 /// The witness demands nothing of its parameters: this type implements no trait at all, so derived
-/// impls, which would bound `S` and `T`, do not compile here.
-struct Opaque;
+/// impls, which would bound `S` and `T`, do not compile here. `Rc` makes it neither `Send` nor
+/// `Sync`.
+struct Opaque(core::marker::PhantomData<std::rc::Rc<()>>);
 
 /// Exercises `Clone` without going through `Copy`: `T` is not known to be `Copy` here.
 fn clone_of<T: Clone>(t: &T) -> T {

@@ -11,8 +11,7 @@ use core::ops::{AddAssign, MulAssign, SubAssign};
 use deep_causality_algebra::utils_tests::utils_iso_tests::{BadFieldWrap, FloatWrap};
 use deep_causality_algebra::{DivisionAlgebra, Field};
 
-/// Every operator agrees with `f64`. The operands separate the operators from each other, and
-/// `7 % 2` from `7 / 2`.
+/// Every operator agrees with `f64`. The operands separate the operators from each other.
 fn assert_arithmetic_of_f64<W>()
 where
     W: Field

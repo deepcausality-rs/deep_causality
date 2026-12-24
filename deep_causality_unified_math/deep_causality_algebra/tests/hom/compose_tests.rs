@@ -41,13 +41,13 @@ impl Hom for Double {
 }
 impl Injective for Double {}
 
-/// Translation by one: a bijection of ℤ that preserves neither operation.
+/// Translation by one, a bijection of ℤ/2⁶⁴ that preserves neither operation.
 struct Successor;
 impl Hom for Successor {
     type Domain = i64;
     type Codomain = i64;
     fn apply(&self, x: i64) -> i64 {
-        x + 1
+        x.wrapping_add(1)
     }
 }
 impl Injective for Successor {}

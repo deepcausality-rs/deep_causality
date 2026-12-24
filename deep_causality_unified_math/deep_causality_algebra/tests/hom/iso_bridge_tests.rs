@@ -15,14 +15,14 @@ use deep_causality_algebra::{
 };
 use deep_causality_num::{One, Zero};
 
-/// A witness for the isomorphism ℤ ≅ ℤ given by negation — its own inverse.
+/// A witness for the automorphism of ℤ/2⁶⁴ given by negation — its own inverse.
 struct NegateWitness;
 impl Iso<i64, i64> for NegateWitness {
     fn to_target(s: i64) -> i64 {
-        -s
+        s.wrapping_neg()
     }
     fn to_source(t: i64) -> i64 {
-        -t
+        t.wrapping_neg()
     }
 }
 
@@ -37,14 +37,14 @@ impl Iso<i32, u32> for TwosComplement {
     }
 }
 
-/// A witness whose two directions have the same type and are different maps: translation of ℤ.
+/// A witness whose two directions have the same type and are different maps: translation of ℤ/2⁶⁴.
 struct Shift;
 impl Iso<i64, i64> for Shift {
     fn to_target(s: i64) -> i64 {
-        s + 3
+        s.wrapping_add(3)
     }
     fn to_source(t: i64) -> i64 {
-        t - 3
+        t.wrapping_sub(3)
     }
 }
 
@@ -89,7 +89,7 @@ fn test_ends_are_named_and_swap_in_the_inverse() {
 fn test_round_trip_through_the_inverse_is_the_identity() {
     let f = IsoForward::<Shift, i64, i64>::new();
     let inv = f.inverse();
-    for x in [-9_i64, 0, 1, 42] {
+    for x in [i64::MIN, -9, 0, 1, 42, i64::MAX] {
         assert_eq!(inv.apply(f.apply(x)), x);
         assert_eq!(f.apply(inv.apply(x)), x);
     }
