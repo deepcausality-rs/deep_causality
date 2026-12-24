@@ -108,9 +108,9 @@ where
             d_in * d_out
         )));
     }
-    // eigen_hermitian silently decomposes only the Hermitian part of its input,
-    // so a non-Hermitian (or non-finite) Choi would be reconstructed from the
-    // wrong operator. Reject both up front — PSD requires Hermiticity.
+    // eigen_hermitian assumes a Hermitian input and does not check it, so a
+    // non-Hermitian (or non-finite) Choi would be reconstructed from the wrong
+    // operator. Reject both up front — PSD requires Hermiticity.
     if choi
         .as_slice()
         .iter()
