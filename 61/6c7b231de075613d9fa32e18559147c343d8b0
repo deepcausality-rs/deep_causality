@@ -1,0 +1,19 @@
+deep_causality_unified_math/deep_causality_homology/src/types/homology_field/mod.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 13-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "616c7b231de075613d9fa32e18559147c343d8b0",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
