@@ -48,7 +48,7 @@ Applications from sensor data processing and machine learning to probabilistic m
 *   **Reproducible, addressed draws:** a draw is a function of three numbers (a `SampleSession`'s
     seed, the sample index, and the leaf's ordinal) and of nothing else. Nothing is stored between
     calls, no global or thread-local is consulted, and two graphs sharing a leaf agree about that
-    leaf at the same index. The same seed replays the same values in a later process.
+    leaf at the same index when it has the same ordinal in both. The same seed replays the same values in a later process.
 *   **Statistical analysis, in the caller's scalar:** `expected_value`, `standard_deviation`,
     `estimate_probability`, and quasi-Monte-Carlo variants (`expected_value_qmc`,
     `standard_deviation_qmc`, `estimate_probability_qmc`) over a low-discrepancy Sobol sequence.
@@ -325,7 +325,9 @@ let ensemble: DenseVector<f64> = quantity
 
 Two quantities materialised with `materialize_at` from one session are drawn at the **same**
 indices, so draw *i* of one belongs with draw *i* of the other and a positional zip pairs them
-correctly. `materialize` advances the session instead, which does not correlate. See the crate
+correctly. The positions of the leaves in their own graphs decide what they share, so two *independent*
+quantities drawn this way come out identical or correlated: give each its own seed, or combine them
+into one graph first. `materialize` advances the session instead, which does not correlate. See the crate
 documentation for the composition surface, the cartesian-traversal hazard, and the memory
 arithmetic for ensembles at scale.
 

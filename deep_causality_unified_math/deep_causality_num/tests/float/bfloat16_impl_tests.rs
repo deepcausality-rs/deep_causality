@@ -103,6 +103,23 @@ fn test_classify() {
 }
 
 #[test]
+fn test_classify_reads_the_exponent_and_significand_fields_of_every_pattern() {
+    for bits in 0..=u16::MAX {
+        let x = BFloat16::from_bits(bits);
+        let expected = match ((bits >> 7) & 0xFF, bits & 0x7F) {
+            (0x00, 0) => FpCategory::Zero,
+            (0x00, _) => FpCategory::Subnormal,
+            (0xFF, 0) => FpCategory::Infinite,
+            (0xFF, _) => FpCategory::Nan,
+            _ => FpCategory::Normal,
+        };
+        assert_eq!(Float::classify(x), expected, "bits {bits:#06x}");
+        assert_eq!(Float::is_normal(x), expected == FpCategory::Normal);
+        assert_eq!(Float::is_subnormal(x), expected == FpCategory::Subnormal);
+    }
+}
+
+#[test]
 fn test_sign_predicates() {
     assert!(Float::is_sign_positive(BFloat16::ONE));
     assert!(Float::is_sign_positive(BFloat16::ZERO));
@@ -111,6 +128,8 @@ fn test_sign_predicates() {
     assert!(Float::is_sign_negative(bf(-1.0)));
     assert!(Float::is_sign_negative(-BFloat16::NAN));
     assert!(!Float::is_sign_negative(BFloat16::NAN));
+    assert!(!Float::is_sign_positive(bf(-1.0)));
+    assert!(!Float::is_sign_positive(BFloat16::NEG_ZERO));
 }
 
 // =============================================================================
@@ -164,6 +183,44 @@ fn test_rounding_functions_keep_special_values() {
     }
     assert!(Float::fract(BFloat16::NAN).is_nan());
     assert!(Float::fract(BFloat16::INFINITY).is_nan());
+}
+
+#[test]
+fn test_rounding_functions_obey_their_defining_inequalities_on_every_finite_value() {
+    // From 2^7 up every value is an integer. Below it the operands and results are exact in f64,
+    // and one is added to or taken from an integer only, so the comparisons are exact.
+    for bits in 0..=u16::MAX {
+        let v = BFloat16::from_bits(bits);
+        if !v.is_finite() {
+            continue;
+        }
+        let x = v.to_f64();
+        let [floor, ceil, round, trunc, fract] = [
+            Float::floor(v),
+            Float::ceil(v),
+            Float::round(v),
+            Float::trunc(v),
+            Float::fract(v),
+        ]
+        .map(BFloat16::to_f64);
+        if x.abs() >= 128.0 {
+            assert_eq!([floor, ceil, round, trunc, fract], [x, x, x, x, 0.0], "{x}");
+            continue;
+        }
+        for n in [floor, ceil, round, trunc] {
+            assert_eq!((n as i64) as f64, n, "{x} rounds to the non-integer {n}");
+        }
+        assert!(floor <= x && x < floor + 1.0, "floor {x} = {floor}");
+        assert!(ceil >= x && x > ceil - 1.0, "ceil {x} = {ceil}");
+        assert_eq!(trunc, if x < 0.0 { ceil } else { floor }, "trunc {x}");
+        assert_eq!(trunc + fract, x, "trunc and fract of {x}");
+        let distance = (round - x).abs();
+        assert!(distance <= 0.5, "round {x} = {round}");
+        assert!(
+            distance < 0.5 || round.abs() > x.abs(),
+            "the tie {x} went to {round}, toward zero"
+        );
+    }
 }
 
 // =============================================================================
@@ -281,6 +338,19 @@ fn test_mul_add_leaves_an_already_odd_sum_alone() {
         0x3F90,
         "289/256 - 3 * 2^-54 is below the midpoint and rounds down to 1.125"
     );
+}
+
+#[test]
+fn test_mul_add_follows_an_addend_too_small_to_reach_the_sum() {
+    // (17/16)^2 = 289/256 is the exact tie whose even neighbour 0x3F90 lies toward zero. 2^-100
+    // leaves the f64 sum unchanged, so only its error term says which side of the tie the exact
+    // result is on. The mirrored cases have the sign of every quantity flipped.
+    let a = BFloat16::from_bits(0x3F88);
+    let tiny = BFloat16::round_from_f64(2f64.powi(-100));
+    assert_eq!(Float::mul_add(a, a, tiny).to_bits(), 0x3F91);
+    assert_eq!(Float::mul_add(a, a, -tiny).to_bits(), 0x3F90);
+    assert_eq!(Float::mul_add(-a, a, -tiny).to_bits(), 0xBF91);
+    assert_eq!(Float::mul_add(-a, a, tiny).to_bits(), 0xBF90);
 }
 
 #[test]
@@ -424,6 +494,26 @@ fn test_hypot() {
     );
 }
 
+#[test]
+fn test_sqrt_and_recip_are_correctly_rounded_on_every_positive_normal_value() {
+    // y is the nearest value to sqrt(x) exactly when x lies between the squares of the midpoints
+    // around y, and to 1/x exactly when 1 lies between the midpoints times x. A midpoint has nine
+    // significant bits, so both products are exact in f64.
+    for bits in 0x0080..0x7F80u16 {
+        let v = BFloat16::from_bits(bits);
+        let x = v.to_f64();
+        let midpoints = |y: BFloat16| {
+            let below = BFloat16::from_bits(y.to_bits() - 1).to_f64();
+            let above = BFloat16::from_bits(y.to_bits() + 1).to_f64();
+            ((below + y.to_f64()) / 2.0, (y.to_f64() + above) / 2.0)
+        };
+        let (lo, hi) = midpoints(Float::sqrt(v));
+        assert!(lo * lo <= x && x <= hi * hi, "sqrt {x:e}");
+        let (lo, hi) = midpoints(Float::recip(v));
+        assert!(lo * x <= 1.0 && 1.0 <= hi * x, "recip {x:e}");
+    }
+}
+
 // =============================================================================
 // Exponentials and logarithms
 // =============================================================================
@@ -503,6 +593,13 @@ fn test_trigonometric_functions() {
     assert_eq!(Float::cos(BFloat16::PI), bf(-1.0));
     // 0x3F49 = 0.78515625 is bf16(pi/4); tan of it is 0.99951, which rounds to 1.
     assert_eq!(Float::tan(BFloat16::from_bits(0x3F49)), bf(1.0));
+    // sin 0.5 = 0.4794255; in [0.25, 0.5) the step is 2^-9 and (0.4794255 - 0.25) / 2^-9 =
+    // 117.47: 0.25 + 117/512, significand 0x75 on exponent 0x7D: 0x3EF5.
+    assert_eq!(Float::sin(bf(0.5)).to_bits(), 0x3EF5);
+    // cos 0.5 = 0.8775826; (0.8775826 - 0.5) / 2^-8 = 96.66: 0.5 + 97/256 = 0x3F61.
+    assert_eq!(Float::cos(bf(0.5)).to_bits(), 0x3F61);
+    // tan 0.5 = 0.5463025; (0.0463025) / 2^-8 = 11.85: 0.5 + 12/256 = 0x3F0C.
+    assert_eq!(Float::tan(bf(0.5)).to_bits(), 0x3F0C);
     assert!(Float::sin(BFloat16::INFINITY).is_nan());
     assert!(Float::cos(BFloat16::NAN).is_nan());
     let (s, c) = Float::sin_cos(BFloat16::ZERO);
@@ -532,6 +629,9 @@ fn test_inverse_trigonometric_at_the_domain_boundary() {
     assert_eq!(Float::atan(bf(1.0)).to_bits(), 0x3F49);
     assert_eq!(Float::atan(BFloat16::INFINITY).to_bits(), 0x3FC9);
     assert_eq!(Float::atan2(bf(1.0), bf(1.0)).to_bits(), 0x3F49);
+    // The point (x, y) = (-2, 1): pi - atan 0.5 = 2.6779450; in [2, 4) the step is 2^-6 and
+    // (0.6779450) / 2^-6 = 43.39: 2 + 43/64, significand 0x2B on exponent 0x80: 0x402B.
+    assert_eq!(Float::atan2(bf(1.0), bf(-2.0)).to_bits(), 0x402B);
     assert_eq!(Float::atan2(BFloat16::ZERO, bf(-1.0)).to_bits(), 0x4049);
     assert_eq!(Float::atan2(bf(-1.0), BFloat16::ZERO).to_bits(), 0xBFC9);
     assert_eq!(
@@ -625,6 +725,12 @@ fn test_clamp() {
     assert_eq!(Float::clamp(BFloat16::NEG_INFINITY, lo, hi), lo);
     assert_eq!(Float::clamp(BFloat16::INFINITY, lo, hi), hi);
     assert!(Float::clamp(BFloat16::NAN, lo, hi).is_nan());
+    // The zeros compare equal, so neither is outside a bound at the other and each keeps its sign.
+    assert_eq!(Float::clamp(BFloat16::NEG_ZERO, lo, hi).to_bits(), 0x8000);
+    assert_eq!(
+        Float::clamp(BFloat16::ZERO, bf(-10.0), BFloat16::NEG_ZERO).to_bits(),
+        0x0000
+    );
 }
 
 // =============================================================================

@@ -58,8 +58,8 @@ impl SequentialSampler {
     /// with `ordinals` assigning a slot to every drawing leaf of that same graph.
     ///
     /// Each drawing leaf gets its own generator, seeded from the three numbers and nothing else, so
-    /// the value at a leaf does not depend on how many leaves preceded it in the traversal. Two
-    /// graphs sharing a leaf therefore agree about it at a given index.
+    /// the value at a leaf does not depend on what the leaves before it consumed. Two graphs
+    /// sharing a leaf agree about it at a given index when its ordinal is the same in both.
     ///
     /// The per-call memo still runs, so a leaf reached twice within one sample is drawn once —
     /// `x + x` is twice one draw rather than the sum of two.

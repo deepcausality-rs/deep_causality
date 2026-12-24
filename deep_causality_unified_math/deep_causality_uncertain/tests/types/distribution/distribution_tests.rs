@@ -2,23 +2,23 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
-use deep_causality_rand::rng;
+use deep_causality_num::{Float, Float106};
+use deep_causality_rand::{Xoshiro256, rng};
+use deep_causality_stats::utils_tests::sampling::{ks_bound, ks_distance};
 use deep_causality_uncertain::{
     BernoulliParams, DistributionEnum, LeafOrdinals, NormalDistributionParams, Sample, Uncertain,
     UncertainBool, UncertainError, UniformDistributionParams,
 };
 
 #[test]
-fn test_distribution_enum_debug_clone_copy() {
-    let point_f64 = DistributionEnum::Point(1.0);
+fn test_distribution_enum_debug() {
     let normal: DistributionEnum<f64> =
         DistributionEnum::Normal(NormalDistributionParams::new(0.0, 1.0));
     let uniform: DistributionEnum<f64> =
         DistributionEnum::Uniform(UniformDistributionParams::new(0.0, 1.0));
     let bernoulli: DistributionEnum<f64> = DistributionEnum::Bernoulli(BernoulliParams::new(0.5));
 
-    // Test Debug
-    assert_eq!(format!("{:?}", point_f64), "Point(1.0)");
+    assert_eq!(format!("{:?}", DistributionEnum::Point(1.0)), "Point(1.0)");
     assert_eq!(
         format!("{:?}", normal),
         "Normal(NormalDistributionParams { mean: 0.0, std_dev: 1.0 })"
@@ -31,28 +31,6 @@ fn test_distribution_enum_debug_clone_copy() {
         format!("{:?}", bernoulli),
         "Bernoulli(BernoulliParams { p: 0.5 })"
     );
-
-    // Test Clone
-    let cloned_point_f64 = point_f64;
-    let cloned_normal = normal;
-    let cloned_uniform = uniform;
-    let cloned_bernoulli = bernoulli;
-
-    assert!(matches!(cloned_point_f64, DistributionEnum::Point(1.0)));
-    assert!(matches!(cloned_normal, DistributionEnum::Normal(_)));
-    assert!(matches!(cloned_uniform, DistributionEnum::Uniform(_)));
-    assert!(matches!(cloned_bernoulli, DistributionEnum::Bernoulli(_)));
-
-    // Test Copy (by assignment)
-    let copied_point_f64 = point_f64;
-    let copied_normal = normal;
-    let copied_uniform = uniform;
-    let copied_bernoulli = bernoulli;
-
-    assert!(matches!(copied_point_f64, DistributionEnum::Point(1.0)));
-    assert!(matches!(copied_normal, DistributionEnum::Normal(_)));
-    assert!(matches!(copied_uniform, DistributionEnum::Uniform(_)));
-    assert!(matches!(copied_bernoulli, DistributionEnum::Bernoulli(_)));
 }
 
 #[test]
@@ -63,38 +41,62 @@ fn test_distribution_enum_f64_sample_point() {
     assert_eq!(sample, Sample::Real(42.0));
 }
 
+/// `n` draws from one generator, sorted.
+fn sorted_draws(dist: DistributionEnum<f64>, n: usize) -> Vec<f64> {
+    let mut rng = Xoshiro256::from_seed(0x5EED_2026);
+    let mut drawn: Vec<f64> = (0..n)
+        .map(|_| real(dist.sample(&mut rng).unwrap()))
+        .collect();
+    drawn.sort_by(f64::total_cmp);
+    drawn
+}
+
 #[test]
 fn test_distribution_enum_f64_sample_normal() {
-    let dist: DistributionEnum<f64> =
-        DistributionEnum::Normal(NormalDistributionParams::new(10.0, 1.0));
-    let mut rng = rng();
-    let sample = real(dist.sample(&mut rng).unwrap());
-
-    // Check if sample is within a reasonable range (e.g., mean +/- 5*std_dev)
-    assert!(sample > 5.0 && sample < 15.0);
+    const N: usize = 10_000;
+    let drawn = sorted_draws(
+        DistributionEnum::Normal(NormalDistributionParams::new(10.0, 2.0)),
+        N,
+    );
+    let cdf = |x: f64| {
+        let z = (Float106::from(x) - Float106::from(10.0)) / Float106::from(8.0).sqrt();
+        (Float106::from(0.5) * (-z).erfc()).to_f64()
+    };
+    let distance = ks_distance(&drawn, cdf, cdf);
+    assert!(distance <= ks_bound(N), "distance {distance}");
 }
 
 #[test]
 fn test_distribution_enum_f64_sample_uniform() {
-    let dist: DistributionEnum<f64> =
-        DistributionEnum::Uniform(UniformDistributionParams::new(0.0, 1.0));
-    let mut rng = rng();
-    let sample = real(dist.sample(&mut rng).unwrap());
+    const N: usize = 10_000;
+    let drawn = sorted_draws(
+        DistributionEnum::Uniform(UniformDistributionParams::new(-1.0, 3.0)),
+        N,
+    );
+    assert!(drawn[0] >= -1.0 && drawn[N - 1] < 3.0);
 
-    assert!((0.0..=1.0).contains(&sample));
+    let cdf = |x: f64| (x + 1.0) / 4.0;
+    let distance = ks_distance(&drawn, cdf, cdf);
+    assert!(distance <= ks_bound(N), "distance {distance}");
 }
 
 /// A Bernoulli draws a truth value out of a distribution enum carrying a real scalar.
 ///
-/// This was an `UnsupportedTypeError`, back when there was a `DistributionEnum<bool>` for the
-/// Boolean case to live in. There is not: `bool` is not a scalar, a Bernoulli is parameterised by
-/// a probability rather than by what it produces, and what it produces is a `Sample::Bool` from a
-/// graph of any scalar. The error had nothing left to report.
+/// `bool` is not a scalar: a Bernoulli is parameterised by a probability, and what it produces is a
+/// `Sample::Bool` from a graph of any scalar.
 #[test]
 fn test_distribution_enum_bernoulli_draws_a_boolean_at_a_real_scalar() {
-    let mut rng = rng();
+    const N: usize = 10_000;
+    let mut rng = Xoshiro256::from_seed(0x5EED_2026);
     let dist: DistributionEnum<f64> = DistributionEnum::Bernoulli(BernoulliParams::new(0.8));
-    assert!(matches!(dist.sample(&mut rng).unwrap(), Sample::Bool(_)));
+    let hits = (0..N)
+        .filter(|_| dist.sample(&mut rng).unwrap() == Sample::Bool(true))
+        .count();
+    // Five standard errors of sqrt(0.16 / n).
+    assert!(
+        (hits as f64 / N as f64 - 0.8).abs() <= 0.02,
+        "{hits} of {N}"
+    );
 
     // The endpoints are exact, which is what holding `p` as fixed point buys.
     let never: DistributionEnum<f64> = DistributionEnum::Bernoulli(BernoulliParams::new(0.0));
@@ -108,13 +110,6 @@ fn test_distribution_enum_bernoulli_draws_a_boolean_at_a_real_scalar() {
 /// Only `Point` draws nothing, and both pre-passes ask this one question.
 #[test]
 fn test_only_point_draws_nothing() {
-    let point: DistributionEnum<f64> = DistributionEnum::Point(1.0);
-    let normal: DistributionEnum<f64> =
-        DistributionEnum::Normal(NormalDistributionParams::new(0.0, 1.0));
-    let uniform: DistributionEnum<f64> =
-        DistributionEnum::Uniform(UniformDistributionParams::new(0.0, 1.0));
-    let bernoulli: DistributionEnum<f64> = DistributionEnum::Bernoulli(BernoulliParams::new(0.5));
-
     // `draws()` is crate-internal; what it decides is observable as the leaf-ordinal count.
     assert!(LeafOrdinals::new(&Uncertain::<f64>::point(1.0)).is_empty());
     assert_eq!(
@@ -129,12 +124,6 @@ fn test_only_point_draws_nothing() {
         LeafOrdinals::for_bool(&UncertainBool::<f64>::bernoulli(0.5)).len(),
         1
     );
-
-    // And the four values above are the ones those graphs were built from.
-    assert!(matches!(point, DistributionEnum::Point(_)));
-    assert!(matches!(normal, DistributionEnum::Normal(_)));
-    assert!(matches!(uniform, DistributionEnum::Uniform(_)));
-    assert!(matches!(bernoulli, DistributionEnum::Bernoulli(_)));
 }
 
 #[test]

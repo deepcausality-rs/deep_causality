@@ -106,9 +106,7 @@ impl SampleSession {
     /// Takes the next sample index, advancing the session.
     ///
     /// Indices run `0, 1, 2, …`, so `n` draws from a fresh session cover `0..n` and a session
-    /// rebuilt from the same seed replays them. The predecessor drew a random index per sample,
-    /// which made a seeded run reproducible only as long as nothing else consumed from the same
-    /// generator in between.
+    /// rebuilt from the same seed replays them.
     pub const fn next_index(&mut self) -> u64 {
         let index = self.next_index;
         self.next_index = self.next_index.wrapping_add(1);

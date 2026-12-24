@@ -12,8 +12,7 @@ use core::fmt::{LowerExp, UpperExp};
 /// A double-double carries about 32 significant digits, and `f64` formatting renders at most the
 /// 17 that survive rounding to `f64`. So `Display` shows the value to `f64` precision, which is
 /// what a caller writing `{:.3}` or `{:>10}` asks for, and `Debug` shows the two components
-/// exactly. The earlier rendering printed `hi+lo` and ignored every flag, which turned `{:.3}`
-/// into a surprise at the display boundary.
+/// exactly.
 impl fmt::Display for Float106 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let value = self.hi + self.lo;

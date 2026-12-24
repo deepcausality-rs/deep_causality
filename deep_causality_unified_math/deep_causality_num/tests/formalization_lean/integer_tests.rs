@@ -15,8 +15,15 @@ use deep_causality_num::Integer;
 #[test]
 fn test_integer_mul_comm() {
     // Commutativity of integer multiplication: a * b = b * a.
-    for (a, b) in [(3i64, 7i64), (-4, 9), (0, 15), (-6, -8)] {
-        assert_eq!(a * b, b * a);
+    for (a, b, product) in [
+        (3i64, 7i64, 21),
+        (-4, 9, -36),
+        (0, 15, 0),
+        (-6, -8, 48),
+        (i64::MIN, 1, i64::MIN),
+    ] {
+        assert_eq!(Integer::checked_mul(a, b), Some(product));
+        assert_eq!(Integer::checked_mul(b, a), Some(product));
     }
 }
 
@@ -25,7 +32,13 @@ fn test_integer_mul_comm() {
 fn test_integer_distrib() {
     // Left distributivity: a * (b + c) = a * b + a * c.
     for (a, b, c) in [(3i64, 7i64, 2i64), (-4, 9, -5), (0, 15, 11), (-6, -8, 4)] {
-        assert_eq!(a * (b + c), a * b + a * c);
+        let sum = Integer::checked_add(b, c).expect("small operands");
+        let ab = Integer::checked_mul(a, b).expect("small operands");
+        let ac = Integer::checked_mul(a, c).expect("small operands");
+        assert_eq!(
+            Integer::checked_mul(a, sum).expect("small operands"),
+            Integer::checked_add(ab, ac).expect("small operands")
+        );
     }
 }
 
@@ -39,6 +52,8 @@ fn test_integer_euclidean() {
         let q = Integer::div_euclid(a, b);
         let r = Integer::rem_euclid(a, b);
         assert_eq!(b * q + r, a);
+        // The reconstruction alone also holds for q = 0, r = a; the range of r excludes that.
+        assert!(0 <= r && r < b.abs(), "{a} mod {b} = {r}");
     };
 
     check(17, 5);

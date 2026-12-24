@@ -9,6 +9,6 @@ use deep_causality_haft::{AliasFoldable, VecWitness};
 fn test_alias_foldable_reduce() {
     let vec = vec![1, 2, 3, 4];
     // reduce alias fold
-    let sum = VecWitness::reduce(vec, 0, |acc, x| acc + x);
-    assert_eq!(sum, 10);
+    let digits = VecWitness::reduce(vec, 0, |acc, x| acc * 10 + x);
+    assert_eq!(digits, 1234);
 }

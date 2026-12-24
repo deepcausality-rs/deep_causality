@@ -153,3 +153,70 @@ fn test_widening_fills_structural_zeros_and_handles_empty_shapes() {
     let empty: CsrMatrix<i8> = CsrMatrix::from_triplets(0, 0, &[]).unwrap();
     assert_eq!(csr_i8_to_dense_i64(&empty).shape(), (0, 0));
 }
+
+/// Reducing maps an integer to its parity, for negative and even entries alike.
+#[test]
+fn test_packing_modulo_two_keeps_the_parity_of_every_entry() {
+    let entries: Vec<(usize, usize, i8)> = [-128i8, -3, -2, -1, 0, 1, 2, 3, 127]
+        .iter()
+        .enumerate()
+        .map(|(k, &v)| (k % 2, k, v))
+        .collect();
+    let m = CsrMatrix::from_triplets(2, 9, &entries).unwrap();
+    let packed: PackedGf2<u8> = csr_to_packed_gf2_mod2(&m);
+    assert_eq!(packed.shape(), (2, 9));
+    for i in 0..2 {
+        for j in 0..9 {
+            let odd = m.get(i, j).unwrap().rem_euclid(2) == 1;
+            assert_eq!(packed.get(i, j).unwrap(), Gf2::new(odd), "at ({i}, {j})");
+        }
+    }
+}
+
+/// The strict conversion reports the first offender in row-major order, not the first triplet, and
+/// refuses `-1` and `2`, which the reducing conversion accepts.
+#[test]
+fn test_strict_packing_names_the_first_offender_in_row_major_order() {
+    let m =
+        CsrMatrix::from_triplets(3, 4, &[(2, 0, 2i8), (1, 3, -1), (0, 1, 1), (1, 0, 1)]).unwrap();
+    assert_eq!(
+        csr_to_packed_gf2_strict::<u64>(&m),
+        Err(LinearError::NotBinary((1, 3)))
+    );
+    let even = CsrMatrix::from_triplets(3, 4, &[(2, 0, 2i8), (0, 1, 1)]).unwrap();
+    assert_eq!(
+        csr_to_packed_gf2_strict::<u64>(&even),
+        Err(LinearError::NotBinary((2, 0)))
+    );
+}
+
+/// On a matrix over `{0, 1}` the strict and the reducing conversions agree entry for entry.
+#[test]
+fn test_the_two_packings_agree_on_a_binary_matrix() {
+    let m = CsrMatrix::from_triplets(3, 9, &[(0, 8, 1i8), (0, 0, 1), (2, 3, 1)]).unwrap();
+    let strict: PackedGf2<u8> = csr_to_packed_gf2_strict(&m).unwrap();
+    assert_eq!(strict, csr_to_packed_gf2_mod2(&m));
+    for i in 0..3 {
+        for j in 0..9 {
+            let want = Gf2::new(m.get(i, j).unwrap() == 1);
+            assert_eq!(strict.get(i, j).unwrap(), want, "at ({i}, {j})");
+        }
+    }
+}
+
+/// A shape with one zero dimension keeps the other through every conversion.
+#[test]
+fn test_every_conversion_keeps_a_shape_that_holds_nothing() {
+    for shape in [(0, 3), (3, 0)] {
+        let m: CsrMatrix<i8> = CsrMatrix::zeros(shape.0, shape.1);
+        assert_eq!(csr_to_dense(&m).shape(), shape);
+        assert_eq!(dense_to_csr(&csr_to_dense(&m)), m);
+        assert_eq!(csr_i8_to_dense_i64(&m).shape(), shape);
+        let packed: PackedGf2<u64> = csr_to_packed_gf2_mod2(&m);
+        assert_eq!(packed.shape(), shape);
+        assert_eq!(csr_to_packed_gf2_strict::<u64>(&m).unwrap(), packed);
+        let dense = packed_to_dense_gf2(&packed);
+        assert_eq!(dense.shape(), shape);
+        assert_eq!(dense_gf2_to_packed::<u64>(&dense).unwrap(), packed);
+    }
+}

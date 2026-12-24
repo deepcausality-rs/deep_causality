@@ -3,8 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! Written against the unimplemented API. Every test here must fail with the unimplemented panic
-//! until phase 4, and must then pass without its assertion being weakened.
+//! Construction, shape and entry access of the dense matrix.
 
 use deep_causality_linear::utils_tests::fixtures_matrix::*;
 use deep_causality_linear::{DenseMatrix, LinearError, LinearErrorEnum, MatrixBuild, MatrixView};

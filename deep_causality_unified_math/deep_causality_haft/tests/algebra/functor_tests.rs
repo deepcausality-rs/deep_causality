@@ -3,33 +3,70 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_haft::{Functor, OptionWitness, ResultWitness, VecWitness};
+//! The functor laws on every built-in witness. The two maps do not commute, so an implementation
+//! that applies them in the wrong order, or applies one of them twice, fails the composition law.
 
-#[test]
-fn test_functor_option() {
-    let some_v = Some(2);
-    let mapped = OptionWitness::fmap(some_v, |x| x * 2);
-    assert_eq!(mapped, Some(4));
+use std::collections::{BTreeMap, LinkedList, VecDeque};
 
-    let none_v: Option<i32> = None;
-    let mapped_none = OptionWitness::fmap(none_v, |x| x * 2);
-    assert_eq!(mapped_none, None);
+use deep_causality_haft::{
+    BTreeMapWitness, BoxWitness, Functor, HKT, LinkedListWitness, OptionWitness, ResultWitness,
+    VecDequeWitness, VecWitness,
+};
+
+fn inc(x: i32) -> i32 {
+    x + 1
+}
+
+fn double(x: i32) -> i32 {
+    x * 2
+}
+
+fn assert_functor_laws<W>(build: impl Fn() -> W::Type<i32>, inc_then_double: W::Type<i32>)
+where
+    W: HKT + Functor<W>,
+    W::Type<i32>: PartialEq + core::fmt::Debug,
+{
+    // Identity: fmap(x, id) == x
+    assert_eq!(W::fmap(build(), |a: i32| a), build());
+
+    // Composition: fmap(x, g . f) == fmap(fmap(x, f), g), and both equal the hand-computed value.
+    let fused = W::fmap(build(), |a| double(inc(a)));
+    let chained = W::fmap(W::fmap(build(), inc), double);
+    assert_eq!(fused, chained);
+    assert_eq!(chained, inc_then_double);
 }
 
 #[test]
-fn test_functor_result() {
-    let ok_v: Result<i32, &str> = Ok(2);
-    let mapped_ok = ResultWitness::fmap(ok_v, |x| x * 2);
-    assert_eq!(mapped_ok, Ok(4));
-
-    let err_v: Result<i32, &str> = Err("error");
-    let mapped_err = ResultWitness::fmap(err_v, |x| x * 2);
-    assert_eq!(mapped_err, Err("error"));
+fn test_functor_laws_option() {
+    assert_functor_laws::<OptionWitness>(|| Some(5), Some(12));
+    assert_functor_laws::<OptionWitness>(|| None, None);
 }
 
 #[test]
-fn test_functor_vec() {
-    let v = vec![1, 2, 3];
-    let mapped_v = VecWitness::fmap(v, |x| x * 2);
-    assert_eq!(mapped_v, vec![2, 4, 6]);
+fn test_functor_laws_result() {
+    assert_functor_laws::<ResultWitness<&'static str>>(|| Ok(5), Ok(12));
+    assert_functor_laws::<ResultWitness<&'static str>>(|| Err("e"), Err("e"));
+}
+
+#[test]
+fn test_functor_laws_box() {
+    assert_functor_laws::<BoxWitness>(|| Box::new(5), Box::new(12));
+}
+
+#[test]
+fn test_functor_laws_sequences() {
+    assert_functor_laws::<VecWitness>(|| vec![3, 1, 2], vec![8, 4, 6]);
+    assert_functor_laws::<VecDequeWitness>(|| VecDeque::from([3, 1, 2]), VecDeque::from([8, 4, 6]));
+    assert_functor_laws::<LinkedListWitness>(
+        || LinkedList::from([3, 1, 2]),
+        LinkedList::from([8, 4, 6]),
+    );
+}
+
+#[test]
+fn test_functor_laws_b_tree_map() {
+    assert_functor_laws::<BTreeMapWitness<&'static str>>(
+        || BTreeMap::from([("a", 3), ("b", 1), ("c", 2)]),
+        BTreeMap::from([("a", 8), ("b", 4), ("c", 6)]),
+    );
 }

@@ -5,6 +5,7 @@
 
 use crate::utils::ratio::lift_count;
 use crate::{LeafOrdinals, SampleSession, UncertainBool, UncertainError};
+use alloc::string::ToString;
 use deep_causality_rand::RandScalar;
 
 /// Implements the Sequential Probability Ratio Test (SPRT) to evaluate a hypothesis
@@ -30,10 +31,15 @@ use deep_causality_rand::RandScalar;
 /// # Parameters
 /// - `uncertain_bool`: The `UncertainBool<R>` value to test.
 /// - `threshold`: The probability threshold to test against (e.g. `0.5` for "more likely than not").
-/// - `confidence`: The desired confidence level (e.g. `0.95`).
+/// - `confidence`: The desired confidence level, above `0.5` and at most `1` (e.g. `0.95`).
 /// - `epsilon`: The indifference region. Samples within `threshold ± epsilon` are inconclusive.
 /// - `max_samples`: The maximum number of samples to draw before making a fallback decision.
 /// - `initial_sample_index`: The session index the first draw is taken at.
+///
+/// # Errors
+/// [`UncertainError::ConfidenceError`] for a confidence outside `(0.5, 1]` or NaN. At `0.5` the two
+/// boundaries meet and below it they swap, so the test would accept the hypothesis the evidence
+/// speaks against.
 pub fn evaluate_hypothesis<R: RandScalar>(
     uncertain_bool: &UncertainBool<R>,
     session: &SampleSession,
@@ -45,7 +51,12 @@ pub fn evaluate_hypothesis<R: RandScalar>(
 ) -> Result<bool, UncertainError> {
     let one = R::one();
     let zero = R::zero();
-    let eps = R::epsilon();
+
+    if !(confidence > crate::ratio::<R>(1, 2)? && confidence <= one) {
+        return Err(UncertainError::ConfidenceError(
+            "the confidence level must be above 0.5 and at most 1".to_string(),
+        ));
+    }
 
     // Set alpha and beta for the test
     let alpha_error = one - confidence; // Type I error (false positive rate)
@@ -56,8 +67,8 @@ pub fn evaluate_hypothesis<R: RandScalar>(
     let b_boundary = ((one - beta_error) / alpha_error).ln();
 
     // Set indifference region (p0 and p1)
-    let p0 = clamp(threshold - epsilon, zero, one - eps); // Null hypothesis probability
-    let p1 = clamp(threshold + epsilon, eps, one); // Alternative hypothesis probability
+    let p0 = clamp(threshold - epsilon, zero, one); // Null hypothesis probability
+    let p1 = clamp(threshold + epsilon, zero, one); // Alternative hypothesis probability
 
     // Assigned once: the graph does not change while the test runs, and the loop draws up to
     // `max_samples` times.
@@ -71,14 +82,10 @@ pub fn evaluate_hypothesis<R: RandScalar>(
 
     while samples_drawn < max_samples {
         let current_batch_size = (batch_size).min(max_samples - samples_drawn);
-        if current_batch_size == 0 {
-            break;
-        } // Avoid infinite loop if max_samples is reached
-
         for _ in 0..current_batch_size {
             let sample_result = uncertain_bool.sample_at_with(
                 session,
-                initial_sample_index + samples_drawn as u64,
+                initial_sample_index.wrapping_add(samples_drawn as u64),
                 &ordinals,
             )?;
             if sample_result {
@@ -97,23 +104,16 @@ pub fn evaluate_hypothesis<R: RandScalar>(
             return Ok(true);
         }
 
-        // Compute log-likelihood ratio (LLR)
-        let n = lift_count::<R>(samples_drawn)?;
-        let x = lift_count::<R>(successes)?;
-
-        // Avoid log(0) or log(negative)
-        let term1 = if p1 > eps && p0 > eps {
-            (p1 / p0).ln()
-        } else {
-            zero
-        };
-        let term2 = if (one - p1) > eps && (one - p0) > eps {
-            ((one - p1) / (one - p0)).ln()
-        } else {
-            zero
-        };
-
-        let llr = x * term1 + (n - x) * term2;
+        // Log-likelihood ratio (LLR). An outcome that did not occur contributes nothing, and one
+        // that did has a non-zero probability under both hypotheses here, because the two checks
+        // above have decided every other case. Each logarithm taken is therefore finite.
+        let mut llr = zero;
+        if successes > 0 {
+            llr += lift_count::<R>(successes)? * (p1 / p0).ln();
+        }
+        if successes < samples_drawn {
+            llr += lift_count::<R>(samples_drawn - successes)? * ((one - p1) / (one - p0)).ln();
+        }
 
         if llr <= a_boundary {
             // Accept H0: P(true) <= threshold

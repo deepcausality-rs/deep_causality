@@ -51,8 +51,7 @@ impl<R: RandScalar> Uncertain<R> {
     /// Maps each draw through `func`, lazily.
     ///
     /// The function is `R -> R`: it sees the caller's scalar and returns it, with no narrowing
-    /// through a fixed precision on either side. That was the shape of the old `f64`-typed closure
-    /// boundary, and it is gone.
+    /// through a fixed precision on either side.
     ///
     /// `func` is a plain function pointer, so the graph stores no trait object and the call is
     /// static. A **capturing** closure therefore does not fit, and should not: a captured parameter

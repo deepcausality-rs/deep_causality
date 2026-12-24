@@ -22,7 +22,7 @@
 //! pattern or an `i128`. Two paths that share no code agreeing is evidence.
 
 use deep_causality_num::{
-    BFloat16, Float106, const_scalar_from_float, const_scalar_from_int, lift,
+    BFloat16, Float106, const_scalar_from_float, const_scalar_from_int, lift, lift_i128,
 };
 
 /// Renders a scalar by its exact debug form, so a comparison sees every bit a type carries.
@@ -79,6 +79,84 @@ fn test_const_scalar_from_int_stays_exact_past_the_f64_mantissa() {
     // Reading the pair back recovers the integer the literal named.
     let recovered = EXACT - via_f64;
     assert_eq!(recovered.to_f64(), 1.0);
+}
+
+/// A whole number rounds once into each scalar, whatever its width.
+///
+/// `BFloat16` keeps eight significand bits, so at 2⁶⁰ its step is 2⁵³ and `2⁶⁰ + 2⁵²` is a midpoint.
+/// One more than the midpoint rounds up to `2⁶⁰ + 2⁵³`; an `f64` drops that one, and rounding again
+/// from the midpoint would tie down to 2⁶⁰. The `f32` case is the same shape one step wider.
+#[test]
+fn test_const_scalar_from_int_rounds_once_past_the_f64_mantissa() {
+    const ABOVE: i128 = (1 << 60) + (1 << 52) + 1;
+    const BELOW: i128 = (1 << 60) + (3 << 52) - 1;
+    const STEP_UP: f64 = 1_161_928_703_861_587_968.0; // 2^60 + 2^53
+
+    assert_eq!(const_scalar_from_int!(BFloat16, ABOVE).to_f64(), STEP_UP);
+    assert_eq!(const_scalar_from_int!(BFloat16, -ABOVE).to_f64(), -STEP_UP);
+    assert_eq!(const_scalar_from_int!(BFloat16, BELOW).to_f64(), STEP_UP);
+    // 256 is one f64 step at 2^60, so here the last bit an f64 keeps is already set.
+    assert_eq!(
+        const_scalar_from_int!(BFloat16, ABOVE + 256).to_f64(),
+        STEP_UP
+    );
+    // The midpoints themselves tie to the even significand.
+    assert_eq!(
+        const_scalar_from_int!(BFloat16, ABOVE - 1).to_f64(),
+        1_152_921_504_606_846_976.0
+    );
+    assert_eq!(
+        const_scalar_from_int!(BFloat16, BELOW + 1).to_f64(),
+        1_170_935_903_116_328_960.0 // 2^60 + 2^54
+    );
+
+    const F32_ABOVE: i128 = (1 << 60) + (1 << 36) + 1;
+    assert_eq!(
+        const_scalar_from_int!(f32, F32_ABOVE),
+        1_152_921_642_045_800_448.0 // 2^60 + 2^37
+    );
+}
+
+/// The compile-time and the runtime crossing name the same number at both ends of `i128` and
+/// either side of the widths where a carrier starts to round.
+#[test]
+fn test_const_scalar_from_int_agrees_with_lift_i128_at_the_edges() {
+    macro_rules! assert_agrees {
+        ($($n:expr),* $(,)?) => {
+            $(
+                assert_eq!(const_scalar_from_int!(f64, $n), lift_i128::<f64>($n));
+                assert_eq!(const_scalar_from_int!(f32, $n), lift_i128::<f32>($n));
+                assert_eq!(
+                    const_scalar_from_int!(BFloat16, $n).to_bits(),
+                    lift_i128::<BFloat16>($n).to_bits(),
+                    "BFloat16 at {}", stringify!($n)
+                );
+                let (at_compile, at_run) =
+                    (const_scalar_from_int!(Float106, $n), lift_i128::<Float106>($n));
+                assert_eq!(at_compile.hi(), at_run.hi(), "hi at {}", stringify!($n));
+                assert_eq!(at_compile.lo(), at_run.lo(), "lo at {}", stringify!($n));
+            )*
+        };
+    }
+    assert_agrees!(
+        0,
+        1,
+        -1,
+        255,
+        257,
+        259,
+        -259,
+        (1i128 << 53) - 1,
+        (1i128 << 53) + 1,
+        (1i128 << 54) - 1,
+        (1i128 << 60) + (1 << 52) + 1,
+        -((1i128 << 60) + (1 << 52) + 1),
+        (1i128 << 106) + 1,
+        i128::MAX,
+        i128::MAX - 1,
+        -i128::MAX,
+        i128::MIN,
+    );
 }
 
 #[test]

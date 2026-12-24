@@ -63,6 +63,15 @@ fn test_try_from_compact_p_prefixed_code() {
 }
 
 #[test]
+fn test_parse_agrees_with_try_from() {
+    for (sat, code, _) in ALL {
+        assert_eq!(code.parse::<SatId>().unwrap(), *sat);
+        assert_eq!(format!("P{code}").parse::<SatId>().unwrap(), *sat);
+    }
+    assert!("Z99".parse::<SatId>().unwrap_err().0.contains("Z99"));
+}
+
+#[test]
 fn test_try_from_unknown_is_err() {
     let err = SatId::try_from("Z99").unwrap_err();
     assert!(err.0.contains("Unknown Satellite"));

@@ -3,8 +3,8 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use crate::Octonion;
-use crate::RealField;
+use crate::complex::scaling::{euclidean_norm, is_safe_square, max_abs};
+use crate::{Octonion, RealField, Zero};
 
 impl<F> Octonion<F>
 where
@@ -26,7 +26,7 @@ where
     /// assert_eq!(o.norm(), 5.0); // sqrt(3*3 + 4*4) = sqrt(9 + 16) = sqrt(25) = 5
     /// ```
     pub fn norm(&self) -> F {
-        self._norm_sqr_impl().sqrt()
+        euclidean_norm(self._components())
     }
 
     /// Returns a normalized version of the octonion (a unit octonion).
@@ -46,15 +46,22 @@ where
     /// let o = Octonion64::new(3.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     /// let unit_o = o.normalize();
     /// assert!((unit_o.norm() - 1.0).abs() < 1e-9);
-    /// assert_eq!(unit_o.s, 0.6000000000000001); // 3/5
+    /// assert_eq!(unit_o.s, 0.6); // 3/5
     /// assert_eq!(unit_o.e1, 0.8); // 4/5
     ///
     /// let zero_o = Octonion::<f64>::zero();
     /// assert_eq!(zero_o.normalize(), zero_o);
     /// ```
     pub fn normalize(&self) -> Self {
-        let n = self.norm();
-        if n.is_zero() { *self } else { *self / n }
+        if self.is_zero() {
+            return *self;
+        }
+        let n_sqr = self._norm_sqr_impl();
+        if is_safe_square(n_sqr) {
+            return *self / n_sqr.sqrt();
+        }
+        let unit = *self / max_abs(self._components());
+        unit / unit.norm()
     }
 
     /// Computes the dot product of `self` with another octonion `other`.

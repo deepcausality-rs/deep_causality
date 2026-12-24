@@ -20,7 +20,7 @@ use deep_causality_num_complex::Complex;
 use crate::traits::fft_scalar::FftScalar;
 use crate::types::fft_plan::FftPlan;
 use crate::utils::complex_ops::{conj, conj_in_place, czero, scale};
-use crate::utils::twiddles::twiddle;
+use crate::utils::twiddles::{mul_mod, twiddle};
 
 /// Precomputed Bluestein state for one arbitrary length.
 #[derive(Debug, Clone)]
@@ -42,7 +42,7 @@ impl<R: FftScalar> BluesteinKernel<R> {
         let inner = Box::new(FftPlan::new_power_of_two(m));
 
         let chirp: Vec<Complex<R>> = (0..n)
-            .map(|k| twiddle::<R>((k * k) % (2 * n), 2 * n))
+            .map(|k| twiddle::<R>(mul_mod(k, k, 2 * n), 2 * n))
             .collect();
 
         // b_t = conj(c_t) for |t| < n, wrapped onto [0, m).

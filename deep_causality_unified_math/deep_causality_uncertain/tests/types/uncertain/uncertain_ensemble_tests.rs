@@ -314,3 +314,29 @@ fn bfloat16_carries_f32s_range_which_is_what_the_memory_claim_rests_on() {
         assert!(v.is_finite(), "a 3e38 draw must stay finite at bf16");
     }
 }
+
+/// Two independent quantities zipped by index: one shared session gives both the same entropy, and
+/// a seed per quantity gives the variance of a sum of independent terms.
+#[test]
+fn test_independent_quantities_need_a_seed_each() {
+    const N: usize = 4096;
+    let x = Uncertain::<f64>::normal(0.0, 1.0);
+    let y = Uncertain::<f64>::normal(0.0, 1.0);
+    let draw = |quantity: &Uncertain<f64>, seed: u64| -> Vec<f64> {
+        let session = SampleSession::seeded(seed);
+        (0..N as u64)
+            .map(|i| quantity.sample_at(&session, i).expect("draw"))
+            .collect()
+    };
+    assert_eq!(draw(&x, 1), draw(&y, 1), "one session, one stream");
+
+    let sums: Vec<f64> = draw(&x, 1)
+        .iter()
+        .zip(draw(&y, 2))
+        .map(|(a, b)| a + b)
+        .collect();
+    let mean = sums.iter().sum::<f64>() / N as f64;
+    let variance = sums.iter().map(|s| (s - mean).powi(2)).sum::<f64>() / (N - 1) as f64;
+    // The variance of N normal draws has the standard error σ²·√(2/(N−1)) = 0.0442 at σ² = 2.
+    assert!((variance - 2.0).abs() < 5.0 * 0.0442, "variance {variance}");
+}

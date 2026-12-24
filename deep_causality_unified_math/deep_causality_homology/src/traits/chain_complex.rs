@@ -256,6 +256,9 @@ pub trait ChainComplex {
         gamma: &Gf2Chain<W>,
         k: usize,
     ) -> Result<Option<Gf2Chain<W>>, HomologyError> {
+        // Pairing with the zero chain of `C_k` checks the group of `gamma` before the scan, which
+        // runs no pairing at all where `H^k` is trivial.
+        gamma.inner(&Gf2Chain::zeros(self.num_cells(k), k))?;
         for class in self.cohomology_representatives::<W>(k)? {
             if gamma.inner(&class)? == Gf2::ONE {
                 return Ok(Some(class));

@@ -20,10 +20,11 @@ fn c(re: f64, im: f64) -> C {
 
 /// Modulus of a complex number.
 fn cabs(z: C) -> f64 {
-    z.modulus_squared().sqrt()
+    z.modulus()
 }
 
-const TOL: f64 = 1e-9;
+/// Rounding tolerance for order-one entries.
+const TOL: f64 = 1e-13;
 
 #[test]
 fn test_complex_svd_reconstruction_unitarity_real_singular_values() {
@@ -139,6 +140,76 @@ fn test_complex_svd_wide_matrix() {
                 cabs(acc - data[row * n + col]) <= TOL,
                 "wide reconstruction off"
             );
+        }
+    }
+}
+
+/// `[[1, i], [0, 1]]` is `D [[1, 1], [0, 1]] D̄` with `D = diag(1, −i)` unitary, so its singular
+/// values are those of the shear: the golden ratio and its inverse. The square of `i` is `-1`, so
+/// a decomposition that omits a conjugation finds a different spectrum.
+#[test]
+fn test_complex_svd_of_a_phased_shear() {
+    let a = CausalTensor::new(
+        vec![c(1.0, 0.0), c(0.0, 1.0), c(0.0, 0.0), c(1.0, 0.0)],
+        vec![2, 2],
+    )
+    .unwrap();
+    let (_, s, _) = a
+        .svd_truncated(&Truncation::<f64>::by_bond(2).unwrap())
+        .unwrap();
+    let phi = std::f64::consts::GOLDEN_RATIO;
+    assert!((s.as_slice()[0] - phi).abs() < 1e-15);
+    assert!((s.as_slice()[1] - 1.0 / phi).abs() < 1e-15);
+}
+
+/// The rows of `Vᴴ` are orthonormal, the truncation error is the discarded weight, and both hold
+/// for tall and wide matrices at both ends of the exponent range, under either strategy.
+#[test]
+fn test_complex_truncation_error_is_the_discarded_weight() {
+    for (m, n) in [(6usize, 4usize), (4, 6)] {
+        for scale in [1e-150, 1.0, 1e150] {
+            let a = CausalTensor::from_shape_fn(&[m, n], |x| {
+                let k = (x[0] * n + x[1] + 1) as f64;
+                c((k * k * 0.7).sin() * scale, (k * k * 1.9).cos() * scale)
+            });
+            let full = Truncation::<f64>::by_bond(4).unwrap();
+            let (_, s, _) = a.svd_truncated(&full).unwrap();
+
+            for k in 1..=4 {
+                let det = Truncation::<f64>::by_bond(k).unwrap();
+                for trunc in [det, det.randomized(2, 0x0DD5)] {
+                    let (u, sk, vt) = a.svd_truncated(&trunc).unwrap();
+                    let (ud, vd) = (u.as_slice(), vt.as_slice());
+                    assert_eq!(sk.len(), k);
+                    for i in 0..k {
+                        for j in 0..k {
+                            let gram = (0..n).fold(C::zero(), |acc, t| {
+                                acc + vd[i * n + t] * vd[j * n + t].conjugate()
+                            });
+                            let expect = if i == j { 1.0 } else { 0.0 };
+                            assert!(cabs(gram - c(expect, 0.0)) <= TOL, "V not unitary");
+                        }
+                    }
+                    let mut error_sq = 0.0;
+                    for row in 0..m {
+                        for col in 0..n {
+                            let entry = (0..k).fold(C::zero(), |acc, t| {
+                                acc + ud[row * k + t] * c(sk.as_slice()[t], 0.0) * vd[t * n + col]
+                            });
+                            let d = cabs(entry - a.as_slice()[row * n + col]) / scale;
+                            error_sq += d * d;
+                        }
+                    }
+                    let discarded: f64 = s.as_slice()[k..]
+                        .iter()
+                        .map(|x| (x / scale) * (x / scale))
+                        .sum();
+                    assert!(
+                        (error_sq.sqrt() - discarded.sqrt()).abs() <= TOL,
+                        "{m}x{n} at rank {k}, scale {scale:e}"
+                    );
+                }
+            }
         }
     }
 }

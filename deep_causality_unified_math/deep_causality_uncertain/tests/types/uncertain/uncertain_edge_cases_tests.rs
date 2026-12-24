@@ -29,28 +29,20 @@ fn a_zero_standard_deviation_is_degenerate_rather_than_refused() {
     }
 }
 
-/// A **negative** standard deviation is accepted, because it is the same symmetric distribution
-/// reflected — `mean + sigma * z` with a negative sigma is `mean - sigma * z`, and `z` is symmetric.
-///
-/// Pinned because "sigma must be positive" is the intuition, and the contract is "sigma must be
-/// finite". A reader who assumes the intuition would otherwise write a guard that changes nothing.
+/// A **negative** standard deviation is accepted and reflects each draw about the mean:
+/// `mean + σ·z` with `−σ` is `mean − σ·z`, and `z` is symmetric.
 #[test]
 fn a_negative_standard_deviation_is_a_reflection_not_an_error() {
     let session = SampleSession::seeded(SEED);
     let mirrored = Uncertain::<f64>::normal(0.0, -2.0);
     let upright = Uncertain::<f64>::normal(0.0, 2.0);
 
-    let a: f64 = mirrored.expected_value(&session, 2000).expect("mean");
-    let b: f64 = upright.expected_value(&session, 2000).expect("mean");
-
-    assert!(a.is_finite() && b.is_finite());
-    // The spread is the same magnitude either way.
-    let sa: f64 = mirrored.standard_deviation(&session, 2000).expect("sd");
-    let sb: f64 = upright.standard_deviation(&session, 2000).expect("sd");
-    assert!(
-        (sa - sb).abs() < 0.2,
-        "a reflected normal must have the same spread: {sa} vs {sb}"
-    );
+    for index in 0..64 {
+        assert_eq!(
+            mirrored.sample_at(&session, index).expect("draw"),
+            -upright.sample_at(&session, index).expect("draw")
+        );
+    }
 }
 
 /// A non-finite spread is refused, and the error names the distribution that refused it.
@@ -154,17 +146,20 @@ fn a_single_draw_has_that_draws_mean() {
     assert!(one > 50.0, "and it sits near 100, not at zero: {one}");
 }
 
-/// Two draws is the smallest count with a spread to estimate, and it is positive.
+/// Two draws `a` and `b` have the unbiased standard deviation `|a − b|/√2`.
 #[test]
-fn two_draws_have_a_positive_spread() {
+fn two_draws_have_the_spread_of_their_difference() {
     let session = SampleSession::seeded(SEED);
     let q = Uncertain::<f64>::normal(100.0, 5.0);
 
+    let a = q.sample_at(&session, 0).expect("draw");
+    let b = q.sample_at(&session, 1).expect("draw");
+    let expected = (a - b).abs() / 2.0_f64.sqrt();
+
     let sd: f64 = q.standard_deviation(&session, 2).expect("n=2");
-    assert!(
-        sd > 0.0,
-        "two distinct draws must have a positive spread, got {sd}"
-    );
+    assert!(sd > 0.0, "two distinct draws have a positive spread");
+    // Rounding at a magnitude of 100, where the draws are.
+    assert!((sd - expected).abs() < 1e-13, "{sd} against {expected}");
 }
 
 // -------------------------------------------------------------------------------------------
@@ -180,11 +175,11 @@ fn a_negative_mean_stays_negative() {
     let q = Uncertain::<f64>::normal(-250.0, 4.0);
 
     let mean: f64 = q.expected_value(&session, 2000).expect("mean");
+    // Five standard errors of 4 / sqrt(2000).
     assert!(
-        (mean + 250.0).abs() < 5.0,
+        (mean + 250.0).abs() < 0.45,
         "expected about -250, got {mean}"
     );
-    assert!(mean < 0.0, "the sign must survive the estimator");
 }
 
 /// Negation flips every draw, and negating twice is the identity.
@@ -471,11 +466,15 @@ fn value_reads_a_certain_root_and_reports_zero_otherwise() {
 fn the_entropy_delegations_reach_the_same_paths() {
     let q = Uncertain::<f64>::normal(50.0, 2.0);
 
+    // Seven standard errors each, which a correct draw exceeds once in 10^11 runs.
     let mean = q.expected_value_from_entropy(500).expect("mean");
-    assert!((mean - 50.0).abs() < 2.0, "entropy mean {mean} far from 50");
+    assert!(
+        (mean - 50.0).abs() < 0.63,
+        "entropy mean {mean} far from 50"
+    );
 
     let sd = q.standard_deviation_from_entropy(500).expect("sd");
-    assert!((sd - 2.0).abs() < 1.0, "entropy sd {sd} far from 2");
+    assert!((sd - 2.0).abs() < 0.45, "entropy sd {sd} far from 2");
 
     let one = q.sample_from_entropy().expect("draw");
     assert!(one.is_finite());
@@ -505,9 +504,17 @@ fn from_samples_handles_its_degenerate_inputs() {
     let data: Vec<f64> = (0..100).map(|i| 500.0 + i as f64).collect();
     let summarised = Uncertain::<f64>::from_samples(&data);
     let mean: f64 = summarised.expected_value(&session, 2000).expect("mean");
+    // The sample standard deviation of 0..n is sqrt(n(n + 1)/12); both bounds are five standard
+    // errors.
+    let spread = (100.0_f64 * 101.0 / 12.0).sqrt();
     assert!(
-        (mean - 549.5).abs() < 5.0,
+        (mean - 549.5).abs() < 5.0 * spread / 2000.0_f64.sqrt(),
         "the summary's mean should be about 549.5, got {mean}"
+    );
+    let sd: f64 = summarised.standard_deviation(&session, 2000).expect("sd");
+    assert!(
+        (sd - spread).abs() < 5.0 * spread / 4000.0_f64.sqrt(),
+        "the summary's spread should be about {spread}, got {sd}"
     );
 }
 

@@ -3,10 +3,12 @@
  * Copyright (c) "2025" . The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use alloc::borrow::Cow;
 use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::types::causal_tensor::{element_count, row_major_strides};
 use crate::{CausalTensor, CausalTensorError};
 
 impl<T> CausalTensor<T>
@@ -17,50 +19,26 @@ where
         &self,
         new_shape: &[usize],
     ) -> Result<Self, CausalTensorError> {
-        let new_len: usize = new_shape.iter().product();
-        if new_len != self.len() {
+        if element_count(new_shape) != Some(self.len()) {
             return Err(CausalTensorError::ShapeMismatch);
         }
 
-        // If the tensor is contiguous (standard logical order), we can just clone.
-        // If not (e.g. permuted), we must materialize the data in logical order first.
-        let data = if self.is_contiguous() {
-            self.data.clone()
-        } else {
-            // Materialize data in logical order
-
-            // Revisiting the `from_shape_fn` implementation in `mod.rs`:
-            // It iterates total_elements and maintains an `index` vec.
-            let total_elements = self.len();
-            let mut data = Vec::with_capacity(total_elements);
-            let rank = self.num_dim();
-            let mut index = vec![0; rank];
-
-            for _ in 0..total_elements {
-                // We need to handle error here, but get_ref returns Result.
-                // Reshape signature is Result.
-                if let Some(val) = self.get(&index) {
-                    data.push(val.clone());
-                } else {
-                    // Should not match, verified by len check.
-                    return Err(CausalTensorError::IndexOutOfBounds);
-                }
-
-                // Increment index
-                if rank > 0 {
-                    for j in (0..rank).rev() {
-                        index[j] += 1;
-                        if index[j] < self.shape[j] {
-                            break;
-                        }
-                        index[j] = 0;
-                    }
-                }
-            }
-            data
-        };
-
+        let data = self.row_major_data().into_owned();
         Ok(Self::from_vec_and_shape_unchecked(data, new_shape))
+    }
+
+    /// The elements in the row-major order of the current shape.
+    ///
+    /// Borrows the buffer when it is already in that order, and copies the elements out through
+    /// the strides when it is not, as after `permute_axes`. An operation that indexes elements by
+    /// their row-major position must read them from here: `as_slice()` is the physical order.
+    pub(crate) fn row_major_data(&self) -> Cow<'_, [T]> {
+        if self.is_contiguous() {
+            return Cow::Borrowed(&self.data);
+        }
+
+        let offsets = self.row_major_offsets().into_iter();
+        Cow::Owned(offsets.map(|offset| self.data[offset].clone()).collect())
     }
 
     /// Whether the physical buffer is in the logical row-major order of the current shape.
@@ -69,23 +47,12 @@ where
     /// `permute_axes` restrides without moving data, so `as_slice()` is the logical row-major
     /// order only when this holds.
     pub(crate) fn is_contiguous(&self) -> bool {
-        // Calculate expected standard strides
-        let mut expected_strides = vec![0; self.shape.len()];
-        if !self.shape.is_empty() {
-            let mut current_stride = 1;
-            for i in (0..self.shape.len()).rev() {
-                expected_strides[i] = current_stride;
-                current_stride *= self.shape[i];
-            }
-        }
-        self.strides == expected_strides
+        self.strides == row_major_strides(&self.shape)
     }
 
-    pub(in crate::types::causal_tensor) fn ravel_impl(mut self) -> Self {
+    pub(in crate::types::causal_tensor) fn ravel_impl(self) -> Self {
         let len = self.len();
-        self.shape = vec![len];
-        self.strides = vec![1];
-        self
+        Self::from_vec_and_shape_unchecked(self.into_row_major_vec(), &[len])
     }
 
     pub(in crate::types::causal_tensor) fn permute_axes_impl(

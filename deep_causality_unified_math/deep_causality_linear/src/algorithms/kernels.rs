@@ -30,6 +30,9 @@
 //! does not terminate for a large-magnitude matrix — it burns the whole sweep budget every time and
 //! returns whatever it had reached — and it fires immediately for a small-magnitude one. The
 //! Frobenius norm is invariant under the rotations, so it is computed once from the input.
+//!
+//! The norms are sums of squares, so each kernel first brings its input to unit scale by an exact
+//! power of two; see [`unit_scale`].
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -44,6 +47,64 @@ type Re<T> = <T as ConjugateScalar>::Real;
 /// Cyclic Jacobi converges quadratically once the off-diagonal is small, so a well-conditioned
 /// matrix finishes in under ten. The cap is what stops a pathological input running forever.
 const MAX_SWEEPS: usize = 100;
+
+/// The power of two that brings the largest entry modulus into `[1, 2)`, or one when there is
+/// nothing to scale: an empty or all-zero buffer, or one holding an infinity.
+///
+/// # Why the kernels scale
+///
+/// Every threshold and column norm here is reached by squaring, and a square leaves the exponent
+/// range at half the exponent of the entry it comes from. At `|x| < 2⁻⁵³⁷` an `f64` square is zero,
+/// every column and every off-diagonal reads as negligible, and a kernel returns its input as though
+/// it were already reduced. Above `√MAX` the squares are infinite and the thresholds with them. Both
+/// decompositions and least squares are homogeneous in the matrix, so running at unit scale and
+/// undoing the factor afterwards gives the answer for the caller's matrix.
+///
+/// # Exactness
+///
+/// Multiplying and dividing by a power of two is exact, so a matrix whose squares are in range
+/// decomposes to the same bits with the scaling as without it. The scale is read from the largest
+/// **modulus** rather than from a squared norm, which could itself overflow.
+///
+/// A subnormal largest entry can need a factor above the scalar's maximum. The factor stops at the
+/// largest finite power of two, which already lifts such an entry far enough for its square to be
+/// representable.
+pub(crate) fn unit_scale<T: ConjugateScalar>(data: &[T]) -> Re<T> {
+    let one = Re::<T>::one();
+    let two = one + one;
+    let half = one / two;
+
+    let mut max_abs = Re::<T>::zero();
+    for x in data {
+        let m = x.modulus();
+        if m > max_abs {
+            max_abs = m;
+        }
+    }
+
+    let mut scale = one;
+    if max_abs > Re::<T>::zero() && max_abs.is_finite() {
+        while max_abs < one && (scale + scale).is_finite() {
+            max_abs = max_abs + max_abs;
+            scale = scale + scale;
+        }
+        while max_abs >= two {
+            max_abs *= half;
+            scale *= half;
+        }
+    }
+    scale
+}
+
+/// Multiplies every entry by a real scale, leaving the buffer untouched at a scale of one.
+pub(crate) fn apply_scale<T: ConjugateScalar>(data: &mut [T], scale: Re<T>) {
+    if scale != Re::<T>::one() {
+        let f = T::from_real(scale);
+        for entry in data.iter_mut() {
+            *entry *= f;
+        }
+    }
+}
 
 /// Eigendecomposition of a **Hermitian** row-major `n×n` matrix by cyclic Jacobi rotations.
 ///
@@ -60,6 +121,8 @@ const MAX_SWEEPS: usize = 100;
 /// 2013), §8.5 (Jacobi methods).
 pub(crate) fn sym_eig<T: ConjugateScalar>(mat: &[T], n: usize) -> (Vec<T>, Vec<T>) {
     let mut a = mat.to_vec();
+    let scale = unit_scale(&a);
+    apply_scale(&mut a, scale);
     let mut v = vec![T::zero(); n * n];
     for i in 0..n {
         v[i * n + i] = T::one();
@@ -73,9 +136,10 @@ pub(crate) fn sym_eig<T: ConjugateScalar>(mat: &[T], n: usize) -> (Vec<T>, Vec<T
     let norm_sq = a
         .iter()
         .fold(Re::<T>::zero(), |acc, x| acc + x.modulus_squared());
-    // A pathologically large but finite matrix can overflow ‖A‖²_F. Left as `∞`, the `off <=
-    // threshold` test becomes `∞ <= ∞` and breaks before any rotation, handing back the
-    // undiagonalised input as its own eigendecomposition. The absolute budget is the fallback.
+    // An infinite entry makes ‖A‖²_F infinite. Left as `∞`, the `off <= threshold` test becomes
+    // `∞ <= ∞` and breaks before any rotation, handing back the undiagonalised input as its own
+    // eigendecomposition. The absolute budget is the fallback, and the rotations then carry the
+    // non-finite entry into the result.
     let threshold = if norm_sq.is_finite() {
         eps2 * norm_sq
     } else {
@@ -147,7 +211,11 @@ pub(crate) fn sym_eig<T: ConjugateScalar>(mat: &[T], n: usize) -> (Vec<T>, Vec<T
             }
         }
     }
-    let evals: Vec<T> = (0..n).map(|i| a[i * n + i]).collect();
+    // The rotations leave a rounding-size imaginary part on the diagonal.
+    let mut evals: Vec<T> = (0..n)
+        .map(|i| T::from_real(a[i * n + i].real_part()))
+        .collect();
+    apply_scale(&mut evals, one / scale);
     (evals, v)
 }
 
@@ -178,14 +246,16 @@ pub(crate) fn householder_qr<T: ConjugateScalar>(
     // The working copy becomes R as the reflectors are applied; Q accumulates full at m×m and is
     // narrowed to its first k columns at the end.
     let mut r = a_in.to_vec();
+    let scale = unit_scale(&r);
+    apply_scale(&mut r, scale);
     let mut q = vec![T::zero(); m * m];
     for i in 0..m {
         q[i * m + i] = T::one();
     }
 
     // Noise floor on a sub-column's squared norm. A column whose norm is below ‖A‖·ε is
-    // numerically zero, and reflecting it makes `vᴴv` denormal and `β = 2/(vᴴv)` overflow to `∞`,
-    // which poisons `β·dot` with NaN. Such a column is already upper-triangular to the precision
+    // numerically zero, and reflecting it can make `vᴴv` denormal and `β = 2/(vᴴv)` overflow to
+    // `∞`, which poisons `β·dot` with NaN. Such a column is already upper-triangular to the precision
     // available, so its reflector is skipped and Q keeps the identity column.
     let eps = Re::<T>::epsilon();
     let mut frob_sq = Re::<T>::zero();
@@ -271,6 +341,7 @@ pub(crate) fn householder_qr<T: ConjugateScalar>(
             r_thin[i * n + col] = if col < i { T::zero() } else { r[i * n + col] };
         }
     }
+    apply_scale(&mut r_thin, Re::<T>::one() / scale);
 
     (q_thin, r_thin, k)
 }
@@ -290,9 +361,10 @@ pub(crate) fn conj_transpose<T: ConjugateScalar>(data: &[T], rows: usize, cols: 
 
 /// One-sided Jacobi SVD of a **tall-or-square** matrix (`rows ≥ cols`).
 ///
-/// Returns `(u, sigma, v)` with `u` row-major `rows × cols` carrying orthonormal columns wherever
-/// the singular value is non-zero, `sigma` the length-`cols` vector of **real** singular values
-/// (unsorted), and `v` the `cols × cols` unitary matrix of right singular vectors.
+/// Returns `(u, sigma, v)` with `u` row-major `rows × cols`, `sigma` the length-`cols` vector of
+/// **real** singular values (unsorted), and `v` the `cols × cols` unitary matrix of right singular
+/// vectors. The columns of `u` are orthonormal for every rank: where the singular value is at
+/// rounding level, `‖A‖·ε`, the column is chosen to complete the basis.
 ///
 /// Columns are orthogonalised under the Hermitian inner product `⟨x|y⟩ = Σ x̄ᵢ yᵢ`, and each 2×2
 /// sub-problem is reduced to a real Jacobi rotation by splitting the complex off-diagonal into a
@@ -329,57 +401,9 @@ where
     // such a column leaves its singular value at ~0, which the caller's rank gate then drops.
     let eps = Re::<T>::epsilon();
 
-    // The sweep is scale-free in exact arithmetic and is not in floating point, because every
-    // magnitude here is reached by squaring. `gmod` is `|γ|` obtained from `γ·conj(γ)`, which needs
-    // `|γ|²` to be representable, and a column norm is a sum of squares. At `|γ| < 2⁻⁵³⁷` the
-    // square underflows to zero, `gmod` is zero, `rel` is zero, `rel <= tol` holds for every column
-    // pair, no rotation is applied, and this returns the raw column norms as though they were
-    // singular values. At the other end an entry above `√MAX` squares to infinity and the column
-    // norm comes back infinite for singular values that are perfectly representable.
-    //
-    // Both are fixed by working at unit scale. The scale comes from the largest entry **modulus**,
-    // not from a squared norm: a modulus is finite whenever the entry is, so the quantity deciding
-    // whether to rescale cannot itself overflow. Deriving it from a squared norm was the earlier
-    // shape of this code, and it skipped the rescale exactly when the matrix most needed it.
-    //
-    // `scale` is a power of two, so multiplying by it and dividing the singular values by it
-    // afterwards are both exact: a well-scaled matrix decomposes to the bits it did before.
-    //
-    // Measured on `[[x, x], [0, x]]`, whose singular values are `x(√5±1)/2`: correct from `2³⁰⁰`
-    // down to `2⁻³⁰⁰`. Before, `2⁻²⁷⁰` returned the two column norms and `diag(1e200, 1e200)`
-    // returned infinity.
-    let mut max_abs = Re::<T>::zero();
-    for x in u.iter() {
-        let m = x.modulus();
-        if m > max_abs {
-            max_abs = m;
-        }
-    }
-
-    let mut scale = Re::<T>::one();
-    // Bounded rather than `while`: a non-finite entry would otherwise never leave the loop. The
-    // bound is far outside any binary exponent range, so it cannot stop a real rescale early.
-    const MAX_RESCALE_STEPS: usize = 4096;
-    if max_abs > Re::<T>::zero() && max_abs.is_finite() {
-        let half = Re::<T>::one() / two;
-        let mut steps = 0usize;
-        while max_abs < Re::<T>::one() && steps < MAX_RESCALE_STEPS {
-            max_abs = max_abs + max_abs;
-            scale = scale + scale;
-            steps += 1;
-        }
-        while max_abs >= two && steps < MAX_RESCALE_STEPS {
-            max_abs *= half;
-            scale *= half;
-            steps += 1;
-        }
-    }
-    if scale != Re::<T>::one() {
-        let f = T::from_real(scale);
-        for entry in u.iter_mut() {
-            *entry *= f;
-        }
-    }
+    // `u` is swept at unit scale, and the singular values are divided by `scale` on the way out.
+    let scale = unit_scale(&u);
+    apply_scale(&mut u, scale);
 
     // Read after scaling, so the squares are in range. A column norm is now at most `rows · 4`.
     let mut max_diag = Re::<T>::zero();
@@ -481,11 +505,14 @@ where
     // The singular values are the column norms; normalising the columns turns `u` into the left
     // factor in place.
     let mut sigma = vec![Re::<T>::zero(); cols];
+    let mut settled = vec![true; cols];
     for j in 0..cols {
         let mut norm_sq = Re::<T>::zero();
         for i in 0..rows {
             norm_sq += u[i * cols + j].modulus_squared();
         }
+        // The sweep skipped this column, so nothing made it orthogonal to the others.
+        settled[j] = !(floor.is_finite() && norm_sq <= floor);
         let norm = norm_sq.sqrt();
         // Back to the caller's scale. Exact: `scale` is a power of two.
         sigma[j] = norm / scale;
@@ -497,5 +524,51 @@ where
         }
     }
 
+    complete_basis(&mut u, rows, cols, &mut settled);
     (u, sigma, v)
+}
+
+/// Replaces every column of `u` not marked `settled` by a unit vector orthogonal to all the others.
+///
+/// Each one is a coordinate vector with its projection on the settled columns removed. With fewer
+/// than `rows` columns settled, the squared residuals of the `rows` coordinate vectors sum to at
+/// least one, so some residual reaches `1/rows`; half of that is the acceptance bound. The
+/// projection is removed twice, which brings the orthogonality to rounding.
+fn complete_basis<T: ConjugateScalar>(u: &mut [T], rows: usize, cols: usize, settled: &mut [bool]) {
+    let one = Re::<T>::one();
+    let mut bound = one;
+    for _ in 0..rows {
+        bound += one;
+    }
+    bound = one / (bound + bound);
+
+    for j in 0..cols {
+        if settled[j] {
+            continue;
+        }
+        for r in 0..rows {
+            let mut w = vec![T::zero(); rows];
+            w[r] = T::one();
+            for _ in 0..2 {
+                for k in (0..cols).filter(|&k| settled[k]) {
+                    let overlap = (0..rows)
+                        .fold(T::zero(), |acc, i| acc + u[i * cols + k].conjugate() * w[i]);
+                    for (i, entry) in w.iter_mut().enumerate() {
+                        *entry -= overlap * u[i * cols + k];
+                    }
+                }
+            }
+            let norm_sq = w
+                .iter()
+                .fold(Re::<T>::zero(), |acc, x| acc + x.modulus_squared());
+            if norm_sq >= bound {
+                let inv = T::from_real(one / norm_sq.sqrt());
+                for (i, entry) in w.into_iter().enumerate() {
+                    u[i * cols + j] = entry * inv;
+                }
+                settled[j] = true;
+                break;
+            }
+        }
+    }
 }

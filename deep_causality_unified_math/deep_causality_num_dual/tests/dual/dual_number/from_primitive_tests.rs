@@ -49,28 +49,36 @@ fn test_from_integer_primitives() {
     assert_eq!(c.value(), 3.0);
 }
 
+/// Every method lifts to a constant dual. Each argument is one that a conversion routed through a
+/// narrower type, or through the other signedness, would change.
 #[test]
 fn test_all_from_primitive_methods_lift_constants() {
-    // Every `FromPrimitive` method lifts to a constant dual: value = n, derivative = 0.
-    macro_rules! assert_constant {
-        ($call:expr) => {{
-            let d: Dual<f64> = $call.unwrap();
-            assert_eq!(d.value(), 5.0);
-            assert_eq!(d.derivative(), 0.0);
-        }};
+    let two = |n: i32| 2.0_f64.powi(n);
+    let cases: [(&str, Option<Dual<f64>>, f64); 14] = [
+        (
+            "isize",
+            Dual::from_isize(isize::MIN),
+            -two(isize::BITS as i32 - 1),
+        ),
+        ("i8", Dual::from_i8(-128), -128.0),
+        ("i16", Dual::from_i16(-32_768), -32_768.0),
+        ("i32", Dual::from_i32(i32::MIN), -two(31)),
+        ("i64", Dual::from_i64(i64::MIN), -two(63)),
+        ("i128", Dual::from_i128(i128::MIN), -two(127)),
+        (
+            "usize",
+            Dual::from_usize(1 << (usize::BITS - 1)),
+            two(usize::BITS as i32 - 1),
+        ),
+        ("u8", Dual::from_u8(255), 255.0),
+        ("u16", Dual::from_u16(65_535), 65_535.0),
+        ("u32", Dual::from_u32(1 << 31), two(31)),
+        ("u64", Dual::from_u64(1 << 63), two(63)),
+        ("u128", Dual::from_u128(1 << 127), two(127)),
+        ("f32", Dual::from_f32(-2.5), -2.5),
+        ("f64", Dual::from_f64(0.1), 0.1),
+    ];
+    for (name, got, want) in cases {
+        assert_eq!(got, Some(Dual::new(want, 0.0)), "{name}");
     }
-    assert_constant!(Dual::from_isize(5));
-    assert_constant!(Dual::from_i8(5));
-    assert_constant!(Dual::from_i16(5));
-    assert_constant!(Dual::from_i32(5));
-    assert_constant!(Dual::from_i64(5));
-    assert_constant!(Dual::from_i128(5));
-    assert_constant!(Dual::from_usize(5));
-    assert_constant!(Dual::from_u8(5));
-    assert_constant!(Dual::from_u16(5));
-    assert_constant!(Dual::from_u32(5));
-    assert_constant!(Dual::from_u64(5));
-    assert_constant!(Dual::from_u128(5));
-    assert_constant!(Dual::from_f32(5.0));
-    assert_constant!(Dual::from_f64(5.0));
 }

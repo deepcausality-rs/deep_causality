@@ -3,9 +3,141 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_fft::{DctPlan, DctType, FftError, naive_dct_i, naive_dct_ii, naive_dct_iii};
+use deep_causality_fft::utils_tests::oracle::{
+    Precision, dct, norm, real_error_in_eps, real_signal, widen_real,
+};
+use deep_causality_fft::{DctPlan, DctType, FftError};
 use deep_causality_num::Float106;
 use deep_causality_num_complex::Complex;
+
+const TYPES: [DctType; 3] = [DctType::I, DctType::II, DctType::III];
+
+/// Lengths beyond 70: for types II and III the length itself and for type I `2(n−1)` picks the
+/// inner transform, so each power of two comes with its successor.
+const LONGER: [usize; 9] = [100, 101, 121, 127, 128, 129, 243, 256, 257];
+
+/// One transform with scratch buffers that are longer than required and hold no usable value.
+fn run<R: Precision>(ty: DctType, x: &[R], inverse: bool) -> Vec<R> {
+    let plan = DctPlan::<R>::new(x.len(), ty).expect("the length suits the type");
+    let nan = R::narrow(f64::NAN);
+    let mut out = vec![R::zero(); x.len()];
+    let mut rs = vec![nan; plan.scratch_real_len() + 3];
+    let mut cs = vec![Complex::new(nan, nan); plan.scratch_complex_len() + 3];
+    let done = if inverse {
+        plan.execute_inverse(x, &mut out, &mut rs, &mut cs)
+    } else {
+        plan.execute(x, &mut out, &mut rs, &mut cs)
+    };
+    done.expect("the buffers fit the plan");
+    out
+}
+
+/// The largest error over `eps·‖x‖₂` forward and `eps·‖x‖₂·2/n` inverse. The inverses are
+/// `2/(n−1)·I`, `2/n·III` and `2/n·II` applied to the direct sums. The bound is about twice the
+/// largest value over these lengths.
+const BOUND: f64 = 32.0;
+
+fn assert_near<R: Precision>(ty: DctType, n: usize, forward: &[Float106], inverse: &[Float106]) {
+    let x = real_signal::<R>(n, 1);
+    let size = norm(&widen_real(&x));
+    let error = real_error_in_eps(&run(ty, &x, false), forward, size);
+    assert!(error < BOUND, "forward {ty:?}, n={n}: {error} eps");
+
+    let scale = Float106::from(2.0) / Float106::from(n as f64);
+    let error = real_error_in_eps(&run(ty, &x, true), inverse, size * scale);
+    assert!(error < BOUND, "inverse {ty:?}, n={n}: {error} eps");
+}
+
+fn assert_all_match(n: usize) {
+    for ty in TYPES {
+        if ty == DctType::I && n < 2 {
+            continue;
+        }
+        let (partner, period) = match ty {
+            DctType::I => (DctType::I, n - 1),
+            DctType::II => (DctType::III, n),
+            DctType::III => (DctType::II, n),
+        };
+        // The samples are exact at every precision, so one pair of sums serves all three.
+        let x = real_signal::<Float106>(n, 1);
+        let scale = Float106::from(2.0) / Float106::from(period as f64);
+        let forward = dct(ty, &x);
+        let inverse: Vec<Float106> = dct(partner, &x).iter().map(|&v| v * scale).collect();
+        assert_near::<f32>(ty, n, &forward, &inverse);
+        assert_near::<f64>(ty, n, &forward, &inverse);
+        assert_near::<Float106>(ty, n, &forward, &inverse);
+    }
+}
+
+#[test]
+fn every_length_to_70_matches_the_direct_sum() {
+    for n in 1..=70 {
+        assert_all_match(n);
+    }
+}
+
+#[test]
+// Ignored under Miri: the O(n^2) direct sums at Float106 are interpreter-pathological.
+#[cfg_attr(miri, ignore)]
+fn longer_lengths_match_the_direct_sum() {
+    for n in LONGER {
+        assert_all_match(n);
+    }
+}
+
+#[test]
+fn accessors_and_scratch_lengths_by_type() {
+    // Type I transforms the even extension of length 2(n−1), types II and III length n. The
+    // complex scratch is that real transform's spectrum followed by its own scratch.
+    let table = [
+        (DctType::I, 2, 2, 2 + 1),
+        (DctType::I, 9, 16, 9 + 8),
+        (DctType::I, 65, 128, 65 + 64 + 64),
+        (DctType::II, 1, 1, 1 + 1),
+        (DctType::II, 7, 7, 4 + 7 + 16),
+        (DctType::III, 16, 16, 9 + 8),
+    ];
+    for (ty, n, real, complex) in table {
+        let plan = DctPlan::<f64>::new(n, ty).expect("the length suits the type");
+        assert_eq!(plan.len(), n);
+        assert!(!plan.is_empty());
+        assert_eq!(plan.dct_type(), ty);
+        assert_eq!(plan.scratch_real_len(), real, "{ty:?} n={n}");
+        assert_eq!(plan.scratch_complex_len(), complex, "{ty:?} n={n}");
+    }
+}
+
+#[test]
+fn buffer_lengths_are_checked_in_both_directions() {
+    let zero = Complex::new(0.0f64, 0.0);
+    // (type, real scratch, complex scratch) for n = 9.
+    for (ty, rs, cs) in [(DctType::I, 16, 17), (DctType::II, 9, 5 + 9 + 32)] {
+        let plan = DctPlan::<f64>::new(9, ty).expect("the length suits the type");
+        let both = |input: usize, output: usize, rs: usize, cs: usize, expected| {
+            let (x, mut out) = (vec![0.0; input], vec![0.0; output]);
+            let (mut rs, mut cs) = (vec![0.0; rs], vec![zero; cs]);
+            assert_eq!(plan.execute(&x, &mut out, &mut rs, &mut cs), expected);
+            assert_eq!(
+                plan.execute_inverse(&x, &mut out, &mut rs, &mut cs),
+                expected
+            );
+        };
+        both(9, 9, rs, cs, Ok(()));
+        for got in [8, 10] {
+            let expected = Err(FftError::LengthMismatch { expected: 9, got });
+            both(got, 9, rs, cs, expected.clone());
+            both(9, got, rs, cs, expected);
+        }
+        let too_small = |required| {
+            Err(FftError::ScratchTooSmall {
+                required,
+                got: required - 1,
+            })
+        };
+        both(9, 9, rs - 1, cs, too_small(rs));
+        both(9, 9, rs, cs - 1, too_small(cs));
+    }
+}
 
 fn rbuf(n: usize) -> Vec<f64> {
     (0..n)
@@ -30,40 +162,6 @@ fn run_plan(plan: &DctPlan<f64>, input: &[f64], inverse: bool) -> Vec<f64> {
 fn assert_close(a: &[f64], b: &[f64], tol: f64, what: &str) {
     for (i, (x, y)) in a.iter().zip(b.iter()).enumerate() {
         assert!((x - y).abs() < tol, "{what}[{i}]: {x} vs {y}");
-    }
-}
-
-#[test]
-fn dct_ii_matches_naive() {
-    // Power-of-two, odd, even-composite, and prime lengths (Bluestein).
-    for n in [1usize, 2, 4, 8, 9, 12, 16, 17, 31, 64] {
-        let plan = DctPlan::<f64>::new(n, DctType::II).unwrap();
-        assert_eq!(plan.len(), n);
-        assert!(!plan.is_empty());
-        assert_eq!(plan.dct_type(), DctType::II);
-        let x = rbuf(n);
-        let got = run_plan(&plan, &x, false);
-        assert_close(&got, &naive_dct_ii(&x), 1e-11, &format!("dct2 n={n}"));
-    }
-}
-
-#[test]
-fn dct_iii_matches_naive() {
-    for n in [1usize, 2, 4, 8, 9, 16, 17, 64] {
-        let plan = DctPlan::<f64>::new(n, DctType::III).unwrap();
-        let x = rbuf(n);
-        let got = run_plan(&plan, &x, false);
-        assert_close(&got, &naive_dct_iii(&x), 1e-11, &format!("dct3 n={n}"));
-    }
-}
-
-#[test]
-fn dct_i_matches_naive() {
-    for n in [2usize, 3, 4, 8, 9, 16, 17, 33, 65] {
-        let plan = DctPlan::<f64>::new(n, DctType::I).unwrap();
-        let x = rbuf(n);
-        let got = run_plan(&plan, &x, false);
-        assert_close(&got, &naive_dct_i(&x), 1e-11, &format!("dct1 n={n}"));
     }
 }
 
@@ -94,44 +192,6 @@ fn ii_iii_pairing_identity() {
 }
 
 #[test]
-fn float106_accuracy() {
-    let n = 16usize;
-    let plan = DctPlan::<Float106>::new(n, DctType::II).unwrap();
-    let x: Vec<Float106> = (0..n)
-        .map(|i| {
-            let v = Float106::from(i as f64);
-            let a = Float106::from(0.37);
-            deep_causality_algebra::Real::sin(v * a)
-        })
-        .collect();
-    let mut out = vec![Float106::from(0.0); n];
-    let mut rs = vec![Float106::from(0.0); plan.scratch_real_len()];
-    let mut cs =
-        vec![Complex::new(Float106::from(0.0), Float106::from(0.0)); plan.scratch_complex_len()];
-    plan.execute(&x, &mut out, &mut rs, &mut cs).unwrap();
-    let reference = naive_dct_ii(&x);
-    for (a, b) in out.iter().zip(reference.iter()) {
-        let d = *a - *b;
-        assert!(d.hi().abs() < 1e-28, "Float106 dct2 err {:e}", d.hi());
-    }
-}
-
-#[test]
-fn f32_accuracy() {
-    let n = 32usize;
-    let plan = DctPlan::<f32>::new(n, DctType::II).unwrap();
-    let x: Vec<f32> = (0..n).map(|i| ((i as f32) * 0.37).sin()).collect();
-    let mut out = vec![0.0f32; n];
-    let mut rs = vec![0.0f32; plan.scratch_real_len()];
-    let mut cs = vec![Complex::new(0.0f32, 0.0); plan.scratch_complex_len()];
-    plan.execute(&x, &mut out, &mut rs, &mut cs).unwrap();
-    let reference = naive_dct_ii(&x);
-    for (a, b) in out.iter().zip(reference.iter()) {
-        assert!((a - b).abs() < 1e-3);
-    }
-}
-
-#[test]
 fn invalid_lengths_rejected() {
     assert_eq!(
         DctPlan::<f64>::new(0, DctType::II).unwrap_err(),
@@ -141,39 +201,6 @@ fn invalid_lengths_rejected() {
         DctPlan::<f64>::new(1, DctType::I).unwrap_err(),
         FftError::InvalidLength(1)
     );
-}
-
-#[test]
-fn buffer_validation() {
-    let plan = DctPlan::<f64>::new(8, DctType::II).unwrap();
-    let x = rbuf(8);
-    let mut out = vec![0.0; 8];
-    let mut rs = vec![0.0; plan.scratch_real_len()];
-    let mut cs = vec![Complex::new(0.0, 0.0); plan.scratch_complex_len()];
-
-    let bad_in = rbuf(4);
-    let err = plan
-        .execute(&bad_in, &mut out, &mut rs, &mut cs)
-        .unwrap_err();
-    assert!(matches!(err, FftError::LengthMismatch { .. }));
-
-    let mut bad_out = vec![0.0; 4];
-    let err = plan
-        .execute(&x, &mut bad_out, &mut rs, &mut cs)
-        .unwrap_err();
-    assert!(matches!(err, FftError::LengthMismatch { .. }));
-
-    let mut tiny_rs: Vec<f64> = Vec::new();
-    let err = plan
-        .execute(&x, &mut out, &mut tiny_rs, &mut cs)
-        .unwrap_err();
-    assert!(matches!(err, FftError::ScratchTooSmall { .. }));
-
-    let mut tiny_cs: Vec<Complex<f64>> = Vec::new();
-    let err = plan
-        .execute(&x, &mut out, &mut rs, &mut tiny_cs)
-        .unwrap_err();
-    assert!(matches!(err, FftError::ScratchTooSmall { .. }));
 }
 
 #[test]

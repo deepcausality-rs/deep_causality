@@ -8,8 +8,8 @@
 use deep_causality_algebra::iso::witness::Iso;
 use deep_causality_algebra::iso::witness::test_support::assert_witness_iso_round_trip;
 use deep_causality_linear::CsrMatrix;
-use deep_causality_tensor::CausalTensor;
-use deep_causality_tensor::{CsrFromTensorError, ToDenseTensor};
+use deep_causality_num_complex::Quaternion;
+use deep_causality_tensor::{CausalTensor, CsrFromTensorError, Tensor, ToDenseTensor};
 
 // =============================================================================
 // Forward: CausalTensor (rank 2) -> CsrMatrix via `TryFrom`
@@ -49,7 +49,7 @@ fn forward_try_from_returns_err_on_rank_three() {
 }
 
 // =============================================================================
-// Reverse: CsrMatrix -> CausalTensor via Iso + inherent to_dense()
+// Reverse: CsrMatrix -> CausalTensor via Iso + to_dense()
 // =============================================================================
 
 #[test]
@@ -64,7 +64,7 @@ fn reverse_to_dense_via_iso_method_materialises_zeros() {
 }
 
 #[test]
-fn reverse_to_dense_inherent_alias_agrees_with_iso() {
+fn reverse_to_dense_alias_agrees_with_iso() {
     let triplets = vec![(0_usize, 0_usize, 1.0_f64), (1, 0, 4.0), (1, 2, 6.0)];
     let sparse_a = CsrMatrix::from_triplets(2, 3, &triplets).unwrap();
     let sparse_b = sparse_a.clone();
@@ -85,7 +85,7 @@ fn reverse_to_dense_handles_empty_sparse() {
 }
 
 // =============================================================================
-// Iso::to_source still panics (Tier 2 trait demands infallible)
+// Iso::to_source panics (Tier 2 trait demands infallible)
 // =============================================================================
 
 #[test]
@@ -175,4 +175,62 @@ fn error_carries_no_cause_of_its_own() {
         err.to_string(),
         "CausalTensor -> CsrMatrix requires rank 2, got rank 0"
     );
+}
+
+// =============================================================================
+// Layout, element type and special values
+// =============================================================================
+
+#[test]
+fn a_permuted_tensor_converts_to_the_transposed_matrix() {
+    // [[1, 0, 3], [0, 5, 6]] transposed is [[1, 0], [0, 5], [3, 6]].
+    let view = CausalTensor::new(vec![1.0_f64, 0.0, 3.0, 0.0, 5.0, 6.0], vec![2, 3])
+        .unwrap()
+        .permute_axes(&[1, 0])
+        .unwrap();
+    let sparse = CsrMatrix::try_from(view.clone()).unwrap();
+    let expected =
+        CsrMatrix::from_triplets(3, 2, &[(0, 0, 1.0), (1, 1, 5.0), (2, 0, 3.0), (2, 1, 6.0)])
+            .unwrap();
+    assert_eq!(sparse, expected);
+    assert_eq!(sparse.to_dense(), view);
+}
+
+#[test]
+fn quaternions_round_trip() {
+    let q = |w, x, y, z| Quaternion::new(w, x, y, z);
+    let zero = q(0.0_f64, 0.0, 0.0, 0.0);
+    let dense = CausalTensor::new(
+        vec![
+            q(0.0, 1.0, 0.0, 0.0),
+            zero,
+            q(1.0, 2.0, 3.0, 4.0),
+            zero,
+            zero,
+            q(0.0, 0.0, 0.0, 5.0),
+        ],
+        vec![2, 3],
+    )
+    .unwrap();
+    let sparse = CsrMatrix::try_from(dense.clone()).unwrap();
+    assert_eq!(sparse.values().len(), 3);
+    assert_eq!(sparse.to_dense(), dense);
+}
+
+#[test]
+fn a_nan_entry_is_stored() {
+    let dense = CausalTensor::new(vec![0.0_f64, f64::NAN], vec![1, 2]).unwrap();
+    let sparse = CsrMatrix::try_from(dense).unwrap();
+    assert_eq!(sparse.col_indices(), &vec![1]);
+    assert!(sparse.values()[0].is_nan());
+}
+
+#[test]
+fn zero_extents_survive_the_round_trip() {
+    for shape in [[0, 3], [3, 0]] {
+        let dense: CausalTensor<f64> = CausalTensor::new(vec![], shape.to_vec()).unwrap();
+        let sparse = CsrMatrix::try_from(dense.clone()).unwrap();
+        assert_eq!(sparse.shape(), (shape[0], shape[1]));
+        assert_eq!(sparse.to_dense(), dense);
+    }
 }

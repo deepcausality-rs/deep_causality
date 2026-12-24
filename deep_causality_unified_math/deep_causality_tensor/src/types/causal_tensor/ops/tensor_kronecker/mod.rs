@@ -36,8 +36,8 @@ where
         if m1 == 0 || n1 == 0 || m2 == 0 || n2 == 0 {
             return Err(CausalTensorError::EmptyTensor);
         }
-        let a = self.as_slice();
-        let b = rhs.as_slice();
+        let a = self.row_major_data();
+        let b = rhs.row_major_data();
         let rows = m1 * m2;
         let cols = n1 * n2;
         let mut out = vec![T::zero(); rows * cols];

@@ -9,8 +9,9 @@
 //! address ever reaches the generator, which is the one mistake this design is built to avoid and
 //! the one that no single-process run would reveal.
 
-use deep_causality_uncertain::UncertainBool;
-use deep_causality_uncertain::{LeafOrdinals, SampleSession, Uncertain};
+use deep_causality_uncertain::{
+    LeafOrdinals, SampleSession, Uncertain, UncertainBool, UncertainError,
+};
 
 const SEED: u64 = 0x5EED_2026;
 
@@ -98,8 +99,7 @@ fn two_separately_built_identical_graphs_draw_alike() {
 
 #[test]
 fn the_same_index_means_the_same_draw_for_graphs_sharing_a_leaf() {
-    // Stronger than the cache it replaces, which was keyed by root and so made two graphs over one
-    // leaf disagree about that leaf entirely.
+    // The leaf has ordinal 0 in both graphs, because a point takes none.
     let shared = Uncertain::<f64>::normal(10.0, 1.0);
     let plus_one = shared.clone() + Uncertain::<f64>::point(1.0);
     let session = SampleSession::seeded(SEED);
@@ -186,13 +186,80 @@ fn sample_next_walks_the_indices_from_zero() {
 
 #[test]
 fn ordinals_from_a_different_graph_are_refused() {
-    // A silent fallback to ambient entropy here would produce plausible values that no seed
-    // reproduces, which is the failure this whole change exists to remove.
+    // A fallback to ambient entropy would produce plausible values that no seed reproduces.
     let graph = two_leaf_graph();
     let foreign = LeafOrdinals::new(&Uncertain::<f64>::normal(0.0, 1.0));
     let session = SampleSession::seeded(SEED);
 
-    assert!(graph.sample_at_with(&session, 0, &foreign).is_err());
+    match graph.sample_at_with(&session, 0, &foreign) {
+        Err(UncertainError::SamplingError(message)) => {
+            assert!(message.contains("no ordinal"), "{message}")
+        }
+        other => panic!("foreign ordinals must be refused, got {other:?}"),
+    }
+}
+
+/// Each leaf reads the address of its ordinal, in every kind of node: the leaves of a graph draw
+/// what the same leaves draw alone when a session is seeded at their own address.
+#[test]
+fn every_node_kind_numbers_its_leaves_in_operand_order() {
+    // Uniforms on [k, k + 1), so a value names the leaf it came from.
+    let leaf = |k: f64| Uncertain::<f64>::uniform(k, k + 1.0);
+    let session = SampleSession::seeded(SEED);
+    let ordinal_of = |graph: &Uncertain<f64>, k: f64| {
+        let drawn = graph.sample_at(&session, 0).expect("draw") - k;
+        // `x + z` puts `z` at ordinal 1, `x + y + z` at ordinal 2, and so on.
+        (0..4).find(|&ordinal| {
+            let padded = (0..ordinal).fold(None::<Uncertain<f64>>, |sum, _| {
+                let pad = leaf(0.0) * Uncertain::point(0.0);
+                Some(match sum {
+                    None => pad,
+                    Some(sum) => sum + pad,
+                })
+            });
+            let probe = match padded {
+                None => leaf(0.0),
+                Some(pads) => pads + leaf(0.0),
+            };
+            (probe.sample_at(&session, 0).expect("draw") - drawn).abs() < 1e-12
+        })
+    };
+
+    let zero = Uncertain::<f64>::point(0.0);
+    let always = || leaf(0.0).greater_than(-1.0);
+    let never = || leaf(0.0).greater_than(2.0);
+
+    // Arithmetic: left, then right.
+    assert_eq!(
+        ordinal_of(&(leaf(1.0) + zero.clone() * leaf(2.0)), 1.0),
+        Some(0)
+    );
+    assert_eq!(
+        ordinal_of(&(zero.clone() * leaf(1.0) + leaf(2.0)), 2.0),
+        Some(1)
+    );
+    // Negation and a mapped function pass their operand's order through.
+    assert_eq!(
+        ordinal_of(&(zero.clone() * -leaf(1.0) + leaf(2.0).map(|x| x)), 2.0),
+        Some(1)
+    );
+    // A conditional: the condition, then the branch for `true`, then the branch for `false`.
+    assert_eq!(
+        ordinal_of(&Uncertain::conditional(always(), leaf(1.0), leaf(2.0)), 1.0),
+        Some(1)
+    );
+    assert_eq!(
+        ordinal_of(&Uncertain::conditional(never(), leaf(1.0), leaf(2.0)), 2.0),
+        Some(2)
+    );
+    // A logical node visits both operands, taken or not.
+    assert_eq!(
+        ordinal_of(
+            &Uncertain::conditional(never() & always(), leaf(1.0), leaf(2.0)),
+            2.0
+        ),
+        Some(3)
+    );
 }
 
 #[test]

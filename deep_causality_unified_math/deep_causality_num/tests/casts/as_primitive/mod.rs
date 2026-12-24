@@ -12,4 +12,6 @@ mod as_primitive_float_tests;
 #[cfg(test)]
 mod as_primitive_isize_tests;
 #[cfg(test)]
+mod as_primitive_table_tests;
+#[cfg(test)]
 mod as_primitive_usize_tests;

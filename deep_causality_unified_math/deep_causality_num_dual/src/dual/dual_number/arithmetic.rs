@@ -81,7 +81,9 @@ impl<T: Real> Neg for Dual<T> {
     }
 }
 
-// Division (quotient rule): (a+bε)/(c+dε) = a/c + ((b·c − a·d)/c²)ε, for invertible `c`.
+// Division (quotient rule): (a+bε)/(c+dε) = q + ((b − q·d)/c)ε with q = a/c, for invertible `c`.
+// Dividing by `c` twice instead of by `c²` keeps the ε channel finite where `c²` would overflow
+// or underflow.
 //
 // `Dual` deliberately implements `Div` but **not** `DivAssign`: a dual has no total
 // multiplicative inverse (`ε` is a zero divisor), so it must not be lifted to
@@ -91,11 +93,8 @@ impl<T: Real + Div<Output = T>> Div for Dual<T> {
     type Output = Self;
     #[inline]
     fn div(self, rhs: Self) -> Self {
-        let denom = rhs.re * rhs.re;
-        Self::new(
-            self.re / rhs.re,
-            (self.du * rhs.re - self.re * rhs.du) / denom,
-        )
+        let q = self.re / rhs.re;
+        Self::new(q, (self.du - q * rhs.du) / rhs.re)
     }
 }
 

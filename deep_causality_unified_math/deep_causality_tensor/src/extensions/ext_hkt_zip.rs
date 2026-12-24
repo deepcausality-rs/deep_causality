@@ -53,7 +53,7 @@ impl Functor<ZipTensorWitness> for ZipTensorWitness {
         Func: FnMut(A) -> B,
     {
         let shape = m_a.shape().to_vec();
-        let new_data: Vec<B> = m_a.into_vec().into_iter().map(f).collect();
+        let new_data: Vec<B> = m_a.into_row_major_vec().into_iter().map(f).collect();
         CausalTensor::from_vec(new_data, &shape)
     }
 }
@@ -76,9 +76,9 @@ impl Semigroupal<ZipTensorWitness> for ZipTensorWitness {
         let same_shape = fa.shape() == fb.shape();
         let shape = fa.shape().to_vec();
         let data: Vec<C> = fa
-            .into_vec()
+            .into_row_major_vec()
             .into_iter()
-            .zip(fb.into_vec())
+            .zip(fb.into_row_major_vec())
             .map(|(a, b)| f(a, b))
             .collect();
         if same_shape {
@@ -91,7 +91,7 @@ impl Semigroupal<ZipTensorWitness> for ZipTensorWitness {
 }
 
 impl Foldable<ZipTensorWitness> for ZipTensorWitness {
-    /// Reduces the flat data left to right, identically to
+    /// Reduces the elements left to right in row-major order, identically to
     /// [`CausalTensorWitness`](crate::CausalTensorWitness).
     ///
     /// # Why this is not redundant
@@ -118,7 +118,7 @@ impl Foldable<ZipTensorWitness> for ZipTensorWitness {
     where
         Func: FnMut(B, A) -> B,
     {
-        fa.into_vec().into_iter().fold(init, f)
+        fa.into_row_major_vec().into_iter().fold(init, f)
     }
 }
 

@@ -4,6 +4,7 @@
  */
 
 use deep_causality_algebra::{Bijective, Hom, Injective, Surjective};
+use deep_causality_num::Gf2;
 
 /// Injective and not surjective: doubling on ℤ misses every odd number.
 struct Double;
@@ -16,16 +17,17 @@ impl Hom for Double {
 }
 impl Injective for Double {}
 
-/// Surjective and not injective: `n ↦ n mod 3` hits every residue and collapses infinitely many.
-struct Mod3;
-impl Hom for Mod3 {
+/// Surjective and not injective: `n ↦ n mod 2` hits both elements of 𝔽₂ and collapses infinitely
+/// many integers onto each.
+struct Parity;
+impl Hom for Parity {
     type Domain = i64;
-    type Codomain = i64;
-    fn apply(&self, x: i64) -> i64 {
-        x.rem_euclid(3)
+    type Codomain = Gf2;
+    fn apply(&self, x: i64) -> Gf2 {
+        Gf2::from(x.rem_euclid(2) == 1)
     }
 }
-impl Surjective for Mod3 {}
+impl Surjective for Parity {}
 
 /// Both: negation on ℤ.
 struct Negate;
@@ -47,26 +49,26 @@ fn assert_bijective<H: Bijective>() {}
 fn test_injective_separates_points() {
     assert_injective::<Double>();
     assert_ne!(Double.apply(3), Double.apply(4));
-    assert_eq!(Double.apply(3), Double.apply(3));
 }
 
 #[test]
 fn test_injective_need_not_be_surjective() {
-    // 5 is odd, so nothing doubles to it: the image misses it.
-    assert!((0..100).map(|n| Double.apply(n)).all(|v| v % 2 == 0));
+    // Nothing doubles to 5, so the image misses it.
+    assert!((-100..100).all(|n| Double.apply(n) != 5));
 }
 
 #[test]
 fn test_surjective_covers_the_codomain() {
-    assert_surjective::<Mod3>();
-    let hit: Vec<i64> = (0..3).map(|n| Mod3.apply(n)).collect();
-    assert_eq!(hit, vec![0, 1, 2]);
+    assert_surjective::<Parity>();
+    for y in [Gf2::ZERO, Gf2::ONE] {
+        assert!((0..2).any(|n| Parity.apply(n) == y), "{y} has no preimage");
+    }
 }
 
 #[test]
 fn test_surjective_need_not_be_injective() {
-    assert_eq!(Mod3.apply(1), Mod3.apply(4));
-    assert_eq!(Mod3.apply(1), Mod3.apply(7));
+    assert_eq!(Parity.apply(1), Parity.apply(7));
+    assert_eq!(Parity.apply(0), Parity.apply(-4));
 }
 
 #[test]

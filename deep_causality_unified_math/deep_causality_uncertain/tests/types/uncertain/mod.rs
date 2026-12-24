@@ -8,7 +8,9 @@ mod uncertain_arithmetic_tests;
 mod uncertain_comparison_tests;
 #[cfg(test)]
 mod uncertain_default_tests;
+#[cfg(test)]
 mod uncertain_edge_cases_tests;
+#[cfg(test)]
 mod uncertain_ensemble_tests;
 #[cfg(test)]
 mod uncertain_logic_tests;
@@ -18,3 +20,5 @@ mod uncertain_sampling_tests;
 mod uncertain_statistics_tests;
 #[cfg(test)]
 mod uncertain_tests;
+#[cfg(test)]
+mod uncertain_verdict_tests;

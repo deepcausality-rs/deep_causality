@@ -10,8 +10,9 @@
 //! Rank is a property of a matrix **over a field**, and a boundary matrix has a different rank over
 //! ℚ than over 𝔽₂. The two agree for the toric code, which is why the geometric-QEC example's
 //! `[[32,2,4]]` comes out right, but that is a property of that code family rather than a general
-//! fact: a qLDPC code with an even-weight dependency has a smaller 𝔽₂ rank, and a complex with
-//! 2-torsion — ℝP², the Klein bottle — has a larger one.
+//! fact. The 𝔽₂ rank of an integer matrix never exceeds its ℚ rank, and it is strictly smaller for a
+//! qLDPC code with an even-weight dependency and for a complex with 2-torsion — ℝP², the Klein
+//! bottle — whose 𝔽₂ Betti numbers are therefore larger.
 //!
 //! Leaving the choice implicit is how a homology dimension comes out wrong with nothing raised.
 //! [`HomologyField`] makes it an argument, so the answer names the field it is an answer over.

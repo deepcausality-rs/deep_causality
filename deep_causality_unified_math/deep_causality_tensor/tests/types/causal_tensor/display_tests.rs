@@ -66,8 +66,22 @@ fn test_display_complex_shape() {
     let tensor = CausalTensor::new(data, vec![2, 3, 4]).unwrap();
     let display_str = tensor.to_string();
 
-    // The new Display impl truncates data longer than 10 items.
+    // Data longer than 10 items is truncated.
     let expected_str = "CausalTensor { data: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, ...], shape: [2, 3, 4], strides: [12, 4, 1] }";
 
     assert_eq!(display_str, expected_str);
+}
+
+#[test]
+fn test_display_truncates_after_ten_elements() {
+    let ten = CausalTensor::new((0..10).collect::<Vec<_>>(), vec![10]).unwrap();
+    assert_eq!(
+        ten.to_string(),
+        "CausalTensor { data: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], shape: [10], strides: [1] }"
+    );
+    let eleven = CausalTensor::new((0..11).collect::<Vec<_>>(), vec![11]).unwrap();
+    assert_eq!(
+        eleven.to_string(),
+        "CausalTensor { data: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, ...], shape: [11], strides: [1] }"
+    );
 }

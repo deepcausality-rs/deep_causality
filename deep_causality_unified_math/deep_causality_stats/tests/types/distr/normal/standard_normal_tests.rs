@@ -2,15 +2,16 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
-use deep_causality_rand::Distribution;
+use deep_causality_rand::{Distribution, Xoshiro256};
 use deep_causality_stats::StandardNormal;
+use deep_causality_stats::utils_tests::sampling::SUITE_SEED;
 
 macro_rules! standard_normal_tests {
-    ($float_type:ty, $tolerance:expr) => {
+    ($float_type:ty) => {
         #[test]
         #[cfg_attr(miri, ignore)]
         fn test_mean_and_std_dev() {
-            let mut rng = rng();
+            let mut rng = Xoshiro256::from_seed(SUITE_SEED);
             let distr = StandardNormal;
             const NUM_SAMPLES: usize = 100_000;
             let mut samples = Vec::with_capacity(NUM_SAMPLES);
@@ -25,11 +26,17 @@ macro_rules! standard_normal_tests {
             let variance: $float_type = samples.iter().map(|&x| (x - mean).powi(2)).sum();
             let std_dev = (variance / (NUM_SAMPLES as $float_type)).sqrt();
 
-            assert!(mean.abs() < $tolerance, "Mean {} is not close to 0", mean);
+            // Five standard errors, 1/√n for the mean and 1/√(2n) for the standard deviation: a
+            // two-sided false-alarm rate of 6e-7 each.
+            let mean_error = 1.0 / (NUM_SAMPLES as $float_type).sqrt();
+            let std_dev_error = 1.0 / (2.0 * NUM_SAMPLES as $float_type).sqrt();
             assert!(
-                (std_dev - 1.0).abs() < $tolerance,
-                "Std dev {} is not close to 1",
-                std_dev
+                mean.abs() < 5.0 * mean_error,
+                "Mean {mean} is not close to 0"
+            );
+            assert!(
+                (std_dev - 1.0).abs() < 5.0 * std_dev_error,
+                "Std dev {std_dev} is not close to 1"
             );
         }
 
@@ -39,7 +46,7 @@ macro_rules! standard_normal_tests {
         // under normal CI.
         #[cfg_attr(miri, ignore)]
         fn test_symmetry() {
-            let mut rng = rng();
+            let mut rng = Xoshiro256::from_seed(SUITE_SEED);
             let distr = StandardNormal;
             const NUM_SAMPLES: usize = 10_000;
             let mut pos_count = 0;
@@ -53,25 +60,24 @@ macro_rules! standard_normal_tests {
                 }
             }
 
-            // Check if the number of positive and negative samples are roughly equal.
-            // The difference should be within a few standard deviations of a binomial distribution.
+            // The positive count P is binomial with standard deviation √n/2, and the difference
+            // of the counts is 2P − n, with standard deviation √n. Six of those are exceeded with
+            // probability 2e-9.
             let diff = (pos_count as isize - neg_count as isize).abs() as f64;
-            let std_dev = (NUM_SAMPLES as f64 * 0.5 * 0.5).sqrt();
-            assert!(diff < 8.0 * std_dev, "Distribution is not symmetric");
+            let std_dev = (NUM_SAMPLES as f64).sqrt();
+            assert!(diff < 6.0 * std_dev, "Distribution is not symmetric");
         }
     };
 }
 
 mod f32_tests {
     use super::*;
-    use deep_causality_rand::rng;
-    standard_normal_tests!(f32, 0.01);
+    standard_normal_tests!(f32);
 }
 
 mod f64_tests {
     use super::*;
-    use deep_causality_rand::rng;
-    standard_normal_tests!(f64, 0.01);
+    standard_normal_tests!(f64);
 }
 
 #[test]
@@ -95,7 +101,7 @@ mod f106_tests {
     #[test]
     #[cfg_attr(miri, ignore)]
     fn test_mean_and_std_dev() {
-        let mut rng = rng();
+        let mut rng = Xoshiro256::from_seed(SUITE_SEED);
         let distr = StandardNormal;
         const NUM_SAMPLES: usize = 100_000;
         let samples: Vec<Float106> = (0..NUM_SAMPLES).map(|_| distr.sample(&mut rng)).collect();
@@ -110,6 +116,7 @@ mod f106_tests {
             / n;
         let std_dev = variance.sqrt();
 
+        // 0.02 is 6.3 standard errors of the mean and 8.9 of the standard deviation.
         let tol = Float106::from(0.02);
         assert!(
             mean.abs() < tol,
@@ -138,17 +145,11 @@ mod f106_tests {
 
 // Precision-generic sampling: one function, several scalars.
 //
-// This exercised the `RealRng` capability bound, which is removed — it had no consumer in the
-// workspace and its documented extension path was forbidden by the orphan rule. The property it
-// pinned is worth keeping, so it is restated against what exists today.
-//
-// Note the shape of the bound. A caller generic in its scalar must currently name two concrete
-// distribution types in a `where` clause, which no other crate in unified math asks of anyone.
-// Group 3 replaces both clauses with a single scalar bound; until then this test records the cost
-// in the form a reader can see.
+// The generator is seeded from entropy, so the assertions are only those no draw can break: the
+// support, at every scalar.
 mod precision_generic_tests {
     use deep_causality_algebra::RealField;
-    use deep_causality_num::Float106;
+    use deep_causality_num::{BFloat16, Float106};
     use deep_causality_rand::{Distribution, rng};
     use deep_causality_stats::{StandardNormal, StandardUniform};
 
@@ -169,7 +170,9 @@ mod precision_generic_tests {
     }
 
     #[test]
-    fn the_same_body_samples_f64_and_f106() {
+    fn the_same_body_samples_every_scalar() {
+        exercise::<BFloat16>();
+        exercise::<f32>();
         exercise::<f64>();
         exercise::<Float106>();
     }

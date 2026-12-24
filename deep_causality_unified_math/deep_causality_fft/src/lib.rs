@@ -48,6 +48,11 @@ pub mod traits;
 pub mod types;
 pub mod utils;
 
+// Test fixtures, public because Bazel test targets cannot reach the `tests` tree, hidden
+// because they are not API.
+#[doc(hidden)]
+pub mod utils_tests;
+
 pub use crate::errors::fft_error::FftError;
 pub use crate::traits::fft_scalar::FftScalar;
 pub use crate::types::dct_plan::{DctPlan, DctType};

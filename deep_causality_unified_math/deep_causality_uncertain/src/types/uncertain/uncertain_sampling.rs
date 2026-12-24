@@ -14,10 +14,8 @@ use deep_causality_rand::RandScalar;
 //
 // # Why the session is a parameter rather than a thread-local
 //
-// It was a thread-local slot, which made a draw depend on which thread reached it and on whatever
-// had seeded that thread earlier. A session in the signature is visible at the call site, cannot be
-// displaced by an unrelated caller, and travels across threads with the work rather than being left
-// behind by it.
+// A session in the signature is visible at the call site, cannot be displaced by an unrelated
+// caller, and travels across threads with the work.
 //
 // Where no session is available, the `_from_entropy` forms build one and say so in their name. They
 // are one line each, and the naming is the point: a reader can see which draws in a program are
@@ -123,8 +121,7 @@ impl<R: RandScalar> Uncertain<R> {
     /// Draws a Quasi-Monte-Carlo sample at `sample_index` using a pre-built [`QmcSampler`].
     ///
     /// Takes no session: a Sobol point is a function of its index and the sampler's digital shift,
-    /// and the shift comes from the seed given to [`QmcSampler::new`]. This path was reproducible
-    /// before the session existed and is unchanged by it.
+    /// and the shift comes from the seed given to [`QmcSampler::new`].
     pub fn sample_with_index_qmc(
         &self,
         sample_index: u64,

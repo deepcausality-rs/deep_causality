@@ -86,6 +86,28 @@ fn test_cofree_clone_equals_original() {
 
 // ---- duplicate (D2): the inherent comonadic `duplicate` = `extend (|w| w.clone())` ----
 
+/// Sum of all labels below and at the focus: depends on the whole sub-tree.
+fn total(c: &Cofree<VecWitness, i32>) -> i32 {
+    *c.head() + c.tail().iter().map(|t| total(t)).sum::<i32>()
+}
+
+#[test]
+fn test_cofree_extend_observes_the_sub_tree_at_every_position() {
+    // Totals by hand: leaf 2 -> 2, leaf 4 -> 4, node 3 -> 7, root 1 -> 10.
+    let expected = Cofree::new(
+        10,
+        vec![
+            Box::new(Cofree::new(2, vec![])),
+            Box::new(Cofree::new(7, vec![Box::new(Cofree::new(4, vec![]))])),
+        ],
+    );
+    assert_eq!(cofree_vec().extend(&total), expected);
+    assert_eq!(
+        CofreeWitness::<VecWitness>::extend(&cofree_vec(), total),
+        expected
+    );
+}
+
 #[test]
 fn test_cofree_inherent_duplicate() {
     let w = cofree_vec();
@@ -93,6 +115,9 @@ fn test_cofree_inherent_duplicate() {
 
     // The label at each position is the whole sub-tree focused there; the root's label is `w`.
     assert_eq!(dup.head(), &w);
+    assert_eq!(dup.tail()[0].head(), &*w.tail()[0]);
+    assert_eq!(dup.tail()[1].head(), &*w.tail()[1]);
+    assert_eq!(dup.tail()[1].tail()[0].head(), &Cofree::new(4, vec![]));
     // Comonad `extract ∘ duplicate = id` (inherent `extract` reads the head).
     assert_eq!(dup.extract(), w);
 }
@@ -117,7 +142,7 @@ fn test_cofree_comonad_left_identity() {
 fn test_cofree_comonad_right_identity() {
     // extract(extend(w, f)) == f(w)
     let w = cofree_vec();
-    let f = |c: &Cofree<VecWitness, i32>| *c.head() + 100;
+    let f = |c: &Cofree<VecWitness, i32>| total(c) + 100;
     let extended = CofreeWitness::<VecWitness>::extend(&w, f);
     assert_eq!(CofreeWitness::<VecWitness>::extract(&extended), f(&w));
 }
@@ -126,8 +151,8 @@ fn test_cofree_comonad_right_identity() {
 fn test_cofree_comonad_associativity() {
     // extend(extend(w, f), g) == extend(w, |w'| g(&extend(w', f)))
     let w = cofree_vec();
-    let f = |c: &Cofree<VecWitness, i32>| *c.head() + 1;
-    let g = |c: &Cofree<VecWitness, i32>| *c.head() * 2;
+    let f = |c: &Cofree<VecWitness, i32>| total(c) + 1;
+    let g = |c: &Cofree<VecWitness, i32>| total(c) * 2 - *c.head();
 
     let lhs = CofreeWitness::<VecWitness>::extend(&CofreeWitness::<VecWitness>::extend(&w, f), g);
     let rhs = CofreeWitness::<VecWitness>::extend(&w, |wp: &Cofree<VecWitness, i32>| {

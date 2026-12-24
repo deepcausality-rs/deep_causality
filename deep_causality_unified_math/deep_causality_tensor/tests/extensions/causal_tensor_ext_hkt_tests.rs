@@ -8,7 +8,7 @@ use deep_causality_haft::{
     ResultWitness, Traversable,
 };
 use deep_causality_haft::{MonoidalApplicative, Semigroupal};
-use deep_causality_tensor::{CausalTensor, CausalTensorWitness, ZipTensorWitness};
+use deep_causality_tensor::{CausalTensor, CausalTensorWitness, Tensor, ZipTensorWitness};
 
 // --- HKT Tests ---
 
@@ -34,7 +34,7 @@ fn test_applicative_causal_tensor_pure() {
 
 #[test]
 fn test_applicative_causal_tensor_apply_scalar_func() {
-    let f_tensor = CausalTensor::new(vec![|x: i32| x * 2], vec![]).unwrap(); // Scalar function, added type annotation
+    let f_tensor = CausalTensor::new(vec![|x: i32| x * 2], vec![]).unwrap();
     let a_tensor = CausalTensor::new(vec![1, 2, 3], vec![3]).unwrap();
     let result_tensor = CausalTensorWitness::apply(f_tensor, a_tensor);
     assert_eq!(result_tensor.as_slice(), &[2, 4, 6]);
@@ -59,9 +59,7 @@ fn test_applicative_causal_tensor_apply_equal_length() {
 
 #[test]
 fn test_applicative_causal_tensor_apply_non_scalar_func() {
-    // Different lengths, cartesian: two functions against three arguments is six results. The
-    // assertions that used to sit here read `is_empty()` and `shape() == &[0]` under the comment
-    // "as per the updated implementation", pinning the answer rather than deriving it.
+    // Different lengths, cartesian: two functions against three arguments is six results.
     let f_tensor = CausalTensor::new(vec![|x: i32| x * 2, |x: i32| x * 3], vec![2]).unwrap();
     let a_tensor = CausalTensor::new(vec![1, 2, 3], vec![3]).unwrap();
     let result_tensor = CausalTensorWitness::apply(f_tensor, a_tensor);
@@ -228,7 +226,7 @@ fn test_functor_causal_tensor_empty() {
 #[test]
 fn test_functor_causal_tensor_type_change() {
     let tensor = CausalTensor::new(vec![1, 2, 3], vec![3]).unwrap();
-    let f = |x: i32| x.to_string(); // Added type annotation for x
+    let f = |x: i32| x.to_string();
     let mapped_tensor = CausalTensorWitness::fmap(tensor, f);
     assert_eq!(
         mapped_tensor.as_slice(),
@@ -271,12 +269,12 @@ fn test_foldable_causal_tensor_string_concat() {
 
 #[test]
 fn test_monad_causal_tensor_bind() {
-    // Pointwise expansion. The shape assertion that used to sit here read `&[4]` with the
-    // comment "Flattened to 1D", recording the defect below as though it were the contract.
+    // Two elements in, two out of each: the parts are concatenated and the shape is flat.
     let tensor = CausalTensor::new(vec![1, 2], vec![2]).unwrap();
     let f = |x: i32| CausalTensor::new(vec![x, x * 10], vec![2]).unwrap();
     let bound_tensor = CausalTensorWitness::bind(tensor, f);
     assert_eq!(bound_tensor.as_slice(), &[1, 10, 2, 20]);
+    assert_eq!(bound_tensor.shape(), &[4]);
 }
 
 #[test]
@@ -296,17 +294,23 @@ fn test_monad_causal_tensor_right_identity() {
 
 #[test]
 fn test_monad_causal_tensor_left_identity() {
-    // bind(pure(a), f) == f(a).
-    assert_eq!(
-        CausalTensorWitness::bind(CausalTensorWitness::pure(7), CausalTensorWitness::pure),
-        CausalTensorWitness::pure(7)
-    );
+    // bind(pure(a), f) == f(a), shape included, for an f that changes the type and yields a
+    // matrix, a strided view of one, a scalar or nothing.
+    let matrix = |x: i32| CausalTensor::from_shape_fn(&[2, 3], |i| format!("{x}:{}{}", i[0], i[1]));
+    let view = |x: i32| matrix(x).permute_axes(&[1, 0]).expect("a permutation");
+    let nothing = |_: i32| CausalTensor::<String>::from_vec(Vec::new(), &[0, 3]);
+    let scalar = |x: i32| CausalTensorWitness::pure(x.to_string());
+    let m = || CausalTensorWitness::pure(7);
+
+    assert_eq!(CausalTensorWitness::bind(m(), matrix), matrix(7));
+    assert_eq!(CausalTensorWitness::bind(m(), view), view(7));
+    assert_eq!(CausalTensorWitness::bind(m(), nothing), nothing(7));
+    assert_eq!(CausalTensorWitness::bind(m(), scalar), scalar(7));
 }
 
 #[test]
 fn test_monad_causal_tensor_associativity() {
-    // bind(bind(m, f), g) == bind(m, |x| bind(f(x), g)). Holds today; pinned so that a
-    // shape-respecting fix cannot silently break it.
+    // bind(bind(m, f), g) == bind(m, |x| bind(f(x), g)).
     let ma = CausalTensor::new(vec![1, 2, 3, 4], vec![2, 2]).unwrap();
     let f = |x: i32| CausalTensor::new(vec![x, x + 1], vec![2]).unwrap();
     let g = |x: i32| CausalTensor::new(vec![x * 10, x * 100], vec![2]).unwrap();
@@ -319,7 +323,7 @@ fn test_monad_causal_tensor_associativity() {
 #[test]
 fn test_monad_causal_tensor_bind_empty() {
     let tensor: CausalTensor<i32> = CausalTensor::new(vec![], vec![0]).unwrap();
-    let f = |x: i32| CausalTensor::new(vec![x, x * 10], vec![2]).unwrap(); // Added type annotation for x
+    let f = |x: i32| CausalTensor::new(vec![x, x * 10], vec![2]).unwrap();
     let bound_tensor = CausalTensorWitness::bind(tensor, f);
     assert!(bound_tensor.is_empty());
     assert_eq!(bound_tensor.shape(), &[0]);
@@ -328,7 +332,7 @@ fn test_monad_causal_tensor_bind_empty() {
 #[test]
 fn test_monad_causal_tensor_bind_to_empty() {
     let tensor = CausalTensor::new(vec![1, 2], vec![2]).unwrap();
-    let f = |_x: i32| CausalTensor::<i32>::new(vec![], vec![0]).unwrap(); // Explicitly specify <i32>
+    let f = |_x: i32| CausalTensor::<i32>::new(vec![], vec![0]).unwrap();
     let bound_tensor = CausalTensorWitness::bind(tensor, f);
     assert!(bound_tensor.is_empty());
     assert_eq!(bound_tensor.shape(), &[0]);
@@ -354,7 +358,6 @@ fn test_comonad_causal_tensor_extract_empty_panics() {
 fn test_comonad_causal_tensor_extract_non_scalar_first_element() {
     let vector_tensor = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
     let extracted = CausalTensorWitness::extract(&vector_tensor);
-    // Arbitrary choice, should extract the first element
     assert_eq!(extracted, 1.0);
 }
 
@@ -371,10 +374,9 @@ fn test_comonad_causal_tensor_extend_scalar() {
 fn test_comonad_causal_tensor_extend_non_scalar() {
     let vector_tensor = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
     // Function that observes the context (the vector tensor) and returns a summary value
-    // Requires T: Add for sum()
-    let f = |ct: &CausalTensor<f64>| ct.data().iter().cloned().sum::<f64>(); // Added .cloned() for sum
+    let f = |ct: &CausalTensor<f64>| ct.data().iter().cloned().sum::<f64>();
     let extended = CausalTensorWitness::extend(&vector_tensor, f);
-    // The result should be a scalar tensor containing the sum of the vector elements
+    // Every rotation has the same sum.
     assert_eq!(
         extended,
         CausalTensor::new(vec![6.0, 6.0, 6.0], vec![3]).unwrap()
@@ -389,8 +391,6 @@ fn test_comonad_causal_tensor_extend_topology_check() {
     // This relies on the Shifted View putting 'Me' at 0 and 'Neighbor' at 1.
     let f = |ct: &CausalTensor<f64>| {
         let me = ct.data()[0];
-        // If strictly 1D, neighbor is at 1.
-        // Ideally verify size > 1 to avoid panic, but for test we know input is len 3.
         let neighbor = ct.data()[1];
         me + neighbor
     };
@@ -632,4 +632,184 @@ fn test_traversable_tensor_naturality_law() {
             CausalTensorWitness::sequence::<i32, OptionWitness>(CausalTensorWitness::fmap(xs, phi));
         assert_eq!(lhs, rhs);
     }
+}
+
+// --- Strided views ---
+//
+// `permute_axes` keeps the buffer and changes the strides, so the buffer of its result is not in
+// the row-major order of its shape. Every operation reads the elements by index.
+
+/// `[[1, 2, 3], [4, 5, 6]]` transposed, as a strided view: `[[1, 4], [2, 5], [3, 6]]`.
+fn view() -> CausalTensor<i32> {
+    CausalTensor::new(vec![1, 2, 3, 4, 5, 6], vec![2, 3])
+        .and_then(|t| t.permute_axes(&[1, 0]))
+        .expect("a permutation of two axes")
+}
+
+/// The tensor of [`view`], built directly.
+fn direct() -> CausalTensor<i32> {
+    CausalTensor::from_vec(vec![1, 4, 2, 5, 3, 6], &[3, 2])
+}
+
+/// Appends the decimal form of `x`: an accumulator that changes type and does not commute.
+fn append(mut acc: String, x: i32) -> String {
+    acc.push_str(&x.to_string());
+    acc
+}
+
+#[test]
+fn test_functor_laws_on_a_strided_view() {
+    let f = |x: i32| x * 10 + 1;
+    let g = |x: i32| x.to_string();
+    assert_eq!(CausalTensorWitness::fmap(view(), |x| x), view());
+    assert_eq!(
+        CausalTensorWitness::fmap(CausalTensorWitness::fmap(view(), f), g),
+        CausalTensorWitness::fmap(view(), |x| g(f(x)))
+    );
+    assert_eq!(
+        CausalTensorWitness::fmap(view(), g).as_slice(),
+        &["1", "4", "2", "5", "3", "6"]
+    );
+
+    assert_eq!(ZipTensorWitness::fmap(view(), |x| x), view());
+    assert_eq!(
+        ZipTensorWitness::fmap(view(), g).as_slice(),
+        &["1", "4", "2", "5", "3", "6"]
+    );
+}
+
+#[test]
+fn test_fmap_calls_the_closure_in_row_major_order() {
+    let mut seen = Vec::new();
+    CausalTensorWitness::fmap(view(), |x| seen.push(x));
+    assert_eq!(seen, vec![1, 4, 2, 5, 3, 6]);
+}
+
+#[test]
+fn test_fold_reads_a_strided_view_in_row_major_order() {
+    assert_eq!(
+        CausalTensorWitness::fold(view(), String::new(), append),
+        "142536"
+    );
+    assert_eq!(
+        ZipTensorWitness::fold(view(), String::new(), append),
+        "142536"
+    );
+}
+
+#[test]
+fn test_fold_reads_a_rank_three_view_in_row_major_order() {
+    // Element [i, j, k] of the source is the digit string ijk; the view's axes are k, i, j.
+    let source = CausalTensor::from_shape_fn(&[2, 1, 3], |i| i[0] * 100 + i[1] * 10 + i[2]);
+    let view = source.permute_axes(&[2, 0, 1]).expect("a permutation");
+    let order = CausalTensorWitness::fold(view, Vec::new(), |mut acc, x| {
+        acc.push(x);
+        acc
+    });
+    assert_eq!(order, vec![0, 100, 1, 101, 2, 102]);
+}
+
+#[test]
+fn test_monad_laws_on_a_strided_view() {
+    let f = |x: i32| CausalTensor::from_vec(vec![x, -x], &[2]);
+    let g = |x: i32| CausalTensor::from_vec(vec![x.to_string(); 2], &[2]);
+    assert_eq!(
+        CausalTensorWitness::bind(view(), CausalTensorWitness::pure),
+        view()
+    );
+    assert_eq!(
+        CausalTensorWitness::bind(CausalTensorWitness::bind(view(), f), g),
+        CausalTensorWitness::bind(view(), |x| CausalTensorWitness::bind(f(x), g))
+    );
+    assert_eq!(
+        CausalTensorWitness::bind(view(), f).as_slice(),
+        &[1, -1, 4, -4, 2, -2, 5, -5, 3, -3, 6, -6]
+    );
+}
+
+#[test]
+fn test_apply_reads_strided_functions_and_arguments_by_index() {
+    type IntFn = fn(i32) -> i32;
+    let double: IntFn = |x| x * 2;
+    let one = CausalTensorWitness::pure(double);
+    assert_eq!(
+        CausalTensorWitness::apply(one, view()),
+        CausalTensor::from_vec(vec![2, 8, 4, 10, 6, 12], &[3, 2])
+    );
+
+    // Functions add 0, 10, 20, 30 at source indices [0,0], [0,1], [1,0], [1,1].
+    let functions: Vec<IntFn> = vec![|x| x, |x| x + 10, |x| x + 20, |x| x + 30];
+    let functions = CausalTensor::from_vec(functions, &[2, 2])
+        .permute_axes(&[1, 0])
+        .expect("a permutation");
+    assert_eq!(
+        CausalTensorWitness::apply(functions, CausalTensorWitness::pure(1)).as_slice(),
+        &[1, 21, 11, 31]
+    );
+}
+
+#[test]
+fn test_zip_pairs_a_strided_view_by_index() {
+    let pair = |x: i32, y: i32| x * 10 + y;
+    let zipped = CausalTensor::from_vec(vec![11, 44, 22, 55, 33, 66], &[3, 2]);
+    assert_eq!(ZipTensorWitness::zip_with(view(), direct(), pair), zipped);
+    assert_eq!(ZipTensorWitness::zip_with(direct(), view(), pair), zipped);
+}
+
+#[test]
+fn test_zip_of_equal_lengths_and_different_shapes_is_flat() {
+    let row = CausalTensor::from_vec(vec![1, 2, 3], &[1, 3]);
+    let column = CausalTensor::from_vec(vec![4, 5, 6], &[3, 1]);
+    let zipped = ZipTensorWitness::zip_with(row, column, |x, y| x * 10 + y);
+    assert_eq!(zipped, CausalTensor::from_vec(vec![14, 25, 36], &[3]));
+}
+
+#[test]
+fn test_traversable_tensor_strided_view_keeps_order_and_shape() {
+    let logged = CausalTensorWitness::fmap(direct(), |x| Logged(x, vec![x]));
+    // The same tensor as a strided view.
+    let strided = logged
+        .permute_axes(&[1, 0])
+        .and_then(|t| t.reshape(&[2, 3]))
+        .and_then(|t| t.permute_axes(&[1, 0]))
+        .expect("permutations of two axes");
+    let r = CausalTensorWitness::sequence::<i32, LoggedWitness>(strided);
+    assert_eq!(r.0, direct());
+    assert_eq!(r.1, vec![1, 4, 2, 5, 3, 6], "effects run in index order");
+}
+
+#[test]
+fn test_comonad_laws() {
+    // extend(extract) == id, extract(extend(f)) == f, and
+    // extend(f) . extend(g) == extend(f . extend(g)), for a type-changing f that depends on the
+    // position of every element.
+    let g = |w: &CausalTensor<i32>| {
+        w.as_slice()
+            .iter()
+            .fold(0_i64, |acc, &x| acc * 7 + i64::from(x))
+    };
+    let f = |w: &CausalTensor<i64>| {
+        let first = w.as_slice()[0];
+        let last = w.as_slice()[w.len() - 1];
+        format!("{first}/{last}")
+    };
+    for w in [
+        direct(),
+        view(),
+        CausalTensorWitness::pure(9),
+        CausalTensor::from_vec(vec![], &[0, 2]),
+    ] {
+        assert_eq!(
+            CausalTensorWitness::extend(&w, CausalTensorWitness::extract),
+            w
+        );
+        assert_eq!(
+            CausalTensorWitness::extend(&CausalTensorWitness::extend(&w, g), f),
+            CausalTensorWitness::extend(&w, |v| f(&CausalTensorWitness::extend(v, g)))
+        );
+    }
+    assert_eq!(
+        CausalTensorWitness::extract(&CausalTensorWitness::extend(&view(), g)),
+        g(&direct())
+    );
 }

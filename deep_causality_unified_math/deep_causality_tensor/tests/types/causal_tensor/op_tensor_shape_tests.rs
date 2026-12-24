@@ -69,8 +69,8 @@ fn test_ravel() {
 #[test]
 fn test_ravel_on_vector() {
     let tensor = CausalTensor::new(vec![1, 2, 3], vec![3]).unwrap();
-    let raveled = tensor.ravel();
-    assert_eq!(raveled.shape(), &[3]);
+    let raveled = tensor.clone().ravel();
+    assert_eq!(raveled, tensor);
 }
 
 #[test]
@@ -204,4 +204,100 @@ fn test_permute_axes_scalar() {
     let permuted = tensor.permute_axes(&[]).unwrap();
     assert_eq!(permuted.shape(), &[] as &[usize]);
     assert_eq!(permuted, tensor);
+}
+
+/// Entry `100 i + 10 j + k` over shape `[2, 3, 4]`.
+fn digits() -> CausalTensor<usize> {
+    CausalTensor::from_shape_fn(&[2, 3, 4], |x| 100 * x[0] + 10 * x[1] + x[2])
+}
+
+const PERMUTATIONS: [[usize; 3]; 6] = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+];
+
+/// Axis `n` of the result is axis `p[n]` of the operand, so entry `x` of the result reads the digit
+/// of place `p[n]` from `x[n]`. Reshaping the view lays the same entries out in row-major order.
+#[test]
+fn test_permute_axes_every_permutation_and_its_reshape() {
+    let t = digits();
+    let place = [100, 10, 1];
+    for p in PERMUTATIONS {
+        let view = t.permute_axes(&p).unwrap();
+        let shape = p.map(|axis| t.shape()[axis]);
+        let expected = CausalTensor::from_shape_fn(&shape, |x| {
+            (0..3).map(|n| place[p[n]] * x[n]).sum::<usize>()
+        });
+        assert_eq!(view.shape(), &shape);
+        assert_eq!(view.reshape(&shape).unwrap(), expected, "permutation {p:?}");
+        assert_eq!(
+            view.reshape(&[24]).unwrap().as_slice(),
+            expected.as_slice(),
+            "permutation {p:?}"
+        );
+    }
+}
+
+/// `permute(q) ∘ permute(p) = permute(p ∘ q)`, with `(p ∘ q)[n] = p[q[n]]`. The inverse permutation
+/// restores the tensor.
+#[test]
+fn test_permute_axes_composes() {
+    let t = digits();
+    for p in PERMUTATIONS {
+        for q in PERMUTATIONS {
+            let twice = t.permute_axes(&p).unwrap().permute_axes(&q).unwrap();
+            assert_eq!(twice, t.permute_axes(&q.map(|n| p[n])).unwrap());
+        }
+        let mut inverse = [0; 3];
+        for (n, &axis) in p.iter().enumerate() {
+            inverse[axis] = n;
+        }
+        assert_eq!(
+            t.permute_axes(&p).unwrap().permute_axes(&inverse),
+            Ok(t.clone())
+        );
+    }
+}
+
+/// An extent product that leaves `usize` never matches an element count, whichever value it wraps
+/// to: on a 64-bit target `2³² · 2³²` wraps to 0 and `(2⁶³ + 1) · 2` to 2.
+#[test]
+fn test_reshape_refuses_an_unrepresentable_element_count() {
+    let half = 1usize << (usize::BITS / 2);
+    let empty: CausalTensor<i32> = CausalTensor::new(vec![], vec![0]).unwrap();
+    assert_eq!(
+        empty.reshape(&[half, half]),
+        Err(CausalTensorError::ShapeMismatch)
+    );
+
+    let pair = CausalTensor::new(vec![1, 2], vec![2]).unwrap();
+    let above_half = (1usize << (usize::BITS - 1)) + 1;
+    assert_eq!(
+        pair.reshape(&[above_half, 2]),
+        Err(CausalTensorError::ShapeMismatch)
+    );
+}
+
+#[test]
+fn test_reshape_between_zero_size_shapes() {
+    let empty: CausalTensor<i32> = CausalTensor::new(vec![], vec![0, 3]).unwrap();
+    let reshaped = empty.reshape(&[5, 0, 2]).unwrap();
+    assert_eq!(reshaped.shape(), &[5, 0, 2]);
+    assert!(reshaped.is_empty());
+    assert_eq!(empty.reshape(&[]), Err(CausalTensorError::ShapeMismatch));
+
+    let view = empty.permute_axes(&[1, 0]).unwrap();
+    assert_eq!(view.reshape(&[0]).unwrap(), empty.reshape(&[0]).unwrap());
+}
+
+#[test]
+fn test_ravel_of_a_permuted_tensor_follows_its_shape() {
+    let t = CausalTensor::new(vec![1, 2, 3, 4, 5, 6], vec![2, 3]).unwrap();
+    let raveled = t.permute_axes(&[1, 0]).unwrap().ravel();
+    assert_eq!(raveled.as_slice(), &[1, 4, 2, 5, 3, 6]);
+    assert_eq!(raveled.shape(), &[6]);
 }

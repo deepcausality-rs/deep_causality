@@ -36,26 +36,41 @@ fn test_index_out_of_bounds_from_every_container() {
     let c: CsrMatrix<f64> = CsrMatrix::zeros(2, 2);
     assert!(matches!(
         c.get(0, 2),
-        Err(LinearError(LinearErrorEnum::IndexOutOfBounds { .. }))
+        Err(LinearError(LinearErrorEnum::IndexOutOfBounds {
+            index: (0, 2),
+            shape: (2, 2)
+        }))
     ));
 
     let p: PackedGf2<u64> = PackedGf2::zeros(2, 2);
     assert!(matches!(
         p.get(9, 9),
-        Err(LinearError(LinearErrorEnum::IndexOutOfBounds { .. }))
+        Err(LinearError(LinearErrorEnum::IndexOutOfBounds {
+            index: (9, 9),
+            shape: (2, 2)
+        }))
     ));
 
     let v: DenseVector<f64> = DenseVector::from_vec(vec![1.0]);
     assert!(matches!(
         v.get(1),
-        Err(LinearError(LinearErrorEnum::IndexOutOfBounds { .. }))
+        Err(LinearError(LinearErrorEnum::IndexOutOfBounds {
+            index: (1, 0),
+            shape: (1, 1)
+        }))
     ));
 }
 
 #[test]
 fn test_writing_out_of_bounds_is_rejected_and_leaves_the_matrix_unchanged() {
     let mut d: DenseMatrix<f64> = DenseMatrix::zeros(2, 2);
-    assert!(d.set(5, 5, 1.0).is_err());
+    assert_eq!(
+        d.set(5, 5, 1.0),
+        Err(LinearError(LinearErrorEnum::IndexOutOfBounds {
+            index: (5, 5),
+            shape: (2, 2)
+        }))
+    );
     // The rejected write must not have landed anywhere.
     for i in 0..2 {
         for j in 0..2 {
@@ -74,7 +89,10 @@ fn test_writing_out_of_bounds_is_rejected_and_leaves_the_matrix_unchanged() {
 fn test_a_buffer_shorter_than_the_shape_is_rejected() {
     assert!(matches!(
         DenseMatrix::from_vec(vec![1.0, 2.0], 2, 2),
-        Err(LinearError(LinearErrorEnum::ShapeMismatch { .. }))
+        Err(LinearError(LinearErrorEnum::ShapeMismatch {
+            left: (2, 2),
+            right: (2, 1)
+        }))
     ));
 }
 
@@ -84,11 +102,17 @@ fn test_a_buffer_longer_than_the_shape_is_rejected_too() {
     // would silently discard the tail.
     assert!(matches!(
         DenseMatrix::from_vec(vec![1.0; 9], 2, 2),
-        Err(LinearError(LinearErrorEnum::ShapeMismatch { .. }))
+        Err(LinearError(LinearErrorEnum::ShapeMismatch {
+            left: (2, 2),
+            right: (9, 1)
+        }))
     ));
     assert!(matches!(
         PackedGf2::<u64>::from_slice(&[Gf2::ONE; 9], 2, 2),
-        Err(LinearError(LinearErrorEnum::ShapeMismatch { .. }))
+        Err(LinearError(LinearErrorEnum::ShapeMismatch {
+            left: (2, 2),
+            right: (9, 1)
+        }))
     ));
 }
 
@@ -119,7 +143,7 @@ fn test_square_only_operations_reject_both_orientations() {
         assert!(
             matches!(
                 determinant(&m),
-                Err(LinearError(LinearErrorEnum::NotSquare { .. }))
+                Err(LinearError(LinearErrorEnum::NotSquare { shape: s })) if s == shape
             ),
             "determinant accepted {shape:?}"
         );
@@ -127,7 +151,7 @@ fn test_square_only_operations_reject_both_orientations() {
         assert!(
             matches!(
                 determinant_exact(&mi),
-                Err(LinearError(LinearErrorEnum::NotSquare { .. }))
+                Err(LinearError(LinearErrorEnum::NotSquare { shape: s })) if s == shape
             ),
             "exact determinant accepted {shape:?}"
         );
@@ -154,9 +178,12 @@ fn test_a_vector_operation_rejects_a_length_mismatch_in_both_directions() {
             found: 1
         }))
     ));
-    assert!(short.add(&long).is_err());
-    assert!(long.sub(&short).is_err());
-    assert!(short.hermitian_inner(&long).is_err());
+    assert_eq!(short.add(&long), Err(LinearError::LengthMismatch(1, 3)));
+    assert_eq!(long.sub(&short), Err(LinearError::LengthMismatch(3, 1)));
+    assert_eq!(
+        short.hermitian_inner(&long),
+        Err(LinearError::LengthMismatch(1, 3))
+    );
 }
 
 #[test]
@@ -167,7 +194,7 @@ fn test_a_solve_rejects_a_right_hand_side_of_the_wrong_length() {
         assert!(
             matches!(
                 solve(&a, &b),
-                Err(LinearError(LinearErrorEnum::LengthMismatch { .. }))
+                Err(LinearError(LinearErrorEnum::LengthMismatch { expected: 3, found })) if found == len
             ),
             "solve accepted a right-hand side of length {len} for a 3x3"
         );
@@ -184,7 +211,7 @@ fn test_a_singular_system_is_rejected_rather_than_given_an_arbitrary_answer() {
     // Returning one of the infinitely many would be worse than failing.
     assert!(matches!(
         solve(&a, &b),
-        Err(LinearError(LinearErrorEnum::Singular { .. }))
+        Err(LinearError(LinearErrorEnum::Singular { at_column: 1 }))
     ));
 }
 
@@ -286,7 +313,10 @@ fn test_a_sparse_matrix_vector_product_rejects_a_wrong_length_vector() {
     let a: CsrMatrix<f64> = CsrMatrix::zeros(2, 3);
     assert!(matches!(
         a.vec_mult(&[1.0, 2.0]),
-        Err(LinearError(LinearErrorEnum::LengthMismatch { .. }))
+        Err(LinearError(LinearErrorEnum::LengthMismatch {
+            expected: 3,
+            found: 2
+        }))
     ));
 }
 
@@ -296,11 +326,17 @@ fn test_a_sparse_matrix_vector_product_rejects_a_wrong_length_vector() {
 fn test_a_triplet_outside_the_shape_is_rejected() {
     assert!(matches!(
         CsrMatrix::from_triplets(2, 2, &[(2, 0, 1.0)]),
-        Err(LinearError(LinearErrorEnum::IndexOutOfBounds { .. }))
+        Err(LinearError(LinearErrorEnum::IndexOutOfBounds {
+            index: (2, 0),
+            shape: (2, 2)
+        }))
     ));
     assert!(matches!(
         CsrMatrix::from_triplets(2, 2, &[(0, 2, 1.0)]),
-        Err(LinearError(LinearErrorEnum::IndexOutOfBounds { .. }))
+        Err(LinearError(LinearErrorEnum::IndexOutOfBounds {
+            index: (0, 2),
+            shape: (2, 2)
+        }))
     ));
 }
 

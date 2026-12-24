@@ -3,24 +3,9 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! The `deep_causality_sparse::SparseMatrixError` test suite, ported onto `LinearError`.
+//! The four failures a sparse operation reports: rendered text, equality, cloning and `source`.
 //!
-//! The sparse crate carried four variants — `ShapeMismatch`, `DimensionMismatch`,
-//! `IndexOutOfBounds`, `EmptyMatrix` — and asserted the rendered text of each plus the derived
-//! traits. `LinearError` covers the same four failures under different names and a different
-//! shape of payload, so each test here states the same claim against the variant that replaced it.
-//!
-//! Two payloads changed arity and the tests record that rather than hide it:
-//!
-//! - `DimensionMismatch(left_cols, right_rows)` split into `InnerDimensionMismatch` for a product
-//!   and `LengthMismatch` for a vector. The product case is ported; the vector case has no sparse
-//!   counterpart to port.
-//! - `IndexOutOfBounds(index, size)` carried a flat index into one dimension. The replacement
-//!   carries a `(row, col)` position and the full `(rows, cols)` shape, so it names the axis that
-//!   the flat form left the reader to infer.
-//!
-//! The rendered text differs from the sparse wording throughout. These tests pin the wording
-//! `LinearError` actually produces, so a change to it is caught here.
+//! `linear_error_tests.rs` covers every variant of the type.
 
 use deep_causality_linear::LinearError;
 
@@ -44,8 +29,6 @@ fn test_inner_dimension_mismatch_display_names_left_columns_and_right_rows() {
 
 #[test]
 fn test_index_out_of_bounds_display_names_the_position_and_the_shape() {
-    // The sparse original was `IndexOutOfBounds(5, 3)`: index 5 into a dimension of size 3. The
-    // same failure here is row 5 of a 3x3 matrix, and the message names the column too.
     let error = LinearError::IndexOutOfBounds((5, 0), (3, 3));
     assert_eq!(
         format!("{error}"),

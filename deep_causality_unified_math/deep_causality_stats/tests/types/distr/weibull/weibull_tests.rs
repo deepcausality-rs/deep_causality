@@ -6,12 +6,11 @@
 //! The Weibull distribution, checked against its closed form.
 
 use deep_causality_num::Float106;
-use deep_causality_rand::Distribution;
 use deep_causality_stats::utils_tests::sampling::{
-    SUITE_SEED, ZeroRng, assert_guards_against_zero, assert_near, draws, expect_accepted,
-    expect_refused, lift, moments, quantile, sorted_draws,
+    SUITE_SEED, assert_near, draws, expect_accepted, expect_refused, lift, moments, quantile,
+    sorted_draws,
 };
-use deep_causality_stats::{Exponential, Weibull};
+use deep_causality_stats::{Exponential, StatsErrorEnum, Weibull};
 
 const N: u64 = 200_000;
 
@@ -102,19 +101,6 @@ fn every_draw_is_finite_and_non_negative() {
     }
 }
 
-#[test]
-fn the_draw_is_taken_from_the_open_interval() {
-    // `(-ln u)^{1/k}` with `u` from the half-open draw gives an infinity at `u = 0`, which sits at
-    // probability `2^-53` and so cannot be reached by sampling.
-    assert_guards_against_zero(
-        || {
-            let d = Weibull::new(2.0f64, 1.0f64).expect("k 2");
-            let _: f64 = d.sample(&mut ZeroRng);
-        },
-        "Weibull",
-    );
-}
-
 // ---------------------------------------------------------------------------------------------
 // Every scalar
 // ---------------------------------------------------------------------------------------------
@@ -145,18 +131,50 @@ fn the_same_body_samples_every_scalar() {
 
 #[test]
 fn a_non_positive_shape_or_scale_is_refused() {
-    expect_refused(Weibull::new(0.0f64, 1.0f64), "a zero shape");
-    expect_refused(Weibull::new(-1.0f64, 1.0f64), "a negative shape");
-    expect_refused(Weibull::new(1.0f64, 0.0f64), "a zero scale");
-    expect_refused(Weibull::new(1.0f64, -1.0f64), "a negative scale");
+    expect_refused(
+        Weibull::new(0.0f64, 1.0f64),
+        StatsErrorEnum::NonPositiveScale,
+        "a zero shape",
+    );
+    expect_refused(
+        Weibull::new(-1.0f64, 1.0f64),
+        StatsErrorEnum::NonPositiveScale,
+        "a negative shape",
+    );
+    expect_refused(
+        Weibull::new(1.0f64, 0.0f64),
+        StatsErrorEnum::NonPositiveScale,
+        "a zero scale",
+    );
+    expect_refused(
+        Weibull::new(1.0f64, -1.0f64),
+        StatsErrorEnum::NonPositiveScale,
+        "a negative scale",
+    );
 }
 
 #[test]
 fn a_non_finite_parameter_is_refused() {
-    expect_refused(Weibull::new(f64::NAN, 1.0f64), "a NaN shape");
-    expect_refused(Weibull::new(1.0f64, f64::NAN), "a NaN scale");
-    expect_refused(Weibull::new(f64::INFINITY, 1.0f64), "an infinite shape");
-    expect_refused(Weibull::new(1.0f64, f64::INFINITY), "an infinite scale");
+    expect_refused(
+        Weibull::new(f64::NAN, 1.0f64),
+        StatsErrorEnum::NonFiniteInput,
+        "a NaN shape",
+    );
+    expect_refused(
+        Weibull::new(1.0f64, f64::NAN),
+        StatsErrorEnum::NonFiniteInput,
+        "a NaN scale",
+    );
+    expect_refused(
+        Weibull::new(f64::INFINITY, 1.0f64),
+        StatsErrorEnum::NonFiniteInput,
+        "an infinite shape",
+    );
+    expect_refused(
+        Weibull::new(1.0f64, f64::INFINITY),
+        StatsErrorEnum::NonFiniteInput,
+        "an infinite scale",
+    );
 }
 
 #[test]

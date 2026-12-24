@@ -4,4 +4,6 @@
  */
 
 mod chain_complex_tests;
+#[cfg(test)]
+mod homology_invariance_tests;
 mod representatives_tests;

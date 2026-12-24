@@ -25,13 +25,12 @@ impl Float106 {
             return None;
         }
         let t = <Self as crate::Float>::trunc(*self);
-        if t == min {
-            return Some(i128::MIN);
+        let lo = t.lo.to_i128()?;
+        if t.hi == max.hi {
+            // The high half is 2¹²⁷, one past the last `i128`, and the low half brings it back.
+            return i128::MAX.checked_add(lo.checked_add(1)?);
         }
-        if t == max {
-            return Some(i128::MAX);
-        }
-        t.hi.to_i128()?.checked_add(t.lo.to_i128()?)
+        t.hi.to_i128()?.checked_add(lo)
     }
 
     fn integer_part_u128(&self) -> Option<u128> {
@@ -40,20 +39,17 @@ impl Float106 {
             return None;
         }
         let t = <Self as crate::Float>::trunc(*self);
-        if t == max {
-            return Some(u128::MAX);
+        let lo = t.lo.to_i128()?;
+        if t.hi == max.hi {
+            // The high half is 2¹²⁸, one past the last `u128`, and the low half brings it back.
+            return u128::MAX.checked_add_signed(lo.checked_add(1)?);
         }
-        let integer = if t.hi == max.hi {
-            u128::MAX.checked_add_signed(t.lo.to_i128()?.checked_add(1)?)?
-        } else {
-            t.hi.to_u128()?.checked_add_signed(t.lo.to_i128()?)?
-        };
-        Some(integer)
+        t.hi.to_u128()?.checked_add_signed(lo)
     }
 
     /// An integer as a `Float106`, exact while the remainder past the high half fits an `f64`,
     /// which every `u64` and `i64` does and every `u128` below 2¹⁰⁶ does.
-    fn from_u128_exact(n: u128) -> Self {
+    pub(super) fn from_u128_exact(n: u128) -> Self {
         let hi = n as f64;
         // `hi` is `n` rounded to the nearest double; the remainder is small and may be negative.
         // Rounding up to 2¹²⁸ leaves nothing to subtract modulo 2¹²⁸, which is what the wrapping
@@ -70,7 +66,7 @@ impl Float106 {
         }
     }
 
-    fn from_i128_exact(n: i128) -> Self {
+    pub(super) fn from_i128_exact(n: i128) -> Self {
         if n >= 0 {
             Self::from_u128_exact(n as u128)
         } else {
@@ -142,7 +138,7 @@ impl ToPrimitive for Float106 {
 
     #[inline]
     fn to_f32(&self) -> Option<f32> {
-        Some((self.hi + self.lo) as f32)
+        Some(<f32 as From<Self>>::from(*self))
     }
 
     #[inline]
@@ -232,9 +228,22 @@ impl FromPrimitive for Float106 {
 // =============================================================================
 
 impl NumCast for Float106 {
+    /// Exact for every integer the type holds. [`ToPrimitive`] hands a fraction over as an `f64`, so
+    /// a `Float106` source arrives rounded to one.
     #[inline]
     fn from<T: ToPrimitive>(n: T) -> Option<Self> {
-        n.to_f64().map(<Self as From<f64>>::from)
+        /// `2⁵³`, the first magnitude at which an `f64` skips integers.
+        const INTEGERS_ONLY: f64 = (1u64 << 53) as f64;
+
+        let nearest = n.to_f64()?;
+        let integer = if nearest >= INTEGERS_ONLY {
+            n.to_u128().map(Self::from_u128_exact)
+        } else if nearest <= -INTEGERS_ONLY {
+            n.to_i128().map(Self::from_i128_exact)
+        } else {
+            None
+        };
+        Some(integer.unwrap_or(<Self as From<f64>>::from(nearest)))
     }
 }
 

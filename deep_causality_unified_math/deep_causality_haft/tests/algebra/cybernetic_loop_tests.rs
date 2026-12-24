@@ -43,10 +43,10 @@ fn test_cybernetic_loop() {
     // Test control_step
     let result = SystemWitness::control_step(
         sys,
-        10,            // sensor input
-        |s, _c| s + 1, // observe: sensor -> belief
-        |b, _c| b * 2, // decide: belief -> action
+        10,           // sensor input
+        |s, c| s + c, // observe: sensor -> belief
+        |b, c| b * c, // decide: belief -> action
     );
 
-    assert_eq!(result, Ok(22)); // (10 + 1) * 2 = 22
+    assert_eq!(result, Ok(39)); // context 3: (10 + 3) * 3 = 39
 }

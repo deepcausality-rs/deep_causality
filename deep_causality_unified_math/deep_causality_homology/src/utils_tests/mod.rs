@@ -129,13 +129,17 @@ impl ChainComplex for SimplicialFixture {
     }
 
     fn coboundary_matrix(&self, k: usize) -> Cow<'_, CsrMatrix<i8>> {
-        Cow::Owned(self.boundary_matrix(k + 1).transpose())
+        match k.checked_add(1) {
+            Some(next) => Cow::Owned(self.boundary_matrix(next).transpose()),
+            // No grade lies past `usize::MAX`, so `δ_MAX` maps into the zero group.
+            None => Cow::Owned(CsrMatrix::zero(0, self.num_cells(k))),
+        }
     }
 }
 
 /// Every space the reference oracle covers, as `(fixture, β over ℚ, β over 𝔽₂)`.
 ///
-/// The Betti numbers are the values published in Hatcher, *Algebraic Topology* — Example 2.13 for
+/// The Betti numbers are the values published in Hatcher, *Algebraic Topology* — Example 2.2 for
 /// `S¹`, Corollary 2.14 for `S²`, Example 2.36 for `T²`, Example 2.42 for `ℝP²`, Example 2.47 for
 /// the Klein bottle. They are not readings of this code.
 pub fn reference_spaces() -> Vec<(SimplicialFixture, Vec<usize>, Vec<usize>)> {

@@ -5,6 +5,7 @@
 
 //! This module defines the Quaternion struct and its core implementations.
 
+use crate::complex::scaling::euclidean_norm;
 use crate::{RealField, Vector3};
 
 mod algebra;
@@ -91,7 +92,7 @@ where
 
     /// Creates a quaternion from an axis-angle representation.
     ///
-    /// The axis vector is expected to be a unit vector. If the axis has zero length,
+    /// The axis vector is normalized first, so any length gives the same rotation. If it is zero,
     /// an identity quaternion is returned.
     ///
     /// # Arguments
@@ -117,16 +118,15 @@ where
         let half_angle = angle / (F::one() + F::one());
         let s = half_angle.sin();
         let c = half_angle.cos();
-        let len = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+        let len = euclidean_norm(axis);
         if len.is_zero() {
             return Quaternion::identity();
         }
-        let inv_len = F::one() / len;
         Quaternion {
             w: c,
-            x: axis[0] * inv_len * s,
-            y: axis[1] * inv_len * s,
-            z: axis[2] * inv_len * s,
+            x: axis[0] / len * s,
+            y: axis[1] / len * s,
+            z: axis[2] / len * s,
         }
     }
 

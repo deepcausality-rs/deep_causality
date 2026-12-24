@@ -52,6 +52,12 @@
 //! is the infinite repeat — so `sequence_zip` takes its accumulator as a parameter, which for
 //! sampling is right: the ensemble size is declared rather than inferred.
 //!
+//! **Independent quantities need separate seeds.** A leaf's draw is addressed by its position in its
+//! own graph, so two unrelated quantities drawn from one session at the same indices read the same
+//! entropy: two separately built standard normals give identical ensembles, and the variance of
+//! their zipped sum is 4 rather than 2. Give each independent quantity a [`SampleSession`] with its
+//! own seed, or combine them into one graph, where every leaf has its own address.
+//!
 //! **`Traversable::sequence` is the hazard, not the tool.** It forms the *cartesian product* across
 //! quantities, which for sampling is almost never what is meant: four quantities at 50 draws each
 //! give 50⁴ = 6 250 000 combinations rather than 50 correlated tuples. Every combination is
@@ -92,7 +98,8 @@
 //! 5.03 and of N(0, 1) about 1.008, so roughly a percent rather than the mean's exactness.
 //!
 //! **The shape that stays bounded** inverts the loop regardless of scalar: materialise the
-//! uncertain *inputs* — a handful of quantities, not a field of them — traverse them diagonally,
+//! uncertain *inputs* — a handful of quantities, not a field of them, each independent one from a
+//! session with its own seed — traverse them diagonally,
 //! and evaluate the field once per draw, reducing as you go. Memory is then one field plus one
 //! accumulator, independent of the ensemble size.
 //!

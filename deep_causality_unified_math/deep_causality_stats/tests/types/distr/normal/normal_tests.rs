@@ -13,8 +13,10 @@ fn test_f64_new() {
     assert_eq!(n.mean(), 10.0);
     assert_eq!(n.std_dev(), 2.0);
 
-    let res = Normal::new(10.0, f64::INFINITY);
-    assert_eq!(res.unwrap_err(), NormalDistributionError::BadVariance);
+    for std_dev in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        let res = Normal::new(10.0, std_dev);
+        assert_eq!(res.unwrap_err(), NormalDistributionError::BadVariance);
+    }
 }
 
 #[test]
@@ -23,8 +25,10 @@ fn test_f64_from_mean_cv() {
     assert_eq!(n.mean(), 10.0);
     assert_eq!(n.std_dev(), 2.0);
 
-    let res = Normal::from_mean_cv(10.0, f64::INFINITY);
-    assert_eq!(res.unwrap_err(), NormalDistributionError::BadVariance);
+    for cv in [f64::INFINITY, f64::NAN] {
+        let res = Normal::from_mean_cv(10.0, cv);
+        assert_eq!(res.unwrap_err(), NormalDistributionError::BadVariance);
+    }
 
     let res = Normal::from_mean_cv(10.0, -0.1);
     assert_eq!(res.unwrap_err(), NormalDistributionError::BadVariance);
@@ -113,4 +117,18 @@ fn test_f32_sample_from_zscore() {
     assert_eq!(n.sample_from_zscore(1.0f32), 12.0f32);
     assert_eq!(n.sample_from_zscore(-1.0f32), 8.0f32);
     assert_eq!(n.sample_from_zscore(2.5f32), 15.0f32);
+}
+
+#[test]
+fn test_the_coefficient_of_variation_scales_the_magnitude_of_the_mean() {
+    let n = Normal::from_mean_cv(-10.0, 0.25).expect("a negative mean has a dispersion");
+    assert_eq!((n.mean(), n.std_dev()), (-10.0, 2.5));
+}
+
+#[test]
+fn test_a_coefficient_of_variation_whose_deviation_overflows_is_refused() {
+    assert_eq!(
+        Normal::from_mean_cv(f64::MAX, 2.0),
+        Err(NormalDistributionError::BadVariance)
+    );
 }

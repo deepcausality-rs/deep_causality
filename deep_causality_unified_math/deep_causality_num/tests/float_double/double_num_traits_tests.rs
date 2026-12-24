@@ -123,6 +123,7 @@ fn test_to_u128_accepts_the_exact_positive_boundary_and_rejects_negative_fractio
     let x = Float106::from_u128(u128::MAX).unwrap();
     assert_eq!(x.to_u128(), Some(u128::MAX));
     assert_eq!(Float106::new(-0.5, 0.0).to_u64(), None);
+    assert_eq!(Float106::new(-0.5, 0.0).to_u128(), None);
 }
 
 // =============================================================================
@@ -148,43 +149,43 @@ fn test_to_f64() {
 #[test]
 fn test_from_i64() {
     let x = Float106::from_i64(42).unwrap();
-    assert_eq!(x.hi(), 42.0);
+    assert_exact(x, 42.0);
 }
 
 #[test]
 fn test_from_i64_negative() {
     let x = Float106::from_i64(-42).unwrap();
-    assert_eq!(x.hi(), -42.0);
+    assert_exact(x, -42.0);
 }
 
 #[test]
 fn test_from_isize() {
     let x = Float106::from_isize(42).unwrap();
-    assert_eq!(x.hi(), 42.0);
+    assert_exact(x, 42.0);
 }
 
 #[test]
 fn test_from_i8() {
     let x = Float106::from_i8(42).unwrap();
-    assert_eq!(x.hi(), 42.0);
+    assert_exact(x, 42.0);
 }
 
 #[test]
 fn test_from_i16() {
     let x = Float106::from_i16(1000).unwrap();
-    assert_eq!(x.hi(), 1000.0);
+    assert_exact(x, 1000.0);
 }
 
 #[test]
 fn test_from_i32() {
     let x = Float106::from_i32(100000).unwrap();
-    assert_eq!(x.hi(), 100000.0);
+    assert_exact(x, 100000.0);
 }
 
 #[test]
 fn test_from_i128() {
     let x = Float106::from_i128(1000000).unwrap();
-    assert_eq!(x.hi(), 1000000.0);
+    assert_exact(x, 1000000.0);
 }
 
 // =============================================================================
@@ -194,37 +195,37 @@ fn test_from_i128() {
 #[test]
 fn test_from_u64() {
     let x = Float106::from_u64(42).unwrap();
-    assert_eq!(x.hi(), 42.0);
+    assert_exact(x, 42.0);
 }
 
 #[test]
 fn test_from_usize() {
     let x = Float106::from_usize(42).unwrap();
-    assert_eq!(x.hi(), 42.0);
+    assert_exact(x, 42.0);
 }
 
 #[test]
 fn test_from_u8() {
     let x = Float106::from_u8(200).unwrap();
-    assert_eq!(x.hi(), 200.0);
+    assert_exact(x, 200.0);
 }
 
 #[test]
 fn test_from_u16() {
     let x = Float106::from_u16(60000).unwrap();
-    assert_eq!(x.hi(), 60000.0);
+    assert_exact(x, 60000.0);
 }
 
 #[test]
 fn test_from_u32() {
     let x = Float106::from_u32(100000).unwrap();
-    assert_eq!(x.hi(), 100000.0);
+    assert_exact(x, 100000.0);
 }
 
 #[test]
 fn test_from_u128() {
     let x = Float106::from_u128(1000000).unwrap();
-    assert_eq!(x.hi(), 1000000.0);
+    assert_exact(x, 1000000.0);
 }
 
 // =============================================================================
@@ -240,7 +241,7 @@ fn test_from_f32() {
 #[test]
 fn test_from_f64_primitive() {
     let x = <Float106 as FromPrimitive>::from_f64(42.5).unwrap();
-    assert_eq!(x.hi(), 42.5);
+    assert_exact(x, 42.5);
 }
 
 // =============================================================================
@@ -373,4 +374,91 @@ fn test_to_f64_carries_the_low_half() {
     let y = Float106::new(1.0, 2e-16);
     assert_eq!(ToPrimitive::to_f64(&y), Some(1.0 + 2e-16));
     assert_eq!(ToPrimitive::to_f64(&Float106::new(1.0, 1e-17)), Some(1.0));
+}
+
+#[test]
+fn test_num_cast_is_exact_on_integers() {
+    let cast =
+        |n: u64| <Float106 as deep_causality_num::NumCast>::from(n).expect("every u64 is in range");
+    for n in [0, 42, (1 << 53) - 1, 1 << 53, (1 << 53) + 1, u64::MAX] {
+        assert_eq!(cast(n).to_u64(), Some(n), "{n}");
+    }
+    for n in [i64::MIN, -(1 << 53) - 1, -(1 << 53), -42] {
+        let x = <Float106 as deep_causality_num::NumCast>::from(n).expect("every i64 is in range");
+        assert_eq!(x.to_i64(), Some(n), "{n}");
+    }
+    let max =
+        <Float106 as deep_causality_num::NumCast>::from(u128::MAX).expect("u128::MAX is in range");
+    assert_eq!(max.to_u128(), Some(u128::MAX));
+}
+
+#[test]
+fn test_num_cast_of_floats_keeps_the_f64_value() {
+    for v in [0.1, -2.75, 1e300, -1e300, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_exact(
+            <Float106 as deep_causality_num::NumCast>::from(v).expect("a float is in range"),
+            v,
+        );
+    }
+    let nan =
+        <Float106 as deep_causality_num::NumCast>::from(f64::NAN).expect("NaN converts to NaN");
+    assert!(nan.is_nan());
+}
+
+/// The bounds of every integer target, each with the first integer past it.
+#[test]
+fn test_integer_conversions_stop_at_the_bounds_of_the_target() {
+    macro_rules! bounds {
+        ($($t:ident $to:ident)*) => {$(
+            let max = Float106::from_i128($t::MAX as i128).expect("in range");
+            let min = Float106::from_i128($t::MIN as i128).expect("in range");
+            let one = Float106::from(1.0);
+            assert_eq!(max.$to(), Some($t::MAX));
+            assert_eq!(min.$to(), Some($t::MIN));
+            assert_eq!((max + one).$to(), None, "{} + 1", $t::MAX);
+            assert_eq!((min - one).$to(), None, "{} - 1", $t::MIN);
+            // The fraction above the last integer is truncated away.
+            assert_eq!((max + Float106::from(0.5)).$to(), Some($t::MAX));
+        )*};
+    }
+    bounds!(i8 to_i8 i16 to_i16 i32 to_i32 i64 to_i64 isize to_isize
+        u8 to_u8 u16 to_u16 u32 to_u32 u64 to_u64 usize to_usize);
+}
+
+#[test]
+fn test_128_bit_conversions_near_the_bounds() {
+    let d = Float106::from;
+    let two_127 = d(2f64.powi(127));
+    let two_128 = d(2f64.powi(128));
+    // 2^127 - 1 and 2^128 - 1 fit the pair exactly; the powers themselves are out of range.
+    assert_eq!((two_127 - d(1.0)).to_i128(), Some(i128::MAX));
+    assert_eq!((two_127 - d(2.0)).to_i128(), Some(i128::MAX - 1));
+    assert_eq!((-two_127 + d(1.0)).to_i128(), Some(i128::MIN + 1));
+    assert_eq!((two_128 - d(2.0)).to_u128(), Some(u128::MAX - 1));
+    assert_eq!((two_128 - d(4096.0)).to_u128(), Some(u128::MAX - 4095));
+    assert_eq!((two_127 + d(1.0)).to_u128(), Some((1 << 127) + 1));
+    assert_eq!((two_127 * 1.5).to_i128(), None);
+    assert_eq!((-two_127 - d(1.0)).to_i128(), None);
+    assert_eq!((two_128 * 1.5).to_u128(), None);
+    for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(d(v).to_i128(), None, "{v}");
+        assert_eq!(d(v).to_u128(), None, "{v}");
+    }
+}
+
+#[test]
+fn test_to_f64_is_the_high_word() {
+    // Just above one, where the spacing of f64 doubles.
+    for lo in [1e-16, -5e-17] {
+        let x = Float106::from_raw(1.0, lo);
+        assert_eq!(deep_causality_num::ToPrimitive::to_f64(&x), Some(1.0));
+    }
+}
+
+#[test]
+fn test_is_one_reads_both_words() {
+    use deep_causality_num::One;
+    assert!(Float106::from(1.0).is_one());
+    assert!(!Float106::from_raw(1.0, 1e-20).is_one());
+    assert!(!Float106::from(2.0).is_one());
 }

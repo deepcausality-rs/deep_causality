@@ -6,7 +6,7 @@
 //! Every distribution, at every scalar, in one table.
 //!
 //! The per-distribution suites each run at one scalar, because what they test is the distribution.
-//! This file tests the retrofit itself: that the samplers are generic in the scalar rather than
+//! This file tests that the samplers are generic in the scalar rather than
 //! generic-looking. A scalar added later is one row here, not seven files.
 //!
 //! The checks are deliberately coarse. A tight moment check is the per-distribution suite's job;
@@ -23,8 +23,7 @@ use deep_causality_stats::{
     StandardNormal, StandardUniform, UniformInt, Weibull,
 };
 
-/// Draws per check. The sampling error of a mean is `1/sqrt(N)`, so 50 000 draws leave the mean
-/// good to about half a percent and the 2% tolerance below is a real test rather than a formality.
+/// Draws per check. The standard error of a mean is `σ/√N`, about half a percent of `σ` here.
 const N: u64 = 50_000;
 
 /// Relative agreement demanded of a mean or a quantile.
@@ -39,7 +38,7 @@ fn exercise<T>(scalar: &str) -> Vec<u64>
 where
     // No `StandardUniform: Distribution<T>` clauses. The distributions are implemented for every
     // scalar carrying these three capabilities, so naming the capabilities is enough — which is
-    // the whole point of the retrofit, and would not compile before it.
+    // the point of the shared bound.
     T: RandScalar + ToPrimitive,
 {
     // --- the three unit draws, which every inverse-CDF distribution below rests on ---
@@ -165,7 +164,7 @@ where
 
 #[test]
 fn every_distribution_draws_at_every_scalar() {
-    // One row per scalar. Adding a fifth is one line, which is the point of the retrofit.
+    // One row per scalar. Adding a fifth is one line.
     let at_f32 = exercise::<f32>("f32");
     let at_f64 = exercise::<f64>("f64");
     let at_f106 = exercise::<Float106>("Float106");

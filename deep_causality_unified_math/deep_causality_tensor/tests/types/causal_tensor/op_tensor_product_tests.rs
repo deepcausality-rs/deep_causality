@@ -144,3 +144,23 @@ fn test_tensor_product_f64() {
     assert_eq!(product.shape(), &[2, 2]);
     assert_eq!(product.as_slice(), &[3.0, 4.0, 6.0, 8.0]);
 }
+
+/// `(a ⊗ b)[i, j, k, l, m] = a[i, j] · b[k, l, m]` over distinct extents, for contiguous and strided
+/// operands.
+#[test]
+fn test_tensor_product_index_law() {
+    let a = CausalTensor::from_shape_fn(&[2, 3], |x| (7 * x[0] + 2 * x[1]) as i64 - 5);
+    let b = CausalTensor::from_shape_fn(&[4, 1, 5], |x| (11 * x[0] + 3 * x[2]) as i64 - 9);
+    let views = [
+        (a.clone(), b.clone()),
+        (a.permute_axes(&[1, 0]).unwrap(), b.clone()),
+        (a.clone(), b.permute_axes(&[2, 0, 1]).unwrap()),
+    ];
+    for (a, b) in &views {
+        let shape = [a.shape(), b.shape()].concat();
+        let expected = CausalTensor::from_shape_fn(&shape, |x| {
+            a.get(&x[..2]).expect("index inside a") * b.get(&x[2..]).expect("index inside b")
+        });
+        assert_eq!(a.tensor_product(b).unwrap(), expected);
+    }
+}

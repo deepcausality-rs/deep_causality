@@ -5,14 +5,16 @@
 
 //! Where ℚ sits in the algebra tower.
 //!
-//! The negative cases are compile errors rather than assertions, so each is recorded in a comment
-//! beside the positive case it bounds.
+//! Non-membership is checked at compile time: `NotReal`, `NotEuclidean` and `NotField` each have
+//! one implementation for every type and a second one for the types that carry the trait, so naming
+//! the method with an inferred parameter is ambiguous, and fails to compile, for those types.
 
 use deep_causality_algebra::{
-    AbelianGroup, Annihilating, Associative, Commutative, CommutativeRing, Distributive, Field,
-    Invertible, Multiplicative, Ring, Semiring,
+    AbelianGroup, Annihilating, Associative, Characteristic, Commutative, CommutativeRing,
+    Distributive, DivisibleByIntegers, EuclideanDomain, Field, IntegralDomain, Invertible,
+    Multiplicative, Real, Ring, Semiring,
 };
-use deep_causality_num::Zero;
+use deep_causality_num::{One, Zero};
 use deep_causality_num_rational::Rational;
 
 fn assert_markers<T: Commutative<Multiplicative> + Associative<Multiplicative> + Distributive>() {}
@@ -23,6 +25,26 @@ fn assert_invertible<T: Invertible>() {}
 fn assert_ring<T: Ring>() {}
 fn assert_commutative_ring<T: CommutativeRing>() {}
 fn assert_field<T: Field>() {}
+
+struct Member;
+
+trait NotReal<Marker> {
+    fn check() {}
+}
+impl<T> NotReal<()> for T {}
+impl<T: Real> NotReal<Member> for T {}
+
+trait NotEuclidean<Marker> {
+    fn check() {}
+}
+impl<T> NotEuclidean<()> for T {}
+impl<T: EuclideanDomain> NotEuclidean<Member> for T {}
+
+trait NotField<Marker> {
+    fn check() {}
+}
+impl<T> NotField<()> for T {}
+impl<T: Field> NotField<Member> for T {}
 
 #[test]
 fn rational_is_a_field() {
@@ -48,17 +70,35 @@ fn rational_is_a_field_over_every_signed_width() {
 
 #[test]
 fn rational_is_not_analytic() {
-    // None of these compile, and none should:
-    //   assert_real::<Rational<i64>>();
-    //   assert_real_field::<Rational<i64>>();
-    // `Real` is the analytic axis — sqrt, exp, ln, sin — and ℚ is closed under none of them.
-    // That sqrt(2) is irrational is the oldest theorem about this gap.
-    //
-    // Nor is ℚ a Euclidean domain:
-    //   assert_euclidean::<Rational<i64>>();
+    // `Real` is the analytic axis (sqrt, exp, ln, sin), and ℚ is closed under none of them:
+    // sqrt(2) is irrational.
+    <Rational<i64> as NotReal<_>>::check();
+}
+
+#[test]
+fn rational_is_not_a_euclidean_domain() {
     // Division with remainder is vacuous in a field, where every non-zero element divides every
     // other exactly.
-    assert_field::<Rational<i64>>();
+    <Rational<i64> as NotEuclidean<_>>::check();
+}
+
+#[test]
+fn rational_has_characteristic_zero_and_no_zero_divisors() {
+    fn assert_integral_domain<T: IntegralDomain>() {}
+    fn assert_divisible<T: DivisibleByIntegers>() {}
+    assert_integral_domain::<Rational<i64>>();
+    assert_divisible::<Rational<i64>>();
+    assert_eq!(<Rational<i64> as Characteristic>::CHARACTERISTIC, 0);
+
+    // n · 1 is n/1, never zero, so 1/n exists and n copies of it sum to one.
+    let mut n_ones = Rational::<i64>::zero();
+    for n in 1_i64..=100 {
+        n_ones += Rational::one();
+        assert_eq!((*n_ones.numer(), *n_ones.denom()), (n, 1));
+        let nth = Rational::one() / n_ones;
+        let total: Rational<i64> = (0..n).map(|_| nth).sum();
+        assert_eq!(total, Rational::one(), "n = {n}");
+    }
 }
 
 #[test]
@@ -66,7 +106,7 @@ fn the_field_axiom_that_z_cannot_satisfy() {
     // ℤ reaches CommutativeRing and stops, because integer `/` truncates: 1/5 == 0.
     // Constructing ℚ supplies the missing inverses, so ℚ earns `Invertible` where ℤ cannot.
     assert_commutative_ring::<i64>();
-    // assert_field::<i64>();          // does NOT compile
+    <i64 as NotField<_>>::check();
     assert_invertible::<Rational<i64>>();
     assert_field::<Rational<i64>>();
 }

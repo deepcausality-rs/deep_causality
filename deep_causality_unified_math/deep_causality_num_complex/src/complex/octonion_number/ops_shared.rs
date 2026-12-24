@@ -3,7 +3,8 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use crate::{DivisionAlgebra, Octonion, RealField};
+use crate::complex::scaling::{is_safe_square, max_abs};
+use crate::{Octonion, RealField};
 
 impl<T> Octonion<T>
 where
@@ -34,12 +35,19 @@ where
     }
 
     pub(crate) fn _inverse_impl(&self) -> Self {
-        let n_sqr = self.norm_sqr();
-        if n_sqr.is_zero() {
-            let nan = T::nan();
-            Self::new(nan, nan, nan, nan, nan, nan, nan, nan)
-        } else {
-            self.conjugate() / n_sqr
+        let n_sqr = self._norm_sqr_impl();
+        if is_safe_square(n_sqr) {
+            return self._conjugate_impl() / n_sqr;
         }
+        // Dividing by the largest component keeps |o|² representable. For zero it is 0/0.
+        let max = max_abs(self._components());
+        let unit = *self / max;
+        unit._conjugate_impl() / unit._norm_sqr_impl() / max
+    }
+
+    pub(crate) fn _components(&self) -> [T; 8] {
+        [
+            self.s, self.e1, self.e2, self.e3, self.e4, self.e5, self.e6, self.e7,
+        ]
     }
 }

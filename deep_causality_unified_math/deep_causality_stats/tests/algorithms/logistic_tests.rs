@@ -53,9 +53,9 @@
 
 use deep_causality_algebra::{Real, RealField};
 use deep_causality_num::lift;
-use deep_causality_num::{Float106, FromPrimitive};
+use deep_causality_num::{BFloat16, Float106, FromPrimitive};
 use deep_causality_stats::utils_tests::lift_array;
-use deep_causality_stats::utils_tests::precision::{F32, F64, F106, Prec};
+use deep_causality_stats::utils_tests::precision::{BF16, F32, F64, F106, Prec};
 
 #[derive(Clone, Copy)]
 struct Fit {
@@ -1388,4 +1388,199 @@ fn test_flipping_every_label_negates_the_fit_over_a_long_design() {
             "flipping the labels must negate the coefficients: {a} against {b}"
         );
     }
+}
+
+// -------------------------------------------------------------------------------------------
+// Published values, the penalised optimality condition, and limits
+// -------------------------------------------------------------------------------------------
+
+/// Hours of study and whether the examination was passed, for twenty students.
+///
+/// The worked example of the Wikipedia article *Logistic regression*, which reports an intercept
+/// of −4.0777 and a slope of 1.5046.
+const HOURS: [f64; 20] = [
+    0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.25, 3.5, 4.0, 4.25, 4.5,
+    4.75, 5.0, 5.5,
+];
+const PASSED: [f64; 20] = [
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+    1.0,
+];
+
+fn hours_design<T: FromPrimitive>() -> Vec<Vec<T>> {
+    HOURS.iter().map(|&h| lift_array::<T>(&[1.0, h])).collect()
+}
+
+/// Provenance: the published coefficients, and the same Newton equations solved with mpmath at
+/// fifty digits for the further places and for the two fits at `λ = 2`.
+fn check_published_example<T: RealField + FromPrimitive + core::fmt::Debug>(
+    tolerance: f64,
+    tol: f64,
+) {
+    let x = hours_design::<T>();
+    let y = lift_array::<T>(&PASSED);
+    let cases = [
+        (
+            0.0,
+            Penalisation::AllColumns,
+            [-4.077_713_431_087_631, 1.504_645_428_373_333_5],
+        ),
+        (
+            2.0,
+            Penalisation::Excluding(0),
+            [-2.670_692_141_440_551_4, 0.972_836_819_751_711_2],
+        ),
+        (
+            2.0,
+            Penalisation::AllColumns,
+            [-0.868_096_776_251_313_8, 0.452_284_448_112_205_3],
+        ),
+    ];
+    for (penalty, penalisation, want) in cases {
+        let config = LogisticConfig::new(lift::<T>(penalty), 50, lift::<T>(tolerance))
+            .with_penalisation(penalisation);
+        let fit = expect_fit(fit_logistic(&x, &y, &config), "the examination data");
+        for (b, w) in fit.beta.iter().zip(want) {
+            assert!(
+                close(*b, lift(w), lift(tol * w.abs().max(1.0))),
+                "λ = {penalty}, {penalisation:?}: got {:?}, want {want:?}",
+                fit.beta
+            );
+        }
+    }
+}
+
+#[test]
+fn test_fit_logistic_reproduces_a_published_example() {
+    check_published_example::<BFloat16>(3e-2, BF16.solve);
+    check_published_example::<f32>(1e-5, F32.solve);
+    check_published_example::<f64>(1e-12, F64.solve);
+    check_published_example::<Float106>(1e-20, F106.literal);
+}
+
+/// The gradient of the penalised log-likelihood vanishes at the estimate: `Xᵀ(p − y) = −λβ` on the
+/// penalised columns and zero on the exempt one.
+#[test]
+fn test_fit_logistic_satisfies_the_penalised_score_equation() {
+    let x = design::<f64, 2>(&OVERLAP_X);
+    for penalisation in [
+        Penalisation::AllColumns,
+        Penalisation::Excluding(0),
+        Penalisation::Excluding(1),
+    ] {
+        for penalty in [0.0, 0.01, 1.0, 25.0] {
+            let config = LogisticConfig::new(penalty, 100, 1e-12).with_penalisation(penalisation);
+            let fit = expect_fit(fit_logistic(&x, &OVERLAP_Y, &config), "overlapping data");
+            let g = score_residual(&x, &OVERLAP_Y, &fit.beta);
+            for a in 0..2 {
+                let pull = if penalisation.reaches(a) {
+                    penalty * fit.beta[a]
+                } else {
+                    0.0
+                };
+                // The step below 1e-12 leaves a gradient of that order times the Hessian.
+                assert!(
+                    (g[a] + pull).abs() <= 1e-10,
+                    "{penalisation:?} at λ = {penalty}: gradient[{a}] = {}",
+                    g[a] + pull
+                );
+            }
+        }
+    }
+}
+
+/// A proportion stands for the labels it averages: `m` rows of which `k` are labelled one have the
+/// likelihood of `m` rows labelled `k/m`.
+#[test]
+fn test_fit_logistic_accepts_a_proportion_as_the_mean_of_its_labels() {
+    let config = LogisticConfig::new(0.5, 100, 1e-12);
+    // Four rows at each of three points, with 1, 2 and 3 positive labels.
+    let mut x = Vec::new();
+    let mut labels = Vec::new();
+    let mut proportions = Vec::new();
+    for (point, positive) in [(-1.0, 1), (0.5, 2), (3.0, 3)] {
+        for i in 0..4 {
+            x.push(vec![1.0, point]);
+            labels.push(if i < positive { 1.0 } else { 0.0 });
+            proportions.push(positive as f64 / 4.0);
+        }
+    }
+    let binary = expect_fit(fit_logistic(&x, &labels, &config), "binary labels");
+    let averaged = expect_fit(fit_logistic(&x, &proportions, &config), "proportions");
+    assert!(binary.beta[1] > 0.1, "the fixture has a slope");
+    for (a, b) in binary.beta.iter().zip(&averaged.beta) {
+        assert!(close(*a, *b, F64.native), "{a} against {b}");
+    }
+}
+
+/// As `λ → ∞` the estimate follows `λβ → Xᵀ(y − ½)`, the gradient at the origin.
+///
+/// By hand on the overlapping data that gradient is `(0, 3.25)`; the label at `x = 1` is moved to
+/// one here, which adds one to each component: `(1, 4.25)`.
+#[test]
+fn test_fit_logistic_limit_of_a_large_penalty() {
+    let x = design::<f64, 2>(&OVERLAP_X);
+    let mut y = OVERLAP_Y;
+    y[5] = 1.0;
+    let penalty = 1e9;
+    let config = LogisticConfig::new(penalty, 100, 1e-20);
+    let fit = expect_fit(fit_logistic(&x, &y, &config), "a dominant penalty");
+    assert!(close(fit.beta[0] * penalty, 1.0, 1e-6), "{:?}", fit.beta);
+    assert!(close(fit.beta[1] * penalty, 4.25, 1e-6), "{:?}", fit.beta);
+}
+
+/// The two causes of a singular Hessian are told apart by the variant: a deficient design is
+/// `RankDeficient` before the first step, and separable data is `NotConverged` after it.
+#[test]
+fn test_fit_logistic_names_the_cause_of_a_singular_hessian() {
+    let x = design::<f64, 2>(&[[1.0, 1.0], [1.0, 1.0], [2.0, 2.0], [3.0, 3.0]]);
+    let y = [0.0, 1.0, 0.0, 1.0];
+    let variant = expect_error(
+        fit_logistic(&x, &y, &LogisticConfig::new(0.0, 100, 1e-12)),
+        "two identical columns",
+    );
+    assert!(
+        matches!(variant, StatsErrorEnum::RankDeficient(_)),
+        "{variant:?}"
+    );
+
+    let x = design::<f64, 2>(&SEPARABLE_X);
+    let variant = expect_error(
+        fit_logistic(&x, &SEPARABLE_Y, &LogisticConfig::new(0.0, 5_000, 1e-12)),
+        "separable data",
+    );
+    match variant {
+        StatsErrorEnum::NotConverged { iterations, .. } => {
+            assert!(
+                (2..5_000).contains(&iterations),
+                "the weights collapse after the first step and before the cap: {iterations}"
+            );
+        }
+        other => panic!("separable data must be NotConverged, got {other:?}"),
+    }
+}
+
+/// A design whose squares leave the type is refused at the first step.
+///
+/// The labels follow the sign of the covariate, so the likelihood rises with the coefficient and
+/// zero is not its maximum. An infinite Hessian gives a step of zero, which meets any tolerance.
+fn check_overflowing_hessian<T: RealField + FromPrimitive + core::fmt::Debug>(huge: f64) {
+    let x = design::<T, 1>(&[[-huge], [1.0], [huge]]);
+    let y = lift_array::<T>(&[0.0, 0.0, 1.0]);
+    for penalty in [0.0, 1.0] {
+        let config = LogisticConfig::new(lift::<T>(penalty), 50, lift::<T>(1e-3));
+        let error = expect_error(fit_logistic(&x, &y, &config), "an infinite Hessian");
+        assert!(
+            matches!(error, StatsErrorEnum::NotConverged { iterations: 1, .. }),
+            "λ = {penalty}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn test_fit_logistic_refuses_a_hessian_that_overflows() {
+    check_overflowing_hessian::<BFloat16>(BF16.huge);
+    check_overflowing_hessian::<f32>(F32.huge);
+    check_overflowing_hessian::<f64>(F64.huge);
+    check_overflowing_hessian::<Float106>(F106.huge);
 }

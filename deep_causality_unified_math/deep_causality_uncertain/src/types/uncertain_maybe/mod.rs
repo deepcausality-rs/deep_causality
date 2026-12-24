@@ -7,7 +7,7 @@
 
 mod uncertain_maybe_ops;
 
-use crate::{SampleSession, Uncertain, UncertainBool, UncertainError};
+use crate::{LeafOrdinals, SampleSession, Uncertain, UncertainBool, UncertainError};
 use alloc::string::ToString;
 use deep_causality_rand::RandScalar;
 
@@ -19,10 +19,11 @@ use deep_causality_rand::RandScalar;
 /// `is_present` is an [`UncertainBool<R>`] and `value` an [`Uncertain<R>`] — the Boolean and real
 /// carriers over the same scalar. Presence is a Boolean event and not a real, which is why the
 /// channels differ in carrier; they agree in scalar because they are drawn at **one** session
-/// index, and an index addresses one tree.
+/// index, as one tree.
 ///
-/// They were drawn at two separately chosen global indices before, which made keeping them in step
-/// the sample cache's hardest job. At one index there are no two channels to reconcile.
+/// Drawn as one tree, the two channels are independent unless they share a leaf: the leaves of the
+/// presence channel take the first ordinals and the leaves of the value channel the ones after
+/// them. A leaf both channels contain is one draw.
 ///
 /// # `MaybeUncertain<R>` is a maybe-real
 ///
@@ -75,11 +76,15 @@ impl<R: RandScalar> MaybeUncertain<R> {
 
     /// Samples the value, returning `Some(R)` if present and `None` if absent.
     ///
-    /// Both channels are drawn at one index, so presence and value belong to the same draw.
+    /// Both channels are drawn at one index, so presence and value belong to the same draw, and
+    /// their leaves are numbered together, so the value does not depend on its presence unless the
+    /// channels share a leaf. The presence drawn is the one [`Self::is_some`] draws at that index.
     pub fn sample(&self, session: &mut SampleSession) -> Result<Option<R>, UncertainError> {
         let index = session.next_index();
-        if self.is_present.sample_at(session, index)? {
-            Ok(Some(self.value.sample_at(session, index)?))
+        let ordinals =
+            LeafOrdinals::from_root_nodes([self.is_present.root_node(), self.value.root_node()]);
+        if self.is_present.sample_at_with(session, index, &ordinals)? {
+            Ok(Some(self.value.sample_at_with(session, index, &ordinals)?))
         } else {
             Ok(None)
         }
@@ -110,7 +115,7 @@ impl<R: RandScalar> MaybeUncertain<R> {
     ///
     /// # Arguments
     /// * `threshold_prob_some` — presence probability the evidence must clear.
-    /// * `confidence_level` — SPRT confidence (e.g. `0.95`).
+    /// * `confidence_level` — SPRT confidence, above `0.5` and at most `1` (e.g. `0.95`).
     /// * `epsilon` — indifference region around the threshold.
     /// * `max_samples` — SPRT sampling budget.
     pub fn lift_to_uncertain(

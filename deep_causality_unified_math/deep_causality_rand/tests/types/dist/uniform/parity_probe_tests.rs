@@ -32,10 +32,9 @@ where
 
 #[test]
 fn every_float_in_the_tower_draws_from_a_range() {
-    // `Uniform::new`'s contract is `[low, high)`, strictly, at every scalar. It did not hold at
-    // `BFloat16`: the affine map `u * scale + low` rounded up onto `high` in 14 draws of 2 000,
-    // while `f32` and wider never reached it. The sampler now rejects a result that lands on the
-    // bound, so the count below is zero for every scalar and stays zero for one added later.
+    // `Uniform::new`'s contract is `[low, high)`, strictly, at every scalar. `BFloat16` is the
+    // scalar that tests it: the affine map `u * scale + low` rounds up onto `high` in about 14
+    // draws of 2 000 there, and the sampler has to reject them.
     for (name, (ok, on_high)) in [
         ("f32", in_range::<f32>(10.0, 20.0)),
         ("f64", in_range::<f64>(10.0, 20.0)),
@@ -54,7 +53,6 @@ fn every_float_in_the_tower_draws_from_a_range() {
 #[test]
 fn every_unsigned_in_the_tower_draws_from_a_range() {
     let mut g = Xoshiro256::from_seed(7);
-    // u8, u16 and u128 had no sampler at all before; none is named in the crate now.
     assert!((0..200).all(|_| {
         let v: u8 = g.random_range(10u8..20);
         (10..20).contains(&v)
@@ -82,9 +80,8 @@ fn every_unsigned_in_the_tower_draws_from_a_range() {
 }
 
 #[test]
-fn the_usize_defect_is_gone() {
-    // The old hand-written usize sampler drew from `next_u32`, so a range wider than 2^32
-    // returned only its bottom 2^32. Measured then: 200 000 draws never exceeded 4 294 942 982.
+fn a_usize_range_wider_than_32_bits_is_covered() {
+    // A sampler that drew from `next_u32` would return only the bottom 2^32 of this range.
     let mut g = Xoshiro256::from_seed(7);
     let hi = 1usize << 40;
     let max = (0..50_000)

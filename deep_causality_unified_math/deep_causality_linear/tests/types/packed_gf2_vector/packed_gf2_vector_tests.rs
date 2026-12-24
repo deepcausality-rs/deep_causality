@@ -262,8 +262,8 @@ fn test_the_bounds_and_shape_checks() {
 // rank is derived from the matrix's structure rather than measured. That script imports nothing
 // from this workspace.
 //
-// Suite audit, run before the implementation existed
-// --------------------------------------------------
+// What the oracle rests on
+// ------------------------
 // No circularity. The vector under test comes out of `from_column`; the rows it is paired against
 // come out of `from_row`, and the pairing is `inner`. Three separate routines, so an orientation
 // error in one is not cancelled by the same error in another. No expected value was read off a run
@@ -477,12 +477,10 @@ fn test_the_reference_set_separates_the_coefficient_fields() {
 
 /// Reading a basis through the row constructor gives the wrong length.
 ///
-/// This is the defect four docstrings described. It is asserted rather than described so that a
-/// future change of orientation cannot pass silently.
+/// It pins the orientation of the basis: a change from columns to rows exchanges the two lengths.
 #[test]
 fn test_reading_a_kernel_basis_as_rows_gives_the_wrong_length() {
-    // 63 columns, 63 free variables, so the basis is 63×63 and rows and columns have equal length.
-    // Pick a shape where they differ: `wide_64x128` has a 128×64 kernel basis.
+    // `wide_64x128` has a 128×64 kernel basis, so a row and a column of it differ in length.
     let a = shape("wide_64x128", 64, 128);
     let basis = kernel_basis_gf2(&a).unwrap();
     assert_eq!(

@@ -17,7 +17,7 @@
 //! Plus the scoped copy–merge coherence (no separate Lean id): `Δ` is a monoid homomorphism
 //! (bialgebra law), and over the commutative `Count` monoid `∇` is `swap`-invariant.
 
-use deep_causality_algebra::Count;
+use deep_causality_algebra::{Count, Monoid};
 use deep_causality_haft::SymMonoidal;
 
 /// THEOREM_MAP: haft.monoidal.comonoid_laws
@@ -100,4 +100,31 @@ fn test_monoidal_copy_merge_bialgebra() {
             assert_eq!(lhs, rhs);
         }
     }
+}
+
+/// `∇` combines its operands left to right, which only a non-commutative monoid can show.
+#[test]
+fn test_monoidal_merge_keeps_operand_order() {
+    #[derive(Debug, Clone, PartialEq)]
+    struct Text(String);
+
+    impl Monoid for Text {
+        fn empty() -> Self {
+            Text(String::new())
+        }
+
+        fn combine(self, other: Self) -> Self {
+            Text(self.0 + &other.0)
+        }
+    }
+
+    let (a, b) = (Text("a".to_string()), Text("b".to_string()));
+    assert_eq!(
+        SymMonoidal::merge((a.clone(), b.clone())),
+        Text("ab".to_string())
+    );
+    assert_eq!(
+        SymMonoidal::merge(SymMonoidal::swap((a, b))),
+        Text("ba".to_string())
+    );
 }

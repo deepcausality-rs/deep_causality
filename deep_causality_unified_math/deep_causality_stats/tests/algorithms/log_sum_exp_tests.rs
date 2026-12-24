@@ -56,9 +56,9 @@
 
 use deep_causality_algebra::{Real, RealField};
 use deep_causality_num::lift;
-use deep_causality_num::{Float106, FromPrimitive};
+use deep_causality_num::{BFloat16, Float106, FromPrimitive};
 use deep_causality_stats::utils_tests::lift_array;
-use deep_causality_stats::utils_tests::precision::{F32, F64, F106, Prec};
+use deep_causality_stats::utils_tests::precision::{BF16, F32, F64, F106, Prec};
 use deep_causality_stats::{log_add_exp, log_sum_exp};
 
 // ---------------------------------------------------------------------------------------------
@@ -1146,4 +1146,45 @@ fn log_add_exp_is_symmetric_at_a_nan_beside_an_infinity_f64() {
 #[test]
 fn log_add_exp_is_symmetric_at_a_nan_beside_an_infinity_f106() {
     log_add_exp_is_symmetric_at_a_nan_beside_an_infinity::<Float106>();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The narrowest scalar, and values computed outside this crate
+// ---------------------------------------------------------------------------------------------
+
+/// Provenance: `log Σ exp(xᵢ)` evaluated with mpmath at fifty digits.
+///
+/// `log_sum_exp([0.5, −1.5, 3, 2]) = 3.3791713959362747` and
+/// `log_add_exp(1, 2.5) = 2.7014132779827524`.
+fn matches_reference_values<T: RealField + FromPrimitive>(tol: Prec) {
+    let got = log_sum_exp(&lift_array::<T>(&[0.5, -1.5, 3.0, 2.0]));
+    let want = lift::<T>(3.379_171_395_936_275);
+    assert_close(got, want, tol.literal, "log_sum_exp([0.5, -1.5, 3, 2])");
+    let want = lift::<T>(2.701_413_277_982_752_4);
+    for (a, b) in [(1.0, 2.5), (2.5, 1.0)] {
+        let got = log_add_exp(lift::<T>(a), lift::<T>(b));
+        assert_close(got, want, tol.literal, "log_add_exp(1, 2.5)");
+    }
+}
+
+#[test]
+fn matches_reference_values_at_every_scalar() {
+    matches_reference_values::<BFloat16>(BF16);
+    matches_reference_values::<f32>(F32);
+    matches_reference_values::<f64>(F64);
+    matches_reference_values::<Float106>(F106);
+}
+
+/// A thousand equal terms reduce to `a + ln 1000 = a + 6.907755278982137`. At `BFloat16` a running
+/// total of the exponentials stalls at 256, which gives `a + ln 256 = a + 5.545`.
+#[test]
+fn a_thousand_equal_terms_reach_the_log_of_their_count() {
+    for a in [0.0, -300.0, 200.0] {
+        let got = log_sum_exp(&vec![lift::<BFloat16>(a); 1000]);
+        let want = lift::<BFloat16>(a + 6.907_755_278_982_137);
+        // One place of the type at this magnitude.
+        assert_close(got, want, BF16.epsilon, "a + ln 1000 at BFloat16");
+        let got = log_sum_exp(&vec![a; 1000]);
+        assert_close(got, a + 6.907_755_278_982_137, F64.literal, "a + ln 1000");
+    }
 }

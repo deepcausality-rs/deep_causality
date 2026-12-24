@@ -220,27 +220,21 @@ fn test_data_discretizer_equal_width_more_bins_than_observations() {
 }
 
 #[test]
-fn test_data_discretizer_equal_width_bin_edge_follows_the_scaled_quotient() {
+fn test_data_discretizer_equal_width_value_just_below_an_edge_stays_under_it() {
     let discretizer = DataDiscretizer;
     let tensor = CausalTensor::new(vec![0.0, 0.7, 2.1], vec![3, 1]).unwrap();
     let config = PreprocessConfig::new(BinningStrategy::EqualWidth, 3, ColumnSelector::All);
 
-    // `0.7` sits on the first edge of three bins over `[0, 2.1]`, and the answer is decided by
-    // rounding, not by the partition. Hand-evaluated from IEEE 754 round-to-nearest-even, not
-    // from the shipped code:
+    // `0.7` is written as the first edge of three bins over `[0, 2.1]`, but the double nearest to
+    // it lies just below that edge:
     //
     //   fl(0.7) = 3152519739159347 / 2^52,  fl(2.1) = 4728779608739021 / 2^51
-    //   fl(fl(0.7) / fl(2.1)) = 0x3FD5555555555555 = 6004799503160661 / 2^54
-    //   that × 3 = 18014398509481983 / 2^54 = 1 − 2⁻⁵⁴ exactly — the midpoint below 1, whose
-    //   even neighbour is 1.0, so the multiplication rounds *up* to 1.0 and the floor is 1.
+    //   3 · fl(0.7) = 9457559217478041 / 2^52  <  9457559217478042 / 2^52 = fl(2.1)
     //
-    // In exact arithmetic on the same two doubles the quotient times three is strictly below 1,
-    // so bin 0 is the mathematically correct answer and this is a rounding artefact of the
-    // scaled form. The replaced implementation divided by a pre-rounded `width = fl(2.1/3) =
-    // 0x3FE6666666666667` instead, giving `fl(0.7/width) = 0.9999999999999999` and bin 0 — which
-    // is why the two forms are not value-identical.
+    // The quotient `fl(0.7) / fl(2.1)` times three rounds up to 1.0, so its floor alone would
+    // answer bin 1. The observation belongs in bin 0.
     let result = discretizer.process(tensor, &config).unwrap();
-    assert_eq!(result.as_slice(), &[0.0, 1.0, 2.0]);
+    assert_eq!(result.as_slice(), &[0.0, 0.0, 2.0]);
 }
 
 #[test]

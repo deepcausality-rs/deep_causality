@@ -50,12 +50,10 @@
 # real gap.
 
 exclude_re = [
-    # `if x < lo { lo = x }` and `if x > hi { hi = x }` versus `<=` / `>=` in the min and max scan
-    # of `bin_equal_width`, and `if q > last { last } else { q }` in its clamp. All three write a
-    # VALUE and never an index, so on a tie the branch a mutant takes stores the number the other
-    # branch would have stored. Same argument as the norm reductions above.
+    # `if x < lo { lo = x }` versus `<=` in the minimum scan of `bin_equal_width`. It writes a VALUE
+    # and never an index, so on a tie the branch a mutant takes stores the number the other branch
+    # would have stored. Same argument as the norm reductions below.
     "replace < with <= in bin_equal_width",
-    "replace > with >= in bin_equal_width",
 
     # `if x > acc { x } else { acc }` versus `>=` in a maximum reduction, and the two-argument
     # `if a > b { (a, b) } else { (b, a) }` that orders a pair. On a tie the two branches do
@@ -215,11 +213,6 @@ exclude_re = [
     # the three norms above: the function returns the maximum value, not the index it came from.
     "replace > with >= in negligible_below",
 
-    # `n_real += one` versus `-=` in `negligible_below`. The loop runs `n` times either way, so the
-    # mutant leaves `n_real = -n` instead of `n`, and `rel = eps * n_real` changes sign. The return
-    # is `scale * rel * rel`, where the sign cancels. The same number, by construction.
-    "replace \\+= with -= in negligible_below",
-
     # `if rows == 0 || cols == 0` versus `&&` in `rank_exact`, which differ only when exactly one
     # dimension is zero. Both paths then reach zero anyway: with `cols == 0` the content loop never
     # runs and `for col in 0..0` never runs, and with `rows == 0` the first `if row >= rows` breaks
@@ -238,6 +231,174 @@ exclude_re = [
     # system call (`library/std/src/sys/fs/unix.rs:1667` and `sys/fs/windows.rs:660` in the 1.98.1
     # toolchain). Bytes reach the file in `write`, which two tests pin.
     "replace <impl Write for NamedTempFile>::flush -> io::Result<\\(\\)> with Ok\\(\\(\\)\\)",
+
+    # ---- deep_causality_metric, _num, _num_rational, _algebra ----
+
+    # The arm `-1 => {}` does nothing, and neither does the `_ => {}` arm that takes its place.
+    "delete match arm -1 in Metric::flip_time_space$",
+
+    # Sign tests on a value that is never zero there: `checked_recip` and `try_reduce` have refused
+    # a zero numerator and a zero denominator before the comparison.
+    "replace < with <= in Rational<T>::checked_recip",
+    "replace < with <= in Rational<T>::try_reduce",
+
+    # At `int_part == 0` the other branch computes `frac_den - (frac_den - frac_num)`, which is
+    # `frac_num`, the value of this one.
+    "replace < with <= in <impl Add for Rational<T>>::add",
+
+    # `Default` of `bool` is `false` and of `f64` is `0.0`, and both are the lattice bottom.
+    "replace <impl Verdict for (bool|f64)>::bottom -> Self with Default::default\\(\\)",
+
+    # Zero-sized witnesses: every value of the type is the same value.
+    "replace <impl Isomorphism for Iso(Forward|Backward)<W, S, T>>::inverse -> Self::Inverse with Default::default\\(\\)",
+    "replace <impl Clone for (Iso(Forward|Backward)<W, S, T>|StandardIso<S, T>)>::clone -> Self with Default::default\\(\\)",
+
+    # `Default` of both types is the zero bit pattern, which is their zero.
+    "replace <impl Zero for (BFloat16|Gf2)>::zero -> Self with Default::default\\(\\)",
+
+    # The significand and the exponent occupy disjoint bits, where `|` and `^` agree.
+    "replace \\| with \\^ in <impl IntoFloat for u(32|64)>::into_float_with_exponent",
+
+    # An `f32` widened to `f64` never equals `i32::MAX` or `u32::MAX`: both need more than 24
+    # significant bits. The tie does not occur.
+    "replace > with >= in <impl ToPrimitive for f32>::to_[iu]32",
+
+    # With one argument zero the general path divides zero by the gcd, which is the other argument,
+    # and returns zero as well. With both zero the guard still holds.
+    "replace \\|\\| with && in NaturalNumber::lcm",
+
+    # Equal magnitudes return before the comparison.
+    "replace > with >= in round_to_odd_f32",
+
+    # `error` and `sum` are both non-zero at the comparison.
+    "replace > with >= in <impl Float for BFloat16>::mul_add",
+
+    # ---- deep_causality_num_complex, _num_dual ----
+
+    # At `n == 0` the loop does not run, so which base was prepared is not read.
+    "replace < with <= in Complex<T>::powi",
+    "replace < with <= in Quaternion<T>::powi",
+
+    # Ordering a pair and taking a maximum: on a tie both branches give the same values.
+    "replace > with >= in Complex<T>::ln",
+    "complex/scaling\\.rs.*replace > with >= in max_abs",
+
+    # At `x == 0` the hyperbolic sine is zero and does not overflow, so the weight is not read.
+    "replace < with <= in sinh_product",
+
+    # Both comparisons are made on a component already known to be non-zero.
+    "octonion_number/display\\.rs.*replace < with <=",
+
+    # Both coordinates are divided by `m`, and the quotient does not depend on its sign. At equal
+    # magnitudes the two choices of `m` differ at most in sign.
+    "replace > with >= in <impl Real for Dual<T>>::atan2",
+
+    # ---- deep_causality_rand ----
+
+    # The weights are `2^-53, 2^-106, ...` and no scalar has an epsilon among them: `2^-7`, `2^-23`,
+    # `2^-52` and `2^-104`.
+    "replace > with >= in RandScalar::rand_float_open",
+
+    # The shifted accumulator and the new chunk occupy disjoint bits, where `|` and `^` agree.
+    "replace \\| with \\^ in random_bits",
+
+    # ---- deep_causality_linear ----
+
+    # `(k + 1) % 2` and `(k - 1) % 2` are zero for the same `k`.
+    "replace \\+ with - in cm_determinant_to_volume_squared",
+
+    # The maximum reduction, as in the norms above, and the test for a positive maximum. A maximum
+    # of zero means every entry is zero, and no scale changes a zero entry.
+    "replace > with >= in unit_scale",
+
+    # A maximum of exactly one is doubled here and halved again by the loop after it.
+    "replace < with <= in unit_scale",
+
+    # A maximum reduction over magnitudes.
+    "replace > with >= in max_magnitude_6",
+
+    # The order-2 arm, as the order-1 and order-3 arms above: elimination computes the same
+    # determinant.
+    "delete match arm 2 in determinant",
+
+    # ---- deep_causality_calculus, _homology, _fft ----
+
+    # `n == 2` gives 2 panels on either branch.
+    "replace < with <= in quadrature",
+
+    # The body under `cfg(miri)`, which a native test run does not compile.
+    "replace torus_3_space -> .* with Some\\(\\(Default::default\\(\\), ",
+
+    # At `2r == n` the complement `n - r` is `r`, and the angle is `π/4`, where sine and cosine
+    # agree to the last place of the scalar.
+    "replace > with >= in twiddle",
+
+    # `a·b + n` in place of `a·b mod n`: every caller hands the result to a function of period `n`.
+    "replace % with \\+ in mul_mod",
+
+    # ---- deep_causality_stats ----
+
+    # Neither type can be constructed empty.
+    "replace (Categorical<T>|UniformInt)::is_empty -> bool with false",
+
+    # Maximum reductions over values.
+    "entropy\\.rs.*replace > with >= in prepare",
+    "replace > with >= in largest_magnitude",
+
+    # ---- deep_causality_uncertain ----
+
+    # At either bound the value returned is the bound itself.
+    "sprt_eval\\.rs.*replace < with <= in clamp",
+    "sprt_eval\\.rs.*replace > with >= in clamp",
+
+    # The guards for NaN and infinity in `EqualTo`. With one operand NaN, or one infinite and one
+    # finite, the difference is NaN or infinite, and `|a - b| < epsilon` is false as well.
+    "replace \\|\\| with && in ComparisonOperator::apply",
+
+    # `Default` of the real carrier is a point at zero and of the Boolean carrier a point at `true`.
+    "replace <impl Verdict for Uncertain<R>>::bottom -> Self with Default::default\\(\\)",
+    "replace <impl Verdict for UncertainBool<R>>::top -> Self with Default::default\\(\\)",
+
+    # ---- deep_causality_tensor ----
+
+    # The bounds test before a checked lookup: the lookup refuses the same index.
+    "replace \\|\\| with && in <impl MatrixView for CausalTensor<T>>::get",
+
+    # A second guard that leads to the same error or the same empty result.
+    "replace \\|\\| with && in observations_shape",
+    "replace \\|\\| with && in CausalTensorTrain<T>::from_fn",
+    "replace \\|\\| with && in CausalTensorTrainOperator<T>::add",
+
+    # Selects the fast path that borrows the buffer. The other path copies the same entries.
+    "replace CausalTensor<T>::is_contiguous -> bool with false",
+
+    # Maximum reductions, and the test for a positive maximum of a sampled residual.
+    "replace > with >= in estimate_residual",
+    "replace > with >= in expm_scaled",
+
+    # The tie of the loop bound: no scalar has an epsilon among the block weights `2^-53`, `2^-106`.
+    "replace > with >= in uniform_unit",
+
+    # Ties of a value with the one it would replace.
+    "replace < with <= in eigen_site",
+    "replace > with >= in Truncation<T>::retained_rank",
+    "replace > with >= in <impl TensorTrain<T> for CausalTensorTrain<T>>::norm",
+
+    # `pivot_rows` hands over the pivots in elimination order, so no row is swapped here.
+    "replace > with (==|>=) in invert_square",
+    "replace != with == in invert_square",
+
+    # The vector is normalized, so the divisor `<x|x>` is one.
+    "replace / with \\* in eigen$",
+
+    # The local operator is Hermitian up to rounding before it is symmetrized.
+    "replace symmetrize with \\(\\)",
+
+    # Solves the same system once more.
+    "replace - with / in forward_then_back",
+
+    # The pivot search compares the seeded entry with itself.
+    "replace > with >= in solve_dense",
 ]
 
 # ---------------------------------------------------------------------------------------------
@@ -250,22 +411,22 @@ exclude_re = [
 # suite kills, or one it does not kill and should. Hiding either costs a tripwire, which is worth
 # more than a tidy report.
 #
-# `small.rs:326:35: replace + with - in eigen_symmetric_3x3` — the second root is taken at
+# `small.rs:354:35: replace + with - in eigen_symmetric_3x3` — the second root is taken at
 # `phi + 2π/3` and the third recovered from the trace. The three roots of the characteristic cubic
 # sit at `phi`, `phi + 2π/3` and `phi − 2π/3`, so the mutant computes a different *member* of the
 # same three and the trace recovers whichever one is left over; the returned array is sorted, so
 # the output is identical. Confirmed rather than argued: the mutant passes the 200-matrix agreement
 # against cyclic Jacobi and all three characteristic invariants, which is what it would break if the
 # root set had moved. Left in the report because `replace \+ with - in eigen_symmetric_3x3` matches
-# thirteen mutants in that function and the suite kills the other twelve.
+# eleven mutants in that function and the suite kills the other ten.
 #
-# `logistic.rs:165:18: replace > with >= in fit_logistic` — the Newton loop's largest-step scan,
+# `logistic.rs:179:18: replace > with >= in fit_logistic` — the Newton loop's largest-step scan,
 # `if m > largest { largest = m }`. The same argument as `log_sum_exp`'s max scan above: what is
 # written is the step magnitude itself and never its index, so on a tie the value the mutant
 # selects equals the one it replaces. Confirmed by running it; it survives.
 #
 # It is left in the report because `replace > with >= in fit_logistic` also names
-# `logistic.rs:78:45`, the label validation `v < T::zero() || v > one`, where `>=` refuses the
+# `logistic.rs:79:45`, the label validation `v < T::zero() || v > one`, where `>=` refuses the
 # valid boundary label `y == 1` — a probability, and the label every fit in the suite uses. That
 # one is CAUGHT. The two mutants have the same description, so no regex takes the reduction
 # without taking the validation's tripwire with it, and the tripwire is worth more.
@@ -327,18 +488,17 @@ exclude_re = [
 # `replace \+ with \* in solve_least_squares` argued for one loop bound and excluded nine mutants,
 # eight of them the index arithmetic `k * n + i`, `i * n + j` and `lf[i * n + i]`, which change the
 # answer. `replace \+ with \* in sym_eig` argued for the rotation angle and excluded twenty-eight,
-# including the index arithmetic of the similarity transform at lines 128-150 -- which the comment
+# including the index arithmetic of the similarity transform -- which the comment
 # beside it explicitly said it did NOT cover. The prose and the pattern disagreed, and the pattern
 # won silently. Both are now here instead.
 #
-#   cholesky.rs:168  replace + with * in solve_least_squares
+#   cholesky.rs:173  replace + with * in solve_least_squares
 #     `for j in (i + 1)..n` becomes `(i * 1)..n` in the back substitution. The extra index is
 #     `j = i`, and the term it adds is `conj(L[i][i]) * x[i]`, where `x[i]` is still zero because
 #     it is assigned on the line after the sum. A multiplication by zero at every `i` and every
 #     `n`. The other eight `+ -> *` mutants in that function are index arithmetic and are killed.
 #
-#   kernels.rs       replace + with * in sym_eig, ANGLE ONLY (lines 65, 68, 75, 89, 90, 104, 105,
-#                    111)
+#   kernels.rs       replace + with * in sym_eig, ANGLE ONLY (the expression for `t`)
 #     `t` sets only which angle the sweep turns through. `c = 1/sqrt(t*t + 1)` with `s = t*c` gives
 #     `c^2 + s^2 = 1` for any `t`, so the rotation stays orthogonal, the similarity preserves the
 #     spectrum exactly, and the sweep runs until the off-diagonal is under threshold. A mutated
@@ -355,23 +515,75 @@ exclude_re = [
 #     mutating them reconstructs to 1.4e-5, 3.1 and 3.1 respectively on a 5x5, caught by
 #     `test_the_eigendecomposition_of_a_five_by_five_satisfies_its_defining_properties`.
 #
-#   integer.rs:79   replace - with / in determinant_exact
+#   integer.rs:81   replace - with / in determinant_exact
 #     `for k in 0..(n - 1)` becomes `0..(n / 1)`, one extra iteration at `k = n - 1`. Both inner
 #     loops there are empty, `prev` is written and never read again, and the pivot search reduces
 #     to `((n)..n).find(..)`, which is `None` and returns zero -- the right answer, because the
 #     branch is only reached when the last diagonal entry is zero.
 #
-#   integer.rs:82   replace + with * in determinant_exact
+#   integer.rs:84   replace + with * in determinant_exact
 #     `((k + 1)..n).find(..)` becomes `(k..n).find(..)`. The extra candidate is `r = k`, and the
 #     branch is only entered when `a[k][k]` is zero, so `find` steps past it to the same row.
 #
-#   solve.rs:74     replace + with * in Lu<T>::factor
+#   solve.rs:76     replace + with * in Lu<T>::factor
 #     `for r in (col + 1)..n` becomes `col..n`. The extra iteration compares `a[col][col]` against
 #     `best_mag`, which was just seeded from that same entry, so `mag > best_mag` is false.
 #
-#   solve.rs:132    replace + with * in Lu<T>::apply
+#   solve.rs:134    replace + with * in Lu<T>::apply
 #     `.skip(i + 1)` becomes `.skip(i)` in the backward substitution, the same shape as the
 #     `solve_upper` entry above: the extra term multiplies `x[i]`, still zero at that point.
+
+# ---------------------------------------------------------------------------------------------
+# Mathematics crates: equivalent, and reached by no line-free pattern
+# ---------------------------------------------------------------------------------------------
+#
+# Each of these shares its description with a mutant the suite kills, or needs a line number to be
+# named alone. Line numbers are as of the 2026-12 review of the mathematics crates.
+#
+#   metric/mod.rs      replace && with || in Metric::from_signature, in the PGA branch only.
+#   num, integer casts 276 mutants of the bit-width tests that choose between a range check and a
+#     plain conversion. Where the test is widened the range check passes for every value; the
+#     macro-free impls repeat it per type pair.
+#   num, Float106      71 mutants in renormalisation and correction steps, judged by reading: the
+#     change moves a term between the two words without changing the pair, or lies below 2^-106 of
+#     the result.
+#   num, bit fields    replace | with ^ on disjoint fields in round_from_f64, from_integer,
+#     integer_decode and BFloat16::copysign.
+#   num_complex        replace < with <= in has_negative_sign, the second comparison only: `1 / x`
+#     of a zero is an infinity and never zero. The first comparison is caught.
+#   rand               uniform_unsigned.rs:118 replace - with + in random_bits. `filled` is zero on
+#     the first pass, and a second pass exists only for a width of 128, where both forms exceed 64.
+#     The other `-` in the function is caught.
+#   linear             kernels.rs, complete_basis: replace + with * in the bound `1 / (2 * rows)`.
+#     The smaller bound `1 / rows^2` still accepts a direction for every missing column. compat.rs,
+#     merge_with: replace + with * in a capacity hint.
+#   linear, OPEN       22 mutants in jacobi_svd's rotation threshold and skip conditions. They
+#     change how many sweeps run or act on columns below the noise floor. No input that separates
+#     them was found in three rounds, and they are not proven equivalent.
+#   stats              binning.rs:45 replace > with >= in bin_equal_width, the maximum scan. The
+#     same description names the clamp in line 86, equivalent too, and the edge comparison in line
+#     81, which is not. covariance.rs:173 replace < with <= in covariance_matrix orders a pair; the
+#     same description names the check for two observations. covariance.rs, two `-` to `+` on a
+#     remainder that is zero at the scale it is read at.
+#   stats, fixtures    uniform_int/mod.rs:70, unit_draws.rs:48, cauchy/mod.rs:83,
+#     inverse_cdf.rs:60 and :88 (the last changes the final digit), sampling.rs:49,
+#     assertions.rs:27, oracles.rs:31: ties, each at a point where both branches give one value.
+#   fft                stockham.rs:113-120, axis.rs:38, :49 and :103 choose a buffer length or an
+#     execution path, not a value; dct_plan/mod.rs:196 and oracle.rs:119, :164 and :197 differ by
+#     whole periods or at an index that is zero.
+#   tensor             tensor_product/mod.rs:43 replace * with + or / in a capacity hint.
+#     tensor_svd_truncated/mod.rs:139 and :167 replace > with >=, ties. svd_randomized's seed mix,
+#     `^` to `|` or `&`, draws another sketch of the same quality.
+#   tensor trains      norm: the `*` of `eps * eps` only chooses between two accurate routes.
+#     pivot_rows: the two maximum scans. hadamard_rounded: the canonical tag, which `round` replaces.
+#     invert_square: the swap of a row with itself. round_rand/mod.rs:108: a divisor of one.
+#     expm_scaled: `2 * 2` and `2 + 2`. solve_dense and symmetrize: a loop that starts one entry
+#     early, on the diagonal.
+#   tensor, OPEN       33 mutants: 15 in gaussian_vec, 9 in round_rand/mod.rs, 8 in the sampling of
+#     cross.rs, and the noise threshold in pivot_rows. They change the quality of a random sketch,
+#     or its cost. No test pins them, and they are not proven equivalent.
+#   uncertain          replace DistributionEnum<T>::draws -> bool with true. It differs only for a
+#     point distribution inside a graph, which no public constructor builds.
 
 # ---------------------------------------------------------------------------------------------
 # The two noise floors, resolved

@@ -90,12 +90,39 @@ fn test_the_divisor_matches_the_simplex_dimension() {
     assert!((cm_determinant_to_volume_squared(2.0, 3) - 1.0).abs() < 1e-12);
 }
 
+/// The determinant by expansion along the first row, which divides by nothing and so needs no pivot.
+fn laplace(d: &[f64], n: usize) -> f64 {
+    if n == 1 {
+        return d[0];
+    }
+    (0..n)
+        .map(|k| {
+            let minor: Vec<f64> = (1..n)
+                .flat_map(|i| (0..n).filter(move |&j| j != k).map(move |j| d[i * n + j]))
+                .collect();
+            let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+            sign * d[k] * laplace(&minor, n - 1)
+        })
+        .sum()
+}
+
 #[test]
-fn test_an_unpivoted_elimination_would_return_zero_here() {
-    // The defect this fixture guards against, stated as the property that makes it possible: the
-    // leading entry is zero, so an elimination taking mat[i][i] as its pivot divides by zero or
-    // bails, and returns zero for a matrix whose determinant is 4.
-    let (d, _, _) = regular_unit_tetrahedron();
-    assert_eq!(d[0], 0.0);
-    assert_ne!(TETRAHEDRON_CM_DETERMINANT, 0.0);
+fn test_the_stated_determinants_are_those_of_the_matrices() {
+    // Every entry is a small integer, so the expansion is exact in f64.
+    let (d, n, _) = regular_unit_tetrahedron();
+    assert_eq!(laplace(&d, n), TETRAHEDRON_CM_DETERMINANT);
+    let (d, r, c) = right_triangle();
+    assert_eq!((r, c), (4, 4));
+    assert_eq!(laplace(&d, r), RIGHT_TRIANGLE_CM_DETERMINANT);
+}
+
+#[test]
+fn test_elimination_on_the_diagonal_stops_at_the_first_column() {
+    // Both matrices are non-singular with a zero in the leading position and a non-zero below it:
+    // the diagonal offers no pivot in column 0, and a search down the column finds one.
+    for (d, n, _) in [regular_unit_tetrahedron(), right_triangle()] {
+        assert_eq!(d[0], 0.0);
+        assert_eq!(d[n], 1.0);
+        assert_ne!(laplace(&d, n), 0.0);
+    }
 }

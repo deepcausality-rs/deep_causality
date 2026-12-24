@@ -5,13 +5,8 @@
 
 //! Isomorphism between rank-2 [`CausalTensor<F>`] and [`CsrMatrix<F>`].
 //!
-//! # Not feature-gated, and no longer in the sparse crate
-//!
-//! Both facts changed and the text here described neither. The conversion was once behind a
-//! `tensor-iso` feature in `deep_causality_sparse`, so that a caller wanting sparse matrices
-//! without tensors did not pay to compile `deep_causality_tensor`. That crate is retired, this
-//! file moved here, and the dependency now runs the other way: `deep_causality_tensor` depends on
-//! `deep_causality_linear`, which owns `CsrMatrix`. Nothing is gated, and no feature enables it.
+//! `deep_causality_tensor` depends on `deep_causality_linear`, which owns `CsrMatrix`. No feature
+//! gates the conversion.
 //!
 //! Lives under `src/extensions/` (alongside `ext_hkt`) following the convention that anything
 //! bridging this crate to another DC crate is an `ext_*` extension.
@@ -28,15 +23,13 @@
 //!   tensors are matrices.
 //! - **Reverse** (`CsrMatrix<F>` -> `CausalTensor<F>`): Tier 2
 //!   `impl Iso<CsrMatrix<F>, CausalTensor<F>> for CsrMatrix<F>` with
-//!   `CsrMatrix<F>` as `Self` (orphan-safe). An inherent ergonomic
-//!   alias `CsrMatrix::to_dense()` delegates to the iso's `to_target`.
+//!   `CsrMatrix<F>` as `Self` (orphan-safe). The extension trait
+//!   [`ToDenseTensor`] adds `to_dense()`, which delegates to the iso's `to_target`.
 //!
 //! ## What's NOT here
 //!
-//! No marker subtraits. Neither `CausalTensor<F>` nor `CsrMatrix<F>`
-//! currently implements `Group`/`Ring`/`Field`, so `GroupIso`,
-//! `RingIso`, etc. would not type-check. The base `Iso<S, T>` is the
-//! right surface.
+//! No marker subtraits (`GroupIso`, `RingIso`, ...). The base `Iso<S, T>` states the bijection and
+//! claims nothing about the operations on either side.
 
 use crate::CausalTensor;
 use alloc::vec;
@@ -97,7 +90,7 @@ where
         }
         let rows = shape[0];
         let cols = shape[1];
-        let data = tensor.data();
+        let data = tensor.row_major_data();
 
         let mut triplets: Vec<(usize, usize, F)> = Vec::new();
         for r in 0..rows {

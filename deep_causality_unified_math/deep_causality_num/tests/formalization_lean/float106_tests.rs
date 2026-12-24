@@ -9,21 +9,29 @@
 //! models the ordered-field laws of the real number it stands for (commutativity of add and mul,
 //! left distributivity). The bit-exact double-double error bounds — the limb-level
 //! two-sum/two-product behaviour — are out of scope here; the regular `float_double` tests cover
-//! those numerics. Comparison uses the same tight epsilon those tests use for real-valued equality.
+//! those numerics. The operands are thirds and sevenths, so both of their words are filled and the
+//! low-word terms of every operation take part.
 
 use deep_causality_num::Float106;
 
-const EPSILON: f64 = 1e-14;
+/// Relative tolerance, about 80 units of the `2^-106` the type resolves.
+const EPSILON: f64 = 1e-30;
 
-/// Assert two `Float106` values represent the same real number within a tight tolerance.
+fn operands() -> (Float106, Float106, Float106) {
+    let seven = Float106::from(7.0);
+    (
+        Float106::from(3.25) / Float106::from(3.0),
+        Float106::from(-7.5) / seven,
+        Float106::from(2.0) / seven,
+    )
+}
+
+/// Assert two `Float106` values represent the same real number to the precision of the type.
 fn assert_close(a: Float106, b: Float106) {
+    let error = f64::from(a - b).abs();
     assert!(
-        (a.hi() - b.hi()).abs() < EPSILON && (a.lo() - b.lo()).abs() < EPSILON,
-        "left = ({}, {}), right = ({}, {})",
-        a.hi(),
-        a.lo(),
-        b.hi(),
-        b.lo(),
+        error <= EPSILON * b.hi().abs(),
+        "left = {a:?}, right = {b:?}, difference = {error:e}"
     );
 }
 
@@ -31,8 +39,7 @@ fn assert_close(a: Float106, b: Float106) {
 #[test]
 fn test_float106_add_comm() {
     // Commutativity of addition: a + b = b + a.
-    let a = Float106::from(3.25);
-    let b = Float106::from(-7.5);
+    let (a, b, _) = operands();
     assert_close(a + b, b + a);
 }
 
@@ -40,8 +47,7 @@ fn test_float106_add_comm() {
 #[test]
 fn test_float106_mul_comm() {
     // Commutativity of multiplication: a * b = b * a.
-    let a = Float106::from(3.25);
-    let b = Float106::from(-7.5);
+    let (a, b, _) = operands();
     assert_close(a * b, b * a);
 }
 
@@ -49,8 +55,6 @@ fn test_float106_mul_comm() {
 #[test]
 fn test_float106_distrib() {
     // Left distributivity: a * (b + c) = a * b + a * c.
-    let a = Float106::from(3.25);
-    let b = Float106::from(-7.5);
-    let c = Float106::from(2.0);
+    let (a, b, c) = operands();
     assert_close(a * (b + c), a * b + a * c);
 }

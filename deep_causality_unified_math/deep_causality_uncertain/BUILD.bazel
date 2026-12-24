@@ -97,6 +97,24 @@ rust_test_suite(
 )
 
 rust_test_suite(
+    name = "extensions",
+    srcs = glob([
+        "tests/extensions/arrow/*_tests.rs",
+    ]),
+    tags = [
+        "unit-test",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        # Crate to test
+        ":deep_causality_uncertain",
+    ] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+rust_test_suite(
     name = "utils",
     srcs = glob([
         "tests/utils/*_tests.rs",
@@ -153,7 +171,9 @@ rust_test_suite(
 rust_test_suite(
     name = "types_computation",
     srcs = glob([
+        "tests/types/computation/node/*_tests.rs",
         "tests/types/computation/operator/*_tests.rs",
+        "tests/types/computation/sample/*_tests.rs",
     ]),
     tags = [
         "unit-test",
@@ -223,6 +243,24 @@ rust_test_suite(
 )
 
 rust_test_suite(
+    name = "types_sample_index",
+    srcs = glob([
+        "tests/types/sample_index/*_tests.rs",
+    ]),
+    tags = [
+        "unit-test",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        # Crate to test
+        ":deep_causality_uncertain",
+    ] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+rust_test_suite(
     name = "types_sample_session",
     srcs = glob([
         "tests/types/sample_session/*_tests.rs",
@@ -262,6 +300,24 @@ rust_test_suite(
     name = "types_uncertain",
     srcs = glob([
         "tests/types/uncertain/*_tests.rs",
+    ]),
+    tags = [
+        "unit-test",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        # Crate to test
+        ":deep_causality_uncertain",
+    ] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+rust_test_suite(
+    name = "types_uncertain_bool",
+    srcs = glob([
+        "tests/types/uncertain_bool/*_tests.rs",
     ]),
     tags = [
         "unit-test",

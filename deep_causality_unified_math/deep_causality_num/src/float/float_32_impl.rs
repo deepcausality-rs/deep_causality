@@ -170,8 +170,10 @@ impl Float for f32 {
         #[cfg(feature = "std")]
         return self.powi(n);
 
+        // An `f64` holds every `i32` exactly; an `f32` rounds exponents past 2^24, which changes
+        // their parity and so the sign for a negative base.
         #[cfg(all(not(feature = "std"), feature = "libm_math"))]
-        return libm::powf(self, n as f32);
+        return libm::pow(self as f64, n as f64) as f32;
     }
 
     #[inline]

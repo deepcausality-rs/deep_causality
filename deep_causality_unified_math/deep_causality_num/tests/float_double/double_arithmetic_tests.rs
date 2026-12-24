@@ -12,7 +12,7 @@ use deep_causality_num::Float106;
 ///
 /// Every expectation in this file is a small integer produced by one addition, subtraction,
 /// multiplication or division of small integers, so the value fits the high word exactly and the
-/// low word must be exactly zero. Checking the high word against a tolerance — as this file did —
+/// low word must be exactly zero. Checking the high word against a tolerance
 /// accepts any low word at all, including a wrong one.
 fn assert_exact(got: Float106, want: f64) {
     assert_eq!(got.hi(), want, "high word");

@@ -99,7 +99,7 @@ impl Commutative<Additive> for IdRingWrap {}
 impl Distributive for IdRingWrap {}
 impl Annihilating for IdRingWrap {}
 
-// IdRingWrap reaches `AbelianGroup` through the blanket now that it carries the additive markers.
+// IdRingWrap reaches `AbelianGroup` through the blanket.
 
 impl From<f64> for IdRingWrap {
     fn from(x: f64) -> Self {
@@ -204,7 +204,7 @@ impl Commutative<Additive> for BadAddRing {}
 impl Distributive for BadAddRing {}
 impl Annihilating for BadAddRing {}
 
-// BadAddRing reaches `AbelianGroup` through the blanket now that it carries the additive markers.
+// BadAddRing reaches `AbelianGroup` through the blanket.
 
 impl From<f64> for BadAddRing {
     fn from(x: f64) -> Self {
@@ -298,7 +298,7 @@ impl Commutative<Additive> for BadMulRing {}
 impl Distributive for BadMulRing {}
 impl Annihilating for BadMulRing {}
 
-// BadMulRing reaches `AbelianGroup` through the blanket now that it carries the additive markers.
+// BadMulRing reaches `AbelianGroup` through the blanket.
 
 impl From<f64> for BadMulRing {
     fn from(x: f64) -> Self {

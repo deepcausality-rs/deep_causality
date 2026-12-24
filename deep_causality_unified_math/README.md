@@ -371,7 +371,7 @@ fn main() {
 | `BFloat16` | `3.1e-2` | 2 |
 | `f32` | `1.5e-4` | 4 |
 | `f64` | `4.8e-14` | 13 |
-| `Float106` | `9.8e-31` | 30 |
+| `Float106` | `6.3e-31` | 30 |
 
 Four things can be read off that table.
 
@@ -384,7 +384,7 @@ Four things can be read off that table.
   thousand, so the rest of the series is dropped and the sum stalls four digits short.
 - `f64` keeps every term but rounds on each of a million additions. The roundings partly cancel
   and leave 4.8e-14, thirteen digits.
-- `Float106` runs the same loop on a 106-bit mantissa and lands at 9.8e-31, thirty digits. The
+- `Float106` runs the same loop on a 106-bit mantissa and lands at 6.3e-31, thirty digits. The
   seventeen digits it gains over `f64` are what the type is for, and the program earned them by
   changing one alias.
 
@@ -525,7 +525,7 @@ fn quarter_turn(metric: Metric) -> (CausalMultiVector<FloatType>, CausalMultiVec
 |---|---|---|
 | `f32` | `2.0e-7` | `1.5e-7` |
 | `f64` | `6.9e-17` | `1.6e-13` |
-| `Float106` | `1.7e-32` | `1.3e-29` |
+| `Float106` | `2.3e-32` | `1.3e-29` |
 
 Each row is one precision end to end. The tensor's cells, the complex's coefficients in
 `SimplicialManifold<FloatType, FloatType>`, the closure's arithmetic, the rotor's `cos` and `sin`
@@ -680,7 +680,7 @@ fn main() {
 |---|---|---|---|
 | `f32` | `5.9e-4` | `1.3e-1` | `1.5e-4` |
 | `f64` | `5.8e-4` | `7.0e-8` | `4.8e-14` |
-| `Float106` | `9.3e-4` | `7.0e-8` | `9.8e-31` |
+| `Float106` | `9.3e-4` | `7.0e-8` | `6.3e-31` |
 | budget | `1e-3` | `1e-6` | `1e-24` |
 | pick | `f32` | `f64` | `Float106` |
 

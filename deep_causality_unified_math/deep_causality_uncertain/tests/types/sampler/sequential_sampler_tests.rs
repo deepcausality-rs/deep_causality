@@ -5,13 +5,13 @@
 
 use deep_causality_ast::ConstTree;
 use deep_causality_num::Float106;
+use deep_causality_stats::utils_tests::sampling::{ks_bound, ks_distance};
 use deep_causality_uncertain::{
     ArithmeticOperator, BernoulliParams, ComparisonOperator, DistributionEnum, LogicalOperator,
     Node, NormalDistributionParams, Sample, Sampler, SequentialSampler, UncertainError,
     UniformDistributionParams,
 };
 
-// Corrected helper functions
 type UncertainNode<R> = ConstTree<Node<R>>;
 
 // Helper to create a root node for a graph
@@ -50,17 +50,29 @@ fn test_distribution_f64() {
         Sample::Real(42.0)
     );
 
-    // Normal
-    let data = NormalDistributionParams::new(0.0, 1.0);
+    // A normal without spread is its mean.
+    let data = NormalDistributionParams::new(3.0, 0.0);
     let node = create_root(Node::Distribution(DistributionEnum::Normal(data)));
-    let result = Sampler::<f64>::sample(&sampler, &node, 0).unwrap();
-    assert!(matches!(result, Sample::Real(_)));
+    assert_eq!(
+        Sampler::<f64>::sample(&sampler, &node, 0).unwrap(),
+        Sample::Real(3.0)
+    );
 
-    // Uniform
-    let data = UniformDistributionParams::new(0.0, 1.0);
+    // This path draws from host entropy and ignores the index: repeated calls at one index give
+    // the whole distribution. A correct sampler exceeds the bound once in 10^9 runs.
+    const N: usize = 5000;
+    let data = UniformDistributionParams::new(2.0, 6.0);
     let node = create_root(Node::Distribution(DistributionEnum::Uniform(data)));
-    let result = Sampler::<f64>::sample(&sampler, &node, 0).unwrap();
-    assert!(matches!(result, Sample::Real(_)));
+    let mut drawn: Vec<f64> = (0..N)
+        .map(|_| match Sampler::<f64>::sample(&sampler, &node, 0) {
+            Ok(Sample::Real(v)) => v,
+            other => panic!("expected a real draw, got {other:?}"),
+        })
+        .collect();
+    drawn.sort_by(f64::total_cmp);
+    let cdf = |x: f64| (x - 2.0) / 4.0;
+    let distance = ks_distance(&drawn, cdf, cdf);
+    assert!(distance <= ks_bound(N), "distance {distance}");
 }
 
 #[test]
@@ -484,8 +496,7 @@ fn test_double_float_comparison_and_function_ops() {
     );
 
     // A mapped function over a double-double operand is typed in the graph's scalar, so it adds
-    // at `Float106` rather than narrowing to `f64` and widening back. That round trip was the
-    // old boundary, and its absence is what makes the result exact here.
+    // at `Float106`.
     let func: fn(_) -> _ = |x: Float106| x + f106(1.0);
     let node = create_root(Node::FunctionOpReal {
         func,
@@ -510,9 +521,7 @@ fn test_double_float_comparison_and_function_ops() {
 
 #[test]
 fn test_sample_kind_mismatch_errors() {
-    // The old "this distribution does not produce that type" refusals are gone: with one arm per
-    // distribution rather than three per scalar, there is no mismatched pair left to report. A
-    // Bernoulli in a graph of reals is no longer an error — it is simply the Boolean leaf.
+    // A Bernoulli in a graph of reals is the Boolean leaf.
     let sampler = SequentialSampler;
     let bernoulli: UncertainNode<f64> = create_root(Node::Distribution(
         DistributionEnum::Bernoulli(BernoulliParams::new(0.5)),
@@ -522,8 +531,7 @@ fn test_sample_kind_mismatch_errors() {
         Sample::Bool(_)
     ));
 
-    // What can still go wrong is a kind mismatch: an operator handed the wrong sort of sample.
-    // Arithmetic over a Boolean operand is the clearest case, and it reports rather than coercing.
+    // An operator handed the wrong kind of sample reports rather than coercing.
     let node: UncertainNode<f64> = create_root(Node::ArithmeticOp {
         op: ArithmeticOperator::Add,
         lhs: create_node(Node::Value(Sample::Bool(true))),

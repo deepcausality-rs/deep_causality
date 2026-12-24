@@ -8,7 +8,10 @@ mod bounds_tests;
 mod branches_tests;
 #[cfg(test)]
 mod cg_tests;
+#[cfg(test)]
 mod cholesky_tests;
+#[cfg(test)]
+mod decomposition_laws_tests;
 #[cfg(test)]
 mod decomposition_tests;
 #[cfg(test)]
@@ -27,5 +30,7 @@ mod norms_tests;
 mod ported_cg_tests;
 #[cfg(test)]
 mod small_tests;
+#[cfg(test)]
+mod solve_laws_tests;
 #[cfg(test)]
 mod solve_tests;

@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use deep_causality_haft::{IoAction, io_fail, io_pure};
 
 // An in-memory IO action that records each execution in a shared counter. It lets the tests prove
@@ -133,4 +133,59 @@ fn test_associativity() {
         .and_then(|x| f(x).and_then(g))
         .run();
     assert_eq!(left, right);
+}
+
+#[test]
+fn test_and_then_reports_the_second_error_after_running_the_first() {
+    let ticks = Cell::new(0);
+    let out = Tick(&ticks, 5)
+        .and_then(|x| io_fail::<i32, String>(format!("second saw {x}")))
+        .run();
+    assert_eq!(out, Err("second saw 5".to_string()));
+    assert_eq!(ticks.get(), 1);
+}
+
+#[test]
+fn test_associativity_with_steps_that_fail() {
+    // `step` records its input, so both sides must also run the same effects in the same order.
+    fn step<'a>(log: &'a RefCell<Vec<i32>>, limit: i32, add: i32) -> impl Fn(i32) -> Step<'a> {
+        move |x| Step { log, limit, add, x }
+    }
+    struct Step<'a> {
+        log: &'a RefCell<Vec<i32>>,
+        limit: i32,
+        add: i32,
+        x: i32,
+    }
+    impl IoAction for Step<'_> {
+        type Output = i32;
+        type Error = String;
+        fn run(self) -> Result<i32, String> {
+            self.log.borrow_mut().push(self.x);
+            if self.x > self.limit {
+                Err(format!("{} > {}", self.x, self.limit))
+            } else {
+                Ok(self.x + self.add)
+            }
+        }
+    }
+
+    for (start, expected, trace) in [
+        (1, Ok(111), vec![1, 11]),
+        (15, Err("25 > 20".to_string()), vec![15, 25]),
+        (40, Err("40 > 30".to_string()), vec![40]),
+    ] {
+        let (left_log, right_log) = (RefCell::new(vec![]), RefCell::new(vec![]));
+        let left = io_pure::<i32, String>(start)
+            .and_then(step(&left_log, 30, 10))
+            .and_then(step(&left_log, 20, 100))
+            .run();
+        let right = io_pure::<i32, String>(start)
+            .and_then(|x| step(&right_log, 30, 10)(x).and_then(step(&right_log, 20, 100)))
+            .run();
+        assert_eq!(left, expected);
+        assert_eq!(right, expected);
+        assert_eq!(*left_log.borrow(), trace);
+        assert_eq!(*right_log.borrow(), trace);
+    }
 }

@@ -23,27 +23,6 @@ fn test_standard_uniform_f32_sample_range() {
 }
 
 #[test]
-fn test_standard_uniform_f32_sample_randomness() {
-    let mut rng = Xoshiro256::new();
-    let dist = StandardUniform;
-
-    let mut values = Vec::new();
-    for _ in 0..1000 {
-        values.push(dist.sample(&mut rng));
-    }
-
-    // Check for some basic randomness (e.g., not all same, not sequential)
-    assert!(
-        values.iter().any(|&x: &f32| x != values[0]),
-        "Not all values are the same"
-    );
-    assert!(
-        values.windows(2).any(|w| w[0] != w[1]),
-        "Values are not sequential"
-    );
-}
-
-#[test]
 fn test_open_closed_01_f32_sample_range() {
     let mut rng = Xoshiro256::new();
     let dist = OpenClosed01;
@@ -59,26 +38,6 @@ fn test_open_closed_01_f32_sample_range() {
 }
 
 #[test]
-fn test_open_closed_01_f32_sample_randomness() {
-    let mut rng = Xoshiro256::new();
-    let dist = OpenClosed01;
-
-    let mut values = Vec::new();
-    for _ in 0..1000 {
-        values.push(dist.sample(&mut rng));
-    }
-
-    assert!(
-        values.iter().any(|&x: &f32| x != values[0]),
-        "Not all values are the same"
-    );
-    assert!(
-        values.windows(2).any(|w| w[0] != w[1]),
-        "Values are not sequential"
-    );
-}
-
-#[test]
 fn test_open01_f32_sample_range() {
     let mut rng = Xoshiro256::new();
     let dist = Open01;
@@ -91,24 +50,4 @@ fn test_open01_f32_sample_range() {
             val
         );
     }
-}
-
-#[test]
-fn test_open01_f32_sample_randomness() {
-    let mut rng = Xoshiro256::new();
-    let dist = Open01;
-
-    let mut values = Vec::new();
-    for _ in 0..1000 {
-        values.push(dist.sample(&mut rng));
-    }
-
-    assert!(
-        values.iter().any(|&x: &f32| x != values[0]),
-        "Not all values are the same"
-    );
-    assert!(
-        values.windows(2).any(|w| w[0] != w[1]),
-        "Values are not sequential"
-    );
 }

@@ -414,7 +414,7 @@ where
                         } else {
                             one(joint, target, regions) - both(joint, source, target, regions)
                         };
-                        (p_source > 1e-6).then(|| p_both / p_source)
+                        (p_source > 1e-6).then_some(p_both / p_source)
                     };
                     for r in [false, true] {
                         if let (Some(a), Some(b)) = (given(&base, r), given(&moved, r))

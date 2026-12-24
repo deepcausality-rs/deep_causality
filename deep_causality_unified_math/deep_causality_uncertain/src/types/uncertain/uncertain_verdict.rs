@@ -18,10 +18,8 @@
 //! # Two instances, two types
 //!
 //! These are two different algebras, and that is the constraint that decides the carrier split.
-//! One type cannot carry both a Boolean lattice and an MV lattice, so `Uncertain<bool>` collapsing
-//! into `Uncertain<R>` would have left the Boolean instance with nowhere to live and broken
-//! `Aggregatable: Verdict` downstream. As two blanket instances over two distinct local types they
-//! are coherent — and every scalar gains the MV instance, where before only `f64` had it.
+//! One type cannot carry both a Boolean lattice and an MV lattice. As two blanket instances over two
+//! distinct local types they are coherent, and every scalar has both.
 
 use crate::types::uncertain::uncertain_op_arithmetic::binary;
 use crate::{ArithmeticOperator, Node, Uncertain};

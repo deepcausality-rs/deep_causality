@@ -134,25 +134,52 @@ fn composing_with_id_changes_nothing() {
     let at = SampleIndex::at(&session, 5);
 
     let bare = quantity.run(at).expect("draw");
-    let with_id = quantity.clone().compose(Id::new()).run(at).expect("draw");
+    let id_after = quantity.clone().compose(Id::new()).run(at).expect("draw");
+    let id_before = Id::new().compose(quantity).run(at).expect("draw");
 
-    assert_eq!(bare, with_id);
+    assert_eq!(bare, id_after);
+    assert_eq!(bare, id_before);
 }
 
-/// A failing draw propagates through composition rather than being swallowed.
-///
-/// A graph whose distribution the constructor refuses fails at `run`, and the composite carries
-/// that failure out — which is why `Out` is a `Result` rather than the value alone.
+/// A failing draw propagates through composition with its error intact.
 #[test]
 fn a_failing_draw_propagates_through_the_composite() {
-    // A Bernoulli parameter outside `[0, 1]` is refused when the leaf is drawn.
-    let bad = UncertainBool::<f64>::bernoulli(2.0);
-    let session = SampleSession::seeded(SEED);
+    let at = SampleIndex::at(&SampleSession::seeded(SEED), 0);
 
-    assert!(
-        bad.run(SampleIndex::at(&session, 0)).is_err(),
-        "an out-of-range Bernoulli parameter must fail at the draw"
-    );
+    let refused = Uncertain::<f64>::normal(0.0, f64::INFINITY).compose(Double);
+    assert!(matches!(
+        refused.run(at),
+        Err(UncertainError::NormalDistributionError(_))
+    ));
+
+    assert!(matches!(
+        UncertainBool::<f64>::bernoulli(2.0).run(at),
+        Err(UncertainError::BernoulliDistributionError(_))
+    ));
+}
+
+/// Composition is associative, over two downstream arrows that do not commute.
+#[test]
+fn composition_is_associative() {
+    struct AddOne;
+    impl Arrow for AddOne {
+        type In = Result<f64, UncertainError>;
+        type Out = Result<f64, UncertainError>;
+
+        fn run(&self, input: Self::In) -> Self::Out {
+            input.map(|x| x + 1.0)
+        }
+    }
+
+    let quantity = Uncertain::<f64>::normal(3.0, 1.0);
+    let left = quantity.clone().compose(Double).compose(AddOne);
+    let right = quantity.clone().compose(Double.compose(AddOne));
+
+    for at in SampleIndex::sequence(&SampleSession::seeded(SEED), 16) {
+        let expected = quantity.run(at).expect("draw") * 2.0 + 1.0;
+        assert_eq!(left.run(at).expect("draw"), expected);
+        assert_eq!(right.run(at).expect("draw"), expected);
+    }
 }
 
 /// The Boolean carrier is an arrow too, over the same addresses.

@@ -48,8 +48,9 @@ fn test_arithmetic_operator_div() {
     assert_eq!(op.apply(6.0, -3.0), -2.0);
     assert_eq!(op.apply(-6.0, -3.0), 2.0);
     assert_eq!(op.apply(0.0, 5.0), 0.0);
-    assert!(op.apply::<f64>(5.0, 0.0).is_infinite()); // Division by zero is positive infinity
-    assert!(op.apply::<f64>(-5.0, 0.0).is_infinite()); // Division by zero is negative infinity
+    assert_eq!(op.apply(5.0, 0.0), f64::INFINITY);
+    assert_eq!(op.apply(-5.0, 0.0), f64::NEG_INFINITY);
+    assert_eq!(op.apply(5.0, -0.0), f64::NEG_INFINITY);
     assert!(op.apply::<f64>(0.0, 0.0).is_nan()); // 0/0 is NaN
 }
 
@@ -73,6 +74,18 @@ fn test_arithmetic_operator_max() {
     assert_eq!(op.apply(-5.0, 3.0), 3.0);
     assert_eq!(op.apply(3.0, -5.0), 3.0);
     assert_eq!(op.apply(0.0, 0.0), 0.0);
+}
+
+/// On an unordered pair `Min` and `Max` give the right operand, and on equal operands the left:
+/// the two zeros are equal and tell the operands apart.
+#[test]
+fn test_min_and_max_on_unordered_and_on_equal_operands() {
+    for op in [ArithmeticOperator::Min, ArithmeticOperator::Max] {
+        assert_eq!(op.apply(f64::NAN, 1.0), 1.0, "{op}");
+        assert!(op.apply(1.0, f64::NAN).is_nan(), "{op}");
+        assert!(op.apply(-0.0_f64, 0.0).is_sign_negative(), "{op}");
+        assert!(op.apply(0.0_f64, -0.0).is_sign_positive(), "{op}");
+    }
 }
 
 #[test]

@@ -7,7 +7,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::CausalTensorError;
-use crate::types::causal_tensor::CausalTensor;
+use crate::types::causal_tensor::{CausalTensor, element_count};
 
 // Private helper methods
 impl<T> CausalTensor<T>
@@ -27,17 +27,7 @@ where
         T: Clone + PartialOrd,
         F: Fn(T, U) -> Result<T, CausalTensorError>, // op now returns Result
     {
-        // 1. Handle empty tensors
-        if self.is_empty() && rhs.is_empty() {
-            // If both are empty, the result is an empty scalar tensor
-            return CausalTensor::new(vec![], vec![0]);
-        }
-        if self.is_empty() || rhs.is_empty() {
-            // If only one is empty, it's a shape mismatch for binary ops
-            return Err(CausalTensorError::ShapeMismatch);
-        }
-
-        // 2. Determine broadcast shape
+        // 1. Determine broadcast shape
         let self_ndim = self.num_dim();
         let rhs_ndim = rhs.num_dim();
         let res_ndim = self_ndim.max(rhs_ndim);
@@ -65,11 +55,16 @@ where
             if self_dim_val != rhs_dim_val && self_dim_val != 1 && rhs_dim_val != 1 {
                 return Err(CausalTensorError::ShapeMismatch);
             }
-            result_shape[res_i] = self_dim_val.max(rhs_dim_val);
+            // An extent of 1 takes the other one, which may be 0.
+            result_shape[res_i] = if self_dim_val == 1 {
+                rhs_dim_val
+            } else {
+                self_dim_val
+            };
         }
 
-        // 3. Create result tensor and iterate to fill data
-        let result_len = result_shape.iter().product();
+        // 2. Create result tensor and iterate to fill data
+        let result_len = element_count(&result_shape).ok_or(CausalTensorError::ShapeMismatch)?;
         let mut result_data = Vec::with_capacity(result_len);
         let mut current_index = vec![0; res_ndim];
 

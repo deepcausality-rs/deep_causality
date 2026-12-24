@@ -5,7 +5,7 @@
 
 use deep_causality_algebra::{ConjugateScalar, RealField};
 use deep_causality_num::{Float106, FromPrimitive};
-use deep_causality_tensor::{CausalTensorError, Truncation};
+use deep_causality_tensor::{CausalTensorError, RoundStrategy, Truncation};
 
 fn v<T: FromPrimitive>(x: f64) -> T {
     T::from_f64(x).unwrap()
@@ -90,4 +90,62 @@ fn test_truncation_invalid_params() {
         Truncation::<f64>::by_tol(-0.5),
         Err(CausalTensorError::InvalidParameter(_))
     ));
+}
+
+/// A singular value equal to a threshold is kept, and the next representable one below is not.
+#[test]
+fn test_retained_rank_gates_are_inclusive() {
+    let svals = [4.0f64, 2.0, 1.0];
+    let above = |x: f64| f64::from_bits(x.to_bits() + 1);
+    let kept = |rel: f64, abs: f64| {
+        Truncation::new(9, rel, abs)
+            .expect("valid")
+            .retained_rank(&svals)
+    };
+    assert_eq!(kept(0.5, 0.0), 2);
+    assert_eq!(kept(above(0.5), 0.0), 1);
+    assert_eq!(kept(0.0, 2.0), 2);
+    assert_eq!(kept(0.0, above(2.0)), 1);
+    // The tolerances are independent: whichever is stricter decides.
+    assert_eq!(kept(0.25, 2.0), 2);
+    assert_eq!(kept(0.5, 1.0), 2);
+    assert_eq!(kept(0.25, 1.0), 3);
+}
+
+/// Without a positive leading value the relative gate does not apply; the cap still does.
+#[test]
+fn test_retained_rank_of_a_zero_spectrum() {
+    let zeros = [0.0f64; 3];
+    assert_eq!(
+        Truncation::by_tol(0.5)
+            .expect("valid")
+            .retained_rank(&zeros),
+        3
+    );
+    assert_eq!(
+        Truncation::by_bond(2).expect("valid").retained_rank(&zeros),
+        2
+    );
+}
+
+#[test]
+fn test_truncation_constructors_and_strategy() {
+    let bond = Truncation::<f64>::by_bond(3).expect("valid");
+    assert_eq!((bond.rel_tol(), bond.abs_tol()), (0.0, 0.0));
+    assert_eq!(bond.strategy(), RoundStrategy::Deterministic);
+    let tol = Truncation::by_tol(0.25f64).expect("valid");
+    assert_eq!(tol.max_bond(), usize::MAX);
+    assert_eq!((tol.rel_tol(), tol.abs_tol()), (0.25, 0.0));
+
+    let r = Truncation::new(3, 0.25f64, 0.5)
+        .expect("valid")
+        .randomized(6, 11);
+    assert_eq!(
+        r.strategy(),
+        RoundStrategy::Randomized {
+            oversample: 6,
+            seed: 11
+        }
+    );
+    assert_eq!((r.max_bond(), r.rel_tol(), r.abs_tol()), (3, 0.25, 0.5));
 }

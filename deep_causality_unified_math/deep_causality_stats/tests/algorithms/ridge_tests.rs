@@ -47,9 +47,9 @@
 // resolve through the `RealField` bound without a second import.
 use deep_causality_algebra::RealField;
 use deep_causality_num::lift;
-use deep_causality_num::{Float106, FromPrimitive};
+use deep_causality_num::{BFloat16, Float106, FromPrimitive};
 use deep_causality_stats::utils_tests::lift_array;
-use deep_causality_stats::utils_tests::precision::{F32, F64, F106};
+use deep_causality_stats::utils_tests::precision::{BF16, F32, F64, F106};
 use deep_causality_stats::{
     Penalisation, RidgeConfig, RidgeFit, StatsError, StatsErrorEnum, fit_ridge, fit_ridge_streaming,
 };
@@ -1553,4 +1553,260 @@ fn test_fit_ridge_streaming_agrees_with_the_slice_form_over_a_long_design() {
 
     assert_eq!(sliced.beta, streamed.beta, "the coefficients must agree");
     assert_eq!(sliced.sigma2, streamed.sigma2, "the variances must agree");
+}
+
+// -------------------------------------------------------------------------------------------
+// The optimality condition, with and without an exempt column
+// -------------------------------------------------------------------------------------------
+
+/// Five rows of an intercept and two slopes, with no symmetry between the columns.
+const EXEMPT_X: [[f64; 3]; 5] = [
+    [1.0, 2.0, -1.0],
+    [1.0, 0.0, 3.0],
+    [1.0, 5.0, 2.0],
+    [1.0, -3.0, 1.0],
+    [1.0, 4.0, 0.0],
+];
+const EXEMPT_Y: [f64; 5] = [3.0, -2.0, 7.0, 1.0, 4.0];
+
+/// Both public forms over one design, so that every case below holds for each of them.
+fn both_forms<T: RealField + FromPrimitive>(
+    x: &[Vec<T>],
+    y: &[T],
+    config: &RidgeConfig<T>,
+) -> [RidgeFit<T>; 2] {
+    [
+        fit_of(fit_ridge(x, y, config)),
+        fit_of(fit_ridge_streaming(stream_rows(x, y), config, x[0].len())),
+    ]
+}
+
+/// Provenance: the normal equations at `λ = 3` solved in exact rational arithmetic, once for each
+/// choice of the exempt column.
+fn check_exempt_column_exact<T: RealField + FromPrimitive>(tol: f64) {
+    let x: Vec<Vec<T>> = EXEMPT_X.iter().map(|r| lift_array::<T>(r)).collect();
+    let y = lift_array::<T>(&EXEMPT_Y);
+    let ratio = |a: f64, b: f64| lift::<T>(a) / lift::<T>(b);
+    let cases = [
+        (
+            Penalisation::AllColumns,
+            [ratio(43.0, 49.0), ratio(41.0, 49.0), ratio(-1.0, 7.0)],
+            ratio(45_123.0, 4_802.0),
+        ),
+        (
+            Penalisation::Excluding(0),
+            [
+                ratio(731.0, 404.0),
+                ratio(2_053.0, 2_828.0),
+                ratio(-1_049.0, 2_828.0),
+            ],
+            ratio(66_011_907.0, 7_997_584.0),
+        ),
+        (
+            Penalisation::Excluding(1),
+            [ratio(265.0, 322.0), ratio(41.0, 46.0), ratio(-1.0, 7.0)],
+            ratio(1_963_239.0, 207_368.0),
+        ),
+        (
+            Penalisation::Excluding(2),
+            [ratio(838.0, 931.0), ratio(41.0, 49.0), ratio(-17.0, 95.0)],
+            ratio(40_429_329.0, 4_333_805.0),
+        ),
+    ];
+    for (penalisation, beta, sigma2) in cases {
+        let config = RidgeConfig::new(lift::<T>(3.0)).with_penalisation(penalisation);
+        for fit in both_forms(&x, &y, &config) {
+            assert_eq!(fit.beta.len(), 3);
+            for (a, &want) in beta.iter().enumerate() {
+                assert!(
+                    (fit.beta[a] - want).abs() <= lift::<T>(tol),
+                    "{penalisation:?}, beta[{a}]: got {:?}, want {:?}",
+                    fit.beta[a].to_f64(),
+                    want.to_f64()
+                );
+            }
+            // Relative: the residual variance is about nine.
+            assert!(
+                (fit.sigma2 - sigma2).abs() <= lift::<T>(tol) * sigma2,
+                "{penalisation:?}, sigma2: got {:?}, want {:?}",
+                fit.sigma2.to_f64(),
+                sigma2.to_f64()
+            );
+        }
+    }
+}
+
+#[test]
+fn test_fit_ridge_with_each_column_exempt_matches_the_exact_solution() {
+    check_exempt_column_exact::<BFloat16>(BF16.solve);
+    check_exempt_column_exact::<f32>(F32.solve);
+    check_exempt_column_exact::<f64>(F64.solve);
+    check_exempt_column_exact::<Float106>(F106.solve);
+}
+
+/// The gradient of the penalised objective vanishes at the estimate:
+/// `Xᵀ(y − Xβ) = λβ` on every penalised column, and `Xᵀ(y − Xβ) = 0` on the exempt one.
+#[test]
+fn test_fit_ridge_satisfies_its_optimality_condition() {
+    let x: Vec<Vec<f64>> = EXEMPT_X.iter().map(|r| r.to_vec()).collect();
+    for penalisation in [
+        Penalisation::AllColumns,
+        Penalisation::Excluding(0),
+        Penalisation::Excluding(2),
+    ] {
+        for lambda in [0.0, 1e-6, 0.1, 1.0, 50.0, 1e6] {
+            let config = RidgeConfig::new(lambda).with_penalisation(penalisation);
+            for fit in both_forms(&x, &EXEMPT_Y, &config) {
+                for a in 0..3 {
+                    let score: f64 = x
+                        .iter()
+                        .zip(EXEMPT_Y)
+                        .map(|(row, yi)| row[a] * (yi - predict(&fit.beta, row)))
+                        .sum();
+                    let pull = if penalisation.reaches(a) {
+                        lambda * fit.beta[a]
+                    } else {
+                        0.0
+                    };
+                    // `Xᵀy` is of order 50, which is the scale the residual cancels from.
+                    assert!(
+                        (score - pull).abs() <= 50.0 * F64.solve,
+                        "{penalisation:?} at λ = {lambda}: gradient[{a}] = {}",
+                        score - pull
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// As `λ → ∞` the penalised coefficients follow `λβ → Xᵀy`, and with the intercept exempt the
+/// slopes vanish while the intercept goes to the mean response `13/5`.
+///
+/// By hand, `Xᵀy = (13, 6 + 35 − 3 + 16, −3 − 6 + 14 + 1) = (13, 54, 6)`. The first correction is of
+/// relative order `‖XᵀX‖/λ`.
+#[test]
+fn test_fit_ridge_limit_of_a_large_penalty() {
+    let x: Vec<Vec<f64>> = EXEMPT_X.iter().map(|r| r.to_vec()).collect();
+    let lambda = 1e10;
+    for fit in both_forms(&x, &EXEMPT_Y, &RidgeConfig::new(lambda)) {
+        for (b, want) in fit.beta.iter().zip([13.0, 54.0, 6.0]) {
+            assert_close(b * lambda, want, 1e-6, "λβ approaches Xᵀy");
+        }
+    }
+    let config = RidgeConfig::new(lambda).with_penalisation(Penalisation::Excluding(0));
+    for fit in both_forms(&x, &EXEMPT_Y, &config) {
+        assert_close(fit.beta[0], 2.6, 1e-6, "the intercept is the mean response");
+        assert_close(fit.beta[1], 0.0, 1e-6, "the first slope vanishes");
+        assert_close(fit.beta[2], 0.0, 1e-6, "the second slope vanishes");
+    }
+}
+
+/// With the intercept exempt, adding a constant to the response moves the intercept by it and
+/// leaves the slopes and the residual variance alone. With it penalised, the slopes move.
+#[test]
+fn test_fit_ridge_exempt_intercept_absorbs_a_shift_of_the_response() {
+    let x: Vec<Vec<f64>> = EXEMPT_X.iter().map(|r| r.to_vec()).collect();
+    let shifted: Vec<f64> = EXEMPT_Y.iter().map(|y| y + 10.0).collect();
+    let exempt = RidgeConfig::new(3.0).with_penalisation(Penalisation::Excluding(0));
+    for (base, moved) in both_forms(&x, &EXEMPT_Y, &exempt)
+        .iter()
+        .zip(both_forms(&x, &shifted, &exempt).iter())
+    {
+        assert_close(moved.beta[0] - base.beta[0], 10.0, F64.native, "intercept");
+        assert_close(moved.beta[1], base.beta[1], F64.native, "first slope");
+        assert_close(moved.beta[2], base.beta[2], F64.native, "second slope");
+        assert_close(moved.sigma2, base.sigma2, 1e-11, "residual variance");
+    }
+    let penalised = RidgeConfig::new(3.0);
+    let base = fit_of(fit_ridge(&x, &EXEMPT_Y, &penalised));
+    let moved = fit_of(fit_ridge(&x, &shifted, &penalised));
+    assert!((moved.beta[1] - base.beta[1]).abs() > 0.1);
+}
+
+/// The streaming form refuses what the slice form refuses, with the same variant.
+#[test]
+fn test_fit_ridge_streaming_refuses_as_the_slice_form_does() {
+    let clean = vec![(vec![1.0_f64, 2.0], 1.0), (vec![1.0, 3.0], 2.0)];
+    let config = RidgeConfig::new(1.0);
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut in_design = clean.clone();
+        in_design[1].0[1] = bad;
+        let mut in_response = clean.clone();
+        in_response[0].1 = bad;
+        for rows in [in_design, in_response] {
+            let err = err_of(fit_ridge_streaming(rows, &config, 2));
+            assert!(matches!(err, StatsErrorEnum::NonFiniteInput(_)), "{err:?}");
+        }
+        let err = err_of(fit_ridge_streaming(
+            clean.clone(),
+            &RidgeConfig::new(bad),
+            2,
+        ));
+        assert!(matches!(err, StatsErrorEnum::NonFiniteInput(_)), "{err:?}");
+    }
+    let outside = config.with_penalisation(Penalisation::Excluding(2));
+    let err = err_of(fit_ridge_streaming(clean, &outside, 2));
+    assert!(
+        matches!(err, StatsErrorEnum::DimensionMismatch(_)),
+        "{err:?}"
+    );
+}
+
+/// A design whose squares leave the type is refused, whatever the response.
+///
+/// For one row `(s)` with response 1 the estimate is `1/s`, a small non-zero number. An infinite
+/// normal matrix divides to zero instead, at any penalty.
+fn check_overflowing_normal_matrix<T: RealField + FromPrimitive>(huge: f64) {
+    for (rows, y) in [
+        (vec![vec![huge]], vec![1.0]),
+        (vec![vec![1.0, huge], vec![1.0, 2.0]], vec![1.0, 2.0]),
+    ] {
+        let x: Vec<Vec<T>> = rows.iter().map(|r| lift_array::<T>(r)).collect();
+        let y = lift_array::<T>(&y);
+        for lambda in [0.0, 1.0] {
+            let config = RidgeConfig::new(lift::<T>(lambda));
+            for err in [
+                err_of(fit_ridge(&x, &y, &config)),
+                err_of(fit_ridge_streaming(
+                    stream_rows(&x, &y),
+                    &config,
+                    x[0].len(),
+                )),
+            ] {
+                assert!(
+                    matches!(err, StatsErrorEnum::RankDeficient(_)),
+                    "λ = {lambda}: {err:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn test_fit_ridge_refuses_a_normal_matrix_that_overflows() {
+    check_overflowing_normal_matrix::<BFloat16>(BF16.huge);
+    check_overflowing_normal_matrix::<f32>(F32.huge);
+    check_overflowing_normal_matrix::<f64>(F64.huge);
+    check_overflowing_normal_matrix::<Float106>(F106.huge);
+}
+
+/// As many rows as columns leaves no degrees of freedom, and the divisor is one.
+///
+/// By hand for the row `(2)` with response 4 at `λ = 4`: `β = 8/(4 + 4) = 1`, the residual is 2
+/// and `σ² = 4/1`.
+#[test]
+fn test_fit_ridge_square_design_divides_the_residual_by_one() {
+    for fit in both_forms(&[vec![2.0_f64]], &[4.0], &RidgeConfig::new(4.0)) {
+        assert_eq!(fit.beta, vec![1.0]);
+        assert_eq!(fit.sigma2, 4.0);
+    }
+}
+
+/// Which columns a penalisation reaches.
+#[test]
+fn test_penalisation_reaches_every_column_but_the_exempt_one() {
+    let reached = |p: Penalisation| [0, 1, 2].map(|column| p.reaches(column));
+    assert_eq!(reached(Penalisation::AllColumns), [true, true, true]);
+    assert_eq!(reached(Penalisation::Excluding(1)), [true, false, true]);
 }

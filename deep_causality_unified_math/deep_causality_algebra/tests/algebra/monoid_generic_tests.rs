@@ -22,27 +22,44 @@ fn assert_monoid_laws<M: Monoid + Clone + PartialEq + core::fmt::Debug>(x: M, y:
 
 #[test]
 fn test_num_monoid_laws() {
-    assert_monoid_laws(Conjunction(true), Conjunction(false), Conjunction(true));
-    assert_monoid_laws(Disjunction(false), Disjunction(true), Disjunction(false));
+    // The boolean carriers have two elements, so all eight triples are checked.
+    for x in [false, true] {
+        for y in [false, true] {
+            for z in [false, true] {
+                assert_monoid_laws(Conjunction(x), Conjunction(y), Conjunction(z));
+                assert_monoid_laws(Disjunction(x), Disjunction(y), Disjunction(z));
+            }
+        }
+    }
     assert_monoid_laws(Count(2), Count(3), Count(5));
     assert_monoid_laws(Prob(0.5), Prob(0.4), Prob(0.2));
 }
 
 #[test]
 fn test_conjunction_is_and() {
-    assert_eq!(
-        Conjunction(true).combine(Conjunction(false)),
-        Conjunction(false)
-    );
+    // The truth table: true only at (true, true).
+    for (x, y, and) in [
+        (false, false, false),
+        (false, true, false),
+        (true, false, false),
+        (true, true, true),
+    ] {
+        assert_eq!(Conjunction(x).combine(Conjunction(y)), Conjunction(and));
+    }
     assert_eq!(Conjunction::empty(), Conjunction(true));
 }
 
 #[test]
 fn test_disjunction_is_or() {
-    assert_eq!(
-        Disjunction(false).combine(Disjunction(true)),
-        Disjunction(true)
-    );
+    // The truth table: false only at (false, false).
+    for (x, y, or) in [
+        (false, false, false),
+        (false, true, true),
+        (true, false, true),
+        (true, true, true),
+    ] {
+        assert_eq!(Disjunction(x).combine(Disjunction(y)), Disjunction(or));
+    }
     assert_eq!(Disjunction::empty(), Disjunction(false));
 }
 

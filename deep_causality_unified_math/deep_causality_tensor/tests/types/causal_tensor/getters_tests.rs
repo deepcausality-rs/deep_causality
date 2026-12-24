@@ -3,7 +3,7 @@
  * Copyright (c) "2025" . The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 
 #[test]
 fn test_get_from_2d() {
@@ -141,4 +141,60 @@ fn test_inspectors_on_vector() {
     assert_eq!(tensor.num_dim(), 1);
     assert_eq!(tensor.len(), 3);
     assert_eq!(tensor.as_slice(), data.as_slice());
+}
+
+#[test]
+fn test_get_visits_a_rank_three_tensor_in_row_major_order() {
+    let tensor = CausalTensor::new((0..24).collect::<Vec<i32>>(), vec![2, 3, 4]).unwrap();
+    let mut next = 0;
+    for i in 0..2 {
+        for j in 0..3 {
+            for k in 0..4 {
+                assert_eq!(tensor.get(&[i, j, k]), Some(&next), "at [{i}, {j}, {k}]");
+                next += 1;
+            }
+        }
+    }
+}
+
+#[test]
+fn test_each_axis_is_bounded_by_its_own_extent() {
+    // The flat index of each of these lies inside the buffer, or overflows when it is computed.
+    let tensor = CausalTensor::new((0..24).collect::<Vec<i32>>(), vec![2, 3, 4]).unwrap();
+    assert_eq!(tensor.get(&[0, 0, 4]), None);
+    assert_eq!(tensor.get(&[0, 3, 0]), None);
+    assert_eq!(tensor.get(&[2, 0, 0]), None);
+    assert_eq!(tensor.get(&[usize::MAX, 0, 0]), None);
+}
+
+#[test]
+fn test_a_zero_extent_tensor_has_no_index() {
+    let tensor: CausalTensor<i32> = CausalTensor::new(vec![], vec![2, 0, 3]).unwrap();
+    assert_eq!(tensor.get(&[0, 0, 0]), None);
+    assert_eq!(tensor.get(&[]), None);
+}
+
+#[test]
+fn test_a_permuted_tensor_is_read_and_written_through_its_strides() {
+    let source = CausalTensor::new((0..24).collect::<Vec<i32>>(), vec![2, 3, 4]).unwrap();
+    // Axis 0 of the view is axis 2 of the source, axis 1 is axis 0, axis 2 is axis 1.
+    let mut view = source.permute_axes(&[2, 0, 1]).unwrap();
+    assert_eq!(view.shape(), &[4, 2, 3]);
+    for i in 0..2 {
+        for j in 0..3 {
+            for k in 0..4 {
+                assert_eq!(view.get(&[k, i, j]), source.get(&[i, j, k]));
+            }
+        }
+    }
+    assert_eq!(view.data(), source.data(), "the buffer is unchanged");
+    assert_eq!(
+        view.as_slice(),
+        source.as_slice(),
+        "the buffer is unchanged"
+    );
+
+    *view.get_mut(&[3, 0, 2]).expect("inside the shape") = 100;
+    assert_eq!(view.get(&[3, 0, 2]), Some(&100));
+    assert_eq!(view.as_slice()[11], 100, "source index [0, 2, 3]");
 }

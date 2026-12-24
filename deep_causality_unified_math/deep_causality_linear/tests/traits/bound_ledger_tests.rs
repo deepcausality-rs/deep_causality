@@ -43,11 +43,12 @@ fn test_vector_add_sub_and_scale_over_the_integers() {
 
 #[test]
 fn test_outer_product_over_the_integers() {
-    let a = DenseVector::from_vec(vec![1i64, 2]);
-    let b = DenseVector::from_vec(vec![3i64, 4]);
+    // Unequal lengths, so exchanging the operands changes both the shape and the entries.
+    let a = DenseVector::from_vec(vec![1i64, -2]);
+    let b = DenseVector::from_vec(vec![3i64, 4, 5]);
     let m = a.outer(&b);
-    assert_eq!(m.shape(), (2, 2));
-    assert_eq!(m.get(1, 1).unwrap(), 8);
+    assert_eq!(m.shape(), (2, 3));
+    assert_eq!(m.as_slice(), &[3, 4, 5, -6, -8, -10]);
 }
 
 // ---- loosened to EuclideanDomain: admits ℤ exactly ----------------------------------------------
@@ -62,6 +63,9 @@ fn test_the_integer_determinant_is_reachable_over_i64() {
 fn test_the_integer_rank_is_reachable_over_i64() {
     let m: DenseMatrix<i64> = DenseMatrix::identity(3);
     assert_eq!(rank_exact(&m).unwrap(), 3);
+    // Row 3 is twice row 2 minus row 1, so the rank is two although no row repeats.
+    let dependent = DenseMatrix::from_vec(vec![1i64, 2, 3, 4, 5, 6, 7, 8, 9], 3, 3).unwrap();
+    assert_eq!(rank_exact(&dependent).unwrap(), 2);
 }
 
 // ---- loosened to NormedScalar: admits ℂ ---------------------------------------------------------
@@ -69,8 +73,10 @@ fn test_the_integer_rank_is_reachable_over_i64() {
 #[test]
 fn test_the_frobenius_norm_over_the_complexes() {
     let m: DenseMatrix<Complex<f64>> =
-        DenseMatrix::from_vec(vec![Complex::new(3.0, 4.0)], 1, 1).unwrap();
-    assert!((matrix_norm_frobenius(&m).unwrap() - 5.0).abs() < 1e-12);
+        DenseMatrix::from_vec(vec![Complex::new(3.0, 4.0), Complex::new(0.0, -12.0)], 1, 2)
+            .unwrap();
+    // sqrt(3^2 + 4^2 + 12^2) = 13, to within a few ulp.
+    assert!((matrix_norm_frobenius(&m).unwrap() - 13.0).abs() < 1e-14);
 }
 
 // ---- loosened to ConjugateScalar: admits ℂ ------------------------------------------------------
@@ -81,6 +87,12 @@ fn test_the_hermitian_inner_product_over_the_complexes() {
     let inner = v.hermitian_inner(&v).unwrap();
     assert_eq!(inner.re(), 1.0);
     assert_eq!(inner.im(), 0.0);
+
+    // Conjugate-linear in the first argument: conj(1 + 2i) (3 + i) = 5 - 5i.
+    let u = DenseVector::from_vec(vec![Complex::new(1.0, 2.0)]);
+    let w = DenseVector::from_vec(vec![Complex::new(3.0, 1.0)]);
+    let inner = u.hermitian_inner(&w).unwrap();
+    assert_eq!((inner.re(), inner.im()), (5.0, -5.0));
 }
 
 // ---- deliberately not loosened ------------------------------------------------------------------

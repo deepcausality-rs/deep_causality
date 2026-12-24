@@ -10,14 +10,6 @@
 //! arrays themselves. Covered here are the header line, the `[Empty]` short form for a degenerate
 //! shape, the per-row bracketed layout, the eight-column right-aligned field, and the three-decimal
 //! rounding.
-//!
-//! # These tests do not compile yet
-//!
-//! `deep_causality_linear::CsrMatrix` carries no `impl Display`, so every assertion below fails with
-//! E0277. The values are the ones `deep_causality_sparse` produces, and a probe that drove the same
-//! formatting algorithm through `shape` and `get_value_at` reproduced all seven strings from
-//! linear's own data. The gap is the impl alone; porting the sparse body verbatim turns the file
-//! green without touching a single expectation here.
 
 use deep_causality_linear::CsrMatrix;
 

@@ -136,6 +136,10 @@ fn test_a_short_scratch_row_is_refused() {
     // Exactly k + 1 is enough.
     let mut ok = [0u64; 5];
     assert_eq!(stirling_second::<u64>(9, 4, &mut ok), Some(7770));
+    assert_eq!(stirling_first_unsigned::<u64>(9, 4, &mut ok), Some(67284));
+    // One short of that is refused.
+    assert_eq!(stirling_second::<u64>(9, 4, &mut ok[..4]), None);
+    assert_eq!(stirling_first_unsigned::<u64>(9, 4, &mut ok[..4]), None);
 }
 
 /// Overflow is reported, not wrapped.
@@ -152,9 +156,75 @@ fn test_overflow_is_reported_rather_than_wrapped() {
     );
     assert_eq!(stirling_first_unsigned::<u64>(22, 1, &mut buf), None);
 
-    assert_eq!(
-        stirling_second::<u64>(64, 2, &mut buf),
-        Some((1u64 << 63) - 1)
-    );
+    assert_eq!(stirling_second::<u64>(65, 2, &mut buf), Some(u64::MAX));
     assert_eq!(stirling_second::<u64>(66, 2, &mut buf), None);
+}
+
+/// What the scratch row holds on entry does not reach the answer.
+#[test]
+fn test_the_contents_of_the_scratch_row_on_entry_are_ignored() {
+    // S(5, 3) = 25 and c(5, 3) = 35, from the published rows above.
+    let mut dirty = [u64::MAX; 6];
+    assert_eq!(stirling_second(5, 3, &mut dirty), Some(25));
+    let mut dirty = [u64::MAX; 6];
+    assert_eq!(stirling_first_unsigned(5, 3, &mut dirty), Some(35));
+}
+
+/// Off the triangle the answer is zero whatever the scratch length, since no row is computed.
+#[test]
+fn test_off_the_triangle_no_scratch_is_needed() {
+    assert_eq!(stirling_second::<u64>(3, 4, &mut []), Some(0));
+    assert_eq!(stirling_first_unsigned::<u64>(3, 4, &mut []), Some(0));
+    // On the triangle an empty row is one short even for k = 0.
+    assert_eq!(stirling_second::<u64>(3, 0, &mut []), None);
+    assert_eq!(stirling_first_unsigned::<u64>(3, 0, &mut []), None);
+}
+
+/// The defining change of basis between powers and factorials, evaluated at integers.
+///
+/// `x^n = Σ_k S(n,k)·x(x−1)⋯(x−k+1)` and `x(x+1)⋯(x+n−1) = Σ_k c(n,k)·x^k`. Each side counts
+/// without reference to a recurrence, and each triangle is checked on its own, which their mutual
+/// inversion cannot do.
+#[test]
+fn test_each_triangle_changes_basis_between_powers_and_factorials() {
+    for n in 0..=10usize {
+        for x in 0..=12u128 {
+            let falling = |k: usize| {
+                (0..k as u128)
+                    .map(|i| x.saturating_sub(i))
+                    .product::<u128>()
+            };
+            let expanded: u128 = (0..=n).map(|k| s2(n, k) * falling(k)).sum();
+            assert_eq!(expanded, x.pow(n as u32), "{x}^{n}");
+
+            let rising: u128 = (0..n as u128).map(|i| x + i).product();
+            let expanded: u128 = (0..=n).map(|k| s1(n, k) * x.pow(k as u32)).sum();
+            assert_eq!(expanded, rising, "{x} rising {n}");
+        }
+    }
+}
+
+/// The second diagonal of both triangles is `C(n, 2)`.
+#[test]
+fn test_the_second_diagonal_is_the_number_of_pairs() {
+    for n in 1..=20usize {
+        let pairs = (n * (n - 1) / 2) as u128;
+        assert_eq!(s2(n, n - 1), pairs, "S({n}, {})", n - 1);
+        assert_eq!(s1(n, n - 1), pairs, "c({n}, {})", n - 1);
+    }
+}
+
+/// An intermediate that leaves the range refuses the answer even when the answer would fit.
+#[test]
+fn test_an_overflowing_intermediate_refuses_a_representable_answer() {
+    let mut buf = [0u8; 16];
+    // S(9, 8) = 36 and c(7, 6) = 21 fit a u8, but the row on the way holds S(8, 4) = 1701 and
+    // c(6, 2) = 274.
+    assert_eq!(s2(9, 8), 36);
+    assert_eq!(stirling_second::<u8>(9, 8, &mut buf), None);
+    assert_eq!(s1(7, 6), 21);
+    assert_eq!(stirling_first_unsigned::<u8>(7, 6, &mut buf), None);
+    // Where the whole row fits, so does the answer.
+    assert_eq!(stirling_second::<u8>(6, 3, &mut buf), Some(90));
+    assert_eq!(stirling_first_unsigned::<u8>(6, 1, &mut buf), Some(120));
 }

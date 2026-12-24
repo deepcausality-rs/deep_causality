@@ -5,11 +5,13 @@
 
 //! The categorical distribution, checked against its weights.
 
+use deep_causality_num::{BFloat16, Float106};
 use deep_causality_rand::{Distribution, Xoshiro256};
-use deep_causality_stats::Categorical;
 use deep_causality_stats::utils_tests::sampling::{
-    MaxRng, SUITE_SEED, ZeroRng, assert_near, expect_accepted, expect_refused,
+    MaxRng, SUITE_SEED, ScriptedRng, ZeroRng, assert_near, expect_accepted, expect_refused, lift,
+    unit_word,
 };
+use deep_causality_stats::{Categorical, RandScalar, StatsErrorEnum};
 
 const N: usize = 200_000;
 
@@ -119,16 +121,35 @@ fn the_last_category_is_reachable() {
 
 #[test]
 fn a_degenerate_weight_vector_is_refused() {
-    expect_refused(Categorical::<f64>::new(vec![]), "no weights");
-    expect_refused(Categorical::new(vec![1.0f64, -1.0]), "a negative weight");
+    expect_refused(
+        Categorical::<f64>::new(vec![]),
+        StatsErrorEnum::EmptyInput,
+        "no weights",
+    );
+    expect_refused(
+        Categorical::new(vec![1.0f64, -1.0]),
+        StatsErrorEnum::NegativeProbability,
+        "a negative weight",
+    );
     expect_refused(
         Categorical::new(vec![0.0f64, 0.0]),
+        StatsErrorEnum::NonPositiveScale,
         "weights summing to zero",
     );
-    expect_refused(Categorical::new(vec![1.0f64, f64::NAN]), "a NaN weight");
+    expect_refused(
+        Categorical::new(vec![1.0f64, f64::NAN]),
+        StatsErrorEnum::NonFiniteInput,
+        "a NaN weight",
+    );
     expect_refused(
         Categorical::new(vec![1.0f64, f64::INFINITY]),
+        StatsErrorEnum::NonFiniteInput,
         "an infinite weight",
+    );
+    expect_refused(
+        Categorical::new(vec![f64::MAX, f64::MAX, 1.0]),
+        StatsErrorEnum::NonFiniteInput,
+        "weights whose sum overflows",
     );
 }
 
@@ -200,4 +221,53 @@ fn the_rounding_fallback_returns_the_last_category() {
         i, 1,
         "the rounding fallback returned {i}, which is not the last of two categories"
     );
+}
+
+#[test]
+fn the_rounding_fallback_passes_over_a_trailing_zero_weight() {
+    // The same rounding as above, with a category that cannot occur after the last one that can.
+    let d = expect_accepted(Categorical::new(vec![0.3f64, 0.7, 0.0]), "0.3, 0.7, 0");
+    let i: usize = d.sample(&mut MaxRng);
+    assert_eq!(i, 1, "a zero-weight category was drawn");
+}
+
+/// The largest draw below one never selects a zero weight, at any scalar and for any split of the
+/// total between two categories.
+#[test]
+fn the_largest_draw_never_selects_a_trailing_zero_weight() {
+    fn check<T: RandScalar>(scalar: &str) {
+        let top = 1.0 - 2f64.powi(-53).max(f64_epsilon::<T>() / 2.0);
+        for tenths in 1..100 {
+            let a = tenths as f64 / 100.0;
+            let weights = vec![lift::<T>(0.0), lift(a), lift(1.0 - a), lift(0.0)];
+            let d = expect_accepted(Categorical::new(weights), "two weights between zeros");
+            let i: usize = d.sample(&mut ScriptedRng::new(&[unit_word(top), 0]));
+            assert_eq!(i, 2, "{scalar}: weights 0, {a}, 1 - {a}, 0");
+        }
+    }
+    fn f64_epsilon<T: RandScalar>() -> f64 {
+        T::epsilon().to_f64().expect("an epsilon lowers to f64")
+    }
+    check::<BFloat16>("BFloat16");
+    check::<f32>("f32");
+    check::<f64>("f64");
+    check::<Float106>("Float106");
+}
+
+#[test]
+fn each_category_owns_the_half_open_interval_of_its_weight() {
+    // Weights 1 : 1 : 2 put the boundaries at 1/4 and 1/2, both exact.
+    let d = expect_accepted(Categorical::new(vec![3.0f64, 3.0, 6.0]), "weights 3:3:6");
+    let ulp = 2f64.powi(-53);
+    for (u, want) in [
+        (0.0, 0),
+        (0.25 - ulp, 0),
+        (0.25, 1),
+        (0.5 - ulp, 1),
+        (0.5, 2),
+        (1.0 - ulp, 2),
+    ] {
+        let i: usize = d.sample(&mut ScriptedRng::new(&[unit_word(u)]));
+        assert_eq!(i, want, "u = {u}");
+    }
 }

@@ -134,6 +134,13 @@ where
                 hess[a * p + a] += config.penalty;
             }
         }
+        // An infinite entry makes the step zero, which the stopping test below reads as convergence.
+        if hess.iter().any(|v| !v.is_finite()) {
+            return Err(StatsError::NotConverged(
+                iteration,
+                "the Hessian left the representable range: rescale the columns of the design",
+            ));
+        }
 
         // The Newton step goes through `deep_causality_linear`, as the ridge solve does. The
         // Hessian is symmetric and, for a positive penalty, positive definite — but the same

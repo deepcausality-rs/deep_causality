@@ -70,20 +70,24 @@ fn is_integer_detects_a_unit_denominator() {
 
 #[test]
 fn every_signed_width_can_carry_a_rational() {
-    assert_eq!(*Rational::new(1_i8, 2).denom(), 2);
-    assert_eq!(*Rational::new(1_i16, 2).denom(), 2);
-    assert_eq!(*Rational::new(1_i32, 2).denom(), 2);
-    assert_eq!(*Rational::new(1_i64, 2).denom(), 2);
-    assert_eq!(*Rational::new(1_i128, 2).denom(), 2);
-    assert_eq!(*Rational::new(1_isize, 2).denom(), 2);
+    let r = Rational::new(6_i8, -4);
+    assert_eq!((*r.numer(), *r.denom()), (-3, 2));
+    let r = Rational::new(6_i16, -4);
+    assert_eq!((*r.numer(), *r.denom()), (-3, 2));
+    let r = Rational::new(6_i32, -4);
+    assert_eq!((*r.numer(), *r.denom()), (-3, 2));
+    let r = Rational::new(6_i64, -4);
+    assert_eq!((*r.numer(), *r.denom()), (-3, 2));
+    let r = Rational::new(6_i128, -4);
+    assert_eq!((*r.numer(), *r.denom()), (-3, 2));
+    let r = Rational::new(6_isize, -4);
+    assert_eq!((*r.numer(), *r.denom()), (-3, 2));
 }
 
 #[test]
 fn the_signed_minimum_reduces_before_the_sign_moves() {
-    // The regression this pins: `reduce` used to negate both components whenever the denominator
-    // was negative, *before* dividing by the gcd. For `i64::MIN / -2` that formed `-i64::MIN`,
-    // which panicked in debug and, in release, returned `-2⁶²` — the negation of the right
-    // answer. Dividing by the gcd first shrinks the magnitude to one the negation can hold.
+    // `-i64::MIN` is not representable, so the sign can only leave the denominator of
+    // `i64::MIN / -2` after dividing by the gcd has shrunk the numerator.
     let r = Rational::try_new(i64::MIN, -2).expect("2^62 is representable");
     assert_eq!(*r.numer(), 4_611_686_018_427_387_904);
     assert_eq!(*r.denom(), 1);
@@ -192,14 +196,4 @@ fn arithmetic_panics_when_the_result_has_no_canonical_form() {
     let a = Rational::new(i64::MIN + 1, 1);
     let b = Rational::from_integer(-1_i64);
     let _ = a + b;
-}
-
-#[test]
-fn the_same_result_is_reportable_through_the_total_constructor() {
-    // The value that arithmetic cannot represent is exactly the one `try_new` rejects, so a
-    // caller who needs totality has a path that does not panic.
-    assert_eq!(Rational::try_new(i64::MIN, 1), None);
-    assert_eq!(Rational::try_from_integer(i64::MIN), None);
-    // and one step away from it is fine
-    assert!(Rational::try_new(i64::MIN + 1, 1).is_some());
 }

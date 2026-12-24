@@ -19,13 +19,8 @@ where
     /// Returns `(U, S, Vᵀ)` with `U` of `m × k`, `S` of shape `[k]` and `Vᵀ` of `k × n`, where
     /// `k = min(m, n)`.
     ///
-    /// # What changed when this became a delegation
-    ///
-    /// The body here was power iteration with deflation. It is now the one-sided Jacobi in
-    /// `deep_causality_linear`, which converges for the repeated and clustered singular values that
-    /// power iteration handles only to about `1e-8` — the identity has them in abundance. The
-    /// factors satisfy the same contract and reconstruct the same input; individual entries differ
-    /// where the old kernel had not converged.
+    /// The kernel is the one-sided Jacobi iteration. The singular values are in non-increasing
+    /// order.
     pub(crate) fn svd_impl(&self) -> Result<(Self, Self, Self), CausalTensorError> {
         if self.shape.len() != 2 {
             return Err(CausalTensorError::DimensionMismatch);

@@ -22,9 +22,9 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::{format, string::ToString, vec::Vec};
 use deep_causality_ast::ConstTree;
 use deep_causality_rand::RandScalar;
-use deep_causality_rand::{MAX_SOBOL_DIM, SobolSequence};
+use deep_causality_rand::{MAX_SOBOL_DIM, SobolSequence, Uniform};
 use deep_causality_stats::{
-    bernoulli_inverse_cdf, standard_normal_inverse_cdf_at, uniform_inverse_cdf,
+    Bernoulli, Normal, bernoulli_inverse_cdf, standard_normal_inverse_cdf_at, uniform_inverse_cdf,
 };
 
 /// A Quasi-Monte-Carlo sampler bound to a specific computation graph's dimension layout.
@@ -71,7 +71,7 @@ impl QmcSampler {
     ) -> Result<Self, UncertainError> {
         let mut dims = BTreeMap::new();
         let mut next_dim = 0usize;
-        assign_dimensions(root, &mut dims, &mut next_dim)?;
+        assign_dimensions(root, &mut dims, &mut BTreeSet::new(), &mut next_dim)?;
 
         // The sequence needs at least one dimension even when the tree has no stochastic leaves.
         let dim = next_dim.max(1);
@@ -95,22 +95,32 @@ impl QmcSampler {
         self.dims.len()
     }
 
-    /// The `[0,1)` coordinate for the leaf `node_id` at sample `index`.
+    /// The `[0,1)` coordinate for the leaf `node_id` at sample `index`, at the scalar `C`.
     ///
-    /// Stays `f64`. A Sobol coordinate is an address within the unit cube rather than a value of
-    /// the caller's quantity, and the scalar enters at the quantile: widening the address would
-    /// buy nothing, while narrowing the *quantile* would cost the tail. Measured at the point it
-    /// matters: 2 of 1024 Sobol coordinates saturate the normal quantile when it is evaluated at
-    /// a narrow scalar, which is why [`standard_normal_inverse_cdf_at`] evaluates wide and lands
-    /// at `R` rather than evaluating at `R`.
-    fn coordinate(&self, node_id: usize, index: u64) -> Result<f64, UncertainError> {
+    /// The normal and the Bernoulli quantiles take it at `f64`, because narrowing the address
+    /// would cost the tail. Measured at the point it matters: 2 of 1024 Sobol coordinates saturate
+    /// the normal quantile when it is evaluated at a narrow scalar, which is why
+    /// [`standard_normal_inverse_cdf_at`] evaluates wide and lands at `R` rather than evaluating
+    /// at `R`. The uniform quantile is affine in the coordinate and takes it at `R`.
+    ///
+    /// Refuses an index at or beyond `2^32`, the period of the sequence.
+    fn coordinate<C: RandScalar>(&self, node_id: usize, index: u64) -> Result<C, UncertainError> {
         let dim = self.dims.get(&node_id).copied().ok_or_else(|| {
             UncertainError::SamplingError("QMC leaf has no assigned dimension".to_string())
         })?;
+        if index > u64::from(u32::MAX) {
+            return Err(UncertainError::SamplingError(format!(
+                "QMC sample index {index} is beyond the 2^32 points of the Sobol sequence"
+            )));
+        }
         Ok(self.sobol.coordinate(index, dim))
     }
 
     /// Draws one leaf by inverse-CDF on its Sobol coordinate.
+    ///
+    /// Refuses the parameters [`DistributionEnum::sample`] refuses, with the same errors: a
+    /// quantile formula returns a number for an empty range or a probability above one, and that
+    /// number is not a draw.
     fn draw_leaf<R: RandScalar>(
         &self,
         node_id: usize,
@@ -120,24 +130,19 @@ impl QmcSampler {
         match dist {
             DistributionEnum::Point(v) => Ok(Sample::Real(*v)),
             DistributionEnum::Normal(params) => {
+                Normal::new(params.mean, params.std_dev)?;
                 let u = self.coordinate(node_id, index)?;
                 let z = standard_normal_inverse_cdf_at::<R>(u);
                 Ok(Sample::Real(params.mean + params.std_dev * z))
             }
             DistributionEnum::Uniform(params) => {
-                let u = self.coordinate(node_id, index)?;
-                let u = R::from_f64(u).ok_or_else(|| {
-                    UncertainError::SamplingError(
-                        "a unit coordinate does not convert to the graph's scalar".to_string(),
-                    )
-                })?;
-                Ok(Sample::Real(uniform_inverse_cdf(
-                    u,
-                    params.low,
-                    params.high,
-                )))
+                Uniform::new(params.low, params.high)?;
+                let u: R = self.coordinate(node_id, index)?;
+                let value = uniform_inverse_cdf(u, params.low, params.high);
+                Ok(Sample::Real(below(value, params.low, params.high)))
             }
             DistributionEnum::Bernoulli(params) => {
+                Bernoulli::new(params.p)?;
                 let u = self.coordinate(node_id, index)?;
                 Ok(Sample::Bool(bernoulli_inverse_cdf(u, params.p)))
             }
@@ -225,36 +230,60 @@ impl<R: RandScalar> Sampler<R> for QmcSampler {
     }
 }
 
+/// `value`, or the scalar next below `high` when the quantile's arithmetic rounded onto `high`.
+///
+/// The step starts at half of `high`'s relative resolution, which is at most one unit in the last
+/// place, and doubles until it changes `high`: half a unit rounds back when `high` is a negative
+/// power of two.
+/// A bound too small for that step to be representable gives `low`.
+fn below<R: RandScalar>(value: R, low: R, high: R) -> R {
+    if value < high {
+        return value;
+    }
+    let mut step = high.abs() * R::epsilon() / (R::one() + R::one());
+    if step <= R::zero() {
+        return low;
+    }
+    while high - step >= high {
+        step += step;
+    }
+    high - step
+}
+
 /// Assigns a Sobol dimension to every non-`Point` distribution leaf, rejecting non-static
 /// structure (a branch-divergent `ConditionalOp`).
+///
+/// A node reached twice is skipped the second time, which keeps a shared sub-graph linear.
 fn assign_dimensions<R: RandScalar>(
     node: &ConstTree<Node<R>>,
     dims: &mut BTreeMap<usize, usize>,
+    seen: &mut BTreeSet<usize>,
     next_dim: &mut usize,
 ) -> Result<(), UncertainError> {
+    if !seen.insert(node.get_id()) {
+        return Ok(());
+    }
+
     match node.value() {
         Node::Value(_) => Ok(()),
         Node::Distribution(dist) => {
             if dist.draws() {
-                dims.entry(node.get_id()).or_insert_with(|| {
-                    let d = *next_dim;
-                    *next_dim += 1;
-                    d
-                });
+                dims.insert(node.get_id(), *next_dim);
+                *next_dim += 1;
             }
             Ok(())
         }
         Node::NegationOp { operand }
         | Node::FunctionOpReal { operand, .. }
         | Node::FunctionOpBool { operand, .. }
-        | Node::ComparisonOp { operand, .. } => assign_dimensions(operand, dims, next_dim),
+        | Node::ComparisonOp { operand, .. } => assign_dimensions(operand, dims, seen, next_dim),
         Node::ArithmeticOp { lhs, rhs, .. } => {
-            assign_dimensions(lhs, dims, next_dim)?;
-            assign_dimensions(rhs, dims, next_dim)
+            assign_dimensions(lhs, dims, seen, next_dim)?;
+            assign_dimensions(rhs, dims, seen, next_dim)
         }
         Node::LogicalOp { operands, .. } => {
             for operand in operands {
-                assign_dimensions(operand, dims, next_dim)?;
+                assign_dimensions(operand, dims, seen, next_dim)?;
             }
             Ok(())
         }
@@ -263,15 +292,11 @@ fn assign_dimensions<R: RandScalar>(
             if_true,
             if_false,
         } => {
-            assign_dimensions(condition, dims, next_dim)?;
-            assign_dimensions(if_true, dims, next_dim)?;
-            assign_dimensions(if_false, dims, next_dim)?;
+            assign_dimensions(condition, dims, seen, next_dim)?;
+            assign_dimensions(if_true, dims, seen, next_dim)?;
+            assign_dimensions(if_false, dims, seen, next_dim)?;
 
-            let mut true_leaves = BTreeSet::new();
-            collect_stochastic_leaves(if_true, &mut true_leaves);
-            let mut false_leaves = BTreeSet::new();
-            collect_stochastic_leaves(if_false, &mut false_leaves);
-            if true_leaves != false_leaves {
+            if stochastic_leaves(if_true) != stochastic_leaves(if_false) {
                 return Err(UncertainError::SamplingError(
                     "QMC requires a static stochastic structure: ConditionalOp branches draw \
                      different distributions"
@@ -283,8 +308,23 @@ fn assign_dimensions<R: RandScalar>(
     }
 }
 
-/// Collects the node ids of every non-`Point` distribution leaf in `node`'s subtree.
-fn collect_stochastic_leaves<R: RandScalar>(node: &ConstTree<Node<R>>, set: &mut BTreeSet<usize>) {
+/// The node ids of every non-`Point` distribution leaf in `node`'s subtree.
+fn stochastic_leaves<R: RandScalar>(node: &ConstTree<Node<R>>) -> BTreeSet<usize> {
+    let mut leaves = BTreeSet::new();
+    collect_stochastic_leaves(node, &mut leaves, &mut BTreeSet::new());
+    leaves
+}
+
+/// The traversal behind [`stochastic_leaves`]. A node reached twice is skipped the second time.
+fn collect_stochastic_leaves<R: RandScalar>(
+    node: &ConstTree<Node<R>>,
+    set: &mut BTreeSet<usize>,
+    seen: &mut BTreeSet<usize>,
+) {
+    if !seen.insert(node.get_id()) {
+        return;
+    }
+
     match node.value() {
         Node::Distribution(dist) => {
             if dist.draws() {
@@ -295,14 +335,14 @@ fn collect_stochastic_leaves<R: RandScalar>(node: &ConstTree<Node<R>>, set: &mut
         Node::NegationOp { operand }
         | Node::FunctionOpReal { operand, .. }
         | Node::FunctionOpBool { operand, .. }
-        | Node::ComparisonOp { operand, .. } => collect_stochastic_leaves(operand, set),
+        | Node::ComparisonOp { operand, .. } => collect_stochastic_leaves(operand, set, seen),
         Node::ArithmeticOp { lhs, rhs, .. } => {
-            collect_stochastic_leaves(lhs, set);
-            collect_stochastic_leaves(rhs, set);
+            collect_stochastic_leaves(lhs, set, seen);
+            collect_stochastic_leaves(rhs, set, seen);
         }
         Node::LogicalOp { operands, .. } => {
             for operand in operands {
-                collect_stochastic_leaves(operand, set);
+                collect_stochastic_leaves(operand, set, seen);
             }
         }
         Node::ConditionalOp {
@@ -310,9 +350,9 @@ fn collect_stochastic_leaves<R: RandScalar>(node: &ConstTree<Node<R>>, set: &mut
             if_true,
             if_false,
         } => {
-            collect_stochastic_leaves(condition, set);
-            collect_stochastic_leaves(if_true, set);
-            collect_stochastic_leaves(if_false, set);
+            collect_stochastic_leaves(condition, set, seen);
+            collect_stochastic_leaves(if_true, set, seen);
+            collect_stochastic_leaves(if_false, set, seen);
         }
     }
 }

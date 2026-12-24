@@ -5,23 +5,29 @@
 
 use deep_causality_metric::{EastCoastMetric, LorentzianMetric, Metric, MetricError};
 
+/// Asserts that the wrapped metric is (-+...+) at every index and that the sign getters agree.
+fn assert_east_coast_signs(m: &EastCoastMetric, dim: usize) {
+    assert_eq!(m.dimension(), dim);
+    assert_eq!(m.as_metric().sign_of_sq(0), -1, "time");
+    assert_eq!(m.time_sign(), -1);
+    assert_eq!(m.space_sign(), 1);
+    for i in 1..dim {
+        assert_eq!(m.as_metric().sign_of_sq(i), 1, "generator {}", i);
+    }
+}
+
 // =============================================================================
 // Construction tests
 // =============================================================================
 
 #[test]
 fn test_east_coast_minkowski_4d_constant() {
-    let m = EastCoastMetric::MINKOWSKI_4D;
-    assert_eq!(m.dimension(), 4);
-    assert_eq!(m.time_sign(), -1);
-    assert_eq!(m.space_sign(), 1);
+    assert_east_coast_signs(&EastCoastMetric::MINKOWSKI_4D, 4);
 }
 
 #[test]
 fn test_east_coast_minkowski_3d_constant() {
-    let m = EastCoastMetric::MINKOWSKI_3D;
-    assert_eq!(m.dimension(), 3);
-    assert!(m.is_east_coast());
+    assert_east_coast_signs(&EastCoastMetric::MINKOWSKI_3D, 3);
 }
 
 #[test]
@@ -32,50 +38,98 @@ fn test_east_coast_new_valid() {
         neg_mask: 0b0001,
         zero_mask: 0,
     };
-    let east = EastCoastMetric::new(metric);
-    assert!(east.is_ok());
+    let east = EastCoastMetric::new(metric).expect("(-1, 1, 1, 1) is East Coast");
+    assert_eq!(east.as_metric(), &metric);
+    assert_east_coast_signs(&east, 4);
 }
 
 #[test]
 fn test_east_coast_new_invalid_time() {
-    // West Coast metric should be rejected
-    let metric = Metric::Minkowski(4); // (+---)
-    let east = EastCoastMetric::new(metric);
-    assert!(east.is_err());
+    // The opposite convention, and a null time generator.
+    for metric in [Metric::Minkowski(4), Metric::PGA(4)] {
+        assert_eq!(
+            EastCoastMetric::new(metric),
+            Err(MetricError::sign_convention_mismatch(
+                "East Coast convention requires time (index 0) to have sign -1"
+            )),
+            "for {:?}",
+            metric
+        );
+    }
 }
 
 #[test]
 fn test_east_coast_new_invalid_dim() {
-    let metric = Metric::Euclidean(1); // Only 1 dimension
-    let east = EastCoastMetric::new(metric);
-    assert!(east.is_err());
+    // The single generator has the East Coast time sign, so only the dimension is at fault.
+    assert_eq!(
+        EastCoastMetric::new(Metric::NonEuclidean(1)),
+        Err(MetricError::invalid_dimension(
+            "Lorentzian metric requires at least 2 dimensions"
+        ))
+    );
+}
+
+#[test]
+fn test_east_coast_new_accepts_two_dimensions() {
+    let metric = Metric::Lorentzian(2);
+    let east = EastCoastMetric::new(metric).expect("two dimensions are the smallest admitted");
+    assert_east_coast_signs(&east, 2);
 }
 
 #[test]
 fn test_east_coast_from_west_coast() {
     let west = Metric::Minkowski(4);
-    let east = EastCoastMetric::from_west_coast(west);
-    assert!(east.is_ok());
+    let east =
+        EastCoastMetric::from_west_coast(west).expect("the flip of West Coast is East Coast");
+    assert_east_coast_signs(&east, 4);
+}
 
-    let east = east.unwrap();
-    assert_eq!(east.time_sign(), -1);
-    assert_eq!(east.space_sign(), 1);
+#[test]
+fn test_east_coast_from_west_coast_refuses_its_own_convention() {
+    // The flip turns East Coast input into West Coast, which the constructor refuses at index 0.
+    assert_eq!(
+        EastCoastMetric::from_west_coast(EastCoastMetric::minkowski_4d().into_metric()),
+        Err(MetricError::sign_convention_mismatch(
+            "East Coast convention requires time (index 0) to have sign -1"
+        ))
+    );
+}
+
+#[test]
+fn test_east_coast_from_west_coast_above_bitmask_capacity() {
+    let west = Metric::Minkowski(65);
+    let east =
+        EastCoastMetric::from_west_coast(west).expect("the flip of West Coast is East Coast");
+    assert_east_coast_signs(&east, 65);
 }
 
 #[test]
 fn test_east_coast_new_nd() {
-    let east = EastCoastMetric::new_nd(5).unwrap();
-    assert_eq!(east.dimension(), 5);
-    assert_eq!(east.as_metric().sign_of_sq(0), -1);
-    for i in 1..5 {
-        assert_eq!(east.as_metric().sign_of_sq(i), 1);
+    // 2 and 64 are the ends of the admitted range.
+    for dim in [2, 5, 64] {
+        let east = EastCoastMetric::new_nd(dim).expect("dimension in 2..=64");
+        assert_east_coast_signs(&east, dim);
     }
 }
 
 #[test]
 fn test_east_coast_new_nd_invalid() {
-    assert!(EastCoastMetric::new_nd(1).is_err());
-    assert!(EastCoastMetric::new_nd(65).is_err());
+    for dim in [0, 1] {
+        assert_eq!(
+            EastCoastMetric::new_nd(dim),
+            Err(MetricError::invalid_dimension(
+                "Lorentzian metric requires at least 2 dimensions"
+            )),
+            "dimension {}",
+            dim
+        );
+    }
+    assert_eq!(
+        EastCoastMetric::new_nd(65),
+        Err(MetricError::invalid_dimension(
+            "dimension exceeds bitmask capacity (max 64)"
+        ))
+    );
 }
 
 // =============================================================================
@@ -118,27 +172,32 @@ fn test_east_coast_trait_signature() {
 #[test]
 fn test_east_coast_into_metric() {
     let east = EastCoastMetric::minkowski_4d();
-    let metric = east.into_metric();
-    assert_eq!(metric.dimension(), 4);
+    assert_eq!(
+        east.into_metric(),
+        Metric::Custom {
+            dim: 4,
+            neg_mask: 0b0001,
+            zero_mask: 0,
+        }
+    );
 }
 
 #[test]
 fn test_east_coast_inner() {
     let east = EastCoastMetric::minkowski_4d();
-    let inner = east.inner();
-    assert_eq!(inner.dimension(), 4);
+    assert_eq!(
+        east.inner(),
+        &Metric::Custom {
+            dim: 4,
+            neg_mask: 0b0001,
+            zero_mask: 0,
+        }
+    );
 }
 
 // =============================================================================
 // Trait bound tests
 // =============================================================================
-
-#[test]
-fn test_east_coast_clone() {
-    let m1 = EastCoastMetric::minkowski_4d();
-    let m2 = m1;
-    assert_eq!(m1, m2);
-}
 
 #[test]
 fn test_east_coast_copy() {

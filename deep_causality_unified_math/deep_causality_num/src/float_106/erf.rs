@@ -27,8 +27,9 @@ impl Float106 {
         if self.is_nan() {
             return Self::nan();
         }
-        if self.hi == 0.0 && self.lo == 0.0 {
-            return Self::from(0.0);
+        if self.hi == 0.0 {
+            // erf is odd, so the sign of a zero survives it.
+            return self;
         }
 
         let ax = self.abs();
@@ -59,7 +60,7 @@ impl Float106 {
         }
 
         if self.hi < SERIES_TAIL_CROSSOVER {
-            // erfc < ~0.34 here, so `1 − erf` loses at most a fraction of a digit.
+            // erfc > 0.033 here, so `1 − erf` loses at most a digit and a half.
             Self::from(1.0) - erf_series(self)
         } else {
             erfc_tail(self)
@@ -77,6 +78,14 @@ fn two_over_sqrt_pi() -> Float106 {
 #[inline]
 fn inv_sqrt_pi() -> Float106 {
     Float106::from(1.0) / Float106::PI.sqrt()
+}
+
+/// `e^{-x²}`. The rounding error of `x²` is an absolute error of the exponent, `x²` ulp of the
+/// result, so it is recovered with a fused multiply-add and applied as the factor `1 − error`.
+fn exp_neg_square(x: Float106) -> Float106 {
+    let x2 = x * x;
+    let error = Float::mul_add(x, x, -x2);
+    (-x2).exp() * (Float106::from(1.0) - error)
 }
 
 /// `erf(ax)` for `ax ≥ 0` via the all-positive series (Abramowitz & Stegun 7.1.6).
@@ -100,11 +109,16 @@ fn erf_series(ax: Float106) -> Float106 {
         }
     }
 
-    two_over_sqrt_pi() * (-x2).exp() * sum
+    two_over_sqrt_pi() * exp_neg_square(ax) * sum
 }
 
 /// `erfc(x)` for `x ≥ 1.5` via the continued fraction (A&S 7.1.14), modified-Lentz evaluated.
 fn erfc_tail(x: Float106) -> Float106 {
+    // erfc(28) ≈ 1e-342 is below the smallest subnormal. The fraction has no value at infinity.
+    if x.hi > 28.0 {
+        return Float106::from(0.0);
+    }
+
     // Guards against a zero denominator/numerator in the recurrence (Lentz's "tiny").
     let tiny = Float106::from(1e-300);
     let one = Float106::from(1.0);
@@ -139,6 +153,5 @@ fn erfc_tail(x: Float106) -> Float106 {
         }
     }
 
-    let x2 = x * x;
-    (-x2).exp() * inv_sqrt_pi() / f
+    exp_neg_square(x) * inv_sqrt_pi() / f
 }

@@ -6,7 +6,7 @@
 //! Property-test helpers for the Tier 1 isomorphism marker subtraits.
 //!
 //! These helpers are exposed as `pub fn` (not `#[cfg(test)]`-gated) so they
-//! are reachable from integration tests under `deep_causality_unified_math/deep_causality_num/tests/`.
+//! are reachable from integration tests under `deep_causality_unified_math/deep_causality_algebra/tests/`.
 //! This follows the codebase convention established by
 //! [`crate::utils_tests`] — Bazel cannot access files in `tests/` from `src/`,
 //! so coverage-counting test utilities must live in the `src` tree.

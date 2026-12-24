@@ -54,14 +54,14 @@ fn test_parametric_monad() {
         _phantom_out: std::marker::PhantomData,
     };
 
-    let step2 = |val: i32| -> State<String, bool, bool> {
+    let step2 = |val: i32| -> State<String, bool, String> {
         State {
-            value: val > 0,
+            value: format!("got {val}"),
             _phantom_in: std::marker::PhantomData,
             _phantom_out: std::marker::PhantomData,
         }
     };
 
     let result = StateWitness::ibind(step1, step2);
-    assert!(result.value);
+    assert_eq!(result.value, "got 10");
 }

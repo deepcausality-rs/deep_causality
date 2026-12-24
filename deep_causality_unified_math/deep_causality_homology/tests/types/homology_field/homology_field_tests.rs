@@ -10,6 +10,7 @@
 
 use deep_causality_homology::HomologyField;
 use deep_causality_linear::CsrMatrix;
+use std::collections::HashMap;
 
 /// A circulant with ones at `(i, i)` and `(i, i+1 mod n)` has determinant `1 − (−1)ⁿ`.
 ///
@@ -108,4 +109,46 @@ fn test_the_field_is_a_plain_value() {
     let b = a;
     assert_eq!(a, b);
     assert_ne!(HomologyField::Rational, HomologyField::Gf2);
+
+    let keyed: HashMap<HomologyField, usize> =
+        HashMap::from([(HomologyField::Rational, 0), (HomologyField::Gf2, 2)]);
+    assert_eq!(keyed[&HomologyField::Rational], 0);
+    assert_eq!(keyed[&HomologyField::Gf2], 2);
+}
+
+/// Row rank is column rank over either field, and the 𝔽₂ rank never exceeds the ℚ rank.
+///
+/// A minor that is non-zero mod 2 is non-zero, which gives the inequality.
+#[test]
+fn test_rank_is_transpose_invariant_and_drops_only_mod_two() {
+    let mut dropped = 0;
+    // Entries -1, 0 and 1 drawn from the generator of Park and Miller, 7^5 mod 2^31 - 1.
+    let mut state = 1u64;
+    let mut entry = || {
+        state = state * 16_807 % 2_147_483_647;
+        (state % 3) as i8 - 1
+    };
+    for sample in 1usize..=12 {
+        let t: Vec<(usize, usize, i8)> = (0..7)
+            .flat_map(|i| (0..6).map(move |j| (i, j)))
+            .map(|(i, j)| (i, j, entry()))
+            .collect();
+        let m = CsrMatrix::from_triplets(7, 6, &t).unwrap();
+        let rank = |f: HomologyField| {
+            let r = f.rank_of(&m).unwrap();
+            assert_eq!(
+                f.rank_of(&m.transpose()).unwrap(),
+                r,
+                "{f:?}, sample {sample}"
+            );
+            r
+        };
+        let (over_q, over_f2) = (rank(HomologyField::Rational), rank(HomologyField::Gf2));
+        assert!(over_f2 <= over_q, "sample {sample}: {over_f2} > {over_q}");
+        dropped += usize::from(over_f2 < over_q);
+    }
+    assert!(
+        dropped > 0,
+        "the sample must contain a rank that drops mod 2"
+    );
 }

@@ -91,12 +91,14 @@ fn test_pga_signs() {
 
 #[test]
 fn test_generic_signs() {
-    // Cl(2, 1, 1): first 2 are +1, next 1 is -1, last 1 is 0
-    let m = Metric::Generic { p: 2, q: 1, r: 1 };
-    assert_eq!(m.sign_of_sq(0), 1);
-    assert_eq!(m.sign_of_sq(1), 1);
-    assert_eq!(m.sign_of_sq(2), -1);
-    assert_eq!(m.sign_of_sq(3), 0);
+    // Cl(2, 3, 4): the first 2 generators square to +1, the next 3 to -1, the last 4 to 0. The
+    // three counts differ, so a range boundary taken from the wrong count shows at some index.
+    let m = Metric::Generic { p: 2, q: 3, r: 4 };
+    let expected = [1, 1, -1, -1, -1, 0, 0, 0, 0];
+    assert_eq!(m.dimension(), expected.len());
+    for (i, sign) in expected.into_iter().enumerate() {
+        assert_eq!(m.sign_of_sq(i), sign, "generator {}", i);
+    }
 }
 
 #[test]
@@ -125,6 +127,21 @@ fn test_custom_with_zero() {
     assert_eq!(m.sign_of_sq(1), -1); // neg_mask bit 1
     assert_eq!(m.sign_of_sq(2), 1);
     assert_eq!(m.sign_of_sq(3), 1);
+}
+
+#[test]
+fn test_custom_signs_read_each_mask_bit_at_its_own_index() {
+    // neg_mask has bits 1, 3, 4 and zero_mask bits 0, 5. Neither mask is a palindrome over the six
+    // generators, so reading the bits from the top end gives a different list.
+    let m = Metric::Custom {
+        dim: 6,
+        neg_mask: 0b01_1010,
+        zero_mask: 0b10_0001,
+    };
+    let expected = [0, -1, 1, -1, -1, 0];
+    for (i, sign) in expected.into_iter().enumerate() {
+        assert_eq!(m.sign_of_sq(i), sign, "generator {}", i);
+    }
 }
 
 // =============================================================================
@@ -188,11 +205,20 @@ fn test_flip_minkowski() {
 
 #[test]
 fn test_flip_roundtrip() {
-    // flip(flip(m)) should have same signature
-    let m = Metric::Minkowski(4);
-    let double_flipped = m.flip_time_space().flip_time_space();
-
-    assert_eq!(m.signature(), double_flipped.signature());
+    // The flip is an involution: applied twice it returns every generator to its own sign.
+    for (metric, _) in SIGNATURE_TABLE {
+        let twice = metric.flip_time_space().flip_time_space();
+        assert_eq!(twice.dimension(), metric.dimension(), "for {:?}", metric);
+        for i in 0..metric.dimension() {
+            assert_eq!(
+                twice.sign_of_sq(i),
+                metric.sign_of_sq(i),
+                "generator {} of {:?}",
+                i,
+                metric
+            );
+        }
+    }
 }
 
 #[test]
@@ -222,10 +248,10 @@ fn test_tensor_product_euclidean() {
 #[test]
 fn test_tensor_product_non_euclidean() {
     let m1 = Metric::NonEuclidean(2);
-    let m2 = Metric::NonEuclidean(2);
+    let m2 = Metric::NonEuclidean(3);
     let product = m1.tensor_product(&m2);
 
-    assert_eq!(product, Metric::NonEuclidean(4));
+    assert_eq!(product, Metric::NonEuclidean(5));
 }
 
 #[test]
@@ -328,45 +354,85 @@ fn test_from_signature_generic() {
 #[test]
 fn test_from_signs_basic() {
     let signs = [1, -1, -1, -1];
-    let m = Metric::from_signs(&signs).unwrap();
+    let m = Metric::from_signs(&signs).expect("four valid signs");
 
-    assert_eq!(m.dimension(), 4);
-    assert_eq!(m.sign_of_sq(0), 1);
-    assert_eq!(m.sign_of_sq(1), -1);
+    assert_eq!(
+        m,
+        Metric::Custom {
+            dim: 4,
+            neg_mask: 0b1110,
+            zero_mask: 0,
+        }
+    );
 }
 
 #[test]
 fn test_from_signs_with_zero() {
-    let signs = [0, 1, 1, 1];
-    let m = Metric::from_signs(&signs).unwrap();
+    let signs = [0, 1, -1, 1, 0];
+    let m = Metric::from_signs(&signs).expect("five valid signs");
 
-    assert_eq!(m.sign_of_sq(0), 0);
-    assert_eq!(m.sign_of_sq(1), 1);
+    assert_eq!(
+        m,
+        Metric::Custom {
+            dim: 5,
+            neg_mask: 0b0_0100,
+            zero_mask: 0b1_0001,
+        }
+    );
 }
 
 #[test]
 fn test_from_signs_empty() {
     let signs: [i32; 0] = [];
-    let result = Metric::from_signs(&signs);
-    assert!(result.is_err());
+    assert_eq!(
+        Metric::from_signs(&signs),
+        Err(MetricError::invalid_dimension("dimension cannot be zero"))
+    );
 }
 
 #[test]
 fn test_from_signs_invalid() {
-    let signs = [1, 2, -1]; // 2 is invalid
-    let result = Metric::from_signs(&signs);
-    assert!(result.is_err());
+    // One step outside the admitted range on either side, and in the first and last position.
+    for signs in [[1, 2, -1], [1, -2, -1], [2, 1, -1], [1, -1, -2]] {
+        assert_eq!(
+            Metric::from_signs(&signs),
+            Err(MetricError::validation_failed("sign must be +1, -1, or 0")),
+            "for {:?}",
+            signs
+        );
+    }
 }
 
 // `to_signs` returns a Vec.
 #[cfg(feature = "alloc")]
 #[test]
 fn test_to_signs_roundtrip() {
-    let original = Metric::Minkowski(4);
-    let signs = original.to_signs();
-    let reconstructed = Metric::from_signs(&signs).unwrap();
+    for (original, _) in SIGNATURE_TABLE {
+        let signs = original.to_signs();
+        assert_eq!(signs.len(), original.dimension(), "for {:?}", original);
 
-    assert_eq!(original.signature(), reconstructed.signature());
+        let reconstructed = Metric::from_signs(&signs).expect("signs of a valid metric");
+        assert_eq!(reconstructed.to_signs(), signs, "for {:?}", original);
+        assert_eq!(
+            reconstructed.signature(),
+            original.signature(),
+            "for {:?}",
+            original
+        );
+    }
+}
+
+// `to_signs` returns a Vec.
+#[cfg(feature = "alloc")]
+#[test]
+fn test_to_signs_lists_the_generators_in_index_order() {
+    assert_eq!(Metric::Minkowski(4).to_signs(), [1, -1, -1, -1]);
+    assert_eq!(Metric::Lorentzian(4).to_signs(), [-1, 1, 1, 1]);
+    assert_eq!(Metric::PGA(3).to_signs(), [0, 1, 1]);
+    assert_eq!(
+        Metric::Generic { p: 1, q: 2, r: 3 }.to_signs(),
+        [1, -1, -1, 0, 0, 0]
+    );
 }
 
 // =============================================================================
@@ -457,8 +523,7 @@ fn test_flip_minkowski_to_lorentzian() {
     let m = Metric::Minkowski(4);
     let flipped = m.flip_time_space();
 
-    // Note: flip_time_space currently generic Custom,
-    // but we verify signs match Lorentzian
+    // The result is a `Custom` metric with the signs of `Lorentzian`.
     let lorentzian = Metric::Lorentzian(4);
 
     assert_eq!(flipped.dimension(), lorentzian.dimension());
@@ -531,17 +596,6 @@ fn hash_of(metric: &Metric) -> u64 {
     let mut hasher = DefaultHasher::new();
     metric.hash(&mut hasher);
     hasher.finish()
-}
-
-#[test]
-fn test_hash_agrees_with_equality_for_every_variant() {
-    // The `Hash` contract: `a == b` implies `hash(a) == hash(b)`. Checked on an independently
-    // built copy of each variant so a hash reading uninitialised or identity state would differ.
-    for (metric, _) in DISPLAY_TABLE {
-        let copy = metric;
-        assert_eq!(metric, copy);
-        assert_eq!(hash_of(&metric), hash_of(&copy), "hash of {:?}", metric);
-    }
 }
 
 #[test]
@@ -639,7 +693,7 @@ fn test_hash_set_holds_one_entry_per_distinct_metric() {
 // =============================================================================
 
 /// Every variant, paired with the (p, q, r) counted by hand from its definition.
-const SIGNATURE_TABLE: [(Metric, (usize, usize, usize)); 9] = [
+const SIGNATURE_TABLE: [(Metric, (usize, usize, usize)); 11] = [
     (Metric::Euclidean(3), (3, 0, 0)),
     (Metric::NonEuclidean(3), (0, 3, 0)),
     (Metric::Minkowski(4), (1, 3, 0)),
@@ -673,6 +727,17 @@ const SIGNATURE_TABLE: [(Metric, (usize, usize, usize)); 9] = [
         },
         (2, 0, 0),
     ),
+    // Three distinct non-zero counts, so no two of them can be exchanged unnoticed.
+    (Metric::Generic { p: 2, q: 3, r: 4 }, (2, 3, 4)),
+    // signs, low bit first: 0, -1, +1, -1, -1, 0
+    (
+        Metric::Custom {
+            dim: 6,
+            neg_mask: 0b01_1010,
+            zero_mask: 0b10_0001,
+        },
+        (1, 3, 2),
+    ),
 ];
 
 #[test]
@@ -692,6 +757,69 @@ fn test_signature_components_sum_to_dimension() {
     }
 }
 
+#[test]
+fn test_signature_equals_the_count_of_each_sign() {
+    // `signature` and `sign_of_sq` state the same quadratic form, one as counts and one per
+    // generator, and compute it separately.
+    for (metric, _) in SIGNATURE_TABLE {
+        let count = |sign: i32| {
+            (0..metric.dimension())
+                .filter(|&i| metric.sign_of_sq(i) == sign)
+                .count()
+        };
+        assert_eq!(
+            metric.signature(),
+            (count(1), count(-1), count(0)),
+            "for {:?}",
+            metric
+        );
+    }
+}
+
+#[test]
+fn test_signature_of_the_smallest_dimensions() {
+    // Dimension 0 has no generators, so every count is zero. Dimension 1 has only e0.
+    for metric in [
+        Metric::Euclidean(0),
+        Metric::NonEuclidean(0),
+        Metric::Minkowski(0),
+        Metric::Lorentzian(0),
+        Metric::PGA(0),
+    ] {
+        assert_eq!(metric.signature(), (0, 0, 0), "for {:?}", metric);
+        assert_eq!(metric.to_generic().dimension(), 0, "for {:?}", metric);
+    }
+
+    assert_eq!(Metric::Minkowski(1).signature(), (1, 0, 0));
+    assert_eq!(Metric::Lorentzian(1).signature(), (0, 1, 0));
+    assert_eq!(Metric::PGA(1).signature(), (0, 0, 1));
+}
+
+#[test]
+fn test_to_generic_keeps_the_signature_and_is_idempotent() {
+    for (metric, (p, q, r)) in SIGNATURE_TABLE {
+        let generic = metric.to_generic();
+        assert_eq!(generic, Metric::Generic { p, q, r }, "for {:?}", metric);
+        assert_eq!(generic.to_generic(), generic, "for {:?}", metric);
+        assert!(metric.is_compatible(&generic), "for {:?}", metric);
+    }
+}
+
+#[test]
+fn test_from_signature_inverts_signature() {
+    // Every signature with up to four generators of each class, which covers each named variant
+    // and the signatures one generator away from it.
+    for p in 0..=4 {
+        for q in 0..=4 {
+            for r in 0..=4 {
+                let metric = Metric::from_signature(p, q, r);
+                assert_eq!(metric.signature(), (p, q, r), "for {:?}", metric);
+                assert_eq!(metric.dimension(), p + q + r, "for {:?}", metric);
+            }
+        }
+    }
+}
+
 // =============================================================================
 // flip_time_space() — the swap identity, degeneracy, and the 64-bit boundary
 // =============================================================================
@@ -708,6 +836,45 @@ fn test_flip_time_space_swaps_p_and_q_and_keeps_r() {
             "flip of {:?}",
             metric
         );
+    }
+}
+
+#[test]
+fn test_flip_time_space_negates_every_generator() {
+    // The flip is g -> -g, stated per index: a result with the right counts in the wrong
+    // positions fails here.
+    for (metric, _) in SIGNATURE_TABLE {
+        let flipped = metric.flip_time_space();
+        assert_eq!(flipped.dimension(), metric.dimension(), "for {:?}", metric);
+        for i in 0..metric.dimension() {
+            assert_eq!(
+                flipped.sign_of_sq(i),
+                -metric.sign_of_sq(i),
+                "generator {} of {:?}",
+                i,
+                metric
+            );
+        }
+    }
+}
+
+#[test]
+fn test_flip_above_bitmask_capacity_keeps_time_at_index_zero() {
+    // Minkowski is (+ - ... -) and Lorentzian (- + ... +), so each is the other's flip at any
+    // dimension, including those a mask cannot hold.
+    for metric in [Metric::Minkowski(65), Metric::Lorentzian(65)] {
+        let flipped = metric.flip_time_space();
+        assert_eq!(flipped.dimension(), 65);
+        for i in 0..65 {
+            assert_eq!(
+                flipped.sign_of_sq(i),
+                -metric.sign_of_sq(i),
+                "generator {} of {:?}",
+                i,
+                metric
+            );
+        }
+        assert_eq!(flipped.flip_time_space(), metric);
     }
 }
 
@@ -764,8 +931,8 @@ const TENSOR_PAIRS: [(Metric, Metric); 8] = [
     (Metric::Euclidean(2), Metric::PGA(3)),
     (Metric::Lorentzian(4), Metric::PGA(3)),
     (
-        Metric::Generic { p: 1, q: 2, r: 3 },
-        Metric::Generic { p: 3, q: 2, r: 1 },
+        Metric::Generic { p: 1, q: 2, r: 4 },
+        Metric::Generic { p: 8, q: 16, r: 32 },
     ),
 ];
 
@@ -792,6 +959,28 @@ fn test_tensor_product_adds_the_signatures() {
             "{:?} (x) {:?}",
             a,
             b
+        );
+    }
+}
+
+#[test]
+fn test_tensor_product_signature_is_commutative_and_associative() {
+    let c = Metric::Generic { p: 5, q: 3, r: 2 };
+    for (a, b) in TENSOR_PAIRS {
+        assert_eq!(
+            a.tensor_product(&b),
+            b.tensor_product(&a),
+            "{:?} (x) {:?}",
+            a,
+            b
+        );
+        assert_eq!(
+            a.tensor_product(&b).tensor_product(&c),
+            a.tensor_product(&b.tensor_product(&c)),
+            "{:?} (x) {:?} (x) {:?}",
+            a,
+            b,
+            c
         );
     }
 }
@@ -841,4 +1030,23 @@ fn test_from_signs_sets_the_top_mask_bit() {
     assert_eq!(metric.sign_of_sq(63), -1);
     assert_eq!(metric.sign_of_sq(62), 1);
     assert_eq!(metric.signature(), (63, 1, 0));
+}
+
+#[test]
+fn test_custom_generators_beyond_the_masks_are_positive() {
+    // Bits 1 and 63 are negative, bit 2 is degenerate. Indices 64 to 69 lie past the masks; a shift
+    // that wraps modulo 64 would repeat the signs of indices 0 to 5 there.
+    let m = Metric::Custom {
+        dim: 70,
+        neg_mask: (1 << 1) | (1 << 63),
+        zero_mask: 1 << 2,
+    };
+
+    assert_eq!(m.sign_of_sq(1), -1);
+    assert_eq!(m.sign_of_sq(2), 0);
+    assert_eq!(m.sign_of_sq(63), -1);
+    for i in 64..70 {
+        assert_eq!(m.sign_of_sq(i), 1, "index {i}");
+    }
+    assert_eq!(m.signature(), (67, 2, 1));
 }

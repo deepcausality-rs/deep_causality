@@ -281,8 +281,7 @@ fn test_the_frobenius_norm_does_not_overflow_on_a_large_entry() {
 
 #[test]
 fn test_the_frobenius_norm_equals_the_two_norm_of_the_entries_at_the_extremes() {
-    // The identity the crate already asserts in the ordinary range, held where it previously failed:
-    // both sides were infinity before, which is an equality that says nothing.
+    // Asserted finite as well as equal: two infinities are equal and say nothing.
     let p = 2f64.powi(WIDE_K);
     let entries = vec![3.0 * p, 4.0 * p, 0.0, 0.0];
     let m: DenseMatrix<f64> = DenseMatrix::from_vec(entries.clone(), 2, 2).unwrap();
@@ -409,12 +408,11 @@ fn test_qr_svd_and_cholesky_reach_their_dense_paths_from_a_sparse_matrix() {
     let sparse = CsrMatrix::from_triplets(3, 3, &symmetric_triplets()).unwrap();
     // The matrix is symmetric positive definite — its eigenvalues above are all positive — so all
     // three decompositions exist.
-    let (q, r) = qr(&sparse).unwrap();
-    assert_eq!((q.rows(), r.cols()), (3, 3));
-    let (u, s, vt) = svd(&sparse).unwrap();
-    assert_eq!((u.rows(), s.as_slice().len(), vt.cols()), (3, 3, 3));
-    let l = cholesky(&sparse).unwrap();
-    assert_eq!((l.rows(), l.cols()), (3, 3));
+    // The kernels see the same buffer either way, so the factors are equal to the bit.
+    let dense = symmetric_dense();
+    assert_eq!(qr(&sparse).unwrap(), qr(&dense).unwrap());
+    assert_eq!(svd(&sparse).unwrap(), svd(&dense).unwrap());
+    assert_eq!(cholesky(&sparse).unwrap(), cholesky(&dense).unwrap());
 }
 
 #[test]

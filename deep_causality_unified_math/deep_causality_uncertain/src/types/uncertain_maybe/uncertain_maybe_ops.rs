@@ -8,9 +8,6 @@
 //! Presence is conjunctive: a result is present exactly when both operands are, so the presence
 //! channels meet under `&` while the value channels do the arithmetic. Negation touches only the
 //! value, because negating an absent quantity leaves it absent.
-//!
-//! These were on `MaybeUncertain<f64>` alone, which made the operators a property of one
-//! precision. They are one impl each now.
 
 use crate::MaybeUncertain;
 use core::ops::{Add, Div, Mul, Neg, Sub};

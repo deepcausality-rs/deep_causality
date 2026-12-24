@@ -27,10 +27,9 @@ mod ord;
 ///   whether that case is detected (`checked_neg`) or silently wrapped.
 /// - `Div` — to divide numerator and denominator through by their gcd.
 ///
-/// An earlier form of this bound asked only for `EuclideanDomain + Neg + PartialOrd`. That was
-/// too weak to be honest: a Euclidean domain with incomparable elements — the Gaussian integers
-/// `ℤ[i]`, say — would have satisfied it, and for such a type "the denominator is positive" is
-/// not an invariant but a category error, while `Ord::cmp` would have had to invent an answer.
+/// `EuclideanDomain + Neg + PartialOrd` alone would be too weak: a Euclidean domain with
+/// incomparable elements — the Gaussian integers `ℤ[i]`, say — would satisfy it, and for such a type "the denominator is positive" is
+/// not an invariant but a category error, while `Ord::cmp` would have to invent an answer.
 ///
 /// Every signed integer width satisfies the bound: `i8`, `i16`, `i32`, `i64`, `i128`, `isize`.
 /// The unsigned types do not, and cannot: ℕ is not a ring, so it is not a `EuclideanDomain`, and
@@ -101,10 +100,9 @@ impl<T> RationalScalar for T where T: EuclideanDomain + SignedInt + Div<Output =
 ///   fraction, `a/b = q + r/b`, and the two are carried separately. The consequence is that a sum
 ///   whose *integer* part is large no longer overflows on the numerator: `MAX/2 + MAX/2` is
 ///   exactly `MAX`, where forming `MAX + MAX` would not fit. It overflows when the least common
-///   denominator `lcm(b, d)` does not fit, when `q₁ + q₂` does not fit, or when the fractional
-///   numerators `r₁·(d/g) + r₂·(b/g)` — bounded by `2·lcm(b, d)` — do not. Two coprime
-///   denominators near `√T::MAX` will therefore still overflow, and no arrangement of the
-///   arithmetic can prevent it: the answer itself is not representable.
+///   denominator `lcm(b, d)` does not fit, or when `q₁ + q₂` does not. Two coprime denominators
+///   near `√T::MAX` will therefore still overflow, and no arrangement of the arithmetic can
+///   prevent it: the answer itself is not representable.
 /// - **Multiplication and division.** Each numerator is cross-cancelled against the *other*
 ///   denominator before either product is formed, so `2/3 · 3/2` never builds `6/6`. What is left
 ///   after cancelling must fit: the product of two coprime numerators, and of two coprime
@@ -311,9 +309,9 @@ impl<T: RationalScalar> Rational<T> {
     /// The caller guarantees `den != 0`.
     ///
     /// The order of the two steps is what makes this correct at the edge of the range. Moving the
-    /// sign out of the denominator first, as an earlier version did, negates a numerator that may
-    /// still be `T::MIN` — so `(i64::MIN)/(-2)` overflowed on `-i64::MIN` and returned `-2⁶²`,
-    /// the *negative* of the right answer, in release. Dividing by the gcd first shrinks the
+    /// sign out of the denominator first would negate a numerator that may still be `T::MIN`:
+    /// `(i64::MIN)/(-2)` would overflow on `-i64::MIN` and give `-2⁶²`, the *negative* of the
+    /// right answer, in release. Dividing by the gcd first shrinks the
     /// magnitude to something the negation can hold: `(i64::MIN)/(-2)` becomes `(-2⁶²)/(-1)`
     /// becomes `2⁶²`. Whatever is still out of range after that is rejected rather than wrapped.
     #[inline]

@@ -41,8 +41,11 @@ mod from;
 mod getters;
 mod ops_arithmetic;
 mod ops_comparison;
+mod pi_reduction;
 mod traits_algebra;
 mod traits_num;
+
+pub(crate) use pi_reduction::reduce_pi_16;
 
 /// A high-precision 106bit floating point number represented as the sum of two `f64`s.
 ///
@@ -71,11 +74,31 @@ pub struct Float106 {
 impl Float106 {
     /// Creates a new `DoubleFloat` from high and low components.
     ///
-    /// The components are normalized so that `|lo| <= 0.5 * ulp(hi)`.
+    /// The components are normalized so that `|lo| <= 0.5 * ulp(hi)`. Their order does not matter:
+    /// `new(a, b)` and `new(b, a)` hold the same value, the exact sum `a + b`.
+    ///
+    /// A zero `lo` leaves `hi` as it is, which keeps the sign of a zero. A sum that is not finite
+    /// has no low word to correct it and carries a zero there.
     #[inline]
     pub fn new(hi: f64, lo: f64) -> Self {
-        let (h, l) = quick_two_sum(hi, lo);
-        Self { hi: h, lo: l }
+        if lo == 0.0 {
+            return Self { hi, lo };
+        }
+        let (h, l) = two_sum(hi, lo);
+        if h.is_finite() {
+            Self { hi: h, lo: l }
+        } else {
+            Self { hi: h, lo: 0.0 }
+        }
+    }
+
+    /// `self · 2^k`, exact unless the result overflows or falls into the subnormal range.
+    ///
+    /// The factor is applied in two halves, so a `k` whose power of two lies outside `f64` still
+    /// scales a value whose result lies inside it.
+    pub(crate) fn scale_binary(self, k: i32) -> Self {
+        let half = k / 2;
+        self * exp2_int(half) * exp2_int(k - half)
     }
 
     /// Creates a `DoubleFloat` from raw components without normalization.
@@ -103,14 +126,10 @@ pub(crate) fn two_sum(a: f64, b: f64) -> (f64, f64) {
     (s, e)
 }
 
-/// Quick TwoSum for when `|a| >= |b|`.
-///
-/// More efficient than `two_sum` when the magnitude ordering is known.
+/// `2^k` for a `k` in the normal range `-1022..=1023`, assembled from its bits.
 #[inline]
-pub(crate) fn quick_two_sum(a: f64, b: f64) -> (f64, f64) {
-    let s = a + b;
-    let e = b - (s - a);
-    (s, e)
+fn exp2_int(k: i32) -> f64 {
+    f64::from_bits(((k + 1023) as u64) << 52)
 }
 
 /// Dekker's TwoProd: Computes `p = a * b` and error `e` exactly using FMA.

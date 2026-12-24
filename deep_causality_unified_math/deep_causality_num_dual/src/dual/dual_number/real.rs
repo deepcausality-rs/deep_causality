@@ -104,8 +104,16 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
 
     #[inline]
     fn log(self, base: Self) -> Self {
-        // log_base(x) = ln(x) / ln(base); chain rule via dual division.
-        self.ln() / base.ln()
+        // d log_b x = (dx/x − log_b(x)·db/b) / ln b. A constant base contributes nothing, also
+        // where log_b(x) is infinite.
+        let value = self.re.log(base.re);
+        let slope = self.du / self.re;
+        let slope = if base.du.is_zero() {
+            slope
+        } else {
+            slope - value * (base.du / base.re)
+        };
+        Self::new(value, slope / base.re.ln())
     }
 
     #[inline]
@@ -130,8 +138,23 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
 
     #[inline]
     fn powf(self, n: Self) -> Self {
-        // xⁿ = exp(n · ln x); chain rule via dual ops (handles both base and exponent).
-        (n * self.ln()).exp()
+        // d xⁿ = n·xⁿ⁻¹·dx + xⁿ·ln(x)·dn. Each partial is formed only where it contributes, because
+        // its other factor may be infinite or NaN there:
+        // - `n = 0`: x⁰ is constant in x, including at x = 0 where x⁻¹ is infinite.
+        // - `dn = 0`: a constant exponent needs no ln x, which is NaN for a negative base.
+        // - `xⁿ = 0`: xⁿ·ln x tends to 0, while ln x is infinite at x = 0 and at x = ∞.
+        let value = self.re.powf(n.re);
+        let by_base = if n.re.is_zero() {
+            T::zero()
+        } else {
+            n.re * self.re.powf(n.re - T::one()) * self.du
+        };
+        let by_exponent = if n.du.is_zero() || value.is_zero() {
+            T::zero()
+        } else {
+            value * self.re.ln() * n.du
+        };
+        Self::new(value, by_base + by_exponent)
     }
 
     #[inline]
@@ -142,8 +165,8 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
 
     #[inline]
     fn asin(self) -> Self {
-        // d/dx asin x = 1 / √(1 − x²)
-        let d = (T::one() - self.re * self.re).sqrt();
+        // d/dx asin x = 1 / √(1 − x²). The factored radicand loses no digits near |x| = 1.
+        let d = ((T::one() - self.re) * (T::one() + self.re)).sqrt();
         Self::new(self.re.asin(), self.du / d)
     }
 
@@ -155,8 +178,8 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
 
     #[inline]
     fn acos(self) -> Self {
-        // d/dx acos x = −1 / √(1 − x²)
-        let d = (T::one() - self.re * self.re).sqrt();
+        // d/dx acos x = −1 / √(1 − x²), with the radicand factored as in `asin`.
+        let d = ((T::one() - self.re) * (T::one() + self.re)).sqrt();
         Self::new(self.re.acos(), -(self.du / d))
     }
 
@@ -181,9 +204,11 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
 
     #[inline]
     fn tanh(self) -> Self {
-        // d/dx tanh x = 1 − tanh²x
-        let t = self.re.tanh();
-        Self::new(t, (T::one() - t * t) * self.du)
+        // d/dx tanh x = sech²x, with sech x = 2u/(1 + u²) for u = e^(−|x|). This form neither
+        // cancels where tanh x rounds to ±1 nor overflows as cosh x does.
+        let u = (-self.re.abs()).exp();
+        let sech = (u + u) / (T::one() + u * u);
+        Self::new(self.re.tanh(), sech * sech * self.du)
     }
 
     #[inline]
@@ -194,11 +219,17 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
 
     #[inline]
     fn atan2(self, other: Self) -> Self {
-        // d/dt atan2(y, x) = (x·y' − y·x') / (x² + y²), with self = y, other = x.
-        let denom = self.re * self.re + other.re * other.re;
+        // d/dt atan2(y, x) = (x·y' − y·x') / (x² + y²), with self = y, other = x. Both
+        // coordinates are divided by the larger one, `m`, so that no square leaves the range.
+        let m = if self.re.abs() > other.re.abs() {
+            self.re
+        } else {
+            other.re
+        };
+        let (y, x) = (self.re / m, other.re / m);
         Self::new(
             self.re.atan2(other.re),
-            (other.re * self.du - self.re * other.du) / denom,
+            (x * self.du - y * other.du) / (x * x + y * y) / m,
         )
     }
 

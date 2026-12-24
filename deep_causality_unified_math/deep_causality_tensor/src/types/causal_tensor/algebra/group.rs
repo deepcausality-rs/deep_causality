@@ -6,6 +6,7 @@
 use alloc::vec;
 
 use crate::CausalTensor;
+use crate::types::causal_tensor::expect_element_count;
 use deep_causality_algebra::AddGroup;
 
 /// Element-wise `zero`, `add`, `sub` and `neg`.
@@ -19,7 +20,7 @@ where
 {
     /// Creates a zero tensor with the specified shape.
     pub fn zero(shape: &[usize]) -> Self {
-        let size: usize = shape.iter().product();
+        let size = expect_element_count(shape);
         let data = vec![T::zero(); size];
         // We use the unchecked constructor because we know the data matches the shape
         Self::from_vec_and_shape_unchecked(data, shape)
@@ -36,9 +37,9 @@ where
         }
 
         let data = self
-            .data
+            .row_major_data()
             .iter()
-            .zip(rhs.data.iter())
+            .zip(rhs.row_major_data().iter())
             .map(|(a, b)| *a + *b)
             .collect();
 
@@ -56,9 +57,9 @@ where
         }
 
         let data = self
-            .data
+            .row_major_data()
             .iter()
-            .zip(rhs.data.iter())
+            .zip(rhs.row_major_data().iter())
             .map(|(a, b)| *a - *b)
             .collect();
 
@@ -67,7 +68,6 @@ where
 
     /// Element-wise negation.
     pub fn neg(&self) -> Self {
-        let data = self.data.iter().map(|a| -*a).collect();
-        Self::from_vec_and_shape_unchecked(data, self.shape())
+        self.map_in_place_order(|a| -a)
     }
 }

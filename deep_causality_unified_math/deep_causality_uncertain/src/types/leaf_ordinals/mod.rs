@@ -69,10 +69,23 @@ impl LeafOrdinals {
     /// Crate-internal, matching [`QmcSampler::from_root_node`](crate::QmcSampler); it lets the
     /// traversal be tested against node shapes no public builder produces.
     pub(crate) fn from_root_node<R: RandScalar>(root: &ConstTree<Node<R>>) -> Self {
+        Self::from_root_nodes([root])
+    }
+
+    /// One assignment over several roots, visited in order as if they were one graph.
+    ///
+    /// A leaf reached from two roots has one ordinal, and two leaves never share one, so the roots
+    /// can be drawn at one sample index without sharing entropy they do not share as a graph. The
+    /// first root's leaves have the ordinals [`Self::from_root_node`] gives them.
+    pub(crate) fn from_root_nodes<'a, R: RandScalar + 'a>(
+        roots: impl IntoIterator<Item = &'a ConstTree<Node<R>>>,
+    ) -> Self {
         let mut by_node = BTreeMap::new();
         let mut seen = BTreeSet::new();
         let mut next = 0u64;
-        assign(root, &mut by_node, &mut seen, &mut next);
+        for root in roots {
+            assign(root, &mut by_node, &mut seen, &mut next);
+        }
         Self { by_node }
     }
 

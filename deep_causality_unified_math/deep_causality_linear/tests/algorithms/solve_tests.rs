@@ -80,15 +80,15 @@ fn test_a_non_square_system_is_rejected() {
 fn test_one_factorisation_serves_three_right_hand_sides() {
     let a: DenseMatrix<f64> = DenseMatrix::from_vec(vec![2.0, 1.0, 1.0, 3.0], 2, 2).unwrap();
     let lu = Lu::factor(&a).unwrap();
-    for b in [vec![5.0, 10.0], vec![1.0, 0.0], vec![0.0, 1.0]] {
-        let rhs: DenseVector<f64> = DenseVector::from_vec(b);
-        let from_lu = lu.apply(&rhs).unwrap();
-        let from_solve = solve(&a, &rhs).unwrap();
-        for i in 0..2 {
-            assert!(
-                (from_lu.get(i).unwrap() - from_solve.get(i).unwrap()).abs() < 1e-12,
-                "the reused factorisation must agree with a fresh solve"
-            );
+    // The inverse is `[3 -1; -1 2] / 5`.
+    for (b, want) in [
+        ([5.0, 10.0], [1.0, 3.0]),
+        ([1.0, 0.0], [0.6, -0.2]),
+        ([0.0, 1.0], [-0.2, 0.4]),
+    ] {
+        let x = lu.apply(&DenseVector::from_vec(b.to_vec())).unwrap();
+        for (got, want) in x.as_slice().iter().zip(want) {
+            assert!((got - want).abs() < 1e-15, "{b:?}: {got} against {want}");
         }
     }
 }
@@ -97,10 +97,8 @@ fn test_one_factorisation_serves_three_right_hand_sides() {
 fn test_the_factorisation_carries_its_permutation() {
     let a = dense(zero_leading_entry_3x3());
     let lu = Lu::factor(&a).unwrap();
-    let p = lu.permutation();
-    assert_eq!(p.len(), 3);
-    // Pivoting had to move row 0, whose leading entry is zero.
-    assert_ne!(p[0], 0, "the permutation must record the swap: {p:?}");
+    // Pivoting has to exchange rows 0 and 1, and nothing else.
+    assert_eq!(lu.permutation(), [1, 0, 2]);
 }
 
 #[test]
@@ -209,10 +207,8 @@ fn test_the_wrong_triangle_is_rejected_rather_than_ignored() {
 fn test_solving_is_strictly_more_accurate_than_inverting_then_multiplying() {
     // The Hilbert matrix of order 8, whose condition number is around 1e10.
     //
-    // The margin is the point. An earlier version of this test used order 4 and asserted only
-    // `solve <= invert * (1 + 1e-9)`, which is satisfied trivially when `solve` IS
-    // invert-then-multiply -- the test passed with the defect injected. Measured ratios of the two
-    // residuals on this crate:
+    // The margin is the point: `solve <= invert` alone is satisfied when `solve` IS
+    // invert-then-multiply. Measured ratios of the two residuals on this crate:
     //
     //   n= 4      44x        n= 8    3_893x        n=12  5_952_098x
     //

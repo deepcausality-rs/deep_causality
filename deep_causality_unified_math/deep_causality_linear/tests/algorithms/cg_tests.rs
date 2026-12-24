@@ -84,20 +84,22 @@ fn test_an_initial_guess_is_honoured() {
     let diag_a = vec![2.0, 2.0, 2.0];
     let exact = cg_solve(laplacian, &b, 1e-12, 100).unwrap();
     let from_exact =
-        cg_solve_preconditioned_from(laplacian, &diag_a, &b, &exact, 1e-12, 100).unwrap();
-    for i in 0..3 {
-        assert!(
-            (from_exact[i] - exact[i]).abs() < 1e-9,
-            "starting at the answer must stay there"
-        );
-    }
+        cg_solve_preconditioned_from(laplacian, &diag_a, &b, &exact, 1e-10, 0).unwrap();
+    // No iterations: only a solver that starts from the guess has the answer.
+    assert_eq!(from_exact, exact);
 }
 
 #[test]
 fn test_a_right_hand_side_of_the_wrong_length_is_rejected() {
     let e =
         cg_solve_preconditioned(laplacian, &[2.0, 2.0, 2.0], &[1.0, 0.0], 1e-9, 10).unwrap_err();
-    assert!(matches!(e, CgFailure::LengthMismatch { .. }), "got {e:?}");
+    assert_eq!(
+        e,
+        CgFailure::LengthMismatch {
+            expected: 2,
+            found: 3
+        }
+    );
 }
 
 // =============================================================================
@@ -107,8 +109,8 @@ fn test_a_right_hand_side_of_the_wrong_length_is_rejected() {
 #[test]
 fn test_the_tolerance_is_relative_to_the_norm_of_the_right_hand_side() {
     // Reading `tolerance` as an absolute residual makes the criterion ‖b‖ times stricter than the
-    // caller asked for, so a solve with a fixed iteration budget stops converging on systems it
-    // used to handle. `deep_causality_topology` documents its default as a *relative* residual, and
+    // caller asked for, so a solve with a fixed iteration budget fails on systems it can handle.
+    // `deep_causality_topology` documents its default as a *relative* residual, and
     // this is what holds the crate to that.
     //
     // Zero iterations isolates the threshold: the only comparison left is the initial residual —
@@ -268,7 +270,7 @@ fn test_the_same_diagonal_system_needs_more_than_one_iteration_unpreconditioned(
 
     let outcome = cg_solve(apply, &b, 1e-12, 1);
     assert!(
-        outcome.is_err(),
+        matches!(outcome, Err(CgFailure::NotConverged { iterations: 1, .. })),
         "plain CG on a system with a spread diagonal must not converge in one iteration"
     );
 }
@@ -293,4 +295,145 @@ fn test_a_non_positive_diagonal_entry_passes_through_unpreconditioned() {
         assert!((x[0] - 2.0).abs() < 1e-9, "x0 was {}", x[0]);
         assert!((x[1] - 3.0).abs() < 1e-9, "x1 was {}", x[1]);
     }
+}
+
+// ---- the finite-termination property, the energy norm and the scale -------------------------------
+
+const SPD: usize = 6;
+
+/// `BᵀB + I` for a dense `B`, positive definite with six distinct eigenvalues.
+fn spd() -> Vec<f64> {
+    let b: Vec<f64> = (0..SPD * SPD)
+        .map(|t| ((t * 7 + 3) % 11) as f64 / 11.0 - 0.4 + ((t * t) % 5) as f64 * 0.1)
+        .collect();
+    (0..SPD * SPD)
+        .map(|t| {
+            let (i, j) = (t / SPD, t % SPD);
+            (0..SPD)
+                .map(|k| b[k * SPD + i] * b[k * SPD + j])
+                .sum::<f64>()
+                + f64::from(i == j)
+        })
+        .collect()
+}
+
+fn apply_to(a: &[f64], v: &[f64]) -> Vec<f64> {
+    a.chunks(v.len())
+        .map(|row| row.iter().zip(v).map(|(x, y)| x * y).sum())
+        .collect()
+}
+
+/// The residual norm the solver reports after exactly `k` steps, from a run whose tolerance is
+/// unreachable.
+fn residual_after(a: &[f64], b: &[f64], k: usize) -> f64 {
+    match cg_solve(|v: &[f64]| apply_to(a, v), b, 0.0, k) {
+        Err(CgFailure::NotConverged {
+            iterations,
+            residual,
+        }) => {
+            assert_eq!(iterations, k);
+            residual
+        }
+        other => panic!("tolerance zero is not reached in {k} steps: {other:?}"),
+    }
+}
+
+/// In exact arithmetic CG terminates in as many steps as `A` has distinct eigenvalues: six here,
+/// and two for `I + u uᵀ`.
+#[test]
+fn test_cg_terminates_in_as_many_steps_as_there_are_distinct_eigenvalues() {
+    let b = [1.0, -2.0, 0.5, 3.0, -1.0, 0.25];
+    let rank_one: Vec<f64> = (0..SPD * SPD)
+        .map(|t| {
+            let (i, j) = (t / SPD, t % SPD);
+            (1 + i) as f64 * (1 + j) as f64 * 0.1 + f64::from(i == j)
+        })
+        .collect();
+    for (a, steps) in [(spd(), 6usize), (rank_one, 2)] {
+        let apply = |v: &[f64]| apply_to(&a, v);
+        let x = cg_solve(apply, &b, 1e-10, steps).expect("the Krylov space is exhausted");
+        for (got, want) in apply(&x).iter().zip(&b) {
+            assert!((got - want).abs() < 1e-8, "{got} against {want}");
+        }
+        assert!(
+            matches!(
+                cg_solve(apply, &b, 1e-10, steps - 1),
+                Err(CgFailure::NotConverged { .. })
+            ),
+            "one step fewer leaves a component unsolved"
+        );
+    }
+}
+
+/// The residual reported on failure is the residual of a genuine iterate: at one step it is the
+/// norm of `b − α A b` with `α = bᵀb / bᵀAb`.
+#[test]
+fn test_the_reported_residual_after_one_step_is_that_of_steepest_descent() {
+    let a = spd();
+    let b = [1.0, -2.0, 0.5, 3.0, -1.0, 0.25];
+    let ab = apply_to(&a, &b);
+    let dot = |u: &[f64], v: &[f64]| -> f64 { u.iter().zip(v).map(|(x, y)| x * y).sum() };
+    let alpha = dot(&b, &b) / dot(&b, &ab);
+    let r: Vec<f64> = b.iter().zip(&ab).map(|(x, y)| x - alpha * y).collect();
+    let want = dot(&r, &r).sqrt();
+    for scale in [1.0, 2f64.powi(600), 2f64.powi(-600)] {
+        let bs: Vec<f64> = b.iter().map(|x| x * scale).collect();
+        let got = residual_after(&a, &bs, 1) / scale;
+        assert!((got - want).abs() < 1e-13 * want, "{got} against {want}");
+    }
+}
+
+/// `A⁻¹(s b) = s A⁻¹ b`: the solution and the convergence test are homogeneous in `b`, also where
+/// `‖b‖²` is not representable.
+#[test]
+fn test_the_solution_is_homogeneous_in_the_right_hand_side() {
+    let a = spd();
+    let apply = |v: &[f64]| apply_to(&a, v);
+    let b = [1.0, -2.0, 0.5, 3.0, -1.0, 0.25];
+    let diag: Vec<f64> = (0..SPD).map(|i| a[i * (SPD + 1)]).collect();
+    let base = cg_solve(apply, &b, 1e-12, 50).expect("converges");
+    let base_pre = cg_solve_preconditioned(apply, &diag, &b, 1e-12, 50).expect("converges");
+    for k in [600, -600, 10, -10] {
+        let s = 2f64.powi(k);
+        let bs: Vec<f64> = b.iter().map(|x| x * s).collect();
+        let plain = cg_solve(apply, &bs, 1e-12, 50).expect("converges");
+        let pre = cg_solve_preconditioned(apply, &diag, &bs, 1e-12, 50).expect("converges");
+        // A power of two moves only exponents, so the iterates agree to the bit.
+        let scaled = |x: &[f64]| -> Vec<f64> { x.iter().map(|v| v * s).collect() };
+        assert_eq!(plain, scaled(&base), "2^{k}");
+        assert_eq!(pre, scaled(&base_pre), "2^{k}");
+    }
+}
+
+#[test]
+fn test_a_warm_start_changes_the_path_and_not_the_limit() {
+    let a = spd();
+    let apply = |v: &[f64]| apply_to(&a, v);
+    let diag: Vec<f64> = (0..SPD).map(|i| a[i * (SPD + 1)]).collect();
+    let want = [2.0, -1.0, 0.5, 4.0, 0.0, -3.0];
+    let b = apply(&want);
+    let start = [100.0, -7.0, 3.0, 0.0, 50.0, 1.0];
+    let x = cg_solve_preconditioned_from(apply, &diag, &b, &start, 1e-13, 50).expect("converges");
+    for (got, want) in x.iter().zip(want) {
+        assert!((got - want).abs() < 1e-10, "{got} against {want}");
+    }
+    // With no budget the guess is the only iterate, so its own residual decides.
+    assert_eq!(
+        cg_solve_preconditioned_from(apply, &diag, &b, &want, 1e-15, 0).expect("already solved"),
+        want
+    );
+}
+
+/// An indefinite operator is reported at the step whose direction has non-positive curvature, which
+/// need not be the first.
+#[test]
+fn test_a_later_direction_of_negative_curvature_is_reported_at_its_iteration() {
+    // `A = diag(1, −1)`, `b = (2, 1)`. The first direction is `b`: `pᵀAp = 4 − 1 = 3`, `α = 5/3`,
+    // `r = (2, 1) − 5/3·(2, −1) = (−4/3, 8/3)`, `β = (80/9)/5 = 16/9`, `p = (20/9, 40/9)`, and
+    // `pᵀAp = (400 − 1600)/81 < 0`.
+    let apply = |v: &[f64]| vec![v[0], -v[1]];
+    assert_eq!(
+        cg_solve(apply, &[2.0, 1.0], 1e-12, 10).unwrap_err(),
+        CgFailure::NotPositiveDefinite { iteration: 1 }
+    );
 }

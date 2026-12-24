@@ -14,9 +14,9 @@ macro_rules! test_cast_float {
             let actual: Option<$to> = NumCast::from(v);
 
             match (actual, expected) {
-                (Some(a), Some(e)) if a.is_nan() && e.is_nan() => assert!(true),
+                (Some(a), Some(e)) if a.is_nan() && e.is_nan() => {}
                 (Some(a), Some(e)) => assert_eq!(a, e),
-                (None, None) => assert!(true),
+                (None, None) => {}
                 _ => panic!(
                     "assertion `left == right` failed\n  left: {:?}\n right: {:?}",
                     actual, expected

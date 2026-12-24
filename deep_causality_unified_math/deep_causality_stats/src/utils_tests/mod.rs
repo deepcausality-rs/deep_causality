@@ -18,8 +18,9 @@ pub mod accumulation;
 pub mod assertions;
 pub mod oracles;
 pub mod precision;
+pub mod quantile_seed;
 pub mod samples;
-// Spawns a thread to bound a non-terminating draw, so it needs `std`.
+// Uses the `f64` functions that `core` does not carry, so it needs `std`.
 #[cfg(feature = "std")]
 pub mod sampling;
 

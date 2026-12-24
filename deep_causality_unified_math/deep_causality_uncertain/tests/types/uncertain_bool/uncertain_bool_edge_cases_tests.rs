@@ -70,7 +70,8 @@ fn an_estimate_over_one_draw_is_zero_or_one() {
     let coin = UncertainBool::<f64>::bernoulli(0.5);
 
     let p: f64 = coin.estimate_probability(&session, 1).expect("n=1");
-    assert!(p == 0.0 || p == 1.0, "one draw gives 0 or 1, got {p}");
+    let drawn = coin.sample_at(&session, 0).expect("draw");
+    assert_eq!(p, if drawn { 1.0 } else { 0.0 });
 }
 
 /// A certain verdict estimates to exactly its own probability, away from one half so a stalled
@@ -139,13 +140,76 @@ fn the_gate_follows_the_threshold() {
 #[test]
 fn a_zero_budget_still_decides() {
     let session = SampleSession::seeded(SEED);
-    let coin = UncertainBool::<f64>::bernoulli(0.5);
-
-    let decided = coin.to_bool(&session, 0.5, 0.95, 0.05, 0);
+    let always = UncertainBool::<f64>::point(true);
     assert!(
-        decided.is_ok(),
-        "a zero budget must decide rather than fail: {decided:?}"
+        !always
+            .to_bool(&session, 0.5, 0.95, 0.05, 0)
+            .expect("decide")
     );
+}
+
+/// Every gate passes its four arguments on in order. Against a fair coin the threshold decides,
+/// and against a certain outcome the budget does: one draw is a frequency of one, none is zero.
+#[test]
+fn every_gate_passes_its_arguments_in_order() {
+    let session = SampleSession::seeded(SEED);
+    let coin = UncertainBool::<f64>::bernoulli(0.5);
+    let always = UncertainBool::<f64>::point(true);
+
+    type Gate<'a> = &'a dyn Fn(&UncertainBool<f64>, f64, f64, f64, usize) -> bool;
+    let gates: [(&str, Gate); 4] = [
+        ("to_bool", &|u, t, c, e, n| {
+            u.to_bool(&session, t, c, e, n).expect("decide")
+        }),
+        ("probability_exceeds", &|u, t, c, e, n| {
+            u.probability_exceeds(&session, t, c, e, n).expect("decide")
+        }),
+        ("to_bool_from_entropy", &|u, t, c, e, n| {
+            u.to_bool_from_entropy(t, c, e, n).expect("decide")
+        }),
+        ("probability_exceeds_from_entropy", &|u, t, c, e, n| {
+            u.probability_exceeds_from_entropy(t, c, e, n)
+                .expect("decide")
+        }),
+    ];
+    for (name, gate) in gates {
+        assert!(
+            gate(&coin, 0.1, 0.999, 0.05, 2000),
+            "{name}: 0.5 exceeds 0.1"
+        );
+        assert!(
+            !gate(&coin, 0.9, 0.999, 0.05, 2000),
+            "{name}: 0.5 is below 0.9"
+        );
+        assert!(gate(&always, 0.9, 0.999, 0.05, 1), "{name}: one draw");
+        assert!(!gate(&always, 0.9, 0.999, 0.05, 0), "{name}: no draw");
+    }
+}
+
+/// `implicit_conditional` runs the test at a threshold of 0.5, a confidence of 0.95, a band of
+/// 0.05 and a budget of 1000. A constant outcome then stops at 20 draws, by Wald's boundary
+/// `ln(19)/ln(11/9) = 14.67` rounded up to a batch, and an evenly split one uses the budget.
+#[test]
+fn the_implicit_conditional_runs_at_its_documented_defaults() {
+    use core::cell::Cell;
+    thread_local! {
+        static DRAWN: Cell<usize> = const { Cell::new(0) };
+    }
+    fn count() -> usize {
+        DRAWN.with(|drawn| drawn.replace(drawn.get() + 1))
+    }
+
+    let session = SampleSession::seeded(SEED);
+    let constant = Uncertain::<f64>::point(0.0).map_to_bool(|_| {
+        count();
+        true
+    });
+    assert!(constant.implicit_conditional(&session).expect("decide"));
+    assert_eq!(DRAWN.with(|drawn| drawn.replace(0)), 20);
+
+    let split = Uncertain::<f64>::point(0.0).map_to_bool(|_| count().is_multiple_of(2));
+    assert!(!split.implicit_conditional(&session).expect("decide"));
+    assert_eq!(DRAWN.with(Cell::get), 1000);
 }
 
 /// `implicit_conditional` is "more likely than not", and it splits a strongly biased pair.
@@ -208,10 +272,13 @@ fn the_entropy_delegations_reach_the_same_paths() {
         .expect("estimate");
     assert_eq!(p, 1.0);
 
+    assert!(!never.implicit_conditional_from_entropy().expect("decide"));
+
     assert!(always.sample_from_entropy().expect("draw"));
+    assert!(!never.sample_from_entropy().expect("draw"));
     assert_eq!(
-        always.take_samples_from_entropy(16).expect("draws").len(),
-        16
+        always.take_samples_from_entropy(16).expect("draws"),
+        vec![true; 16]
     );
 }
 

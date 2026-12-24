@@ -5,13 +5,15 @@
 
 #[cfg(test)]
 mod adjunction_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "alloc"))]
 mod applicative_tests;
+#[cfg(all(test, feature = "alloc"))]
+mod arrow_interpreter_tests;
 #[cfg(test)]
 mod arrow_tests;
 #[cfg(test)]
 mod bifunctor_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "alloc"))]
 mod comonad_tests;
 #[cfg(test)]
 mod cybernetic_loop_tests;
@@ -29,14 +31,17 @@ mod foldable_tests;
 mod functor_tests;
 #[cfg(test)]
 mod io_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "alloc"))]
 mod monad_tests;
 #[cfg(test)]
 mod monoidal_merge_tests;
 #[cfg(test)]
 mod morphism_tests;
+#[cfg(all(test, feature = "alloc"))]
+mod natural_transformation_tests;
 #[cfg(test)]
 mod parametric_monad_tests;
+#[cfg(test)]
 mod profunctor_tests;
 #[cfg(all(test, feature = "alloc"))]
 mod pure_tests;

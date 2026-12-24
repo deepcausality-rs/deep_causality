@@ -5,7 +5,8 @@
 
 //! Arithmetic operations for `DoubleFloat` using Error-Free Transformations.
 
-use crate::float_106::{Float106, quick_two_sum, two_prod, two_sum};
+use crate::Float;
+use crate::float_106::{Float106, two_prod, two_sum};
 use core::ops::{
     Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Rem, RemAssign, Sub, SubAssign,
 };
@@ -39,7 +40,7 @@ impl Add for Float106 {
         // would return a correct high word beside a NaN low word, which `is_nan` (a high-word
         // test) does not report and which contaminates every later operation. Two finite high
         // words that overflow reach the same place — `two_sum(MAX, MAX)` gives `(inf, NaN)`, and
-        // `quick_two_sum` then turns the high word into NaN as well — so testing the operands
+        // the renormalisation then turns the high word into NaN as well — so testing the operands
         // alone let an overflow through as NaN where IEEE 754 §7.4 gives an infinity. Testing the
         // sum covers both, and the high words alone give the IEEE answer. Same reason as the
         // guard in `Div` below.
@@ -52,12 +53,15 @@ impl Add for Float106 {
         if !hi_sum.is_finite() {
             return Self::from_raw(hi_sum, 0.0);
         }
-        // Sloppy addition: O(1) algorithm with ~2^-104 relative error
-        let (s1, s2) = two_sum(self.hi, rhs.hi);
-        let t1 = self.lo + rhs.lo;
-        let t2 = s2 + t1;
-        let (hi, lo) = quick_two_sum(s1, t2);
-        Self::new(hi, lo)
+        // AccurateDWPlusDW, Algorithm 6 of Joldes, Muller and Popescu, "Tight and rigorous error
+        // bounds for basic building blocks of double-word arithmetic", ACM TOMS 44(2), 2017. The
+        // relative error is below 3u²/(1 - 4u) with u = 2⁻⁵³, for operands of either sign. The low
+        // words need their own error term: when the high words cancel, the rounding error of
+        // `self.lo + rhs.lo` is no longer small against the result.
+        let (sh, sl) = two_sum(self.hi, rhs.hi);
+        let (th, tl) = two_sum(self.lo, rhs.lo);
+        let v = Self::new(sh, sl + th);
+        Self::new(v.hi, tl + v.lo)
     }
 }
 
@@ -151,7 +155,7 @@ impl Mul for Float106 {
         // Guarded on the *product*, for the reason `Add` is guarded on the sum. `two_prod` on a
         // non-finite operand produces a NaN low word beside a correct high word; two finite high
         // words whose product overflows do the same, because the FMA error term evaluates
-        // `a·b − inf = −inf` and `quick_two_sum(inf, −inf)` is NaN. The high words alone give the
+        // `a·b − inf = −inf` and `inf + (−inf)` is NaN. The high words alone give the
         // IEEE answer in both cases, `inf · 0 = NaN` included.
         //
         // As in `Add`, an overflow the low words could have pulled back is answered with the
@@ -169,8 +173,7 @@ impl Mul for Float106 {
         // The term a.lo * b.lo is O(ulp^2) and negligible
         let t = p2 + self.hi * rhs.lo + self.lo * rhs.hi;
 
-        let (hi, lo) = quick_two_sum(p1, t);
-        Self::new(hi, lo)
+        Self::new(p1, t)
     }
 }
 
@@ -188,8 +191,7 @@ impl Mul<f64> for Float106 {
         // Optimized: single f64 multiply
         let (p1, p2) = two_prod(self.hi, rhs);
         let t = p2 + self.lo * rhs;
-        let (hi, lo) = quick_two_sum(p1, t);
-        Self::new(hi, lo)
+        Self::new(p1, t)
     }
 }
 
@@ -220,6 +222,35 @@ impl MulAssign<f64> for Float106 {
 // Division
 // =============================================================================
 
+/// `2⁻⁹⁰⁰`
+const SMALL_DIVIDEND: f64 = f64::from_bits((1023 - 900) << 52);
+/// `2¹⁰²³`
+const LARGE_DIVIDEND: f64 = f64::from_bits((1023 + 1023) << 52);
+
+/// Whether a dividend is too close to an end of the range for its quotient to be refined in place.
+///
+/// The refinement multiplies the first quotient back to the size of the dividend and takes the
+/// rounding error of that product, which is about `2⁻¹⁰⁶` times as large. In the last binade the
+/// product can overflow; below `2⁻⁹⁰⁰` the error approaches the end of the `f64` range and is
+/// itself rounded.
+#[inline]
+fn needs_scaling(dividend: f64) -> bool {
+    let magnitude = dividend.abs();
+    magnitude >= LARGE_DIVIDEND || (magnitude < SMALL_DIVIDEND && magnitude > 0.0)
+}
+
+/// Divides after moving the dividend away from the ends of the range by a power of two, which is
+/// exact, and moves the quotient back.
+#[cold]
+fn div_scaled(dividend: Float106, divisor: Float106) -> Float106 {
+    let k = if dividend.hi.abs() >= LARGE_DIVIDEND {
+        -1
+    } else {
+        200
+    };
+    (dividend.scale_binary(k) / divisor).scale_binary(-k)
+}
+
 impl Div for Float106 {
     type Output = Self;
 
@@ -234,6 +265,9 @@ impl Div for Float106 {
         if rhs.hi == 0.0 || !rhs.hi.is_finite() || !self.hi.is_finite() || !q1.is_finite() {
             return Self::from(q1);
         }
+        if needs_scaling(self.hi) {
+            return div_scaled(self, rhs);
+        }
         // High-precision division using iterative refinement, from `q1 = a.hi / b.hi`.
 
         // r = a - q1 * b
@@ -245,8 +279,7 @@ impl Div for Float106 {
         // q2 = t / b.hi
         let q2 = t / rhs.hi;
 
-        let (hi, lo) = quick_two_sum(q1, q2);
-        Self::new(hi, lo)
+        Self::new(q1, q2)
     }
 }
 
@@ -259,12 +292,14 @@ impl Div<f64> for Float106 {
         if rhs == 0.0 || !rhs.is_finite() || !self.hi.is_finite() || !q1.is_finite() {
             return Self::from(q1);
         }
+        if needs_scaling(self.hi) {
+            return div_scaled(self, Self::from(rhs));
+        }
         let (p1, p2) = two_prod(q1, rhs);
         let s = self.hi - p1;
         let t = (s - p2) + self.lo;
         let q2 = t / rhs;
-        let (hi, lo) = quick_two_sum(q1, q2);
-        Self::new(hi, lo)
+        Self::new(q1, q2)
     }
 }
 
@@ -298,22 +333,47 @@ impl DivAssign<f64> for Float106 {
 impl Rem for Float106 {
     type Output = Self;
 
+    /// The remainder of the division truncated toward zero: `|a % b| < |b|`, with the sign of `a`,
+    /// which a zero remainder carries too. A finite value modulo an infinity is itself.
+    ///
+    /// The absolute error is about `2⁻¹⁵⁹ |a|`, which is the last bit of `b` while `|a / b| < 2⁵³`.
+    /// A larger quotient costs digits, and past `2¹⁵⁹` only the range and the sign are left.
     fn rem(self, rhs: Self) -> Self::Output {
-        // r = a - n * b, where n = trunc(a / b)
-        let div = self / rhs;
-        // `n` is the whole answer here, and a quotient outside the type has no `trunc`. IEEE 754
-        // §5.3.1 puts a finite remainder under `|b|` on every finite pair, but this identity
-        // cannot reach it once `a / b` leaves the range: carrying the infinity through gives
-        // `a - inf = -inf`, a definite and wrong remainder. NaN says there is no answer, which is
-        // the true state of this algorithm on such a pair.
-        if !div.hi.is_finite() {
+        /// `2¹⁰⁰⁰`
+        const LARGE: f64 = f64::from_bits((1023 + 1000) << 52);
+
+        // The quotient is the whole answer here, and one outside the type has no `trunc`. IEEE 754
+        // §5.3.1 puts a finite remainder under `|b|` on every finite pair, but this algorithm
+        // cannot reach it once `a / b` leaves the range, and NaN says so. A zero divisor and a
+        // non-finite dividend arrive here as well, and are NaN by §7.2.
+        if !(self / rhs).hi.is_finite() {
             return Self::from_raw(f64::NAN, 0.0);
         }
-        #[cfg(feature = "std")]
-        let n = div.hi.trunc();
-        #[cfg(all(not(feature = "std"), feature = "libm_math"))]
-        let n = libm::trunc(div.hi);
-        self - (rhs * Self::from(n))
+        if rhs.hi.is_infinite() {
+            return self;
+        }
+
+        let mut r = Float::abs(self);
+        let b = Float::abs(rhs);
+        // `n · b` below is as large as `r` and must not overflow. The quotient is finite, so a
+        // dividend this large has a divisor far above the subnormal range, and scaling is exact.
+        if r.hi >= LARGE {
+            return (self.scale_binary(-60) % rhs.scale_binary(-60)).scale_binary(60);
+        }
+        while Float::abs(r) >= b {
+            let mut n = Float::trunc(r / b);
+            if n.hi == 0.0 {
+                // `r` is above `b` by less than the rounding of the quotient.
+                n = Float::signum(r);
+            }
+            // The fused form keeps the digits that survive when `n · b` cancels `r`.
+            r = Float::mul_add(-n, b, r);
+        }
+        // `r / b` is rounded, so its integer part can be one too large, which leaves `r` below zero.
+        if r.hi < 0.0 {
+            r += b;
+        }
+        if self.is_sign_negative() { -r } else { r }
     }
 }
 

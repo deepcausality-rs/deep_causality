@@ -17,8 +17,8 @@
 //! Splitting each operand into an integer part and a proper fraction, `a/b = q + r/b`, means the
 //! large part of each value is carried as an integer and never multiplied out: `MAX/2 + MAX/2` is
 //! exactly `MAX`, where the direct numerator sum `MAX + MAX` does not fit. The fractional
-//! numerators that remain are each smaller than their denominator, so what is added is bounded by
-//! the least common denominator rather than by the operands.
+//! numerators that remain are each smaller than their denominator, and the unit they may carry is
+//! taken out before they are added, so nothing larger than the least common denominator is formed.
 //!
 //! Neither device makes the arithmetic total — see the `Overflow` section on
 //! [`Rational`](super::Rational) for exactly what is left. Negation is the one operation here that
@@ -37,9 +37,8 @@ impl<T: RationalScalar> Add for Rational<T> {
     ///
     /// # Overflow
     ///
-    /// Overflows when `lcm(b, d)` does not fit in `T`, when the sum of the two integer parts does
-    /// not, or when the combined fractional numerator — bounded by `2·lcm(b, d)` — does not.
-    /// Denominators near `√T::MAX` with no common factor will still overflow; at that point the
+    /// Overflows when `lcm(b, d)` does not fit in `T`, or when the sum of the two integer parts
+    /// does not. Denominators near `√T::MAX` with no common factor will still overflow; at that point the
     /// exact answer needs a denominator wider than `T`, and no arrangement of the arithmetic can
     /// recover it.
     #[inline]
@@ -55,16 +54,21 @@ impl<T: RationalScalar> Add for Rational<T> {
         // Add the proper fractions over the least common denominator b·(d/g), never over b·d.
         let g = self.den.gcd(&rhs.den);
         let d_reduced = rhs.den / g;
-        let mut frac_num = r_lhs * d_reduced + r_rhs * (self.den / g);
         let frac_den = self.den * d_reduced;
+        let frac_lhs = r_lhs * d_reduced;
+        let frac_rhs = r_rhs * (self.den / g);
 
         // Each proper fraction is strictly below one, so their sum is below two and carries at
-        // most a single unit into the integer part.
+        // most a single unit into the integer part. Comparing against the room left below one
+        // decides the carry without forming the sum, which can reach 2·lcm(b, d).
         let mut int_part = q_lhs + q_rhs;
-        if frac_num >= frac_den {
-            frac_num = frac_num - frac_den;
+        let room = frac_den - frac_rhs;
+        let frac_num = if frac_lhs >= room {
             int_part = int_part + T::one();
-        }
+            frac_lhs - room
+        } else {
+            frac_lhs + frac_rhs
+        };
 
         // Reduce the fraction *before* re-attaching the integer part, so the multiply below is by
         // the smallest denominator the result admits. `gcd(0, frac_den) == frac_den`, so a zero

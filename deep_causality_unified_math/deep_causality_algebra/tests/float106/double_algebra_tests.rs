@@ -3,305 +3,296 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! Tests for DivisionAlgebra and Real traits on DoubleFloat.
+//! The `Real` and `DivisionAlgebra` surface on `Float106`, checked beyond `f64` precision.
+//!
+//! A delegation that detours through `f64` keeps the high half and loses the low one, so every
+//! expectation here carries both halves. The transcendental references are the double-double
+//! rounding of a 60-digit series evaluation.
 
 use deep_causality_algebra::{DivisionAlgebra, Real};
-use deep_causality_num::Float106;
+use deep_causality_num::{Float, Float106};
 
-const EPSILON: f64 = 1e-14;
+/// 2^-60: below the last bit of `1.0_f64`, and exact in the low half of a `Float106`.
+const TINY: f64 = 1.0 / ((1_u64 << 60) as f64);
+
+const fn dd(hi: f64, lo: f64) -> Float106 {
+    Float106::from_raw(hi, lo)
+}
+
+/// Relative agreement to 1e-30, which is 20 units of the 2^-106 significand and fourteen orders
+/// of magnitude below what an `f64` result can reach.
+fn assert_close(name: &str, got: Float106, want: Float106) {
+    let err = Float::abs(got - want);
+    assert!(
+        err <= Float::abs(want) * Float106::from(1e-30),
+        "{name}: got ({}, {}), want ({}, {})",
+        got.hi(),
+        got.lo(),
+        want.hi(),
+        want.lo()
+    );
+}
 
 // =============================================================================
-// Zero and One (via Real)
+// Special values and classification
 // =============================================================================
 
 #[test]
 fn test_realfield_nan() {
-    let nan = <Float106 as Real>::nan();
-    assert!(nan.is_nan());
+    assert!(<Float106 as Real>::nan().is_nan());
+}
+
+#[test]
+fn test_realfield_classification() {
+    // (value, is_nan, is_infinite, is_finite)
+    for (x, nan, infinite, finite) in [
+        (<Float106 as Float>::nan(), true, false, false),
+        (<Float106 as Float>::infinity(), false, true, false),
+        (<Float106 as Float>::neg_infinity(), false, true, false),
+        (dd(1.0, TINY), false, false, true),
+    ] {
+        assert_eq!(<Float106 as Real>::is_nan(x), nan, "is_nan({x})");
+        assert_eq!(
+            <Float106 as Real>::is_infinite(x),
+            infinite,
+            "is_infinite({x})"
+        );
+        assert_eq!(<Float106 as Real>::is_finite(x), finite, "is_finite({x})");
+    }
 }
 
 // =============================================================================
-// Clamp Tests (all branches)
+// Clamp (all branches)
 // =============================================================================
 
 #[test]
-fn test_clamp_in_range() {
-    let x = Float106::from(5.0);
-    let min = Float106::from(0.0);
-    let max = Float106::from(10.0);
-    let result = Real::clamp(x, min, max);
-    assert!((result.hi() - 5.0).abs() < EPSILON);
-}
-
-#[test]
-fn test_clamp_below_min() {
-    let x = Float106::from(-5.0);
-    let min = Float106::from(0.0);
-    let max = Float106::from(10.0);
-    let result = Real::clamp(x, min, max);
-    assert!((result.hi() - 0.0).abs() < EPSILON);
-}
-
-#[test]
-fn test_clamp_above_max() {
-    let x = Float106::from(15.0);
-    let min = Float106::from(0.0);
-    let max = Float106::from(10.0);
-    let result = Real::clamp(x, min, max);
-    assert!((result.hi() - 10.0).abs() < EPSILON);
-}
-
-#[test]
-fn test_clamp_at_min() {
-    let x = Float106::from(0.0);
-    let min = Float106::from(0.0);
-    let max = Float106::from(10.0);
-    let result = Real::clamp(x, min, max);
-    assert!((result.hi() - 0.0).abs() < EPSILON);
-}
-
-#[test]
-fn test_clamp_at_max() {
-    let x = Float106::from(10.0);
-    let min = Float106::from(0.0);
-    let max = Float106::from(10.0);
-    let result = Real::clamp(x, min, max);
-    assert!((result.hi() - 10.0).abs() < EPSILON);
+fn test_clamp() {
+    // The bounds differ from the outer arguments only in the low half.
+    let (min, max) = (dd(1.0, TINY), dd(10.0, -TINY));
+    let inside = dd(5.0, TINY);
+    assert_eq!(Real::clamp(inside, min, max), inside);
+    assert_eq!(Real::clamp(Float106::from(1.0), min, max), min);
+    assert_eq!(Real::clamp(Float106::from(10.0), min, max), max);
+    assert_eq!(Real::clamp(min, min, max), min);
+    assert_eq!(Real::clamp(max, min, max), max);
 }
 
 // =============================================================================
-// Real Mathematical Functions
+// Rounding and magnitude, decided by the low half
 // =============================================================================
 
 #[test]
 fn test_realfield_abs() {
-    let x = Float106::from(-42.0);
-    let result = Real::abs(x);
-    assert!((result.hi() - 42.0).abs() < EPSILON);
-}
-
-#[test]
-fn test_realfield_sqrt() {
-    let x = Float106::from(4.0);
-    let result = Real::sqrt(x);
-    assert!((result.hi() - 2.0).abs() < EPSILON);
+    assert_eq!(Real::abs(dd(-42.0, -TINY)), dd(42.0, TINY));
+    assert_eq!(Real::abs(dd(42.0, -TINY)), dd(42.0, -TINY));
 }
 
 #[test]
 fn test_realfield_floor() {
-    let x = Float106::from(3.7);
-    let result = Real::floor(x);
-    assert!((result.hi() - 3.0).abs() < EPSILON);
+    assert_eq!(Real::floor(Float106::from(-3.25)), Float106::from(-4.0));
+    // Just below 3, although the high half is 3 exactly.
+    assert_eq!(Real::floor(dd(3.0, -TINY)), Float106::from(2.0));
+    assert_eq!(Real::floor(dd(3.0, TINY)), Float106::from(3.0));
 }
 
 #[test]
 fn test_realfield_ceil() {
-    let x = Float106::from(3.3);
-    let result = Real::ceil(x);
-    assert!((result.hi() - 4.0).abs() < EPSILON);
+    assert_eq!(Real::ceil(Float106::from(-3.75)), Float106::from(-3.0));
+    assert_eq!(Real::ceil(dd(3.0, TINY)), Float106::from(4.0));
+    assert_eq!(Real::ceil(dd(3.0, -TINY)), Float106::from(3.0));
 }
 
 #[test]
 fn test_realfield_round() {
-    let x = Float106::from(3.5);
-    let result = Real::round(x);
-    assert!((result.hi() - 4.0).abs() < EPSILON);
-}
-
-#[test]
-fn test_realfield_exp() {
-    let x = Float106::from(1.0);
-    let result = Real::exp(x);
-    assert!((result.hi() - std::f64::consts::E).abs() < 1e-10);
-}
-
-#[test]
-fn test_realfield_ln() {
-    let x = Float106::from(std::f64::consts::E);
-    let result = Real::ln(x);
-    assert!((result.hi() - 1.0).abs() < 1e-10);
-}
-
-#[test]
-fn test_realfield_log() {
-    let x = Float106::from(100.0);
-    let base = Float106::from(10.0);
-    let result = Real::log(x, base);
-    assert!((result.hi() - 2.0).abs() < 1e-10);
-}
-
-#[test]
-fn test_realfield_log2() {
-    let x = Float106::from(8.0);
-    let result = Real::log2(x);
-    assert!((result.hi() - 3.0).abs() < 1e-10);
-    let one = Real::log2(Float106::from(1.0));
-    assert!(one.hi().abs() < 1e-10);
-}
-
-#[test]
-fn test_realfield_log10() {
-    let x = Float106::from(1000.0);
-    let result = Real::log10(x);
-    assert!((result.hi() - 3.0).abs() < 1e-10);
-    let one = Real::log10(Float106::from(1.0));
-    assert!(one.hi().abs() < 1e-10);
-}
-
-#[test]
-fn test_realfield_powf() {
-    let x = Float106::from(2.0);
-    let n = Float106::from(3.0);
-    let result = Real::powf(x, n);
-    assert!((result.hi() - 8.0).abs() < 1e-10);
+    assert_eq!(Real::round(Float106::from(3.25)), Float106::from(3.0));
+    // Half-way cases go away from zero; a hair below the half goes down.
+    assert_eq!(Real::round(Float106::from(2.5)), Float106::from(3.0));
+    assert_eq!(Real::round(Float106::from(-2.5)), Float106::from(-3.0));
+    assert_eq!(Real::round(dd(2.5, -TINY)), Float106::from(2.0));
 }
 
 // =============================================================================
-// Real Trigonometric Functions
+// Elementary functions
 // =============================================================================
 
 #[test]
-fn test_realfield_sin() {
-    let x = Float106::from(0.0);
-    let result = Real::sin(x);
-    assert!(result.hi().abs() < EPSILON);
+fn test_realfield_exp_log_and_powers() {
+    let f = |x: f64| Float106::from(x);
+    let log2_10 = dd(core::f64::consts::LOG2_10, 1.661617516973592e-16);
+    let sqrt_2 = dd(core::f64::consts::SQRT_2, -9.667293313452913e-17);
+    for (name, got, want) in [
+        (
+            "exp(2)",
+            Real::exp(f(2.0)),
+            dd(7.38905609893065, -1.7971139497839148e-16),
+        ),
+        (
+            "ln(3)",
+            Real::ln(f(3.0)),
+            dd(1.0986122886681098, -9.07129723500153e-17),
+        ),
+        // log_3(10), not log_10(3).
+        (
+            "log(10, 3)",
+            Real::log(f(10.0), f(3.0)),
+            dd(2.0959032742893844, 2.161561338649219e-16),
+        ),
+        ("log2(10)", Real::log2(f(10.0)), log2_10),
+        (
+            "log10(3)",
+            Real::log10(f(3.0)),
+            dd(0.47712125471966244, 1.8999057013019158e-18),
+        ),
+        (
+            "powf(3, 1.25)",
+            Real::powf(f(3.0), f(1.25)),
+            dd(3.9482220388574776, -1.957754449617468e-16),
+        ),
+        ("sqrt(2)", Real::sqrt(f(2.0)), sqrt_2),
+        (
+            "cbrt(2)",
+            Real::cbrt(f(2.0)),
+            dd(1.2599210498948732, -2.589933375300507e-17),
+        ),
+    ] {
+        assert_close(name, got, want);
+    }
 }
 
 #[test]
-fn test_realfield_cos() {
-    let x = Float106::from(0.0);
-    let result = Real::cos(x);
-    assert!((result.hi() - 1.0).abs() < EPSILON);
+fn test_realfield_trigonometric() {
+    let f = |x: f64| Float106::from(x);
+    for (name, got, want) in [
+        (
+            "sin(1)",
+            Real::sin(f(1.0)),
+            dd(0.8414709848078965, 1.776845092935536e-18),
+        ),
+        (
+            "cos(1)",
+            Real::cos(f(1.0)),
+            dd(0.5403023058681398, -4.760954612604417e-17),
+        ),
+        (
+            "tan(1)",
+            Real::tan(f(1.0)),
+            dd(1.5574077246549023, -6.186464176037592e-17),
+        ),
+        (
+            "asin(1/4)",
+            Real::asin(f(0.25)),
+            dd(0.25268025514207865, 6.584019697419058e-18),
+        ),
+        (
+            "acos(1/4)",
+            Real::acos(f(0.25)),
+            dd(1.318116071652818, -8.628309713092261e-19),
+        ),
+        (
+            "atan(2)",
+            Real::atan(f(2.0)),
+            dd(1.1071487177940904, 9.40447137356638e-17),
+        ),
+        // Exchanged operands or a lost quadrant change the answer.
+        (
+            "atan2(1, 2)",
+            Real::atan2(f(1.0), f(2.0)),
+            dd(0.4636476090008061, 2.2698777452961687e-17),
+        ),
+        (
+            "atan2(1, -2)",
+            Real::atan2(f(1.0), f(-2.0)),
+            dd(2.677945044588987, 1.5527705369303147e-16),
+        ),
+    ] {
+        assert_close(name, got, want);
+    }
 }
 
 #[test]
-fn test_realfield_tan() {
-    let x = Float106::from(0.0);
-    let result = Real::tan(x);
-    assert!(result.hi().abs() < EPSILON);
-}
-
-#[test]
-fn test_realfield_acos() {
-    let x = Float106::from(1.0);
-    let result = Real::acos(x);
-    assert!(result.hi().abs() < EPSILON);
+fn test_realfield_hyperbolic() {
+    let one = Float106::from(1.0);
+    for (name, got, want) in [
+        (
+            "sinh(1)",
+            Real::sinh(one),
+            dd(1.1752011936438014, 7.849672142285669e-17),
+        ),
+        (
+            "cosh(1)",
+            Real::cosh(one),
+            dd(1.5430806348152437, 6.606796775006833e-17),
+        ),
+        (
+            "tanh(1)",
+            Real::tanh(one),
+            dd(0.7615941559557649, 3.7090214482164924e-17),
+        ),
+    ] {
+        assert_close(name, got, want);
+    }
 }
 
 // =============================================================================
-// Real Hyperbolic Functions
+// Constants
 // =============================================================================
 
 #[test]
-fn test_realfield_sinh() {
-    let x = Float106::from(0.0);
-    let result = Real::sinh(x);
-    assert!(result.hi().abs() < EPSILON);
-}
-
-#[test]
-fn test_realfield_cosh() {
-    let x = Float106::from(0.0);
-    let result = Real::cosh(x);
-    assert!((result.hi() - 1.0).abs() < EPSILON);
-}
-
-#[test]
-fn test_realfield_tanh() {
-    let x = Float106::from(0.0);
-    let result = Real::tanh(x);
-    assert!(result.hi().abs() < EPSILON);
-}
-
-// =============================================================================
-// Real atan2
-// =============================================================================
-
-#[test]
-fn test_realfield_atan2() {
-    let y = Float106::from(1.0);
-    let x = Float106::from(1.0);
-    let result = Real::atan2(y, x);
-    assert!((result.hi() - std::f64::consts::PI / 4.0).abs() < 1e-10);
-}
-
-// =============================================================================
-// Real Constants
-// =============================================================================
-
-#[test]
-fn test_realfield_pi() {
-    let pi = <Float106 as Real>::pi();
-    assert!((pi.hi() - std::f64::consts::PI).abs() < EPSILON);
-}
-
-#[test]
-fn test_realfield_e() {
-    let e = <Float106 as Real>::e();
-    assert!((e.hi() - std::f64::consts::E).abs() < EPSILON);
+fn test_realfield_constants() {
+    assert_eq!(
+        <Float106 as Real>::pi(),
+        dd(core::f64::consts::PI, 1.2246467991473532e-16)
+    );
+    assert_eq!(
+        <Float106 as Real>::e(),
+        dd(core::f64::consts::E, 1.4456468917292502e-16)
+    );
+    // ln(e) = 1 and sin(pi) = 0 hold to the precision of the constants, not to that of `f64`.
+    assert_close(
+        "ln(e)",
+        Real::ln(<Float106 as Real>::e()),
+        Float106::from(1.0),
+    );
+    assert!(Float::abs(Real::sin(<Float106 as Real>::pi())) < Float106::from(1e-31));
 }
 
 #[test]
 fn test_realfield_epsilon() {
+    // 2^-104.
     let eps = <Float106 as Real>::epsilon();
-    assert!(eps.hi() > 0.0);
-    assert!(eps.hi() < 1e-30);
+    let one = Float106::from(1.0);
+    assert_eq!(eps, Float106::from(f64::powi(2.0, -104)));
+    assert!(one + eps > one);
 }
 
 // =============================================================================
-// DivisionAlgebra Tests
+// DivisionAlgebra
 // =============================================================================
 
 #[test]
 fn test_divisionalgebra_conjugate() {
-    let x = Float106::from(5.0);
-    // For reals, conjugate is identity
-    let result = DivisionAlgebra::conjugate(&x);
-    assert_eq!(result, x);
+    // The identity on the reals, both halves included.
+    let x = dd(-5.0, TINY);
+    assert_eq!(DivisionAlgebra::conjugate(&x), x);
 }
 
 #[test]
 fn test_divisionalgebra_norm_sqr() {
-    let x = Float106::from(3.0);
-    let result = DivisionAlgebra::norm_sqr(&x);
-    assert!((result.hi() - 9.0).abs() < EPSILON);
+    // (3 + t)² = 9 + 6t + t², where t² = 2^-120 lies below the 106-bit significand.
+    assert_eq!(
+        DivisionAlgebra::norm_sqr(&dd(-3.0, -TINY)),
+        dd(9.0, 6.0 * TINY)
+    );
 }
 
 #[test]
 fn test_divisionalgebra_inverse() {
-    let x = Float106::from(4.0);
-    let result = DivisionAlgebra::inverse(&x);
-    assert!((result.hi() - 0.25).abs() < EPSILON);
-}
-
-#[test]
-fn test_divisionalgebra_inverse_identity() {
-    let x = Float106::from(4.0);
-    let inv = DivisionAlgebra::inverse(&x);
-    let product = x * inv;
-    assert!((product.hi() - 1.0).abs() < EPSILON);
-}
-
-// =============================================================================
-// Real classification traits
-// =============================================================================
-
-#[test]
-fn test_realfield_is_nan() {
-    assert!(<Float106 as Real>::is_nan(<Float106 as Real>::nan()));
-    assert!(!<Float106 as Real>::is_nan(Float106::from(1.0)));
-}
-
-#[test]
-fn test_realfield_is_infinite() {
-    let inf: Float106 = <Float106 as deep_causality_num::Float>::infinity();
-    assert!(<Float106 as Real>::is_infinite(inf));
-    assert!(!<Float106 as Real>::is_infinite(Float106::from(1.0)));
-}
-
-#[test]
-fn test_realfield_is_finite() {
-    assert!(<Float106 as Real>::is_finite(Float106::from(1.0)));
-    let inf: Float106 = <Float106 as deep_causality_num::Float>::infinity();
-    assert!(!<Float106 as Real>::is_finite(inf));
+    let three = Float106::from(3.0);
+    let third = DivisionAlgebra::inverse(&three);
+    assert_close("1/3", third, dd(0.3333333333333333, 1.850371707708594e-17));
+    assert_close("3 * 1/3", three * third, Float106::from(1.0));
+    assert_eq!(
+        DivisionAlgebra::inverse(&Float106::from(-4.0)),
+        Float106::from(-0.25)
+    );
 }

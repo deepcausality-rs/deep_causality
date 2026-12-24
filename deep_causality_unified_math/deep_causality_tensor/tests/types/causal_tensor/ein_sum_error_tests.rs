@@ -29,12 +29,12 @@ fn test_contraction_axes_length_mismatch() {
     );
 
     let err = CausalTensor::ein_sum(&ast).unwrap_err();
-    assert!(matches!(
+    assert_eq!(
         err,
         CausalTensorError::EinSumError(EinSumValidationError::InvalidAxesSpecification {
-            message: _
+            message: "Number of LHS and RHS contraction axes must match".to_string()
         })
-    ));
+    );
 }
 
 #[test]
@@ -52,12 +52,12 @@ fn test_contraction_lhs_axis_out_of_bounds() {
     );
 
     let err = CausalTensor::ein_sum(&ast).unwrap_err();
-    assert!(matches!(
+    assert_eq!(
         err,
         CausalTensorError::EinSumError(EinSumValidationError::InvalidAxesSpecification {
-            message: _
+            message: "Axis out of bounds: lhs_axis 5 (dim 2), rhs_axis 0 (dim 2)".to_string()
         })
-    ));
+    );
 }
 
 #[test]
@@ -75,12 +75,12 @@ fn test_contraction_rhs_axis_out_of_bounds() {
     );
 
     let err = CausalTensor::ein_sum(&ast).unwrap_err();
-    assert!(matches!(
+    assert_eq!(
         err,
         CausalTensorError::EinSumError(EinSumValidationError::InvalidAxesSpecification {
-            message: _
+            message: "Axis out of bounds: lhs_axis 0 (dim 2), rhs_axis 10 (dim 2)".to_string()
         })
-    ));
+    );
 }
 
 #[test]
@@ -99,10 +99,14 @@ fn test_contraction_dimension_mismatch() {
     );
 
     let err = CausalTensor::ein_sum(&ast).unwrap_err();
-    assert!(matches!(
+    assert_eq!(
         err,
-        CausalTensorError::EinSumError(EinSumValidationError::ShapeMismatch { message: _ })
-    ));
+        CausalTensorError::EinSumError(EinSumValidationError::ShapeMismatch {
+            message:
+                "Contracted axes have mismatched dimensions: lhs_axis 1 (dim 3), rhs_axis 0 (dim 2)"
+                    .to_string()
+        })
+    );
 }
 
 // ============================================================================
@@ -133,10 +137,12 @@ fn test_mat_mul_dimension_mismatch() {
 
     let ast = EinSumOp::<f64>::mat_mul(lhs, rhs);
     let err = CausalTensor::ein_sum(&ast).unwrap_err();
-    assert!(matches!(
+    assert_eq!(
         err,
-        CausalTensorError::EinSumError(EinSumValidationError::ShapeMismatch { message: _ })
-    ));
+        CausalTensorError::EinSumError(EinSumValidationError::ShapeMismatch {
+            message: "Matrix dimensions mismatch for multiplication: 3 vs 2".to_string()
+        })
+    );
 }
 
 // ============================================================================
@@ -149,12 +155,12 @@ fn test_trace_axis_out_of_bounds() {
 
     let ast = EinSumOp::<f64>::trace(operand, 0, 5); // axis2=5 is out of bounds
     let err = CausalTensor::ein_sum(&ast).unwrap_err();
-    assert!(matches!(
+    assert_eq!(
         err,
         CausalTensorError::EinSumError(EinSumValidationError::InvalidAxesSpecification {
-            message: _
+            message: "Invalid trace axes: 0, 5".to_string()
         })
-    ));
+    );
 }
 
 #[test]
@@ -164,10 +170,13 @@ fn test_trace_shape_mismatch() {
 
     let ast = EinSumOp::<f64>::trace(operand, 0, 1);
     let err = CausalTensor::ein_sum(&ast).unwrap_err();
-    assert!(matches!(
+    assert_eq!(
         err,
-        CausalTensorError::EinSumError(EinSumValidationError::ShapeMismatch { message: _ })
-    ));
+        CausalTensorError::EinSumError(EinSumValidationError::ShapeMismatch {
+            message: "Trace axes have mismatched dimensions: axis 0 (dim 2), axis 1 (dim 3)"
+                .to_string()
+        })
+    );
 }
 
 // ============================================================================
@@ -180,12 +189,12 @@ fn test_diagonal_axes_identical() {
 
     let ast = EinSumOp::<f64>::diagonal_extraction(operand, 0, 0); // Same axis
     let err = CausalTensor::ein_sum(&ast).unwrap_err();
-    assert!(matches!(
+    assert_eq!(
         err,
         CausalTensorError::EinSumError(EinSumValidationError::InvalidAxesSpecification {
-            message: _
+            message: "Invalid diagonal axes: 0, 0".to_string()
         })
-    ));
+    );
 }
 
 #[test]
@@ -194,12 +203,12 @@ fn test_diagonal_axis_out_of_bounds() {
 
     let ast = EinSumOp::<f64>::diagonal_extraction(operand, 0, 10); // axis2=10 out of bounds
     let err = CausalTensor::ein_sum(&ast).unwrap_err();
-    assert!(matches!(
+    assert_eq!(
         err,
         CausalTensorError::EinSumError(EinSumValidationError::InvalidAxesSpecification {
-            message: _
+            message: "Invalid diagonal axes: 0, 10".to_string()
         })
-    ));
+    );
 }
 
 #[test]
@@ -209,10 +218,13 @@ fn test_diagonal_shape_mismatch() {
 
     let ast = EinSumOp::<f64>::diagonal_extraction(operand, 0, 1);
     let err = CausalTensor::ein_sum(&ast).unwrap_err();
-    assert!(matches!(
+    assert_eq!(
         err,
-        CausalTensorError::EinSumError(EinSumValidationError::ShapeMismatch { message: _ })
-    ));
+        CausalTensorError::EinSumError(EinSumValidationError::ShapeMismatch {
+            message: "Diagonal axes have mismatched dimensions: axis 0 (dim 2), axis 1 (dim 3)"
+                .to_string()
+        })
+    );
 }
 
 // ============================================================================
@@ -261,10 +273,12 @@ fn test_batch_mat_mul_batch_size_mismatch() {
 
     let ast = EinSumOp::<f64>::batch_mat_mul(lhs, rhs);
     let err = CausalTensor::ein_sum(&ast).unwrap_err();
-    assert!(matches!(
+    assert_eq!(
         err,
-        CausalTensorError::EinSumError(EinSumValidationError::ShapeMismatch { message: _ })
-    ));
+        CausalTensorError::EinSumError(EinSumValidationError::ShapeMismatch {
+            message: "Batch dimensions mismatch: lhs batch 2 vs rhs batch 3".to_string()
+        })
+    );
 }
 
 // ============================================================================
@@ -323,4 +337,103 @@ fn test_unary_operand_wrong_children_count() {
             found: 2
         })
     ));
+}
+
+// ============================================================================
+// Boundary of the axis range, and errors raised below the validation
+// ============================================================================
+
+/// An axis equal to the rank is the first one out of bounds, on either operand and either position.
+#[test]
+fn test_axis_equal_to_the_rank_is_out_of_bounds() {
+    let t = CausalTensor::new(vec![1.0; 8], vec![2, 2, 2]).unwrap();
+    let invalid = |message: &str| {
+        CausalTensorError::EinSumError(EinSumValidationError::InvalidAxesSpecification {
+            message: message.to_string(),
+        })
+    };
+
+    for (a, b) in [(3, 0), (0, 3)] {
+        assert_eq!(
+            CausalTensor::ein_sum(&EinSumOp::<f64>::trace(&t, a, b)).unwrap_err(),
+            invalid(&format!("Invalid trace axes: {a}, {b}"))
+        );
+        assert_eq!(
+            CausalTensor::ein_sum(&EinSumOp::<f64>::diagonal_extraction(&t, a, b)).unwrap_err(),
+            invalid(&format!("Invalid diagonal axes: {a}, {b}"))
+        );
+        assert_eq!(
+            CausalTensor::ein_sum(&EinSumOp::<f64>::contraction(&t, &t, vec![a], vec![b]))
+                .unwrap_err(),
+            invalid(&format!(
+                "Axis out of bounds: lhs_axis {a} (dim 3), rhs_axis {b} (dim 3)"
+            ))
+        );
+    }
+}
+
+/// Contracting one axis against two different partners has no pairwise form.
+#[test]
+fn test_contraction_repeated_axis_is_refused() {
+    let t = CausalTensor::new(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]).unwrap();
+    for (lhs_axes, rhs_axes) in [(vec![0, 0], vec![0, 1]), (vec![0, 1], vec![1, 1])] {
+        let err = CausalTensor::ein_sum(&EinSumOp::<f64>::contraction(&t, &t, lhs_axes, rhs_axes))
+            .unwrap_err();
+        assert_eq!(err, CausalTensorError::DimensionMismatch);
+    }
+}
+
+/// Every slice of a batch must be a matrix, and the inner extents of the slices must agree.
+#[test]
+fn test_batch_mat_mul_rejects_bad_slices() {
+    let rank4 = CausalTensor::new(vec![1.0; 16], vec![2, 2, 2, 2]).unwrap();
+    let rank3 = CausalTensor::new(vec![1.0; 8], vec![2, 2, 2]).unwrap();
+    for (lhs, rhs) in [(&rank4, &rank3), (&rank3, &rank4)] {
+        assert_eq!(
+            CausalTensor::ein_sum(&EinSumOp::<f64>::batch_mat_mul(lhs, rhs)).unwrap_err(),
+            CausalTensorError::EinSumError(EinSumValidationError::RankMismatch {
+                expected: 2,
+                found: 3
+            })
+        );
+    }
+
+    let wide = CausalTensor::new(vec![1.0; 12], vec![2, 2, 3]).unwrap();
+    assert_eq!(
+        CausalTensor::ein_sum(&EinSumOp::<f64>::batch_mat_mul(&wide, &rank3)).unwrap_err(),
+        CausalTensorError::EinSumError(EinSumValidationError::ShapeMismatch {
+            message: "Matrix dimensions mismatch for multiplication: 3 vs 2".to_string()
+        })
+    );
+}
+
+/// An error in a nested operand surfaces from the outer node.
+#[test]
+fn test_error_in_a_nested_operand_propagates() {
+    let t = CausalTensor::new(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]).unwrap();
+    let bad = CausalTensorError::EinSumError(EinSumValidationError::InvalidAxesSpecification {
+        message: "Invalid trace axes: 1, 1".to_string(),
+    });
+
+    let lhs_bad = EinSumAST::with_children(
+        EinSumOp::TensorProduct,
+        vec![
+            EinSumOp::<f64>::trace(&t, 1, 1),
+            EinSumOp::tensor_source(t.clone()),
+        ],
+    );
+    let rhs_bad = EinSumAST::with_children(
+        EinSumOp::TensorProduct,
+        vec![
+            EinSumOp::tensor_source(t.clone()),
+            EinSumOp::<f64>::trace(&t, 1, 1),
+        ],
+    );
+    let operand_bad = EinSumAST::with_children(
+        EinSumOp::Reduction { axes: vec![] },
+        vec![EinSumOp::<f64>::trace(&t, 1, 1)],
+    );
+    for ast in [lhs_bad, rhs_bad, operand_bad] {
+        assert_eq!(CausalTensor::ein_sum(&ast).unwrap_err(), bad);
+    }
 }

@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) "2025" . The DeepCausality Authors and Contributors. All Rights Reserved.
  */
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 
 // Macro to generate tests for scalar-tensor operations for a specific integer type.
 macro_rules! test_scalar_tensor_ops_for_type {
@@ -65,6 +65,22 @@ macro_rules! test_scalar_tensor_ops_for_type {
                 let res2 = s / t;
                 assert_eq!(res2.as_slice(), &[6, 4, 3]);
             }
+
+            #[test]
+            fn test_a_permuted_operand_keeps_its_shape_and_layout() {
+                // [[1, 2, 3], [4, 5, 6]] transposed is [[1, 4], [2, 5], [3, 6]].
+                let t: CausalTensor<$ty> = CausalTensor::new(vec![1, 2, 3, 4, 5, 6], vec![2, 3])
+                    .unwrap()
+                    .permute_axes(&[1, 0])
+                    .unwrap();
+                let s: $ty = 60;
+                let direct = |data: Vec<$ty>| CausalTensor::new(data, vec![3, 2]).unwrap();
+                assert_eq!(s + &t, direct(vec![61, 64, 62, 65, 63, 66]));
+                assert_eq!(s - &t, direct(vec![59, 56, 58, 55, 57, 54]));
+                assert_eq!(s / &t, direct(vec![60, 15, 30, 12, 20, 10]));
+                let two: $ty = 2;
+                assert_eq!(two * &t, direct(vec![2, 8, 4, 10, 6, 12]));
+            }
         }
     };
 }
@@ -82,176 +98,13 @@ test_scalar_tensor_ops_for_type!(u32, test_u32);
 test_scalar_tensor_ops_for_type!(u64, test_u64);
 test_scalar_tensor_ops_for_type!(u128, test_u128);
 
-// --- Special handling for floats ---
-mod test_f32 {
-    use super::*;
-    const TOLERANCE: f32 = 1e-6;
-
-    #[test]
-    fn test_add() {
-        let s: f32 = 10.0;
-        let t = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
-        let expected = [11.0, 12.0, 13.0];
-
-        let res1 = s + &t;
-        res1.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-
-        let res2 = s + t;
-        res2.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-    }
-
-    #[test]
-    fn test_sub() {
-        let s: f32 = 10.0;
-        let t = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
-        let expected = [9.0, 8.0, 7.0];
-
-        let res1 = s - &t;
-        res1.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-
-        let res2 = s - t;
-        res2.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-    }
-
-    #[test]
-    fn test_mul() {
-        let s: f32 = 3.0;
-        let t = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
-        let expected = [3.0, 6.0, 9.0];
-
-        let res1 = s * &t;
-        res1.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-
-        let res2 = s * t;
-        res2.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-    }
-
-    #[test]
-    fn test_div() {
-        let s: f32 = 12.0;
-        let t = CausalTensor::new(vec![2.0, 3.0, 4.0], vec![3]).unwrap();
-        let expected = [6.0, 4.0, 3.0];
-
-        let res1 = s / &t;
-        res1.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-
-        let res2 = s / t;
-        res2.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-    }
-}
-
-mod test_f64 {
-    use super::*;
-    const TOLERANCE: f64 = 1e-12;
-
-    #[test]
-    fn test_add() {
-        let s: f64 = 10.0;
-        let t = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
-        let expected = [11.0, 12.0, 13.0];
-
-        let res1 = s + &t;
-        res1.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-
-        let res2 = s + t;
-        res2.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-    }
-
-    #[test]
-    fn test_sub() {
-        let s: f64 = 10.0;
-        let t = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
-        let expected = [9.0, 8.0, 7.0];
-
-        let res1 = s - &t;
-        res1.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-
-        let res2 = s - t;
-        res2.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-    }
-
-    #[test]
-    fn test_mul() {
-        let s: f64 = 3.0;
-        let t = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
-        let expected = [3.0, 6.0, 9.0];
-
-        let res1 = s * &t;
-        res1.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-
-        let res2 = s * t;
-        res2.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-    }
-
-    #[test]
-    fn test_div() {
-        let s: f64 = 12.0;
-        let t = CausalTensor::new(vec![2.0, 3.0, 4.0], vec![3]).unwrap();
-        let expected = [6.0, 4.0, 3.0];
-
-        let res1 = s / &t;
-        res1.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-
-        let res2 = s / t;
-        res2.as_slice()
-            .iter()
-            .zip(expected.iter())
-            .for_each(|(a, b)| assert!((a - b).abs() < TOLERANCE));
-    }
-}
-
-// --- The software scalars ---
+// --- The real scalars ---
 //
-// `Float106` and `BFloat16` reach the operators through the same concrete impls as `f32` and
-// `f64`, because a blanket `impl<T> Mul<CausalTensor<T>> for T` is forbidden by the orphan rule.
+// Each real scalar has its own impls, because a blanket `impl<T> Mul<CausalTensor<T>> for T` is
+// forbidden by the orphan rule.
 // Every value below is a small integer, exact in all four types including `BFloat16`'s eight-bit
 // significand, so each result is compared exactly rather than against a tolerance.
-macro_rules! test_scalar_tensor_ops_for_software_scalar {
+macro_rules! test_scalar_tensor_ops_for_real_scalar {
     ($ty:ty, $test_name:ident) => {
         mod $test_name {
             use super::*;
@@ -312,5 +165,7 @@ macro_rules! test_scalar_tensor_ops_for_software_scalar {
     };
 }
 
-test_scalar_tensor_ops_for_software_scalar!(deep_causality_num::Float106, test_float106);
-test_scalar_tensor_ops_for_software_scalar!(deep_causality_num::BFloat16, test_bfloat16);
+test_scalar_tensor_ops_for_real_scalar!(f32, test_f32);
+test_scalar_tensor_ops_for_real_scalar!(f64, test_f64);
+test_scalar_tensor_ops_for_real_scalar!(deep_causality_num::Float106, test_float106);
+test_scalar_tensor_ops_for_real_scalar!(deep_causality_num::BFloat16, test_bfloat16);

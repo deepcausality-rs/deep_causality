@@ -75,10 +75,10 @@ impl<X: SampleUniform<K>, K> Distribution<X> for Uniform<X, K> {
 pub struct UniformFloat<F: RealField> {
     low: F,
     scale: F,
-    /// The upper bound a draw may not reach, for a half-open range.
-    ///
-    /// `new_inclusive` leaves this `None`, because `high` is a legitimate result there.
-    exclusive_high: Option<F>,
+    /// The upper bound. No draw exceeds it.
+    high: F,
+    /// Whether `high` itself is a legitimate result: `true` for `new_inclusive`.
+    inclusive: bool,
 }
 
 /// Every scalar the sampling layer works at.
@@ -170,7 +170,8 @@ where
         Ok(UniformFloat {
             low,
             scale,
-            exclusive_high: Some(high),
+            high,
+            inclusive: false,
         })
     }
 
@@ -197,28 +198,32 @@ where
         Ok(UniformFloat {
             low,
             scale,
-            exclusive_high: None,
+            high,
+            inclusive: true,
         })
     }
 
     /// A draw in `[low, high)`, or `[low, high]` when built by `new_inclusive`.
     ///
-    /// # Why the half-open case rejects
+    /// # Why a draw can be rejected
     ///
     /// `u * scale + low` is an affine map, and a narrow significand can round its result up onto
     /// `high` even when `u` is strictly below one. At `BFloat16` that happened in 14 draws of
     /// 2 000; at `f32` and wider, in none of them — which is why the bound went unnoticed while
     /// this crate served only the wide scalars.
     ///
+    /// The inclusive case stretches the scale by `1 / (1 - epsilon)` so that `high` is reachable.
+    /// The largest unit draw is `1 - epsilon / 2`, so the stretched map can land one step above
+    /// `high`, and that result is rejected as well.
+    ///
     /// Testing the produced value rather than the draw is what makes the guarantee hold for every
-    /// scalar, including any added later: whatever the arithmetic does on the way, a result that
-    /// reaches `high` is thrown away. `low` remains reachable, so the loop terminates.
+    /// scalar, including any added later: whatever the arithmetic does on the way, a result
+    /// outside the range is thrown away. `low` remains reachable, so the loop terminates.
     fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> Self::X {
         loop {
             let value = F::rand_float_gen(rng) * self.scale + self.low;
-            match self.exclusive_high {
-                Some(high) if value >= high => continue,
-                _ => return value,
+            if value < self.high || (self.inclusive && value == self.high) {
+                return value;
             }
         }
     }

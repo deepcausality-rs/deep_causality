@@ -26,10 +26,6 @@ impl RngCore for MockRngCore {
         self.index = (self.index + 1) % self.values_u64.len();
         val
     }
-
-    fn next_u32(&mut self) -> u32 {
-        self.next_u64() as u32 // Take lower 32 bits of the next u64
-    }
 }
 
 #[test]
@@ -43,10 +39,10 @@ fn test_rng_core_next_u64() {
 
 #[test]
 fn test_rng_core_next_u32() {
-    // next_u32 uses the default implementation, which calls next_u64
-    let mut rng = MockRngCore::new(vec![0x00000000FFFFFFFF, 0xFFFFFFFF00000000]);
-    assert_eq!(rng.next_u32(), 4294967295);
-    assert_eq!(rng.next_u32(), 0);
+    // The provided method takes the high half of one word.
+    let mut rng = MockRngCore::new(vec![0x0123_4567_89AB_CDEF, 0xFEDC_BA98_7654_3210]);
+    assert_eq!(rng.next_u32(), 0x0123_4567);
+    assert_eq!(rng.next_u32(), 0xFEDC_BA98);
 }
 
 #[test]
@@ -76,4 +72,41 @@ fn test_rng_core_fill_bytes() {
         buffer_odd,
         [0x11, 0x00, 0xFF, 0xEE, 0xDD, 0xCC, 0xBB, 0xAA, 0x99, 0x88]
     );
+}
+
+/// A generator whose three methods give unrelated answers, so a forwarding impl that derives one
+/// from another is told apart from one that forwards.
+struct DistinctMethods;
+
+impl RngCore for DistinctMethods {
+    fn next_u32(&mut self) -> u32 {
+        32
+    }
+    fn next_u64(&mut self) -> u64 {
+        64
+    }
+    fn fill_bytes(&mut self, dst: &mut [u8]) {
+        dst.fill(8);
+    }
+}
+
+/// Draws through `R` itself, so a `&mut G` argument is served by the `DerefMut` implementation.
+fn all_three<R: RngCore>(mut rng: R) -> (u32, u64, [u8; 3]) {
+    let mut bytes = [0u8; 3];
+    rng.fill_bytes(&mut bytes);
+    (rng.next_u32(), rng.next_u64(), bytes)
+}
+
+#[test]
+fn test_a_mutable_reference_forwards_every_method() {
+    assert_eq!(all_three(&mut DistinctMethods), (32, 64, [8; 3]));
+    assert_eq!(all_three(Box::new(DistinctMethods)), (32, 64, [8; 3]));
+}
+
+#[test]
+fn test_a_mutable_reference_advances_the_generator_behind_it() {
+    let mut rng = MockRngCore::new(vec![1, 2, 3]);
+    let (_, second, _) = all_three(&mut rng);
+    assert_eq!(second, 3, "the bytes and the u32 take one word each");
+    assert_eq!(rng.next_u64(), 1, "the script has wrapped around");
 }

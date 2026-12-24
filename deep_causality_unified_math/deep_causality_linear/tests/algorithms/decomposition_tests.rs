@@ -91,7 +91,11 @@ fn test_rank_and_tolerance_apply_both() {
         },
     )
     .unwrap();
-    assert!(s.len() <= 3, "the rank cap must bind");
+    assert_eq!(
+        s.len(),
+        3,
+        "all four values clear the tolerance, so the rank cap binds"
+    );
 }
 
 #[test]

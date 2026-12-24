@@ -15,12 +15,7 @@ fn assert_approx_eq(a: f64, b: f64, epsilon: f64) {
     );
 }
 
-/// Every test below that observes a draw installs this seed first.
-///
-/// Without it the draws come from OS entropy, and a test that gates on a sampled decision is a
-/// coin flip with a good bias rather than an assertion. Measured before seeding: five tests in
-/// this crate failed across ~360 runs, and 41 sampled-decision call sites were exposed. The
-/// assertions are unchanged; only the entropy source is.
+/// The seed every sampled assertion below draws under.
 const SEED: u64 = 0x5EED_2026;
 
 #[test]

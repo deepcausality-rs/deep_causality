@@ -38,10 +38,15 @@ fn test_comparison_operator_equal_to() {
     assert!(!op.apply(5.0, 3.0));
     assert!(op.apply(0.0, -0.0)); // 0.0 and -0.0 are considered equal
     assert!(op.apply(1.0, 1.0 + f64::EPSILON / 2.0)); // Within epsilon
-    assert!(!op.apply(1.0, 1.0 + f64::EPSILON * 2.0)); // Outside epsilon
+    assert!(!op.apply(1.0, 1.0 + f64::EPSILON)); // The band is open
+    assert!(op.apply(1.0, 1.0 - f64::EPSILON / 2.0));
+    assert!(!op.apply(1.0, 1.0 - f64::EPSILON));
     assert!(!op.apply(f64::NAN, f64::NAN)); // NaN is never equal to itself
     assert!(op.apply(f64::INFINITY, f64::INFINITY)); // Infinity is equal to itself
     assert!(!op.apply(f64::INFINITY, f64::MAX));
+    assert!(!op.apply(f64::MAX, f64::INFINITY));
+    assert!(!op.apply(f64::INFINITY, f64::NEG_INFINITY));
+    assert!(!op.apply(1.0, f64::NAN));
     assert!(op.apply(f64::NEG_INFINITY, f64::NEG_INFINITY)); // Negative infinity is equal to itself
 }
 

@@ -381,7 +381,7 @@ Two programs measure what the alias is worth. The first sums a million terms of 
 | `BFloat16` | `3.1e-2` | 2 |
 | `f32` | `1.5e-4` | 4 |
 | `f64` | `4.8e-14` | 13 |
-| `Float106` | `9.8e-31` | 30 |
+| `Float106` | `6.3e-31` | 30 |
 
 The two narrow types stop adding rather than merely rounding. A term below half a unit in the last place of a sum near one vanishes on addition, so `BFloat16` stalls at `0.96875` after twenty-three terms and never moves again, and `f32` stalls once `k` passes four thousand. `f64` keeps every term and rounds a million times, and those roundings partly cancel. `Float106` earns seventeen digits over `f64` for one changed line.
 

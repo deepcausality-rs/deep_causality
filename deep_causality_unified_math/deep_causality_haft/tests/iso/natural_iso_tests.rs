@@ -193,3 +193,40 @@ fn naturality_holds_for_canonical_iso_with_type_change() {
         |x: i32| x % 2 == 0,
     );
 }
+
+/// Shares its carrier with `MyOptionWitness`, but its `fmap` drops the value.
+struct ForgetfulWitness;
+
+impl HKT for ForgetfulWitness {
+    type Type<T> = MyOption<T>;
+}
+
+impl Functor<ForgetfulWitness> for ForgetfulWitness {
+    fn fmap<A, B, Func>(_m_a: MyOption<A>, _f: Func) -> MyOption<B>
+    where
+        Func: FnMut(A) -> B,
+    {
+        MyOption::MyNone
+    }
+}
+
+struct ForgetfulIso;
+
+impl NaturalIso<OptionWitness, ForgetfulWitness> for ForgetfulIso {
+    fn to_target<T>(fa: Option<T>) -> MyOption<T> {
+        OptionMyOptionIso::to_target(fa)
+    }
+
+    fn to_source<T>(ga: MyOption<T>) -> Option<T> {
+        OptionMyOptionIso::to_source(ga)
+    }
+}
+
+#[test]
+#[should_panic(expected = "NaturalIso naturality failed")]
+fn naturality_panics_when_the_square_does_not_commute() {
+    assert_natural_iso_naturality::<ForgetfulIso, OptionWitness, ForgetfulWitness, i32, i32, _>(
+        Some(3),
+        |x: i32| x * 2,
+    );
+}

@@ -54,8 +54,8 @@
 use core::fmt::Debug;
 use deep_causality_algebra::{Real, RealField};
 use deep_causality_num::lift;
-use deep_causality_num::{Float106, FromPrimitive};
-use deep_causality_stats::utils_tests::precision::{F32, F64, F106};
+use deep_causality_num::{BFloat16, Float106, FromPrimitive};
+use deep_causality_stats::utils_tests::precision::{BF16, F32, F64, F106};
 use deep_causality_stats::utils_tests::{lift_array, uniform};
 use deep_causality_stats::{
     EntropyConfig, LogBase, Normalisation, StatsError, StatsErrorEnum, ZeroPolicy,
@@ -1883,4 +1883,84 @@ fn by_sum_where_the_sum_overflows_f64() {
 #[test]
 fn by_sum_where_the_sum_overflows_f106() {
     check_by_sum_where_the_sum_overflows::<Float106>(F106.max_finite, lift(F106.literal));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Values with no dyadic structure, and the narrowest scalar
+// ---------------------------------------------------------------------------------------------
+
+/// Provenance: `−Σ p log p` evaluated with mpmath at fifty digits, over a joint distribution of a
+/// two-valued row variable and a three-valued column variable.
+///
+/// ```text
+/// J = [[1/8, 1/16, 1/2 ],     rows    (11/16, 5/16)
+///      [1/16, 3/16, 1/16]]    columns (3/16, 1/4, 9/16)
+/// ```
+///
+/// `H(J) = 2.0778195311147831`, `H(R) = 0.89603823253455740`, `H(C) = 1.4197367178034825` bits. The
+/// chain rule holds in both orders, and conditioning on either variable leaves less than its
+/// marginal: the difference is the mutual information `0.2379554192232568`, the same both ways.
+fn check_chain_rule<T: RealField + FromPrimitive + Default + Debug>(tol: f64) {
+    let joint = lift_array::<T>(&[0.125, 0.0625, 0.5, 0.0625, 0.1875, 0.0625]);
+    let rows = lift_array::<T>(&[0.6875, 0.3125]);
+    let columns = lift_array::<T>(&[0.1875, 0.25, 0.5625]);
+    let bits = EntropyConfig::<T>::bits();
+    let near = |got: T, want: f64, what: &str| {
+        assert!(
+            approx_eq(got, lift::<T>(want), lift::<T>(tol)),
+            "{what}: got {got:?}, want {want}"
+        );
+    };
+    let h_j = entropy(&joint, &bits).expect("a distribution");
+    let h_r = entropy(&rows, &bits).expect("a distribution");
+    let h_c = entropy(&columns, &bits).expect("a distribution");
+    near(h_j, 2.077_819_531_114_783, "H(J)");
+    near(h_r, 0.896_038_232_534_557_4, "H(R)");
+    near(h_c, 1.419_736_717_803_482_5, "H(C)");
+
+    let c_given_r = conditional_entropy(&joint, &rows, &bits).expect("a joint and its marginal");
+    let r_given_c = conditional_entropy(&joint, &columns, &bits).expect("a joint and its marginal");
+    near(c_given_r, 1.181_781_298_580_225_8, "H(C | R)");
+    near(r_given_c, 0.658_082_813_311_300_7, "H(R | C)");
+    near(h_c - c_given_r, 0.237_955_419_223_256_8, "I(R; C) from C");
+    near(h_r - r_given_c, 0.237_955_419_223_256_8, "I(R; C) from R");
+}
+
+#[test]
+fn chain_rule_on_a_dependent_joint_distribution() {
+    check_chain_rule::<BFloat16>(BF16.native);
+    check_chain_rule::<f32>(F32.native);
+    check_chain_rule::<f64>(F64.literal);
+    check_chain_rule::<Float106>(F106.literal);
+}
+
+/// Weights proportional to `7 : 2 : 1`, normalised by their sum, at every power-of-two scale the
+/// type holds. The entropy is a property of the ratios: `1.1567796494470395` bits.
+fn check_by_sum_scale_invariance<T: RealField + FromPrimitive + Default + Debug>(
+    lo: i32,
+    hi: i32,
+    tol: f64,
+) {
+    let config =
+        EntropyConfig::<T>::bits().with_normalisation(Normalisation::BySum { floor: T::zero() });
+    for e in lo..=hi {
+        let s = lift::<T>(2f64.powi(e));
+        let weights: Vec<T> = lift_array::<T>(&[7.0, 2.0, 1.0])
+            .iter()
+            .map(|&w| w * s)
+            .collect();
+        let h = entropy(&weights, &config).expect("positive weights");
+        assert!(
+            approx_eq(h, lift::<T>(1.156_779_649_447_039_5), lift::<T>(tol)),
+            "weights 7:2:1 at 2^{e} gave {h:?}"
+        );
+    }
+}
+
+#[test]
+fn by_sum_is_scale_invariant_over_the_whole_exponent_range() {
+    check_by_sum_scale_invariance::<BFloat16>(-126, 125, BF16.native);
+    check_by_sum_scale_invariance::<f32>(-126, 125, F32.native);
+    check_by_sum_scale_invariance::<f64>(-1022, 1021, F64.literal);
+    check_by_sum_scale_invariance::<Float106>(-960, 1021, F106.literal);
 }

@@ -563,3 +563,49 @@ fn four_dimensional_top_cell_contributes_no_angle() {
         );
     }
 }
+
+/// Five points of a plane, triangulated as the boundary of the 4-simplex: every tetrahedron is flat,
+/// so its Cayley-Menger determinant is zero up to rounding and the sign of that rounding carries no
+/// meaning. Lengths no tetrahedron can have are still refused.
+#[test]
+fn flat_tetrahedra_are_accepted_whatever_the_sign_of_the_rounding() {
+    let mut builder = SimplicialComplexBuilder::new(3);
+    for skip in 0..5 {
+        let cell = (0..5).filter(|&v| v != skip).collect();
+        builder.add_simplex(Simplex::new(cell)).unwrap();
+    }
+    let complex = builder.build::<f64>().unwrap();
+    let edges = complex.skeletons()[1].simplices().clone();
+
+    for scale in [1e-3, 1.0, 1e4] {
+        for turn in 0..12 {
+            let point = |v: usize| {
+                let angle = 0.1 * turn as f64 + 2.0 * PI * v as f64 / 5.0;
+                let radius = scale * (1.0 + 0.1 * v as f64);
+                (radius * angle.cos(), radius * angle.sin())
+            };
+            let lengths = edges
+                .iter()
+                .map(|e| {
+                    let (a, b) = (point(e.vertices()[0]), point(e.vertices()[1]));
+                    (a.0 - b.0).hypot(a.1 - b.1)
+                })
+                .collect();
+            let curvature = geometry(lengths).calculate_ricci_curvature(&complex);
+            assert!(
+                curvature.is_ok(),
+                "scale {scale}, turn {turn}: {curvature:?}"
+            );
+        }
+    }
+
+    // Regular faces of edge one on the triangle 0 1 2, with 3 closer than the circumradius 1/√3.
+    let lengths = edges
+        .iter()
+        .map(|e| if e.vertices()[1] == 3 { 0.55 } else { 1.0 })
+        .collect();
+    let err = geometry(lengths)
+        .calculate_ricci_curvature(&complex)
+        .unwrap_err();
+    assert!(err.to_string().contains("Vol^2 < 0"), "{err}");
+}

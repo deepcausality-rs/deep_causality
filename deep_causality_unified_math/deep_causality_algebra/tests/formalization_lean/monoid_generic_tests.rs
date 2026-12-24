@@ -24,6 +24,13 @@ fn assert_monoid_laws<M: Monoid + Clone + PartialEq + core::fmt::Debug>(x: M, y:
 /// THEOREM_MAP: algebra.monoid.assoc
 #[test]
 fn test_generic_monoid_laws() {
-    assert_monoid_laws(Conjunction(true), Conjunction(false), Conjunction(true));
-    assert_monoid_laws(Disjunction(false), Disjunction(true), Disjunction(false));
+    // Two elements each, so all eight triples are checked.
+    for x in [false, true] {
+        for y in [false, true] {
+            for z in [false, true] {
+                assert_monoid_laws(Conjunction(x), Conjunction(y), Conjunction(z));
+                assert_monoid_laws(Disjunction(x), Disjunction(y), Disjunction(z));
+            }
+        }
+    }
 }

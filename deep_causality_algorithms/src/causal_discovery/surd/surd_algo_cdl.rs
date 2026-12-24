@@ -8,7 +8,7 @@ use crate::causal_discovery::surd::{MaxOrder, SurdResult};
 use alloc::vec::Vec;
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
-use deep_causality_tensor::{CausalTensor, CausalTensorError};
+use deep_causality_tensor::{CausalTensor, CausalTensorError, Tensor};
 
 /// Decomposes mutual information into its Synergistic, Unique, and Redundant components
 /// for each state of the target variable, based on the SURD-states algorithm, for a joint table
@@ -94,10 +94,13 @@ where
         return Err(CausalTensorError::InvalidOperation);
     }
 
+    // `ravel` reads through the strides, so a permuted view keeps its axes.
     let p_data: Vec<Option<T>> = p_raw
-        .as_slice()
-        .iter()
-        .map(|&x| x.map(|val| val / total_sum))
+        .clone()
+        .ravel()
+        .into_vec()
+        .into_iter()
+        .map(|x| x.map(|val| val / total_sum))
         .collect();
     let p = CausalTensor::new(p_data, p_raw.shape().to_vec())?;
 

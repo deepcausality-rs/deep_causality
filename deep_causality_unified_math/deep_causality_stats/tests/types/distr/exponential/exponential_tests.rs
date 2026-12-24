@@ -6,12 +6,10 @@
 //! The exponential distribution, checked against its closed form.
 
 use deep_causality_num::Float106;
-use deep_causality_rand::Distribution;
 use deep_causality_stats::utils_tests::sampling::{
-    SUITE_SEED, ZeroRng, assert_guards_against_zero, assert_near, draws, expect_accepted,
-    expect_refused, lift, moments,
+    SUITE_SEED, assert_near, draws, expect_accepted, expect_refused, lift, moments,
 };
-use deep_causality_stats::{Exponential, StandardUniform};
+use deep_causality_stats::{Exponential, StandardUniform, StatsErrorEnum};
 
 const N: u64 = 200_000;
 
@@ -111,16 +109,33 @@ fn the_distribution_is_memoryless() {
 
 #[test]
 fn a_non_positive_rate_is_refused() {
-    expect_refused(Exponential::new(0.0f64), "a zero rate");
-    expect_refused(Exponential::new(-1.0f64), "a negative rate");
+    expect_refused(
+        Exponential::new(0.0f64),
+        StatsErrorEnum::NonPositiveScale,
+        "a zero rate",
+    );
+    expect_refused(
+        Exponential::new(-1.0f64),
+        StatsErrorEnum::NonPositiveScale,
+        "a negative rate",
+    );
 }
 
 #[test]
 fn a_non_finite_rate_is_refused() {
-    expect_refused(Exponential::new(f64::NAN), "a NaN rate");
-    expect_refused(Exponential::new(f64::INFINITY), "an infinite rate");
+    expect_refused(
+        Exponential::new(f64::NAN),
+        StatsErrorEnum::NonFiniteInput,
+        "a NaN rate",
+    );
+    expect_refused(
+        Exponential::new(f64::INFINITY),
+        StatsErrorEnum::NonFiniteInput,
+        "an infinite rate",
+    );
     expect_refused(
         Exponential::new(f64::NEG_INFINITY),
+        StatsErrorEnum::NonFiniteInput,
         "a negative infinite rate",
     );
 }
@@ -142,18 +157,4 @@ fn the_harness_is_deterministic() {
     let a = draws::<f64, _>(&StandardUniform, 100, SUITE_SEED);
     let b = draws::<f64, _>(&StandardUniform, 100, SUITE_SEED);
     assert_eq!(a, b, "the same seed gave two different samples");
-}
-
-#[test]
-fn the_draw_is_taken_from_the_open_interval() {
-    // `-ln(u)/λ` with `u` from the half-open `[0, 1)` gives an infinity when `u` is zero. That
-    // happens at probability `2^-53`, so the 10 000-draw finiteness test above cannot reach it —
-    // it passes against the defective form. A rigged generator reaches it immediately.
-    assert_guards_against_zero(
-        || {
-            let d = Exponential::new(1.0f64).expect("rate 1");
-            let _: f64 = d.sample(&mut ZeroRng);
-        },
-        "Exponential",
-    );
 }

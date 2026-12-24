@@ -40,11 +40,11 @@ where
 
     // (h/3)·[f₀ + 4f₁ + 2f₂ + … + 4f_{n-1} + fₙ]
     let mut sum = f(a) + f(b);
-    let mut x = a + h;
     for i in 1..n {
         let weight = if i % 2 == 1 { four } else { two };
-        sum += weight * f(x);
-        x += h;
+        // Each node comes from its index, so its rounding error does not grow with `n`.
+        let i_r = R::from_usize(i).expect("scalar from panel index");
+        sum += weight * f(a + i_r * h);
     }
     sum * h / three
 }

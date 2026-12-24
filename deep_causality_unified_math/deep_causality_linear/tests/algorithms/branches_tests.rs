@@ -136,7 +136,7 @@ fn test_the_integer_determinant_of_the_empty_matrix_is_one() {
 
 #[test]
 fn test_exact_rref_skips_a_zero_column_and_still_reduces() {
-    // The  when a column has no pivot, on the exact path rather than the stable one.
+    // A column with no pivot, on the exact path rather than the stable one.
     let mut m = dm(&[1.0, 0.0, 2.0, 0.0, 0.0, 3.0], 2, 3);
     let reduced = rref(&mut m).unwrap();
     assert_eq!(reduced.rank(), 2);
@@ -149,7 +149,7 @@ fn test_exact_rref_skips_a_zero_column_and_still_reduces() {
 
 #[test]
 fn test_exact_rref_leaves_an_already_zero_entry_alone() {
-    // The  when the elimination factor is already zero, so no axpy is issued.
+    // Every elimination factor is already zero, so no axpy is issued.
     let mut m: DenseMatrix<f64> = DenseMatrix::identity(3);
     let reduced = rref(&mut m).unwrap();
     assert_eq!(reduced.rank(), 3);
@@ -300,7 +300,7 @@ fn test_the_singular_values_of_a_non_square_matrix() {
 
 #[test]
 fn test_qr_of_a_matrix_with_a_zero_column() {
-    // The  branch, where a column contributes no direction.
+    // The skipped reflector, where a column contributes no direction.
     let m = dm(&[1.0, 0.0, 0.0, 0.0], 2, 2);
     let (q, r) = qr(&m).unwrap();
     assert_eq!(q.shape(), (2, 2));

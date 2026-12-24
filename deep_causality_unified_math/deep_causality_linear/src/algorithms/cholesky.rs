@@ -31,6 +31,7 @@
 //! says is zero into a square root that has no meaning for it.
 
 use crate::algorithms::decomposition::flatten;
+use crate::algorithms::kernels::{apply_scale, unit_scale};
 use crate::errors::linear_error::LinearError;
 use crate::traits::matrix_view::MatrixView;
 use crate::types::dense_matrix::DenseMatrix;
@@ -123,7 +124,11 @@ where
         return Err(LinearError::LengthMismatch(rows, b.len()));
     }
     let n = cols;
-    let flat = flatten(a)?;
+    let mut flat = flatten(a)?;
+    // The normal equations square the entries, so they are formed from `s·A` at unit scale. If `y`
+    // minimises `‖(s·A) y − b‖` then `x = s·y` minimises `‖A x − b‖`.
+    let scale = unit_scale(&flat);
+    apply_scale(&mut flat, scale);
     let rhs = b.as_slice();
 
     // AᴴA, an n × n Hermitian matrix. Formed directly rather than by transposing and multiplying,
@@ -170,6 +175,7 @@ where
         }
         x[i] = (z[i] - sum) / lf[i * n + i].conjugate();
     }
+    apply_scale(&mut x, scale);
 
     Ok(DenseVector::from_vec(x))
 }

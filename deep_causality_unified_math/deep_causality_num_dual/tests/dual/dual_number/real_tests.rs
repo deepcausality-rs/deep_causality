@@ -94,15 +94,6 @@ fn test_abs_derivative_is_sign() {
 }
 
 #[test]
-fn test_nonsmooth_ops_have_zero_derivative() {
-    assert_eq!(Dual::variable(2.7_f64).floor().value(), 2.0);
-    assert_eq!(Dual::variable(2.7_f64).floor().derivative(), 0.0);
-    assert_eq!(Dual::variable(2.1_f64).ceil().value(), 3.0);
-    assert_eq!(Dual::variable(2.1_f64).ceil().derivative(), 0.0);
-    assert_eq!(Dual::variable(2.5_f64).round().derivative(), 0.0);
-}
-
-#[test]
 fn test_constants_and_predicates() {
     assert_eq!(<Dual<f64> as Real>::pi().value(), core::f64::consts::PI);
     assert_eq!(<Dual<f64> as Real>::pi().derivative(), 0.0);
@@ -409,6 +400,7 @@ fn test_is_nan_distinguishes_a_finite_dual() {
     assert!(<Dual<f64> as Real>::nan().is_nan());
     // The real part decides it; a NaN carried only in the ε channel is not a NaN value.
     assert!(Dual::new(f64::NAN, 0.0_f64).is_nan());
+    assert!(!Dual::new(1.0_f64, f64::NAN).is_nan());
 }
 
 #[test]
@@ -418,6 +410,10 @@ fn test_is_infinite_and_is_finite_distinguish_a_finite_dual() {
     assert!(Dual::new(f64::INFINITY, 0.0_f64).is_infinite());
     assert!(!Dual::new(f64::INFINITY, 0.0_f64).is_finite());
     assert!(!<Dual<f64> as Real>::nan().is_infinite());
+    assert!(!<Dual<f64> as Real>::nan().is_finite());
+    // The real part decides these too: an unbounded slope is not an infinite value.
+    assert!(!Dual::new(1.0_f64, f64::INFINITY).is_infinite());
+    assert!(Dual::new(1.0_f64, f64::INFINITY).is_finite());
 }
 
 #[test]

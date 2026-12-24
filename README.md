@@ -438,7 +438,7 @@ series whose value is known in closed form, at each precision:
 | `BFloat16`  | `3.1e-2`                    | 2              |
 | `f32`       | `1.5e-4`                    | 4              |
 | `f64`       | `4.8e-14`                   | 13             |
-| `Float106`  | `9.8e-31`                   | 30             |
+| `Float106`  | `6.3e-31`                   | 30             |
 
 The alias holds across crates. A field carried from a tensor onto a manifold, differentiated by comonadic extension
 and rotated a thousand times as multivectors stays at one precision end to end, with nothing converted between

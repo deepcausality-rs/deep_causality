@@ -5,3 +5,4 @@
 mod errors;
 mod types;
 mod utils;
+mod utils_tests;

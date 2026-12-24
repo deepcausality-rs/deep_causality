@@ -48,10 +48,18 @@ fn test_error_equality() {
 }
 
 #[test]
-fn test_error_clone() {
-    let error = MetricError::sign_convention_mismatch("test");
-    let cloned = error.clone();
-    assert_eq!(error, cloned);
+fn test_error_variants_with_equal_messages_are_distinct() {
+    let errors = [
+        MetricError::sign_convention_mismatch("test"),
+        MetricError::invalid_dimension("test"),
+        MetricError::validation_failed("test"),
+        MetricError::conversion_error("test"),
+    ];
+    for (i, a) in errors.iter().enumerate() {
+        for (j, b) in errors.iter().enumerate() {
+            assert_eq!(a == b, i == j, "{:?} against {:?}", a, b);
+        }
+    }
 }
 
 #[test]

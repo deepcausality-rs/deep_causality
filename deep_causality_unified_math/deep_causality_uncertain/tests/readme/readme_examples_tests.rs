@@ -5,13 +5,9 @@
 
 //! Every ```rust block of the crate README, compiled and run.
 //!
-//! The README is not pulled in by `include_str!`, so its examples are not doctests — and
-//! that is precisely how every one of them came to name an API that no longer exists. This
-//! file is the guard: each block below is a README block verbatim, wrapped in a test, so an
-//! example that stops compiling fails here rather than misleading a reader.
-//!
-//! Blocks marked `rust,ignore` in the README are the ones needing a crate this one does
-//! not depend on; they are excluded here for the same reason they are excluded there.
+//! The README's examples are not doctests. Each test below holds a README block verbatim, so an
+//! example that stops compiling fails here. The ensemble block is `rust,ignore` in the README
+//! because it needs a container crate, which is a dev-dependency here.
 
 // The blocks are the README's verbatim, and illustrative code names things it does not go on to
 // use. Binding `let _ = …` to every one of them would make the README worse to read in order to
@@ -213,4 +209,22 @@ fn readme_example_11() {
 
     let at = SampleIndex::at(&session, 0);
     assert_eq!(quantity.run(at).unwrap(), quantity.run(at).unwrap());
+}
+
+#[test]
+fn readme_ensemble() {
+    use deep_causality_linear::{DenseVector, DenseVectorWitness};
+    use deep_causality_uncertain::{SampleSession, Uncertain};
+
+    let mut session = SampleSession::seeded(7);
+    let quantity = Uncertain::<f64>::normal(10.0, 2.0);
+
+    let ensemble: DenseVector<f64> = quantity
+        .materialize::<DenseVectorWitness>(&mut session, 1000)
+        .unwrap();
+
+    let by_index: Vec<f64> = (0..1000)
+        .map(|i| quantity.sample_at(&SampleSession::seeded(7), i).unwrap())
+        .collect();
+    assert_eq!(ensemble.as_slice(), by_index);
 }

@@ -61,7 +61,7 @@ use crate::{FromPrimitive, NaturalNumber};
 ///
 /// `None` when `scratch` is shorter than `k + 1`, and `None` when a value on
 /// the way to the answer leaves the range of `N`. The growth is steep —
-/// `S(n, 2) = 2^{n−1} − 1` alone leaves `u64` by `n = 65` — and an intermediate
+/// `S(n, 2) = 2^{n−1} − 1` alone leaves `u64` by `n = 66` — and an intermediate
 /// can overflow where the requested value would not, so a `None` is not a
 /// statement that `S(n, k)` is unrepresentable.
 pub fn stirling_second<N>(n: usize, k: usize, scratch: &mut [N]) -> Option<N>

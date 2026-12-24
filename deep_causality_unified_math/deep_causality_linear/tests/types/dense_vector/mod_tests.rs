@@ -19,7 +19,14 @@ fn test_empty_vector() {
     let v: DenseVector<f64> = DenseVector::from_vec(vec![]);
     assert_eq!(v.len(), 0);
     assert!(v.is_empty());
-    assert!(v.get(0).is_err());
+    assert_eq!(
+        v.get(0),
+        Err(LinearError(LinearErrorEnum::IndexOutOfBounds {
+            index: (0, 0),
+            shape: (0, 1)
+        }))
+    );
+    assert_eq!(v.dot(&v), Ok(0.0), "the empty sum");
 }
 
 #[test]
@@ -28,7 +35,10 @@ fn test_get_rejects_an_index_outside_the_length() {
     assert_eq!(v.get(1).unwrap(), 2.0);
     assert!(matches!(
         v.get(2),
-        Err(LinearError(LinearErrorEnum::IndexOutOfBounds { .. }))
+        Err(LinearError(LinearErrorEnum::IndexOutOfBounds {
+            index: (2, 0),
+            shape: (2, 1)
+        }))
     ));
 }
 
@@ -74,14 +84,34 @@ fn test_dot_rejects_a_length_mismatch_rather_than_truncating() {
 }
 
 #[test]
-fn test_outer_product_has_the_expected_shape() {
+fn test_the_outer_product_puts_the_left_vector_down_the_rows() {
     use deep_causality_linear::MatrixView;
     let a = DenseVector::from_vec(vec![1.0, 2.0, 3.0]);
     let b = DenseVector::from_vec(vec![4.0, 5.0]);
     let m = a.outer(&b);
     assert_eq!(m.shape(), (3, 2));
-    assert_eq!(m.get(0, 0).unwrap(), 4.0);
-    assert_eq!(m.get(2, 1).unwrap(), 15.0);
+    assert_eq!(m.as_slice(), &[4.0, 5.0, 8.0, 10.0, 12.0, 15.0]);
+    let t = b.outer(&a);
+    assert_eq!(t.shape(), (2, 3));
+    assert_eq!(t.as_slice(), &[4.0, 8.0, 12.0, 5.0, 10.0, 15.0]);
+
+    let empty: DenseVector<f64> = DenseVector::from_vec(vec![]);
+    assert_eq!(a.outer(&empty).shape(), (3, 0));
+    assert_eq!(empty.outer(&a).shape(), (0, 3));
+}
+
+/// `tr(a ⊗ b) = a · b`, and `(a ⊗ b)(c ⊗ d) = (b · c)(a ⊗ d)`: the dot product, the outer product
+/// and the matrix product against each other.
+#[test]
+fn test_the_dot_and_outer_products_are_consistent() {
+    use deep_causality_linear::MatrixView;
+    let v = |d: [i64; 3]| DenseVector::from_vec(d.to_vec());
+    let (a, b, c, d) = (v([2, -3, 5]), v([7, 11, -13]), v([1, 4, -6]), v([8, 0, 9]));
+    let ab = a.outer(&b);
+    let trace: i64 = (0..3).map(|i| ab.get(i, i).expect("inside")).sum();
+    assert_eq!(a.dot(&b), Ok(trace));
+    let bc = b.dot(&c).expect("equal lengths");
+    assert_eq!(ab * c.outer(&d), a.outer(&d) * bc);
 }
 
 #[test]
@@ -136,6 +166,28 @@ fn test_over_the_reals_the_two_products_agree() {
 }
 
 #[test]
+fn test_the_inner_product_conjugates_its_left_operand() {
+    type C = Complex<f64>;
+    let v = |d: &[(f64, f64)]| -> DenseVector<C> {
+        DenseVector::from_vec(d.iter().map(|&(re, im)| C::new(re, im)).collect())
+    };
+    // conj(1+2i)(3-4i) + conj(-i)(2+5i) = (-5-10i) + (-5+2i).
+    let a = v(&[(1.0, 2.0), (0.0, -1.0)]);
+    let b = v(&[(3.0, -4.0), (2.0, 5.0)]);
+    let ab = a.hermitian_inner(&b).unwrap();
+    assert_eq!(ab, C::new(-10.0, -8.0));
+    // Conjugate symmetry.
+    assert_eq!(b.hermitian_inner(&a).unwrap(), C::new(-10.0, 8.0));
+    // Antilinear on the left and linear on the right: a factor i comes out as -i and as i.
+    let i = C::new(0.0, 1.0);
+    assert_eq!(
+        a.scale(i).hermitian_inner(&b).unwrap(),
+        ab * C::new(0.0, -1.0)
+    );
+    assert_eq!(a.hermitian_inner(&b.scale(i)).unwrap(), ab * i);
+}
+
+#[test]
 fn test_over_the_complexes_the_inner_product_of_a_vector_with_itself_is_real_and_non_negative() {
     let v: DenseVector<Complex<f64>> =
         DenseVector::from_vec(vec![Complex::new(1.0, 2.0), Complex::new(3.0, -4.0)]);
@@ -187,6 +239,19 @@ fn test_the_complex_two_norm_uses_the_modulus() {
 }
 
 #[test]
+fn test_every_complex_norm_is_taken_over_the_moduli() {
+    // Moduli 5, 13 and 0: sum 18, sum of squares 194, largest 13. Every value is exact in f64.
+    let v: DenseVector<Complex<f64>> = DenseVector::from_vec(vec![
+        Complex::new(3.0, -4.0),
+        Complex::new(-5.0, 12.0),
+        Complex::new(0.0, 0.0),
+    ]);
+    assert_eq!(v.norm_l1(), 18.0);
+    assert_eq!(v.norm_sq(), 194.0);
+    assert_eq!(v.norm_inf(), 13.0);
+}
+
+#[test]
 fn test_the_zero_vector_has_zero_norms_and_no_nan() {
     let v: DenseVector<f64> = DenseVector::from_vec(vec![0.0, 0.0, 0.0]);
     for n in [v.norm_l1(), v.norm_l2(), v.norm_inf(), v.norm_sq()] {
@@ -198,7 +263,7 @@ fn test_the_zero_vector_has_zero_norms_and_no_nan() {
 #[test]
 fn test_the_empty_vector_has_zero_norms_and_no_nan() {
     let v: DenseVector<f64> = DenseVector::from_vec(vec![]);
-    for n in [v.norm_l1(), v.norm_l2(), v.norm_inf()] {
+    for n in [v.norm_l1(), v.norm_l2(), v.norm_inf(), v.norm_sq()] {
         assert_eq!(n, 0.0);
         assert!(!n.is_nan());
     }

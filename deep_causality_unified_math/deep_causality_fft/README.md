@@ -57,7 +57,7 @@ therefore hold at `Float106` extended precision as well as at `f64`.
 
 ```rust
 use deep_causality_fft::FftPlan;
-use deep_causality_num::Complex;
+use deep_causality_num_complex::Complex;
 
 let plan = FftPlan::<f64>::new(1024)?;
 let mut data: Vec<Complex<f64>> = vec![Complex::new(0.0, 0.0); 1024];

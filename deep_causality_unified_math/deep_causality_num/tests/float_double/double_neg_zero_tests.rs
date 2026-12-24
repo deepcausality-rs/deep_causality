@@ -7,11 +7,8 @@
 //!
 //! IEEE 754 keeps the two zeros apart: every odd elementary function maps `-0.0` to `-0.0`,
 //! `abs` clears the sign bit, `signum` reads it, and the sign survives a square or cube root.
-//! The double-double implementation lost it in two ways. A sign test written `self.hi < 0.0`
-//! is false for `-0.0`, so `abs`, `signum`, `sqrt`, `cbrt` and `tanh` treated a negative zero
-//! as positive; and the double-double renormalisation ends in `quick_two_sum`, where
-//! `-0.0 + 0.0` is `+0.0`, so any function that reached zero through the series or the
-//! algebra came back with the sign cleared.
+//! In a double-double a sign test written `self.hi < 0.0` is false for `-0.0`, and a sum
+//! `-0.0 + 0.0` is `+0.0`, so both the sign tests and the series need care.
 //!
 //! Every expectation here is the value `f64` returns for the same argument.
 
@@ -46,12 +43,11 @@ fn pos_zero() -> Float106 {
 }
 
 // =============================================================================
-// The reported defect: tanh
+// tanh
 // =============================================================================
 
 #[test]
 fn test_tanh_neg_zero() {
-    // `let negative = self.hi < 0.0` is false for -0.0, so the negation was skipped.
     assert_neg_zero(Float::tanh(neg_zero()), "tanh(-0.0)");
     assert!(f64::tanh(-0.0).is_sign_negative());
 }
@@ -71,7 +67,7 @@ fn test_tanh_stays_odd_away_from_zero() {
 }
 
 // =============================================================================
-// The same sign test, copied into its neighbours
+// Functions that read the sign directly
 // =============================================================================
 
 #[test]
@@ -83,7 +79,7 @@ fn test_abs_neg_zero_clears_the_sign() {
 #[test]
 fn test_signum_neg_zero_is_minus_one() {
     // The trait documents -1.0 for a negative number, -0.0 included; f32, f64 and BFloat16
-    // all return it. The old zero branch answered 0.0 for both signs.
+    // all return it.
     assert_eq!(Float::signum(neg_zero()).hi(), -1.0);
     assert_eq!(f64::signum(-0.0), -1.0);
 }
@@ -303,9 +299,9 @@ fn test_to_radians_neg_zero() {
 
 #[test]
 fn test_normalisation_forbids_a_zero_high_word_with_a_non_zero_low_word() {
-    // A canonical `Float106` cannot hold `hi == 0.0` alongside a non-zero `lo`: `new` runs
-    // `quick_two_sum`, and a sum of zero means the two words cancelled exactly, which leaves
-    // the correction at zero. So the `hi == 0.0 && lo < 0.0` clause in the sign tests is
+    // A canonical `Float106` cannot hold `hi == 0.0` alongside a non-zero `lo`: `new` takes
+    // the exact sum, and a sum of zero means the two words cancelled, which leaves the
+    // correction at zero. So the `hi == 0.0 && lo < 0.0` clause in the sign tests is
     // reachable only through `from_raw`, which puts the invariant on the caller.
     let x = Float106::new(0.0, -1.0e-30);
     assert_eq!(x.hi(), -1.0e-30, "the low word became the high word");
@@ -317,7 +313,7 @@ fn test_normalisation_forbids_a_zero_high_word_with_a_non_zero_low_word() {
 
 #[test]
 fn test_from_raw_negative_low_word_reads_as_negative() {
-    // Out-of-contract input, kept working because the sign tests already carried the clause.
+    // Out-of-contract input: the sign tests consult the low word when the high word is +0.0.
     let x = Float106::from_raw(0.0, -1.0e-30);
     assert_eq!(Float::signum(x).hi(), -1.0);
     assert!(

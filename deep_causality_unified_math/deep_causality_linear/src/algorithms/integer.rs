@@ -52,6 +52,8 @@ use deep_causality_num::{One, Zero};
 /// # Errors
 ///
 /// [`LinearError::NotSquare`] if the matrix is not square.
+///
+/// [`LinearError::Overflow`] if the determinant or an intermediate product does not fit the scalar.
 pub fn determinant_exact<M>(m: &M) -> Result<M::Scalar, LinearError>
 where
     M: MatrixView,
@@ -93,17 +95,17 @@ where
                 let lhs = mul_or_overflow(&a[i * n + j], &a[k * n + k], OP)?;
                 let rhs = mul_or_overflow(&a[i * n + k], &a[k * n + j], OP)?;
                 let num = sub_or_overflow(&lhs, &rhs, OP)?;
-                a[i * n + j] = num.div_euclid(&prev);
+                a[i * n + j] = div_or_overflow(&num, &prev, OP)?;
             }
         }
         prev = a[k * n + k].clone();
     }
     let d = a[(n - 1) * n + (n - 1)].clone();
-    Ok(if sign_negative {
-        M::Scalar::zero() - d
+    if sign_negative {
+        sub_or_overflow(&M::Scalar::zero(), &d, "fraction-free determinant")
     } else {
-        d
-    })
+        Ok(d)
+    }
 }
 
 /// Multiplies, reporting an overflow rather than wrapping or panicking.
@@ -119,6 +121,22 @@ fn mul_or_overflow<T: EuclideanDomain>(a: &T, b: &T, op: &'static str) -> Result
 /// Subtracts, reporting an overflow rather than wrapping or panicking.
 fn sub_or_overflow<T: EuclideanDomain>(a: &T, b: &T, op: &'static str) -> Result<T, LinearError> {
     a.checked_sub(b).ok_or(LinearError::Overflow(op))
+}
+
+/// Divides exactly, reporting an overflow rather than panicking.
+///
+/// The only unrepresentable quotient of two fixed-width integers is `MIN / −1`, so only the divisor
+/// `−1` needs a check, and dividing by it is a negation.
+fn div_or_overflow<T: EuclideanDomain>(a: &T, b: &T, op: &'static str) -> Result<T, LinearError> {
+    let is_minus_one = T::zero()
+        .checked_sub(b)
+        .and_then(|negated| negated.checked_sub(&T::one()))
+        .is_some_and(|rest| rest.is_zero());
+    if is_minus_one {
+        sub_or_overflow(&T::zero(), a, op)
+    } else {
+        Ok(a.div_euclid(b))
+    }
 }
 
 /// The rank of an integer matrix, exactly.
@@ -139,6 +157,10 @@ fn sub_or_overflow<T: EuclideanDomain>(a: &T, b: &T, op: &'static str) -> Result
 ///
 /// It is **not** the rank over 𝔽₂, which is a different number. See
 /// [`rank_gf2`](crate::algorithms::gf2::rank_gf2).
+///
+/// # Errors
+///
+/// [`LinearError::Overflow`] if an intermediate product does not fit the scalar.
 ///
 /// ```compile_fail,E0277
 /// use deep_causality_linear::{DenseMatrix, rank_exact};
@@ -173,7 +195,17 @@ where
     for i in 0..rows {
         let mut content = M::Scalar::zero();
         for j in 0..cols {
-            content = content.gcd(&a[i * cols + j]);
+            let entry = &a[i * cols + j];
+            // `|MIN|` is not representable, so a row whose entries are all `0` or `MIN` has no
+            // normalised gcd. `MIN` itself is an associate of it and divides the row as well.
+            //
+            // The entry comes first: the remainder is then never taken by `−1`, which the content
+            // cannot be and the entry can.
+            content = match entry.checked_gcd(&content) {
+                Some(g) => g,
+                None if entry.is_zero() => content,
+                None => entry.clone(),
+            };
         }
         if !content.is_zero() && content != M::Scalar::one() {
             for j in 0..cols {
@@ -205,7 +237,7 @@ where
                 let lhs = mul_or_overflow(&a[i * cols + j], &a[row * cols + col], OP)?;
                 let rhs = mul_or_overflow(&a[i * cols + col], &a[row * cols + j], OP)?;
                 let num = sub_or_overflow(&lhs, &rhs, OP)?;
-                a[i * cols + j] = num.div_euclid(&prev);
+                a[i * cols + j] = div_or_overflow(&num, &prev, OP)?;
             }
             a[i * cols + col] = M::Scalar::zero();
         }

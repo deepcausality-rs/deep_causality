@@ -13,9 +13,7 @@
 //! So each helper is checked from both sides: it accepts what it should accept, and it panics on
 //! what it should reject. The rejection half is what the mutants could not survive.
 //!
-//! `catch_unwind` is the mechanism. It needs `std`, which the test tree has, and the panic hook is
-//! silenced around each call so a deliberate panic does not print a backtrace and read as a
-//! failure.
+//! `catch_unwind` is the mechanism. It needs `std`, which the test tree has.
 
 use deep_causality_num::Float106;
 use deep_causality_stats::utils_tests::assertions::{
@@ -24,13 +22,12 @@ use deep_causality_stats::utils_tests::assertions::{
 };
 use deep_causality_stats::{StatsError, mean, variance};
 
-/// Runs `f`, returning whether it panicked, without printing the panic.
+/// Runs `f`, returning whether it panicked.
+///
+/// The panic hook stays in place: it is shared by the whole process, and a silent one would hide
+/// the message of any test that fails at the same time. The harness captures what it prints.
 fn panics(f: impl FnOnce() + std::panic::UnwindSafe) -> bool {
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let outcome = std::panic::catch_unwind(f);
-    std::panic::set_hook(previous);
-    outcome.is_err()
+    std::panic::catch_unwind(f).is_err()
 }
 
 #[test]
@@ -204,10 +201,7 @@ fn assert_no_finite_answer_refuses_only_an_invented_finite_value() {
 #[test]
 fn the_helpers_report_the_label_they_were_given() {
     // The label reaches the panic message, so a failure names which assertion broke.
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
     let outcome = std::panic::catch_unwind(|| assert_close(2.0_f64, 1.0, 1e-9, "the label"));
-    std::panic::set_hook(previous);
     let payload = outcome.expect_err("the assertion must fail");
     let message = payload
         .downcast_ref::<String>()

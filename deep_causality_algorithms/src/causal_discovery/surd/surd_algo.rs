@@ -122,7 +122,8 @@ where
     let eps = <T as FromPrimitive>::from_f64(1e-14).expect("1e-14 is representable in RealField");
 
     // --- 1. Pre-processing: Normalize the probability distribution ---
-    let mut p_data = p_raw.as_slice().to_vec();
+    // `ravel` reads through the strides, so a permuted view keeps its axes.
+    let mut p_data = p_raw.clone().ravel().into_vec();
     let total_sum: T = p_data.iter().copied().fold(zero, |acc, v| acc + v);
     if total_sum.abs() < eps {
         return Err(CausalTensorError::InvalidOperation);

@@ -24,8 +24,8 @@ fn test_display_renders_the_value_not_its_halves() {
     // Debug is where the two components are.
     let x = Float106::new(42.0, 1e-20);
     assert_eq!(format!("{}", x), "42");
-    assert!(!format!("{}", x).contains('+'));
-    assert!(format!("{:?}", x).contains("lo"));
+    assert_eq!(format!("{:e}", x), "4.2e1");
+    assert_eq!(format!("{:E}", x), "4.2E1");
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn test_display_honours_precision_width_and_sign() {
 fn test_display_negative() {
     let x = Float106::from(-42.0);
     let s = format!("{}", x);
-    assert!(s.contains("-42"));
+    assert_eq!(s, "-42");
 }
 
 #[test]
@@ -60,15 +60,14 @@ fn test_display_zero() {
 fn test_display_very_large() {
     let x = Float106::from(1e100);
     let s = format!("{}", x);
-    assert!(s.contains("e") || s.contains("E") || s.len() > 10);
+    assert_eq!(s, format!("1{}", "0".repeat(100)));
 }
 
 #[test]
 fn test_display_very_small() {
     let x = Float106::from(1e-100);
     let s = format!("{}", x);
-    // Very small numbers display in exponential notation
-    assert!(!s.is_empty());
+    assert_eq!(s, format!("0.{}1", "0".repeat(99)));
 }
 
 // =============================================================================
@@ -79,38 +78,35 @@ fn test_display_very_small() {
 fn test_lower_exp_positive() {
     let x = Float106::from(1234.5);
     let s = format!("{:e}", x);
-    assert!(s.contains("e"));
-    assert!(s.contains("1.2345"));
+    assert_eq!(s, "1.2345e3");
 }
 
 #[test]
 fn test_lower_exp_negative() {
     let x = Float106::from(-1234.5);
     let s = format!("{:e}", x);
-    assert!(s.contains("e"));
-    assert!(s.contains("-1.2345"));
+    assert_eq!(s, "-1.2345e3");
 }
 
 #[test]
 fn test_lower_exp_one() {
     let x = Float106::from(1.0);
     let s = format!("{:e}", x);
-    assert!(s.contains("1"));
-    assert!(s.contains("e"));
+    assert_eq!(s, "1e0");
 }
 
 #[test]
 fn test_lower_exp_very_large() {
     let x = Float106::from(1e100);
     let s = format!("{:e}", x);
-    assert!(s.contains("e+100") || s.contains("e100"));
+    assert_eq!(s, "1e100");
 }
 
 #[test]
 fn test_lower_exp_very_small() {
     let x = Float106::from(1e-100);
     let s = format!("{:e}", x);
-    assert!(s.contains("e-100"));
+    assert_eq!(s, "1e-100");
 }
 
 // =============================================================================
@@ -121,38 +117,35 @@ fn test_lower_exp_very_small() {
 fn test_upper_exp_positive() {
     let x = Float106::from(1234.5);
     let s = format!("{:E}", x);
-    assert!(s.contains("E"));
-    assert!(s.contains("1.2345"));
+    assert_eq!(s, "1.2345E3");
 }
 
 #[test]
 fn test_upper_exp_negative() {
     let x = Float106::from(-1234.5);
     let s = format!("{:E}", x);
-    assert!(s.contains("E"));
-    assert!(s.contains("-1.2345"));
+    assert_eq!(s, "-1.2345E3");
 }
 
 #[test]
 fn test_upper_exp_one() {
     let x = Float106::from(1.0);
     let s = format!("{:E}", x);
-    assert!(s.contains("1"));
-    assert!(s.contains("E"));
+    assert_eq!(s, "1E0");
 }
 
 #[test]
 fn test_upper_exp_very_large() {
     let x = Float106::from(1e100);
     let s = format!("{:E}", x);
-    assert!(s.contains("E+100") || s.contains("E100"));
+    assert_eq!(s, "1E100");
 }
 
 #[test]
 fn test_upper_exp_very_small() {
     let x = Float106::from(1e-100);
     let s = format!("{:E}", x);
-    assert!(s.contains("E-100"));
+    assert_eq!(s, "1E-100");
 }
 
 // =============================================================================
@@ -163,15 +156,21 @@ fn test_upper_exp_very_small() {
 fn test_debug_format() {
     let x = Float106::from(42.0);
     let s = format!("{:?}", x);
-    assert!(s.contains("DoubleFloat"));
-    assert!(s.contains("42"));
+    assert_eq!(s, "DoubleFloat { hi: 42.0, lo: 0.0 }");
 }
 
 #[test]
 fn test_debug_with_lo() {
     let x = Float106::new(42.0, 1e-20);
     let s = format!("{:?}", x);
-    assert!(s.contains("DoubleFloat"));
-    assert!(s.contains("hi"));
-    assert!(s.contains("lo"));
+    assert_eq!(s, "DoubleFloat { hi: 42.0, lo: 1e-20 }");
+}
+
+/// The value of a pair that is not normalized is its sum, in every notation.
+#[test]
+fn test_display_adds_the_two_words() {
+    let x = Float106::from_raw(1.0, 0.5);
+    assert_eq!(format!("{x}"), "1.5");
+    assert_eq!(format!("{x:e}"), "1.5e0");
+    assert_eq!(format!("{x:E}"), "1.5E0");
 }

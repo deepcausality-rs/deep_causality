@@ -141,3 +141,20 @@ fn test_cofree_map_relabels_preserving_shape() {
     );
     assert_eq!(mapped, expected);
 }
+
+#[test]
+fn test_cofree_unfold_keeps_child_order() {
+    // Children differ from each other, so a reversed or repeated child is visible.
+    let tree = Cofree::<VecWitness, i32>::unfold(3, &|n: i32| {
+        let kids = if n == 3 { vec![2, 1] } else { vec![] };
+        (n * 10, kids)
+    });
+    let expected = Cofree::new(
+        30,
+        vec![
+            Box::new(Cofree::new(20, vec![])),
+            Box::new(Cofree::new(10, vec![])),
+        ],
+    );
+    assert_eq!(tree, expected);
+}

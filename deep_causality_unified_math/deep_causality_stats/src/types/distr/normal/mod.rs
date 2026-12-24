@@ -53,8 +53,7 @@ where
         if !cv.is_finite() || cv < F::zero() {
             return Err(NormalDistributionError::BadVariance);
         }
-        let std_dev = cv * mean;
-        Ok(Normal { mean, std_dev })
+        Self::new(mean, cv * mean.abs())
     }
 
     /// Sample from a z-score

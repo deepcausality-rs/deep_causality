@@ -54,16 +54,10 @@ impl Float106 {
         lo: -2.1707562233822494e-16,
     };
 
-    /// Machine epsilon for DoubleFloat (~2^-106)
+    /// Machine epsilon for DoubleFloat, `2^-104`
     pub const EPSILON: Self = Self {
         hi: 4.930380657631324e-32,
         lo: 0.0,
-    };
-
-    /// π/16 to ~31 decimal digits (an exact 2⁻⁴ scaling of `PI`).
-    pub(crate) const FRAC_PI_16: Self = Self {
-        hi: 0.19634954084936207,
-        lo: 7.654042494670958e-18,
     };
 
     /// sin(k·π/16) for k = 0..=16, used by the table-based `sin_cos` fast

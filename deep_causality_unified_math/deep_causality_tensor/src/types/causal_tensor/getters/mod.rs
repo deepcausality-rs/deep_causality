@@ -10,7 +10,8 @@ use crate::CausalTensor;
 impl<T> CausalTensor<T> {
     /// Returns a reference to the underlying `Vec<T>` that stores the tensor's data.
     ///
-    /// The data is stored in row-major order.
+    /// The data is in row-major order, except for a tensor returned by `permute_axes`: that one
+    /// keeps the buffer of its source and changes only the strides.
     ///
     /// # Examples
     ///
@@ -74,7 +75,7 @@ impl<T> CausalTensor<T> {
     /// let tensor = CausalTensor::new(vec![1, 2, 3, 4, 5, 6], vec![2, 3]).unwrap();
     /// assert_eq!(tensor.num_dim(), 2);
     ///
-    /// let scalar = CausalTensor::new(vec![42], vec![]).   unwrap();
+    /// let scalar = CausalTensor::new(vec![42], vec![]).unwrap();
     /// assert_eq!(scalar.num_dim(), 0); // A scalar has 0 dimensions
     /// ```
     pub fn num_dim(&self) -> usize {
@@ -102,7 +103,8 @@ impl<T> CausalTensor<T> {
 
     /// Returns a slice to the underlying contiguous data storage of the tensor.
     ///
-    /// The data is stored in row-major order.
+    /// The data is in row-major order, except for a tensor returned by `permute_axes`: that one
+    /// keeps the buffer of its source and changes only the strides.
     ///
     /// # Examples
     ///

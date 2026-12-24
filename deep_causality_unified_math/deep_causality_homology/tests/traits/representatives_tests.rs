@@ -17,55 +17,46 @@
 //!
 //! Together those pin the basis without pinning the arbitrary part of it.
 
-use deep_causality_homology::utils_tests::reference_spaces;
-use deep_causality_homology::{ChainComplex, Gf2Chain, HomologyField};
+use deep_causality_homology::utils_tests::{SimplicialFixture, reference_spaces};
+use deep_causality_homology::{ChainComplex, Gf2Chain, HomologyError, HomologyField};
 use deep_causality_linear::{
-    MatrixBuild, MatrixView, PackedGf2, csr_to_packed_gf2_mod2, image_basis_gf2, rank_gf2,
+    CsrMatrix, MatrixBuild, MatrixView, PackedGf2, csr_to_packed_gf2_mod2, rank_gf2,
 };
-use deep_causality_num::Gf2;
+use deep_causality_num::{Gf2, NaturalNumber};
 
 type W = u64;
 
-/// `∂ₖ γ` over 𝔽₂, as a bit vector.
-fn boundary_of(complex: &impl ChainComplex, k: usize, gamma: &Gf2Chain<W>) -> Vec<bool> {
-    let d = csr_to_packed_gf2_mod2::<W>(&complex.boundary_matrix(k));
+/// Whether `m γ = 0` over 𝔽₂.
+fn annihilates<V: NaturalNumber>(m: &CsrMatrix<i8>, gamma: &Gf2Chain<V>) -> bool {
     let support: Vec<usize> = gamma.support().collect();
-    (0..d.rows())
-        .map(|r| {
-            support
-                .iter()
-                .filter(|&&c| d.get(r, c).unwrap().bit())
-                .count()
-                % 2
-                == 1
-        })
-        .collect()
+    (0..m.shape().0).all(|r| {
+        support
+            .iter()
+            .filter(|&&c| m.get(r, c).unwrap() % 2 != 0)
+            .count()
+            % 2
+            == 0
+    })
 }
 
-/// The rank over 𝔽₂ of `im ∂ₖ₊₁` with `extra` adjoined as further columns.
-fn rank_with_boundaries(
-    complex: &impl ChainComplex,
-    k: usize,
-    extra: &[Gf2Chain<W>],
+/// The 𝔽₂ rank of the columns of `m`, without and with `extra` adjoined as further columns.
+fn rank_without_and_with<V: NaturalNumber>(
+    m: &CsrMatrix<i8>,
+    extra: &[Gf2Chain<V>],
 ) -> (usize, usize) {
-    let n = complex.num_cells(k);
-    let image = image_basis_gf2(&csr_to_packed_gf2_mod2::<W>(
-        &complex.boundary_matrix(k + 1),
-    ))
-    .unwrap();
-    let base_rank = rank_gf2(&image).unwrap();
-
-    let mut joined = PackedGf2::<W>::zeros(n, image.cols() + extra.len());
-    for c in 0..image.cols() {
-        for r in 0..n {
-            if image.get(r, c).unwrap().bit() {
+    let (rows, cols) = m.shape();
+    let mut joined = PackedGf2::<W>::zeros(rows, cols + extra.len());
+    for c in 0..cols {
+        for r in 0..rows {
+            if m.get(r, c).unwrap() % 2 != 0 {
                 joined.set(r, c, Gf2::ONE).unwrap();
             }
         }
     }
+    let base_rank = rank_gf2(&joined).unwrap();
     for (i, g) in extra.iter().enumerate() {
         for r in g.support() {
-            joined.set(r, image.cols() + i, Gf2::ONE).unwrap();
+            joined.set(r, cols + i, Gf2::ONE).unwrap();
         }
     }
     (base_rank, rank_gf2(&joined).unwrap())
@@ -104,7 +95,7 @@ fn test_every_representative_is_a_cycle() {
         for k in 0..gf2.len() {
             for gamma in fixture.homology_representatives::<W>(k).unwrap() {
                 assert!(
-                    boundary_of(&fixture, k, &gamma).iter().all(|b| !b),
+                    annihilates(&fixture.boundary_matrix(k), &gamma),
                     "{} H_{}: a representative is not a cycle",
                     fixture.name(),
                     k
@@ -126,7 +117,7 @@ fn test_representatives_are_independent_modulo_boundaries() {
             if reps.is_empty() {
                 continue;
             }
-            let (base, joined) = rank_with_boundaries(&fixture, k, &reps);
+            let (base, joined) = rank_without_and_with(&fixture.boundary_matrix(k + 1), &reps);
             assert_eq!(
                 joined - base,
                 reps.len(),
@@ -179,22 +170,102 @@ fn test_cohomology_ranks_match_homology_over_a_field() {
 }
 
 #[test]
-fn test_dual_representative_pairs_to_one_where_it_exists() {
+fn test_cohomology_representatives_are_cocycles_independent_modulo_coboundaries() {
+    for (fixture, _rational, gf2) in reference_spaces() {
+        for k in 0..gf2.len() {
+            let reps = fixture.cohomology_representatives::<W>(k).unwrap();
+            for c in &reps {
+                assert!(
+                    annihilates(&fixture.coboundary_matrix(k), c),
+                    "{} H^{k}: a representative is not a cocycle",
+                    fixture.name()
+                );
+                assert_eq!((c.degree(), c.len()), (k, fixture.num_cells(k)));
+            }
+            // At grade 0 there is no coboundary, so the classes are independent on their own.
+            let image = match k.checked_sub(1) {
+                Some(below) => fixture.coboundary_matrix(below).into_owned(),
+                None => CsrMatrix::zero(fixture.num_cells(0), 0),
+            };
+            let (base, joined) = rank_without_and_with(&image, &reps);
+            assert_eq!(joined - base, reps.len(), "{} H^{k}", fixture.name());
+        }
+    }
+}
+
+#[test]
+fn test_the_pairing_of_homology_with_cohomology_is_perfect() {
+    // Over a field H^k is the dual space of H_k, so the matrix ⟨γᵢ, cⱼ⟩ is invertible for any
+    // choice of the two bases.
+    for (fixture, _rational, gf2) in reference_spaces() {
+        for (k, &beta) in gf2.iter().enumerate() {
+            let cycles = fixture.homology_representatives::<W>(k).unwrap();
+            let cocycles = fixture.cohomology_representatives::<W>(k).unwrap();
+            let mut pairing = PackedGf2::<W>::zeros(beta, beta);
+            for (i, gamma) in cycles.iter().enumerate() {
+                for (j, c) in cocycles.iter().enumerate() {
+                    pairing.set(i, j, gamma.inner(c).unwrap()).unwrap();
+                }
+            }
+            assert_eq!(
+                rank_gf2(&pairing).unwrap(),
+                beta,
+                "{} grade {k}",
+                fixture.name()
+            );
+        }
+    }
+}
+
+#[test]
+fn test_every_homology_class_has_a_dual_cocycle_pairing_to_one() {
     for (fixture, _rational, gf2) in reference_spaces() {
         for k in 0..gf2.len() {
             for gamma in fixture.homology_representatives::<W>(k).unwrap() {
-                if let Some(dual) = fixture.dual_representative::<W>(&gamma, k).unwrap() {
-                    assert_eq!(
-                        gamma.inner(&dual).unwrap(),
-                        Gf2::ONE,
-                        "{} grade {}: the returned dual does not pair to one",
-                        fixture.name(),
-                        k
-                    );
-                    assert_eq!(dual.degree(), k);
-                }
+                let dual = fixture
+                    .dual_representative::<W>(&gamma, k)
+                    .unwrap()
+                    .expect("a non-zero class pairs to one with some cocycle");
+                assert_eq!(
+                    gamma.inner(&dual).unwrap(),
+                    Gf2::ONE,
+                    "{} grade {k}: the returned dual does not pair to one",
+                    fixture.name()
+                );
+                assert!(
+                    annihilates(&fixture.coboundary_matrix(k), &dual),
+                    "{} grade {k}: the returned dual is not a cocycle",
+                    fixture.name()
+                );
+                assert_eq!(dual.degree(), k);
             }
         }
+    }
+}
+
+#[test]
+fn test_the_dual_of_a_chain_from_another_group_is_refused() {
+    // The sphere has H^1 = 0, so there the group is refused with no class to pair against. The
+    // torus has two 1-classes.
+    for (fixture, _rational, _gf2) in reference_spaces() {
+        if !["sphere_2", "torus_2"].contains(&fixture.name()) {
+            continue;
+        }
+        let n = fixture.num_cells(1);
+        for (degree, len) in [(1, n + 1), (1, n - 1), (2, n), (0, n)] {
+            let foreign = Gf2Chain::<W>::zeros(len, degree);
+            assert_eq!(
+                fixture.dual_representative(&foreign, 1),
+                Err(HomologyError::ChainGroupMismatch(format!(
+                    "chains in C_{degree} of dimension {len} and C_1 of dimension {n} have no \
+                     common operation"
+                ))),
+                "{}",
+                fixture.name()
+            );
+        }
+        let zero = Gf2Chain::<W>::zeros(n, 1);
+        assert_eq!(fixture.dual_representative(&zero, 1), Ok(None));
     }
 }
 
@@ -244,4 +315,47 @@ fn test_degenerate_grades_yield_no_representatives() {
     // Above the top grade there are no cells, so no classes.
     assert!(point.homology_representatives::<W>(5).unwrap().is_empty());
     assert!(point.cohomology_representatives::<W>(5).unwrap().is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// Storage words and word boundaries.
+// ---------------------------------------------------------------------------
+
+/// The classes of the circle with `n` edges, which are known in closed form.
+fn assert_the_classes_of_a_polygon<V: NaturalNumber>(n: usize) {
+    let edges: Vec<[usize; 2]> = (0..n).map(|i| [i, (i + 1) % n]).collect();
+    let facets: Vec<&[usize]> = edges.iter().map(|e| &e[..]).collect();
+    let polygon = SimplicialFixture::new("polygon", &facets);
+
+    // The one non-zero 1-cycle runs through every edge, and no 2-cell bounds it.
+    let cycles = polygon.homology_representatives::<V>(1).unwrap();
+    assert_eq!(cycles.len(), 1);
+    assert_eq!(
+        cycles[0].support().collect::<Vec<_>>(),
+        (0..n).collect::<Vec<_>>()
+    );
+
+    // The one non-zero 0-cocycle is constant on the vertices.
+    let constant = polygon.cohomology_representatives::<V>(0).unwrap();
+    assert_eq!(constant.len(), 1);
+    assert_eq!(constant[0].weight(), n);
+
+    // A 0-chain is a boundary exactly when its weight is even, and a 1-cochain is a coboundary
+    // exactly when its weight is even.
+    let points = polygon.homology_representatives::<V>(0).unwrap();
+    assert_eq!(points.len(), 1);
+    assert_eq!(points[0].weight() % 2, 1);
+    let cuts = polygon.cohomology_representatives::<V>(1).unwrap();
+    assert_eq!(cuts.len(), 1);
+    assert_eq!(cuts[0].weight() % 2, 1);
+}
+
+#[test]
+fn test_the_classes_of_a_polygon_across_word_boundaries() {
+    for n in [3usize, 63, 64, 65, 129] {
+        assert_the_classes_of_a_polygon::<u8>(n);
+        assert_the_classes_of_a_polygon::<u16>(n);
+        assert_the_classes_of_a_polygon::<u32>(n);
+        assert_the_classes_of_a_polygon::<u64>(n);
+    }
 }

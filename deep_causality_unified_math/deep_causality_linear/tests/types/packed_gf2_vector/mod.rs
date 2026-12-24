@@ -4,3 +4,5 @@
  */
 #[cfg(test)]
 mod packed_gf2_vector_tests;
+#[cfg(test)]
+mod word_boundary_tests;

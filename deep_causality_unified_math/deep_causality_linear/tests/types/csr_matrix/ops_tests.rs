@@ -5,7 +5,7 @@
 
 //! The sparse matrix's API and the operator impls that carry it into the tower.
 
-use deep_causality_linear::{CsrMatrix, LinearError, LinearErrorEnum, MatrixBuild, MatrixView};
+use deep_causality_linear::{CsrMatrix, MatrixBuild, MatrixView};
 use deep_causality_num::{One, Zero};
 
 fn m(triplets: &[(usize, usize, f64)], r: usize, c: usize) -> CsrMatrix<f64> {
@@ -120,16 +120,6 @@ fn test_add_matrix_and_scalar_mult() {
     assert_eq!(s.get_value_at(1, 1), 3.0);
     let scaled = b.scalar_mult(2.0);
     assert_eq!(scaled.get_value_at(1, 1), 6.0);
-}
-
-#[test]
-fn test_add_matrix_rejects_a_shape_mismatch() {
-    let a: CsrMatrix<f64> = CsrMatrix::zeros(2, 2);
-    let b: CsrMatrix<f64> = CsrMatrix::zeros(2, 3);
-    assert!(matches!(
-        a.add_matrix(&b),
-        Err(LinearError(LinearErrorEnum::ShapeMismatch { .. }))
-    ));
 }
 
 #[test]

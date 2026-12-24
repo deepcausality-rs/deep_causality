@@ -29,7 +29,7 @@ where
         if m == 0 || n == 0 {
             return Err(CausalTensorError::EmptyTensor);
         }
-        let a = self.as_slice();
+        let a = self.row_major_data();
         let mut out = vec![T::zero(); n * m];
         for i in 0..m {
             for j in 0..n {

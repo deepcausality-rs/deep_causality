@@ -133,3 +133,33 @@ fn test_fold_after_fmap_composes() {
     let mapped = Zip::fmap(dv(&[1, 2, 3]), |x| x * 2);
     assert_eq!(Zip::fold(mapped, 0, |acc, x| acc * 10 + x), 246);
 }
+
+// ---------------------------------------------------------------------------
+// The zip laws at unequal lengths
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_zip_associates_and_is_natural_when_the_lengths_differ() {
+    // Each position of the shortest operand takes a turn, so truncation happens at every nesting.
+    let runs = [dv(&[1, 2, 3, 4]), dv(&[5, 6]), dv(&[7, 8, 9])];
+    for (i, j, k) in [(0, 1, 2), (1, 2, 0), (2, 0, 1)] {
+        let (a, b, c) = (&runs[i], &runs[j], &runs[k]);
+        let left = Zip::zip(Zip::zip(a.clone(), b.clone()), c.clone());
+        let right = Zip::zip(a.clone(), Zip::zip(b.clone(), c.clone()));
+        assert_eq!(left.len(), 2);
+        assert_eq!(Zip::fmap(left, |((x, y), z)| (x, (y, z))), right);
+
+        let mapped = Zip::zip(
+            Zip::fmap(a.clone(), |x| x + 1),
+            Zip::fmap(b.clone(), |y| 3 * y),
+        );
+        let zipped = Zip::fmap(Zip::zip(a.clone(), b.clone()), |(x, y)| (x + 1, 3 * y));
+        assert_eq!(mapped, zipped, "naturality");
+    }
+}
+
+#[test]
+fn test_zip_with_keeps_the_operand_order() {
+    let out = Zip::zip_with(dv(&[10, 20, 30]), dv(&[1, 2]), |x, y| x - y);
+    assert_eq!(out.as_slice(), &[9, 18]);
+}

@@ -16,13 +16,12 @@ use crate::{ArithmeticOperator, ComparisonOperator, DistributionEnum, LogicalOpe
 ///
 /// # One distribution arm
 ///
-/// The three per-precision distribution arms (`DistributionF64`, `DistributionF106`,
-/// `DistributionBool`) are one `Distribution(DistributionEnum<R>)`. The Boolean case is the
-/// Bernoulli variant of that same enum, which is where it always belonged: a Bernoulli is a
-/// distribution parameterised by a probability, not by the type of the thing it produces.
+/// Every drawing leaf is a `Distribution(DistributionEnum<R>)`. The Boolean case is the Bernoulli
+/// variant of that enum: a Bernoulli is a distribution parameterised by a probability, not by the
+/// type of the thing it produces.
 ///
-/// Every node below the root carries `R`, including the Boolean ones — a comparison holds a
-/// threshold of type `R` and a Bernoulli's parameter is stated at `R`. That is why the Boolean
+/// Every node below the root carries `R`, including the Boolean ones: a comparison holds a
+/// threshold of type `R`. That is why the Boolean
 /// carrier keeps the scalar: there is one tree, and it has one scalar.
 ///
 #[derive(Clone)]

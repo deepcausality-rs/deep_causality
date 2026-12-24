@@ -7,8 +7,8 @@ use deep_causality_rand::RandScalar;
 
 impl<R: RandScalar> PartialEq for Uncertain<R> {
     fn eq(&self, other: &Self) -> bool {
-        // ID is generated so two Uncertain instances with the same root node will have
-        // different ID's. Thus the comparison on the root node only
+        // Structural: two separately built graphs of the same shape and parameters are equal,
+        // although their leaves are different variables.
         self.root_node() == other.root_node()
     }
 }

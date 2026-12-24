@@ -3,15 +3,15 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! The precision-boundary crossings, at the three shipped scalars and every primitive source.
+//! The precision-boundary crossings, at the four shipped scalars and every primitive source.
 
 use deep_causality_num::{
-    Float106, Lift, Lower, ToPrimitive, lift, lift_count, lift_f32, lift_f64, lift_i8, lift_i16,
-    lift_i32, lift_i64, lift_i128, lift_isize, lift_u8, lift_u16, lift_u32, lift_u64, lift_u128,
-    lift_usize, lower, lower_f32, to_count, try_lift, try_lift_count, try_lift_f32, try_lift_f64,
-    try_lift_i8, try_lift_i16, try_lift_i32, try_lift_i64, try_lift_i128, try_lift_isize,
-    try_lift_u8, try_lift_u16, try_lift_u32, try_lift_u64, try_lift_u128, try_lift_usize,
-    try_lower, try_lower_f32,
+    BFloat16, Float106, Lift, Lower, ToPrimitive, lift, lift_count, lift_f32, lift_f64, lift_i8,
+    lift_i16, lift_i32, lift_i64, lift_i128, lift_isize, lift_u8, lift_u16, lift_u32, lift_u64,
+    lift_u128, lift_usize, lower, lower_f32, to_count, try_lift, try_lift_count, try_lift_f32,
+    try_lift_f64, try_lift_i8, try_lift_i16, try_lift_i32, try_lift_i64, try_lift_i128,
+    try_lift_isize, try_lift_u8, try_lift_u16, try_lift_u32, try_lift_u64, try_lift_u128,
+    try_lift_usize, try_lower, try_lower_f32,
 };
 
 #[test]
@@ -19,9 +19,11 @@ fn test_a_literal_lifts_into_each_working_type() {
     let wide: f64 = lift(0.375);
     let narrow: f32 = lift(0.375);
     let double: Float106 = lift(0.375);
+    let half: BFloat16 = lift(0.375);
     assert_eq!(wide, 0.375);
     assert_eq!(narrow, 0.375);
     assert_eq!(double, Float106::from(0.375));
+    assert_eq!(half.to_f64(), 0.375);
     // The turbofish names the target where nothing else does.
     assert_eq!(lift::<f64>(2.0), 2.0);
     // `lift` is `lift_f64` under the common name.
@@ -47,6 +49,9 @@ fn test_every_primitive_float_lifts_into_each_working_type() {
     assert_eq!(lift_f64::<f32>(1.5), 1.5);
     assert_eq!(lift_f64::<f64>(1.5), 1.5);
     assert_eq!(lift_f64::<Float106>(1.5), Float106::from(1.5));
+    // Eight significand bits hold 1.5 and round 0.1 to 205 / 2048.
+    assert_eq!(lift_f32::<BFloat16>(1.5).to_f64(), 1.5);
+    assert_eq!(lift_f64::<BFloat16>(0.1).to_f64(), 0.10009765625);
     assert_eq!(try_lift_f32::<f64>(0.25), Some(0.25));
     assert_eq!(try_lift_f64::<Float106>(0.25), Some(Float106::from(0.25)));
 }
@@ -59,6 +64,7 @@ macro_rules! assert_integer_lifts {
             assert_eq!($lift::<f32>(v), 42.0, stringify!($lift into f32));
             assert_eq!($lift::<f64>(v), 42.0, stringify!($lift into f64));
             assert_eq!($lift::<Float106>(v), Float106::from(42.0), stringify!($lift into Float106));
+            assert_eq!($lift::<BFloat16>(v).to_f64(), 42.0, stringify!($lift into BFloat16));
             assert_eq!($try::<f64>(v), Some(42.0), stringify!($try into f64));
             assert_eq!($try::<u8>(v), Some(42u8), stringify!($try into u8));
             // The method form is the same crossing.
@@ -136,6 +142,8 @@ fn test_lowering_is_the_display_boundary() {
     assert_eq!(lower(0.25f32), 0.25);
     assert_eq!(lower(0.25f64), 0.25);
     assert_eq!(lower(Float106::from(0.25)), 0.25);
+    assert_eq!(lower(lift::<BFloat16>(0.25)), 0.25);
+    assert_eq!(lower_f32(lift::<BFloat16>(0.25)), 0.25f32);
     assert_eq!(try_lower(3u8), Some(3.0));
     assert_eq!(lower_f32(0.25f64), 0.25f32);
     assert_eq!(lower_f32(Float106::from(0.25)), 0.25f32);
@@ -147,6 +155,7 @@ fn test_a_real_rounds_back_to_a_count() {
     assert_eq!(to_count(1023.6f64), Some(1024));
     assert_eq!(to_count(1023.4f32), Some(1023));
     assert_eq!(to_count(Float106::from(409.5)), Some(410));
+    assert_eq!(to_count(lift::<BFloat16>(12.75)), Some(13));
     assert_eq!(to_count(-1.0f64), None, "a count is not negative");
     assert_eq!(to_count(f64::NAN), None);
     assert_eq!(to_count(f64::INFINITY), None);
@@ -167,7 +176,7 @@ fn test_the_try_forms_report_what_does_not_fit() {
     assert_eq!(try_lift_count::<u8>(300), None);
     assert_eq!(try_lift_u16::<u8>(256), None);
     assert_eq!(try_lift_u16::<u8>(255), Some(255));
-    assert!(try_lift::<f32>(1.5).is_some());
+    assert_eq!(try_lift::<f32>(1.5), Some(1.5));
 }
 
 #[test]
@@ -197,6 +206,14 @@ fn test_the_lift_survives_a_round_trip_through_the_working_type() {
         let w: f64 = lift(x);
         assert_eq!(lower(w), x);
     }
+}
+
+/// `Float106` lowers the sum of its two words, so a tail that crosses a rounding boundary counts.
+#[test]
+fn test_lowering_a_float106_rounds_the_whole_value() {
+    // 2^53 + 1 ties to 2^53 in f64; the extra quarter in the tail breaks the tie upward.
+    let above_the_tie = lift_u64::<Float106>((1 << 53) + 1) + lift::<Float106>(0.25);
+    assert_eq!(lower(above_the_tie), 9_007_199_254_740_994.0);
 }
 
 #[test]
