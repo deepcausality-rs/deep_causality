@@ -82,7 +82,7 @@ fn test_functor_fmap_logs_preserved() {
     let m_a = PropagatingEffect::new(Ok(CausalEffect::value(5)), (), None, logs);
     let f = |a: i32| a * 2;
     let m_b = TestWitness::fmap(m_a, f);
-    assert_eq!(m_b.logs().len(), 1);
+    assert_eq!(m_b.logs().messages().collect::<Vec<_>>(), ["Initial log"]);
 }
 
 // Applicative Tests
@@ -216,7 +216,10 @@ fn test_applicative_apply_logs_combined() {
     let f_a = PropagatingEffect::new(Ok(CausalEffect::value(10)), (), None, logs2);
 
     let m_b = TestWitness::apply(f_ab, f_a);
-    assert_eq!(m_b.logs().len(), 2);
+    assert_eq!(
+        m_b.logs().messages().collect::<Vec<_>>(),
+        ["Log 1", "Log 2"]
+    );
 }
 
 // Monad Tests
@@ -286,5 +289,8 @@ fn test_monad_bind_logs_combined() {
     };
 
     let m_b = TestWitness::bind(m_a, f);
-    assert_eq!(m_b.logs().len(), 2);
+    assert_eq!(
+        m_b.logs().messages().collect::<Vec<_>>(),
+        ["Log 1 from m_a", "Log 2 from f"]
+    );
 }

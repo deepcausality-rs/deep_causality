@@ -3,22 +3,11 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-#![allow(unused_imports)]
-#![allow(unused_variables)]
-#![allow(dead_code)]
-
-extern crate alloc;
-use alloc::string::{String, ToString};
-use alloc::vec::Vec;
 use deep_causality_core::{
     CausalEffect, CausalEffectPropagationProcess, CausalityError, CausalityErrorEnum, EffectLog,
-    PropagatingProcessWitness,
+    PropagatingProcess, PropagatingProcessWitness,
 };
-use deep_causality_haft::{
-    Applicative, Functor, HKT, HKT5, LogAddEntry, LogAppend, LogSize, Monad,
-};
-
-// --- Mock Types for Testing ---
+use deep_causality_haft::{Applicative, Functor, LogAddEntry, LogSize, Pure};
 
 #[derive(Clone, Default, Debug, PartialEq)]
 struct TestState(u32);
@@ -26,51 +15,10 @@ struct TestState(u32);
 #[derive(Clone, Debug, PartialEq)]
 struct TestContext(String);
 
-impl Default for TestContext {
-    fn default() -> Self {
-        TestContext("default_context".to_string())
-    }
-}
+type Witness = PropagatingProcessWitness<TestState, TestContext>;
 
-#[derive(Clone, Debug, PartialEq)]
-enum TestError {
-    TestSpecificError,
-    Causality(CausalityError),
-}
-
-impl From<CausalityError> for TestError {
-    fn from(err: CausalityError) -> Self {
-        TestError::Causality(err)
-    }
-}
-
-#[derive(Clone, Default, Debug, PartialEq)]
-struct TestLog {
-    entries: Vec<String>,
-}
-
-impl LogAddEntry for TestLog {
-    fn add_entry(&mut self, message: &str) {
-        self.entries.push(message.to_string());
-    }
-}
-
-impl LogAppend for TestLog {
-    fn append(&mut self, other: &mut Self) {
-        self.entries.append(&mut other.entries);
-    }
-}
-
-// --- HKT Trait Tests ---
-
-#[test]
-fn test_hkt_type_association() {
-    type Witness<S, C> = PropagatingProcessWitness<S, C>;
-    type PropProcess<V, S, C> = CausalEffectPropagationProcess<V, S, C, CausalityError, EffectLog>;
-
-    // Verify that the HKT's associated type correctly resolves to PropagatingProcess
-    let _ = <Witness<TestState, TestContext> as HKT>::Type::<i32>::pure(10);
-    // This compilation check is sufficient to ensure the type association is correct.
+fn messages(process: &PropagatingProcess<i32, TestState, TestContext>) -> Vec<&str> {
+    process.logs().messages().collect()
 }
 
 // --- Functor Trait Tests ---
@@ -106,8 +54,7 @@ fn test_fmap_success() {
         Some(TestContext("initial".to_string()))
     );
     assert!(fmapped_process.error().is_none());
-    assert_eq!(fmapped_process.logs().len(), 1);
-    assert!(format!("{}", fmapped_process.logs()).contains("Initial log"));
+    assert_eq!(messages(&fmapped_process), ["Initial log"]);
 }
 
 #[test]
@@ -146,8 +93,7 @@ fn test_fmap_on_error() {
         fmapped_process.error(),
         Some(&CausalityError::InternalLogicError("test invariant"))
     );
-    assert_eq!(fmapped_process.logs().len(), 1);
-    assert!(format!("{}", fmapped_process.logs()).contains("Error log"));
+    assert_eq!(messages(&fmapped_process), ["Error log"]);
 }
 
 #[test]
@@ -185,27 +131,50 @@ fn test_fmap_on_none_value_passes_through() {
         Some(TestContext("initial".to_string()))
     );
     assert!(fmapped_process.error().is_none());
-    assert_eq!(fmapped_process.logs().len(), 1);
-    assert!(format!("{}", fmapped_process.logs()).contains("None value log"));
+    assert_eq!(messages(&fmapped_process), ["None value log"]);
 }
 
 // --- Applicative Trait Tests ---
+//
+// `apply` keeps the function's state. The tests record that behaviour, not a law: `pure` holds the
+// default state, so `apply(pure(id), v) == v` fails for a `v` with another state.
 
 #[test]
 fn test_applicative_pure() {
-    let process: CausalEffectPropagationProcess<
-        i32,
-        TestState,
-        TestContext,
-        CausalityError,
-        EffectLog,
-    > = CausalEffectPropagationProcess::pure(100);
+    let process: PropagatingProcess<i32, TestState, TestContext> = Witness::pure(100);
 
     assert_eq!(process.value(), Some(&100));
     assert_eq!(*process.state(), TestState::default());
     assert_eq!(*process.context(), None);
-    assert!(process.error().is_none());
     assert_eq!(process.logs().len(), 0);
+}
+
+/// The context comes from the function carrier, or from the argument when the function has none.
+#[test]
+fn test_applicative_apply_context_precedence() {
+    let context = |name: Option<&str>| name.map(|n| TestContext(n.to_string()));
+    for (func, arg, expected) in [
+        (Some("func"), Some("arg"), Some("func")),
+        (Some("func"), None, Some("func")),
+        (None, Some("arg"), Some("arg")),
+        (None, None, None),
+    ] {
+        let f_process = PropagatingProcess::new(
+            Ok(CausalEffect::value(|x: i32| x + 1)),
+            TestState(10),
+            context(func),
+            EffectLog::new(),
+        );
+        let a_process = PropagatingProcess::new(
+            Ok(CausalEffect::value(5)),
+            TestState(20),
+            context(arg),
+            EffectLog::new(),
+        );
+        let result = Witness::apply(f_process, a_process);
+        assert_eq!(result.value(), Some(&6));
+        assert_eq!(*result.context(), context(expected));
+    }
 }
 
 #[test]
@@ -256,9 +225,10 @@ fn test_applicative_apply_success() {
         Some(TestContext("func_ctx".to_string()))
     ); // Context from f_ab
     assert!(result_process.error().is_none());
-    assert_eq!(result_process.logs().len(), 2);
-    assert!(format!("{}", result_process.logs()).contains("Func process log"));
-    assert!(format!("{}", result_process.logs()).contains("Value process log"));
+    assert_eq!(
+        messages(&result_process),
+        ["Func process log", "Value process log"]
+    );
 }
 
 #[test]
@@ -316,9 +286,10 @@ fn test_applicative_apply_with_func_error() {
             CausalityErrorEnum::TypeConversionError("test conversion".to_string())
         ))
     );
-    assert_eq!(result_process.logs().len(), 2);
-    assert!(format!("{}", result_process.logs()).contains("Func process error log"));
-    assert!(format!("{}", result_process.logs()).contains("Value process log"));
+    assert_eq!(
+        messages(&result_process),
+        ["Func process error log", "Value process log"]
+    );
 }
 
 #[test]
@@ -374,9 +345,10 @@ fn test_applicative_apply_with_value_error() {
         result_process.error(),
         Some(&CausalityError::new(CausalityErrorEnum::MaxStepsExceeded))
     );
-    assert_eq!(result_process.logs().len(), 2);
-    assert!(format!("{}", result_process.logs()).contains("Func process log"));
-    assert!(format!("{}", result_process.logs()).contains("Value process error log"));
+    assert_eq!(
+        messages(&result_process),
+        ["Func process log", "Value process error log"]
+    );
 }
 
 #[test]
@@ -434,9 +406,10 @@ fn test_applicative_apply_with_both_errors() {
             CausalityErrorEnum::TypeConversionError("test conversion".to_string())
         ))
     );
-    assert_eq!(result_process.logs().len(), 2);
-    assert!(format!("{}", result_process.logs()).contains("Func process error log"));
-    assert!(format!("{}", result_process.logs()).contains("Value process error log"));
+    assert_eq!(
+        messages(&result_process),
+        ["Func process error log", "Value process error log"]
+    );
 }
 
 #[test]
@@ -490,7 +463,10 @@ fn test_applicative_apply_with_func_none_value_yields_none() {
         Some(TestContext("func_ctx".to_string()))
     );
     assert!(result_process.error().is_none());
-    assert_eq!(result_process.logs().len(), 2);
+    assert_eq!(
+        messages(&result_process),
+        ["Func process log", "Value process log"]
+    );
 }
 
 #[test]
@@ -544,5 +520,8 @@ fn test_applicative_apply_with_value_none_value_yields_none() {
         Some(TestContext("func_ctx".to_string()))
     );
     assert!(result_process.error().is_none());
-    assert_eq!(result_process.logs().len(), 2);
+    assert_eq!(
+        messages(&result_process),
+        ["Func process log", "Value process log"]
+    );
 }

@@ -5,6 +5,7 @@
 
 use deep_causality_core::EffectLog;
 use deep_causality_haft::{LogAddEntry, LogAppend, LogSize};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
 fn test_new_log() {
@@ -27,8 +28,53 @@ fn test_add_entry() {
     assert!(!log.is_empty());
     assert_eq!(log.len(), 1);
 
-    let display = format!("{}", log);
-    assert!(display.contains("test message"));
+    assert_eq!(log.messages().collect::<Vec<_>>(), ["test message"]);
+}
+
+/// `Display` prints a header with the entry count, then one line per entry in order.
+#[test]
+fn test_display() {
+    assert_eq!(EffectLog::new().to_string(), "EffectLog: (empty)");
+
+    let mut log = EffectLog::from("one");
+    log.add_entry("two");
+    let display = log.to_string();
+    let lines: Vec<&str> = display.lines().collect();
+
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0], "EffectLog (2 entries):");
+    assert!(lines[1].ends_with("] one"), "{display}");
+    assert!(lines[2].ends_with("] two"), "{display}");
+    assert!(display.ends_with('\n'));
+}
+
+/// The printed timestamp is the wall clock at `add_entry`, in microseconds since the Unix epoch.
+#[test]
+fn test_entries_carry_the_wall_clock_in_microseconds() {
+    let now = || {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("the clock is past the epoch")
+            .as_micros()
+    };
+    let before = now();
+    let log = EffectLog::from("entry");
+    let after = now();
+
+    let display = log.to_string();
+    let digits: String = display
+        .lines()
+        .nth(1)
+        .expect("one entry line")
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(char::is_ascii_digit)
+        .collect();
+    let stamp: u128 = digits.parse().expect("a timestamp");
+    assert!(
+        (before..=after).contains(&stamp),
+        "{before} {stamp} {after}"
+    );
 }
 
 #[test]
@@ -44,23 +90,19 @@ fn test_append() {
     assert_eq!(log1.len(), 2);
     assert_eq!(log2.len(), 0); // log2 entries moved to log1
 
-    let display = format!("{}", log1);
-    assert!(display.contains("msg1"));
-    assert!(display.contains("msg2"));
+    assert_eq!(log1.messages().collect::<Vec<_>>(), ["msg1", "msg2"]);
 }
 
 #[test]
 fn test_from_string() {
     let log = EffectLog::from("hello".to_string());
-    assert_eq!(log.len(), 1);
-    assert!(format!("{}", log).contains("hello"));
+    assert_eq!(log.messages().collect::<Vec<_>>(), ["hello"]);
 }
 
 #[test]
 fn test_from_str() {
     let log = EffectLog::from("world");
-    assert_eq!(log.len(), 1);
-    assert!(format!("{}", log).contains("world"));
+    assert_eq!(log.messages().collect::<Vec<_>>(), ["world"]);
 }
 
 #[test]

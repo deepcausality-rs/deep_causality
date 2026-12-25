@@ -124,7 +124,8 @@ where
     ///
     /// Error short-circuits as a left zero: on an errored process, `f` is NOT invoked and the
     /// process is returned reassembled verbatim (error, state, context, and logs preserved),
-    /// which is what makes right identity `bind(m, pure) = m` hold unconditionally.
+    /// which is what makes right identity hold unconditionally: `bind(m, eta) = m`, where `eta`
+    /// re-emits the effect, state, and context it receives with an empty log.
     pub fn bind<F, NewValue>(
         self,
         f: F,

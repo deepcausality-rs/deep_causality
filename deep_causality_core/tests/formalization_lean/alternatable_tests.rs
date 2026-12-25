@@ -92,20 +92,17 @@ fn test_alternatable_channel_independence() {
 #[test]
 fn test_alternatable_error_noop() {
     let errored = || -> P<i32> {
-        PropagatingProcess::from_error(CausalityError::InternalLogicError("test invariant"))
+        PropagatingProcess::new(
+            Err(CausalityError::InternalLogicError("test invariant")),
+            5,
+            Some("c".to_string()),
+            EffectLog::from("upstream"),
+        )
     };
 
-    // Every setter (and clear_context) is a no-op on an errored carrier.
-    assert!(errored().alternate_value(9).error().is_some());
-    assert!(errored().alternate_value(9).value().is_none());
-    assert!(errored().alternate_state(9).error().is_some());
-    assert!(
-        errored()
-            .alternate_context("x".to_string())
-            .error()
-            .is_some()
-    );
-    assert!(errored().clear_context().error().is_some());
-    // No audit entry is appended on the errored no-op path.
-    assert_eq!(errored().alternate_value(9).logs().len(), 0);
+    // Every setter (and clear_context) returns an errored carrier verbatim, log included.
+    assert_eq!(errored().alternate_value(9), errored());
+    assert_eq!(errored().alternate_state(9), errored());
+    assert_eq!(errored().alternate_context("x".to_string()), errored());
+    assert_eq!(errored().clear_context(), errored());
 }

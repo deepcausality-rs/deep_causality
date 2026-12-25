@@ -12,9 +12,12 @@ use std::path::PathBuf;
 
 /// A deferred action that reads a CSV file into rows of string fields. Performs no IO until `run`.
 ///
-/// The parse is the inverse of [`WriteCsv`](crate::types::io::WriteCsv)'s rendering: the file is
-/// split on `'\n'` (a trailing newline yields no empty final row) and each line on `','`. No quoting
-/// or type conversion is applied; fields are returned verbatim.
+/// The file is split on `'\n'` or `"\r\n"` (a trailing line ending yields no empty final row) and each
+/// line on `','`. No quoting or type conversion is applied. An empty line is a row of one empty
+/// field.
+///
+/// The parse inverts [`WriteCsv`](crate::types::io::WriteCsv)'s rendering, with the header as the
+/// first row, when every row has at least one field and no field contains `','`, `'\n'` or `'\r'`.
 pub struct ReadCsv {
     path: PathBuf,
 }

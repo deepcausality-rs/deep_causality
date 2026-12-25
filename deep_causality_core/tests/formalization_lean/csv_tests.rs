@@ -6,9 +6,9 @@
 //! Rust witness for the CSV codec round-trip (`core.io.csv_roundtrip`).
 //!
 //! Mirrors `lean/DeepCausalityFormal/Core/Csv.lean`. `WriteCsv::render` (`','`-join, `'\n'`-terminate)
-//! and `ReadCsv` (`lines()` then `split(',')`) are inverse under the precondition that no field
-//! contains `','` or `'\n'`. This witness exercises the real `write_csv`/`read_csv` `IoAction`s
-//! through a temp file: `parse (render header rows) = header :: rows`.
+//! and `ReadCsv` (`lines()` then `split(',')`) are inverse under the precondition that every
+//! row has a field and no field contains `','`, `'\n'` or `'\r'`. This witness exercises the real
+//! `write_csv`/`read_csv` `IoAction`s through a temp file: `parse (render header rows) = header :: rows`.
 
 use deep_causality_core::{read_csv, write_csv};
 use deep_causality_haft::IoAction;

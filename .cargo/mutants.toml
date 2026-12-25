@@ -506,6 +506,10 @@ exclude_re = [
     "lazy_hodge_star\\.rs:.*replace < with <= in positions_of_faces",
     # The minimum of two equal values.
     "lazy_hodge_star\\.rs:454:.*replace < with <= in build_whitney_hodge_star",
+
+    # `EffectLog::with_capacity` reserves space. No public method shows the capacity, so an empty
+    # log of the default capacity cannot be told apart from it.
+    'log_effect\.rs:\d+:\d+: replace EffectLog::with_capacity -> Self with Default::default\(\)$',
 ]
 
 # ---------------------------------------------------------------------------------------------

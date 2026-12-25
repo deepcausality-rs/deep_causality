@@ -7,10 +7,24 @@ use deep_causality_core::{
     Alternatable, CausalEffect, CausalEffectPropagationProcess, CausalFlow, CausalityError,
     CausalityErrorEnum, EffectLog, PropagatingEffect, PropagatingProcess,
 };
+use deep_causality_haft::{LogAddEntry, io_pure};
 use std::cell::Cell;
 
 fn err(msg: &str) -> CausalityError {
     CausalityError::new(CausalityErrorEnum::Custom(msg.into()))
+}
+
+type Flow<T> = CausalFlow<T, i64, String>;
+
+/// A flow with a non-default state, a context and a one-entry log. Flows compare on every channel,
+/// so it is both the input of a step and the expected result of one that changes only the outcome.
+fn flow_with<T>(outcome: Result<CausalEffect<T>, CausalityError>) -> Flow<T> {
+    CausalFlow::from_parts(
+        outcome,
+        3,
+        Some("ctx".to_string()),
+        EffectLog::from("upstream"),
+    )
 }
 
 // -----------------------------------------------------------------------------
@@ -34,10 +48,7 @@ fn value_seeds_value() {
 fn fail_seeds_error() {
     let f = CausalFlow::<i64>::fail(err("boom"));
     assert!(f.is_err());
-    match f.finish() {
-        Err(e) => assert!(format!("{e:?}").contains("boom")),
-        Ok(_) => panic!("expected error"),
-    }
+    assert_eq!(f.finish(), Err(err("boom")));
 }
 
 #[test]
@@ -66,11 +77,11 @@ fn try_step_err_short_circuits() {
     let out: Result<i64, _> = CausalFlow::value(2i64)
         .try_step(|_| Err(err("nope")))
         .finish();
-    assert!(out.is_err());
+    assert_eq!(out, Err(err("nope")));
 }
 
 #[test]
-fn and_then_chains_flows() {
+fn next_chains_flows() {
     let out = CausalFlow::value(2i64)
         .next(|x| CausalFlow::value(x * 5))
         .finish();
@@ -80,11 +91,9 @@ fn and_then_chains_flows() {
 #[test]
 fn map_transforms_and_short_circuits() {
     assert_eq!(CausalFlow::value(4i64).map(|x| x + 1).finish(), Ok(5));
-    assert!(
-        CausalFlow::<i64>::fail(err("x"))
-            .map(|x| x + 1)
-            .finish()
-            .is_err()
+    assert_eq!(
+        CausalFlow::<i64>::fail(err("x")).map(|x| x + 1).finish(),
+        Err(err("x"))
     );
 }
 
@@ -97,7 +106,7 @@ fn guard_validates() {
     let bad = CausalFlow::value(-1i64)
         .guard(|v| if *v > 0 { Ok(()) } else { Err(err("neg")) })
         .finish();
-    assert!(bad.is_err());
+    assert_eq!(bad, Err(err("neg")));
 }
 
 #[test]
@@ -315,22 +324,25 @@ fn alternate_value_if_skips_errored_flow() {
             |_| panic!("f ran on an errored flow"),
         )
         .finish();
-    assert!(out.is_err());
+    assert_eq!(out, Err(err("boom")));
 }
 
 #[test]
-fn map_surfaces_error_on_dispatch_variant() {
-    // A command effect carries a control sub-program a value-level `map` cannot retype; `map` must
-    // surface `ValueNotAvailable` rather than silently dropping the command.
+fn map_keeps_a_command_and_finish_reports_no_value() {
+    // `map` maps the leaf under the command and keeps the target. The command holds no value, so
+    // `finish` reports `ValueNotAvailable`.
     let dispatch: PropagatingEffect<i64> = CausalEffectPropagationProcess::new(
         Ok(CausalEffect::relay_to(3, CausalEffect::value(42))),
         (),
         None,
         EffectLog::new(),
     );
-    let out = CausalFlow::from(dispatch).map(|x: i64| x + 1).finish();
-    assert!(out.is_err());
-    assert!(format!("{:?}", out.unwrap_err()).contains("ValueNotAvailable"));
+    let mapped = CausalFlow::from(dispatch).map(|x: i64| x + 1);
+    assert_eq!(
+        mapped.clone().into_effect().effect(),
+        Some(&CausalEffect::relay_to(3, CausalEffect::value(43)))
+    );
+    assert_eq!(mapped.finish(), Err(CausalityError::ValueNotAvailable()));
 }
 
 #[test]
@@ -370,25 +382,26 @@ fn run_dispatches_to_handler_by_outcome() {
     CausalFlow::value(9i64).run(|v| ok_seen.set(v), |_| ok_seen.set(-1));
     assert_eq!(ok_seen.get(), 9);
 
-    let err_seen = Cell::new(false);
-    CausalFlow::<i64>::fail(err("x")).run(|_| {}, |_| err_seen.set(true));
-    assert!(err_seen.get());
+    let err_seen = Cell::new(None);
+    CausalFlow::<i64>::fail(err("x")).run(
+        |_| panic!("on_ok ran on a failed flow"),
+        |e| err_seen.set(Some(e)),
+    );
+    assert_eq!(err_seen.take(), Some(err("x")));
 }
 
 #[test]
 fn from_and_into_round_trip_losslessly() {
-    let eff = PropagatingEffect::from_value(42i64);
-    let flow: CausalFlow<i64> = CausalFlow::from(eff);
-    assert_eq!(flow.into_effect().value(), Some(&42));
+    let eff = PropagatingEffect::from_value_with_log(42i64, EffectLog::from("history"));
+    let flow: CausalFlow<i64> = CausalFlow::from(eff.clone());
+    assert_eq!(flow.into_effect(), eff);
 }
 
 #[test]
 fn finish_on_absent_value_without_error_is_value_not_available() {
     // A flow carrying neither a value nor an error short-circuits `finish` to ValueNotAvailable.
     let flow: CausalFlow<i64> = CausalFlow::from(PropagatingEffect::none());
-    let out = flow.finish();
-    assert!(out.is_err());
-    assert!(format!("{:?}", out.unwrap_err()).contains("ValueNotAvailable"));
+    assert_eq!(flow.finish(), Err(CausalityError::ValueNotAvailable()));
 }
 
 // -----------------------------------------------------------------------------
@@ -411,8 +424,8 @@ fn flow_chain_matches_raw_bind_chain() {
         },
         "msg",
     );
-    assert_eq!(via_flow.value(), via_raw.value());
-    assert_eq!(via_flow.is_err(), via_raw.is_err());
+    assert_eq!(via_flow, via_raw);
+    assert_eq!(via_flow.value(), Some(&5));
 }
 
 // -----------------------------------------------------------------------------
@@ -428,16 +441,217 @@ fn step_does_not_invoke_closure_on_a_failed_flow() {
             Ok(v + 1)
         })
         .finish();
-    assert!(out.is_err());
+    assert_eq!(out, Err(err("x")));
     assert!(!called.get(), "closure must not run on a failed flow");
 }
 
+/// Applies every fluent step to `flow` and hands each result to `check`, together with
+/// the message the step raises when there is no value.
+fn for_every_step<C>(flow: Flow<i64>, check: C)
+where
+    C: Fn(Flow<i64>, &str),
+{
+    let raw = |v: i64, s: i64, c: Option<String>| {
+        PropagatingProcess::new(Ok(CausalEffect::value(v)), s, c, EffectLog::new())
+    };
+    let f = || flow.clone();
+    check(f().try_step(Ok), "try_step received no value");
+    check(f().guard(|_| Ok(())), "guard received no value");
+    check(
+        f().try_step_with(|v, _, _| Ok(v)),
+        "try_step_with received no value",
+    );
+    check(f().step_mut(|v, _, _| Ok(v)), "step_mut received no value");
+    check(f().update_value(|v| v), "update_value received no value");
+    check(f().update_state(|s, _| s), "update_state received no value");
+    check(
+        f().update_context(|c, _| c),
+        "update_context received no value",
+    );
+    check(
+        f().update_value_state_context(|v, s, c| (v, s, c)),
+        "update_value_state_context received no value",
+    );
+    check(f().bind_or_error(raw, "no value"), "no value");
+    check(
+        f().commit(|_| io_pure::<(), CausalityError>(())),
+        "commit received no value",
+    );
+}
+
 #[test]
-fn finish_on_none_value_yields_error() {
-    // A flow whose value is None (not an error) still finishes as an error.
-    let none_flow: CausalFlow<i64> =
-        CausalFlow::from(PropagatingEffect::from_effect(CausalEffect::none()));
-    assert!(none_flow.finish().is_err());
+fn every_step_returns_an_errored_flow_verbatim() {
+    for_every_step(flow_with(Err(err("boom"))), |out, _| {
+        assert_eq!(out, flow_with(Err(err("boom"))));
+    });
+}
+
+#[test]
+fn every_step_names_itself_when_there_is_no_value() {
+    for effect in [
+        CausalEffect::none(),
+        CausalEffect::relay_to(1, CausalEffect::value(7)),
+    ] {
+        for_every_step(flow_with(Ok(effect)), |out, message| {
+            assert_eq!(out, flow_with(Err(err(message))));
+        });
+    }
+}
+
+#[test]
+fn a_failing_step_keeps_state_context_and_log() {
+    let seed = || flow_with(Ok(CausalEffect::value(7)));
+    let expected = flow_with::<i64>(Err(err("bad")));
+
+    let fail = |_: i64| Err::<i64, _>(err("bad"));
+    assert_eq!(seed().try_step(fail), expected);
+    assert_eq!(seed().guard(|_| Err(err("bad"))), expected);
+    assert_eq!(seed().try_step_with(|v, _, _| fail(v)), expected);
+
+    // `step_mut` keeps the state its closure left behind.
+    let out = seed().step_mut(|v, s, _| {
+        *s += 10;
+        fail(v)
+    });
+    assert_eq!(
+        out,
+        CausalFlow::from_parts(
+            Err(err("bad")),
+            13,
+            Some("ctx".to_string()),
+            EffectLog::from("upstream")
+        )
+    );
+}
+
+#[test]
+fn stateful_steps_receive_value_state_and_context() {
+    let seed = || flow_with(Ok(CausalEffect::value(7)));
+    let expected = flow_with(Ok(CausalEffect::value("7/3/ctx".to_string())));
+    let render = |v: i64, s: i64, c: Option<&String>| {
+        Ok::<_, CausalityError>(format!("{v}/{s}/{}", c.expect("a context")))
+    };
+
+    assert_eq!(seed().try_step_with(|v, s, c| render(v, *s, c)), expected);
+    assert_eq!(seed().step_mut(|v, s, c| render(v, *s, c)), expected);
+    assert_eq!(
+        seed().and_then(|v, s, c| CausalFlow::from_parts(
+            render(v, s, c.as_ref()).map(CausalEffect::value),
+            s,
+            c,
+            EffectLog::new()
+        )),
+        expected
+    );
+}
+
+#[test]
+fn map_and_recover_keep_state_context_and_log() {
+    assert_eq!(
+        flow_with(Ok(CausalEffect::value(7))).map(|v| v + 1),
+        flow_with(Ok(CausalEffect::value(8)))
+    );
+    assert_eq!(
+        flow_with(Err(err("boom"))).recover(|e| {
+            assert_eq!(e, err("boom"));
+            42
+        }),
+        flow_with(Ok(CausalEffect::value(42)))
+    );
+    for effect in [
+        CausalEffect::value(7),
+        CausalEffect::none(),
+        CausalEffect::relay_to(1, CausalEffect::value(7)),
+    ] {
+        assert_eq!(
+            flow_with(Ok(effect.clone())).recover(|_| panic!("ran without an error")),
+            flow_with(Ok(effect))
+        );
+    }
+}
+
+#[test]
+fn and_then_threads_the_returned_channels_forward() {
+    let mut logs = EffectLog::from("upstream");
+    logs.add_entry("stage");
+    let out = flow_with(Ok(CausalEffect::value(7))).and_then(|v, s, c| {
+        CausalFlow::from_parts(
+            Ok(CausalEffect::value(v * 2)),
+            s + 1,
+            c.map(|c| c + "!"),
+            EffectLog::from("stage"),
+        )
+    });
+    assert_eq!(
+        out,
+        CausalFlow::from_parts(
+            Ok(CausalEffect::value(14)),
+            4,
+            Some("ctx!".to_string()),
+            logs
+        )
+    );
+}
+
+#[test]
+fn and_then_without_a_value_does_not_run_the_stage() {
+    let run = |outcome| flow_with(outcome).and_then(|_, _, _| -> Flow<i64> { panic!("stage ran") });
+    assert_eq!(
+        run(Ok(CausalEffect::none())),
+        flow_with(Ok(CausalEffect::none()))
+    );
+    assert_eq!(
+        run(Ok(CausalEffect::relay_to(1, CausalEffect::value(7)))),
+        flow_with(Err(CausalityError::ValueNotAvailable()))
+    );
+    assert_eq!(run(Err(err("boom"))), flow_with(Err(err("boom"))));
+}
+
+#[test]
+fn context_attaches_to_every_outcome_and_keeps_the_log() {
+    for outcome in [
+        Ok(CausalEffect::value(7i64)),
+        Ok(CausalEffect::none()),
+        Err(err("boom")),
+    ] {
+        let flow: CausalFlow<i64, i64> =
+            CausalFlow::from_parts(outcome.clone(), 3, None, EffectLog::from("upstream"));
+        assert_eq!(flow.context("ctx".to_string()), flow_with(outcome));
+    }
+}
+
+#[test]
+fn alternate_value_if_passes_a_value_less_flow_through() {
+    for effect in [
+        CausalEffect::none(),
+        CausalEffect::relay_to(1, CausalEffect::value(7)),
+    ] {
+        let out = flow_with(Ok(effect.clone())).alternate_value_if(
+            |_| panic!("cond ran without a value"),
+            |_| panic!("f ran without a value"),
+        );
+        assert_eq!(out, flow_with(Ok(effect)));
+    }
+}
+
+#[test]
+fn alternate_value_if_logs_only_when_it_fires() {
+    let seed = || flow_with(Ok(CausalEffect::value(7)));
+    assert_eq!(
+        seed().alternate_value_if(|v| *v > 7, |v| v * 2),
+        flow_with(Ok(CausalEffect::value(7)))
+    );
+    let mut logs = EffectLog::from("upstream");
+    logs.add_entry("!!ValueAlternation!!: Value(7) replaced with Value(14)");
+    assert_eq!(
+        seed().alternate_value_if(|v| *v == 7, |v| v * 2),
+        CausalFlow::from_parts(
+            Ok(CausalEffect::value(14)),
+            3,
+            Some("ctx".to_string()),
+            logs
+        )
+    );
 }
 
 #[test]
@@ -466,5 +680,5 @@ fn next_short_circuits_on_errored_flow() {
     let out = CausalFlow::<i64>::fail(err("boom"))
         .next(|_v: i64| -> CausalFlow<i64> { panic!("pipeline ran on an errored flow") })
         .finish();
-    assert!(out.is_err());
+    assert_eq!(out, Err(err("boom")));
 }

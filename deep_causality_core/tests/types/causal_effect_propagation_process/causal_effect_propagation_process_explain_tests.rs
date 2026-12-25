@@ -19,9 +19,7 @@ fn test_explain_value_only() {
 
     let explanation = process.explain();
 
-    assert!(explanation.contains("Final Value: Value(42)"));
-    assert!(!explanation.contains("Error:"));
-    assert!(!explanation.contains("--- Logs ---"));
+    assert_eq!(explanation, "Final Value: Value(42)\n");
 }
 
 #[test]
@@ -34,10 +32,10 @@ fn test_explain_with_error() {
 
     let explanation = process.explain();
 
-    assert!(!explanation.contains("Final Value:"));
-    assert!(explanation.contains("Error:"));
-    assert!(explanation.contains("InternalLogicError"));
-    assert!(!explanation.contains("--- Logs ---"));
+    assert_eq!(
+        explanation,
+        "Error: CausalityError(InternalLogicError(\"test invariant\"))\n"
+    );
 }
 
 #[test]
@@ -49,19 +47,20 @@ fn test_explain_with_logs() {
     let process: CausalEffectPropagationProcess<i32, (), (), CausalityError, EffectLog> =
         CausalEffectPropagationProcess::new(Ok(CausalEffect::value(100)), (), None, logs);
 
-    let explanation = process.explain();
-
-    assert!(explanation.contains("Final Value: Value(100)"));
-    assert!(!explanation.contains("Error:"));
-    assert!(explanation.contains("--- Logs ---"));
-    assert!(explanation.contains("Step 1: Processing data"));
-    assert!(explanation.contains("Step 2: Computing result"));
+    assert_eq!(
+        process.explain(),
+        format!("Final Value: Value(100)\n--- Logs ---\n{}", process.logs())
+    );
+    assert_eq!(
+        process.logs().messages().collect::<Vec<_>>(),
+        ["Step 1: Processing data", "Step 2: Computing result"]
+    );
 }
 
 #[test]
 fn test_explain_with_error_and_logs() {
-    // Formerly "with_all_fields": a process can no longer hold a value AND an
-    // error, so the richest errored explanation is the error arm plus the logs.
+    // A process holds a value or an error, never both: the explanation is the error arm plus the
+    // logs.
     let mut logs = EffectLog::new();
     logs.add_entry("Initial computation");
     logs.add_entry("Final computation");
@@ -70,14 +69,13 @@ fn test_explain_with_error_and_logs() {
     let process: CausalEffectPropagationProcess<i32, (), (), CausalityError, EffectLog> =
         CausalEffectPropagationProcess::new(Err(error), (), None, logs);
 
-    let explanation = process.explain();
-
-    assert!(!explanation.contains("Final Value:"));
-    assert!(explanation.contains("Error:"));
-    assert!(explanation.contains("InternalLogicError"));
-    assert!(explanation.contains("--- Logs ---"));
-    assert!(explanation.contains("Initial computation"));
-    assert!(explanation.contains("Final computation"));
+    assert_eq!(
+        process.explain(),
+        format!(
+            "Error: CausalityError(InternalLogicError(\"test invariant\"))\n--- Logs ---\n{}",
+            process.logs()
+        )
+    );
 }
 
 #[test]
@@ -87,20 +85,18 @@ fn test_explain_with_effect_value_none() {
 
     let explanation = process.explain();
 
-    assert!(explanation.contains("Final Value: None"));
-    assert!(!explanation.contains("Error:"));
-    assert!(!explanation.contains("--- Logs ---"));
+    assert_eq!(explanation, "Final Value: None\n");
 }
 
+/// `Display` of a stateless process is its `Debug` rendering.
 #[test]
-fn test_explain_empty_logs_no_section() {
-    let logs = EffectLog::new();
+fn test_display_renders_every_channel() {
+    let process: CausalEffectPropagationProcess<i32, (), (), CausalityError, Vec<&str>> =
+        CausalEffectPropagationProcess::new(Ok(CausalEffect::value(42)), (), Some(()), vec!["a"]);
 
-    let process: CausalEffectPropagationProcess<i32, (), (), CausalityError, EffectLog> =
-        CausalEffectPropagationProcess::new(Ok(CausalEffect::value(1)), (), None, logs);
-
-    let explanation = process.explain();
-
-    // Empty logs should not show the logs section
-    assert!(!explanation.contains("--- Logs ---"));
+    assert_eq!(
+        process.to_string(),
+        "CausalEffectPropagationProcess { outcome: Ok(Value(42)), state: (), context: Some(()), \
+         logs: [\"a\"] }"
+    );
 }

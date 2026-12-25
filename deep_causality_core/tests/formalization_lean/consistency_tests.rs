@@ -63,7 +63,7 @@ fn test_witness_agrees_on_none() {
     let witnessed = CausalFlow::from(Witness::fmap(carrier(Ok(CausalEffect::none())), f));
     let inherent = CausalFlow::from(carrier(Ok(CausalEffect::none()))).map(f);
 
-    assert_eq!(witnessed.is_err(), inherent.is_err());
+    assert_eq!(witnessed, inherent);
     assert!(!inherent.is_err()); // `Ok(None)` is not the error channel …
     assert!(witnessed.finish().is_err()); // … but has no value (both agree).
 }
@@ -77,8 +77,8 @@ fn test_witness_agrees_on_error() {
     let witnessed = CausalFlow::from(Witness::fmap(carrier(Err(err())), f));
     let inherent = CausalFlow::from(carrier(Err(err()))).map(f);
 
-    assert_eq!(witnessed.is_err(), inherent.is_err());
-    assert!(witnessed.is_err());
+    assert_eq!(witnessed, inherent);
+    assert_eq!(witnessed.finish(), Err(err()));
 }
 
 #[test]

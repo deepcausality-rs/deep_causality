@@ -33,8 +33,11 @@ use crate::{CausalEffect, CausalEffectPropagationProcess, CausalityError, Effect
 /// value, state, and context and keeps the state/context of the process the continuation
 /// returns; logs are appended across the step. Because value and error are one channel
 /// (`Result<CausalEffect<Value>, Error>` — the W-invariant by construction), the three monad
-/// laws hold unconditionally; right identity `bind(m, pure) = m` needs no well-formedness
-/// precondition. Machine-checked in `lean/DeepCausalityFormal/Core/CausalMonad.lean`.
+/// laws hold unconditionally, on errored carriers too. In the right identity
+/// `bind(m, eta) = m`, `eta` re-emits the effect, state, and context it receives with an empty log;
+/// [`pure`](Self::pure) is the unit of the left identity only, because it injects a value at the
+/// default state and no context.
+/// Machine-checked in `lean/DeepCausalityFormal/Core/CausalMonad.lean`.
 pub trait CausalMonad: Sized {
     /// The carried value type.
     type Value;
