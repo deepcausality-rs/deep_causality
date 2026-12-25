@@ -1,0 +1,26 @@
+deep_causality_unified_math/deep_causality_linear/tests/algorithms/decomposition_laws_tests.rs
+  s_98a5bd66dd13a5::t_41a4736f7dacc1 677,679,684-701
+  s_98a5bd66dd13a5::t_61f4abaf242899 665-676,678,680-683
+deep_causality_unified_math/deep_causality_linear/src/algorithms/kernels.rs
+  s_98a5bd66dd13a5::t_99043f5847f251 553-554,559,562-566,568-569
+  s_98a5bd66dd13a5::t_41a4736f7dacc1 113,116
+  s_98a5bd66dd13a5::t_aa5f766d5bdb64 550-552,560-561,567
+.cargo/mutants.toml
+  s_98a5bd66dd13a5::t_e36f5dfed9ad6f 762-763
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7c2c3864379a8eaa1205194373a5e889a0cbd758",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
