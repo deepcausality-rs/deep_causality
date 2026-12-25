@@ -21,7 +21,7 @@ use deep_causality_num::FromPrimitive;
 ///    \exp\!\Big(-\frac{E_{ion}}{k_B T}\Big) \equiv K(T) $$
 ///
 /// With `n_e = n_i = α n_tot` and `n_n = (1-α) n_tot`, this gives
-/// `α²/(1-α) = K/n_tot`, solved as `α = (-x + √(x² + 4x))/2`, `x = K/n_tot`.
+/// `α²/(1-α) = K/n_tot`, solved as `α = 2s/(s + √(s² + 4))`, `s = √(K/n_tot)`.
 /// Saha is the *full* ionization equilibrium — pathway-independent — so it
 /// already accounts for electron-impact-produced electrons, not only the
 /// associative channel.
@@ -32,9 +32,20 @@ use deep_causality_num::FromPrimitive;
 /// * `ionization_energy_ev` — ionization energy `E_ion` (eV).
 /// * `partition_ratio` — statistical-weight factor `g = 2 g_i / g_n`.
 ///
+/// # Errors
+/// * [`PhysicsError::Singularity`] unless the temperature is positive and the number density is
+///   finite and positive.
+/// * [`PhysicsError::PhysicalInvariantBroken`] unless the ionization energy and the partition
+///   ratio are finite and positive.
+///
 /// # References
+/// * Saha, M. N., "Ionization in the Solar Chromosphere," Philosophical Magazine 40(238),
+///   472–488 (1920).
+/// * Vincenti & Kruger, "Introduction to Physical Gas Dynamics," Wiley (1965), Ch. V (ionization
+///   equilibrium).
 /// * Gupta, Yos, Thompson & Lee, NASA RP-1232 (1990), eq. 5b
-///   (`papers/gupta_1990_nasa_rp1232.pdf`).
+///   (`papers/gupta_1990_nasa_rp1232.pdf`): the translational partition function
+///   `(2π·m·k_B·T/h²)^(3/2)`.
 pub fn saha_ionization_fraction_kernel<R>(
     temperature: Temperature<R>,
     total_number_density: R,
@@ -50,14 +61,18 @@ where
             "Temperature must be positive for the Saha equation".into(),
         ));
     }
-    if total_number_density <= R::zero() {
+    if !total_number_density.is_finite() || total_number_density <= R::zero() {
         return Err(PhysicsError::Singularity(
-            "Total number density must be positive".into(),
+            "Total number density must be positive and finite".into(),
         ));
     }
-    if ionization_energy_ev <= R::zero() || partition_ratio <= R::zero() {
+    if !ionization_energy_ev.is_finite()
+        || ionization_energy_ev <= R::zero()
+        || !partition_ratio.is_finite()
+        || partition_ratio <= R::zero()
+    {
         return Err(PhysicsError::PhysicalInvariantBroken(
-            "Ionization energy and partition ratio must be positive".into(),
+            "Ionization energy and partition ratio must be positive and finite".into(),
         ));
     }
 
@@ -77,28 +92,19 @@ where
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0) failed".into()))?;
     let four = R::from_f64(4.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(4.0) failed".into()))?;
-    let half = R::from_f64(0.5)
-        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5) failed".into()))?;
     let three_halves = R::from_f64(1.5)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(1.5) failed".into()))?;
 
     let two_pi = two * R::pi();
     let e_ion_j = ionization_energy_ev * e_charge;
-    let thermal_db = (two_pi * me_ * kb * t / (h * h)).powf(three_halves);
-    let k_saha = partition_ratio * thermal_db * (-(e_ion_j / (kb * t))).exp();
-
-    let x = k_saha / total_number_density;
-    // α = (−x + √(x² + 4x)) / 2 ∈ (0, 1).
-    let alpha = (-x + (x * x + four * x).sqrt()) * half;
-    // Guard the [0, 1] invariant against rounding at the endpoints.
-    let alpha = if alpha < R::zero() {
-        R::zero()
-    } else if alpha > R::one() {
-        R::one()
-    } else {
-        alpha
-    };
-    IonizationFraction::new(alpha)
+    // `h²` and `m_e·k_B` lie below the smallest f32, so each factor is divided by `h` first.
+    let thermal_db = (two_pi * (me_ / h) * (kb / h) * t).powf(three_halves);
+    // s = √x with x = K/n_tot. The square root is taken inside the exponential, so `s` stays in the
+    // range of f32 where `x` does not.
+    let s = (partition_ratio * thermal_db / total_number_density).sqrt()
+        * (-(e_ion_j / (two * kb * t))).exp();
+    // The positive root of α² + s²α − s² = 0, in the form without cancellation.
+    IonizationFraction::new(two * s / (s + (s * s + four).sqrt()))
 }
 
 /// Tier-A Park-2T ionization surrogate: the **relaxation target** `α_eq(T, n)`
@@ -111,10 +117,18 @@ where
 /// * `temperature` — temperature `T` (K).
 /// * `total_number_density` — total heavy-particle number density `n_tot` (m⁻³).
 ///
+/// The statistical-weight factor is fixed at `g = 2`. The ground terms NO⁺ X¹Σ⁺ (weight 1)
+/// and NO X²Π (weight 4) give `2·g_i/g_n = 0.5`; at weak ionization `g = 2` therefore yields
+/// about twice the `α` of the ground-term weights.
+///
+/// # Errors
+/// As [`saha_ionization_fraction_kernel`].
+///
 /// # References
-/// * Park, J. Thermophys. Heat Transfer 7(3):385 (1993); Aiken, Carter & Boyd,
-///   Plasma Sources Sci. Technol. 34 (2025) — RAM-C (~7.6 km/s) is in the mixed
-///   associative + electron-impact ionization band.
+/// * The Saha equation: see [`saha_ionization_fraction_kernel`].
+/// * Park, J. Thermophys. Heat Transfer 7(3):385 (1993) and Aiken, Carter & Boyd, "Review of
+///   nonequilibrium plasma kinetics in hypersonic flows," Plasma Sources Sci. Technol. 34,
+///   123001 (2025): the ionization channels of high-temperature air.
 pub fn park2t_ionization_surrogate_kernel<R>(
     temperature: Temperature<R>,
     total_number_density: R,
@@ -125,7 +139,7 @@ where
     let e_ion = R::from_f64(NO_IONIZATION_ENERGY_EV).ok_or_else(|| {
         PhysicsError::NumericalInstability("R::from_f64(NO_IONIZATION_ENERGY_EV) failed".into())
     })?;
-    // Statistical-weight factor 2·g_i/g_n ≈ 2 for the NO/NO⁺ channel (Tier-A).
+    // The fixed statistical-weight factor g of the Tier-A surrogate.
     let two = R::from_f64(2.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0) failed".into()))?;
     saha_ionization_fraction_kernel(temperature, total_number_density, e_ion, two)
@@ -136,6 +150,13 @@ where
 /// # Arguments
 /// * `alpha` — ionization fraction `α`.
 /// * `total_number_density` — total heavy-particle number density `n_tot` (m⁻³).
+///
+/// # Errors
+/// [`PhysicsError::PhysicalInvariantBroken`] if the number density is negative or not finite.
+///
+/// # References
+/// * Vincenti & Kruger, "Introduction to Physical Gas Dynamics," Wiley (1965), Ch. V (degree of
+///   ionization).
 pub fn electron_density_kernel<R>(
     alpha: IonizationFraction<R>,
     total_number_density: R,
@@ -143,9 +164,9 @@ pub fn electron_density_kernel<R>(
 where
     R: RealField,
 {
-    if total_number_density < R::zero() {
+    if !total_number_density.is_finite() || total_number_density < R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(
-            "Total number density cannot be negative".into(),
+            "Total number density cannot be negative or non-finite".into(),
         ));
     }
     ElectronDensity::new(alpha.value() * total_number_density)

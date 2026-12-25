@@ -67,3 +67,15 @@ fn test_spacetime_vector_new_and_accessors() {
     let inner = sv.into_inner();
     assert_eq!(inner.data(), mv.data());
 }
+
+#[test]
+fn test_spacetime_interval_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let err = SpacetimeInterval::<f64>::new(bad).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("Physical Invariant Broken: SpacetimeInterval must be finite"),
+            "{err}"
+        );
+    }
+}

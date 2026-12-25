@@ -13,9 +13,9 @@
 //! | Theory                 | Gauge Group          | Module Path        | Status    |
 //! |------------------------|----------------------|--------------------|-----------|
 //! | **Electromagnetism**   | U(1)                 | `theories::electromagnetism` | Completed |
-//! | **Weak Force**         | SU(2)                | `theories::weak`   | Completed |
-//! | **Electroweak**        | SU(2) × U(1)         | `theories::ew`     | Completed |
-//! | **General Relativity** | SO(3,1) / Lorentz    | `theories::gr`     | Completed |
+//! | **Weak Force**         | SU(2)                | `theories::weak_force` | Completed |
+//! | **Electroweak**        | SU(2) × U(1)         | `theories::electroweak` | Completed |
+//! | **General Relativity** | SO(3,1) / Lorentz    | `theories::general_relativity` | Completed |
 //!
 //! ## 2. Architecture
 //!
@@ -27,12 +27,12 @@
 //! │  deep_causality_physics                                                 │
 //! │  ┌────────────────────────────────────────────────────────────────────┐ │
 //! │  │                      theories/                                     │ │
-//! │  │  ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌─────────┐       │ │
-//! │  │  │gauge_em │ │  weak   │ │   ew    │ │   qcd   │ │   gr    │       │ │
-//! │  │  │  (U1)   │ │ (SU2)   │ │(SU2×U1) │ │ (SU3)   │ │(Lorentz)│       │ │
-//! │  │  └────┬────┘ └────┬────┘ └────┬────┘ └────┬────┘ └────┬────┘       │ │
-//! │  │       │           │           │           │           │            │ │
-//! │  │       └───────────┴───────────┼───────────┴───────────┘            │ │
+//! │  │     ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌─────────┐                │ │
+//! │  │     │   em    │ │  weak   │ │   ew    │ │   gr    │                │ │
+//! │  │     │  (U1)   │ │ (SU2)   │ │(SU2×U1) │ │(Lorentz)│                │ │
+//! │  │     └────┬────┘ └────┬────┘ └────┬────┘ └────┬────┘                │ │
+//! │  │          │           │           │           │                     │ │
+//! │  │          └───────────┴────────┬──┴───────────┘                     │ │
 //! │  │                               │                                    │ │
 //! │  │                    uses GaugeField<G, A, F>                        │ │
 //! │  └───────────────────────────────┼────────────────────────────────────┘ │
@@ -61,7 +61,7 @@
 //!
 //! The `alias` module defines the mapping between high-level theory names and generic gauge fields:
 //!
-//! * **Electromagnetism**: `GaugeField<U1, f64, f64, f64>`
+//! * **Electromagnetism**: `GaugeField<U1, f64, f64>`
 //! * **WeakField**: `GaugeField<SU2, f64, f64>`
 //! * **ElectroweakField**: `GaugeField<Electroweak, f64, f64>`
 //! * **GR**: `GaugeField<Lorentz, f64, f64>`
@@ -72,7 +72,7 @@
 //! * **Module:** `theories::electromagnetism`
 //! * **Gauge Group:** U(1)
 //! * **Solves:** Maxwell's equations, Lorentz force, Energy/Lagrangian densities.
-//! * **Key Integrations:** Uses `WestCoastMetric` (+---), maps $F_{0i} \to E_i$ (Electric) and $\epsilon_{ijk}F^{jk} \to B_i$ (Magnetic).
+//! * **Key Integrations:** Uses `WestCoastMetric` (+---), maps $F_{0i} \to E_i$ (Electric) and $-\frac{1}{2}\epsilon_{ijk}F_{jk} \to B_i$ (Magnetic).
 //! * **Note:** Computes classical observables; true QED would require quantum propagators.
 //!
 //! ### Electroweak

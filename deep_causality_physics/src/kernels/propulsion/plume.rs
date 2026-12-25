@@ -11,8 +11,8 @@
 //! Eqs. 27–40). The bow-shock construction (§3.4) is deliberately absent:
 //! in this codebase the marched CFD layer forms its own bow shock around the
 //! obstruction this kernel returns. The crossflow deflection (§3.5.2) is
-//! identically zero for the on-axis single nozzle ("a plume exhausting
-//! directly into the freestream gets no preferred direction", diss. p. 99),
+//! identically zero for the on-axis single nozzle ("For a plume exhausting
+//! directly into the freestream, no overall direction is assumed", diss. p. 99),
 //! and the free-shear-layer thickening (§3.5.1) is not modeled.
 //!
 //! Exact-anchor validation: the jet-edge Mach kernel reproduces the
@@ -29,12 +29,19 @@
 //! * Cordell, C. E., & Braun, R. D., "Analytical Modeling of Supersonic
 //!   Retropropulsion Plume Structures," J. Spacecraft and Rockets
 //!   50(4):763–770, 2013.
+//! * Sibulkin, M., & Gallaher, W. H., "Far-Field Approximation for a Nozzle
+//!   Exhausting into a Vacuum," AIAA Journal 1(6):1452–1453, 1963 (source of
+//!   the axial density distribution).
+//! * Charwat, A. F., "Boundary of Underexpanded Axisymmetric Jets Issuing into
+//!   Still Air," AIAA Journal 2(1):161–163, 1964 (source of the barrel shape).
 
 use crate::constants::{
     CORDELL_GAMMA_ENVELOPE_HI, CORDELL_GAMMA_ENVELOPE_LO, CORDELL_MACH_ENVELOPE_HI,
     CORDELL_MACH_ENVELOPE_LO, JARVINEN_ADAMS_TRANSITION_PRESSURE_RATIO_LO, real_from_f64,
     sibulkin_scaling_coefficient,
 };
+use crate::kernels::fluids::dimensionless::ensure_finite;
+use crate::kernels::fluids::turbulence::require_positive;
 use crate::{
     Length, PhysicsError, PlumeGeometry, Pressure, Temperature, area_mach_ratio_kernel,
     isentropic_pressure_ratio_kernel,
@@ -77,12 +84,12 @@ where
     R: RealField + FromPrimitive,
 {
     let one = R::one();
-    if mach < one {
+    if !mach.is_finite() || mach < one {
         return Err(PhysicsError::PhysicalInvariantBroken(
-            "Prandtl-Meyer function requires Mach >= 1".into(),
+            "Prandtl-Meyer function requires Mach >= 1 and finite".into(),
         ));
     }
-    if gamma <= one {
+    if !gamma.is_finite() || gamma <= one {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Ratio of specific heats must be > 1".into(),
         ));
@@ -122,7 +129,7 @@ where
     R: RealField + FromPrimitive,
 {
     let one = R::one();
-    if gamma <= one {
+    if !gamma.is_finite() || gamma <= one {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Ratio of specific heats must be > 1".into(),
         ));
@@ -135,10 +142,16 @@ where
             "Throat area, chamber state, and gas constant must be positive".into(),
         ));
     }
+    if !r_specific.is_finite() {
+        return Err(PhysicsError::PhysicalInvariantBroken(
+            "Gas constant must be finite".into(),
+        ));
+    }
     let two: R = lift(2.0, "R::from_f64(2.0) failed")?;
     let exponent = (gamma + one) / (two * (gamma - one));
     let factor = (two / (gamma + one)).powf(exponent);
-    crate::MassFlowRate::new(a_star * p0 * (gamma / (r_specific * t0)).sqrt() * factor)
+    let r_t = require_positive(r_specific * t0, "choked_mass_flow_kernel: R_s · T₀")?;
+    crate::MassFlowRate::new(a_star * p0 * (gamma / r_t).sqrt() * factor)
 }
 
 /// Total pressure behind a normal shock relative to the upstream total
@@ -167,6 +180,9 @@ where
 /// * `post_bow_shock_total_pressure` — `P_T,1` (Pa), from
 ///   [`srp_post_bow_shock_total_pressure_kernel`].
 /// * `gamma_jet` — jet ratio of specific heats (> 1).
+///
+/// # References
+/// * Cordell dissertation (2013), §3.2.2, Eq. (15), p. 81.
 pub fn srp_terminal_shock_mach_kernel<R>(
     chamber_pressure: Pressure<R>,
     post_bow_shock_total_pressure: Pressure<R>,
@@ -175,7 +191,7 @@ pub fn srp_terminal_shock_mach_kernel<R>(
 where
     R: RealField + FromPrimitive,
 {
-    if gamma_jet <= R::one() {
+    if !gamma_jet.is_finite() || gamma_jet <= R::one() {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Ratio of specific heats must be > 1".into(),
         ));
@@ -187,7 +203,10 @@ where
             "Stagnation pressures must be positive".into(),
         ));
     }
-    let target = pt_1 / pt_jet;
+    let target = ensure_finite(
+        pt_1 / pt_jet,
+        "srp_terminal_shock_mach_kernel: stagnation pressure ratio",
+    )?;
     if target >= R::one() {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Jet stagnation pressure must exceed the post-bow-shock stagnation pressure for a \
@@ -225,6 +244,9 @@ where
 /// * `p_inf` — freestream static pressure (Pa, > 0).
 /// * `mach_inf` — freestream Mach number (> 1; a bow shock must exist).
 /// * `gamma_inf` — freestream ratio of specific heats (> 1).
+///
+/// # References
+/// * Cordell dissertation (2013), §3.2.2, Eqs. (13)–(14), pp. 80–81.
 pub fn srp_post_bow_shock_total_pressure_kernel<R>(
     p_inf: Pressure<R>,
     mach_inf: R,
@@ -236,6 +258,11 @@ where
     if mach_inf <= R::one() {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Freestream must be supersonic for a bow shock".into(),
+        ));
+    }
+    if p_inf.value() <= R::zero() {
+        return Err(PhysicsError::Singularity(
+            "Freestream pressure must be positive".into(),
         ));
     }
     let pt_inf = p_inf.value() * isentropic_pressure_ratio_kernel(mach_inf, gamma_inf)?;
@@ -254,6 +281,9 @@ where
 /// * `exit_pressure` — static exit pressure `P_exit` (Pa, > 0).
 /// * `post_bow_shock_total_pressure` — backpressure `P_T,1` (Pa, > 0).
 /// * `gamma_jet` — jet ratio of specific heats (> 1).
+///
+/// # References
+/// * Cordell dissertation (2013), §3.3.1, Eq. (19), p. 82.
 pub fn srp_jet_edge_mach_kernel<R>(
     exit_mach: R,
     exit_pressure: Pressure<R>,
@@ -264,12 +294,12 @@ where
     R: RealField + FromPrimitive,
 {
     let one = R::one();
-    if exit_mach < one {
+    if !exit_mach.is_finite() || exit_mach < one {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Nozzle exit flow must be supersonic".into(),
         ));
     }
-    if gamma_jet <= one {
+    if !gamma_jet.is_finite() || gamma_jet <= one {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Ratio of specific heats must be > 1".into(),
         ));
@@ -290,15 +320,21 @@ where
             "Backpressure too high: the jet does not expand supersonically at its edge".into(),
         ));
     }
-    Ok((two / (gamma_jet - one) * val).sqrt())
+    ensure_finite(
+        (two / (gamma_jet - one) * val).sqrt(),
+        "srp_jet_edge_mach_kernel",
+    )
 }
 
 /// The Cordell analytic plume-boundary geometry of a single **on-axis**
 /// retro-nozzle: terminal-shock standoff (Sibulkin + stagnation balance,
 /// §3.2), maximum plume radius (Charwat barrel shape, §3.3.1, scaled by
-/// mass-flow conservation, §3.3.2), and the penetration/obstruction length
-/// (the barrel profile extended at its maximum radius to the terminal-shock
-/// station, diss. p. 84). Returns geometry only — shaping any discrete
+/// mass-flow conservation, §3.3.2), and the penetration/obstruction length:
+/// the larger of the barrel-profile apex and the terminal-shock standoff.
+/// Where the standoff is larger, the profile is extended to it at its maximum
+/// radius (diss. p. 84). Where the apex is larger, the profile is kept to its
+/// apex, while the dissertation truncates it at the terminal shock (p. 85).
+/// Returns geometry only — shaping any discrete
 /// forcing region from it is the CFD stage's job.
 ///
 /// Validity envelope, enforced by rejection (the note's §6 discipline pin):
@@ -309,11 +345,14 @@ where
 /// flow is the unsteady jet-penetration regime where "the current model is
 /// not valid," diss. p. 135).
 ///
-/// Accuracy, per the dissertation's own comparisons: terminal-shock Mach
-/// and jet-edge Mach reproduce the printed values (Table 13; Fig. 54);
-/// terminal-shock standoff is consistently slightly underpredicted
-/// (isentropic-jet assumption, p. 135); radial extent errors up to ~13%
-/// across C_T = 1–10 (p. 148).
+/// Accuracy: terminal-shock Mach and jet-edge Mach reproduce the
+/// dissertation's values (Table 13; Fig. 54), and the standoff lies about 4 %
+/// below its analytic curve (Fig. 55). The maximum radius lies below its
+/// analytic curve (Fig. 56): this kernel evaluates the printed Eqs. (31)–(40)
+/// to 0.044 m at C_T = 10 and 0.029 m at C_T = 4.04, where the figure shows
+/// about 0.060 m and 0.044 m. The radial error of up to 13 % that the
+/// dissertation reports (p. 148) refers to its own results for the three-nozzle
+/// configuration, not to this value.
 ///
 /// # Arguments
 /// * `chamber_pressure` / `chamber_temperature` — jet stagnation state
@@ -325,6 +364,11 @@ where
 /// * `throat_diameter` / `exit_radius` / `cone_length` — nozzle geometry (m).
 /// * `p_inf` — freestream static pressure (Pa).
 /// * `mach_inf` / `gamma_inf` — freestream Mach and gamma.
+///
+/// # References
+/// * Cordell dissertation (2013), §§3.2–3.3, Eqs. (7)–(40), pp. 76–93;
+///   Sibulkin & Gallaher (1963); Charwat (1964). The exponent of Eq. (16) is
+///   printed as `−1/γ`; this kernel uses the isentropic `1/γ`.
 #[allow(clippy::too_many_arguments)]
 pub fn cordell_braun_plume_boundary_kernel<R>(
     chamber_pressure: Pressure<R>,
@@ -367,9 +411,9 @@ where
             "Nozzle exit flow must be supersonic".into(),
         ));
     }
-    if nozzle_half_angle_rad < R::zero() {
+    if !nozzle_half_angle_rad.is_finite() || nozzle_half_angle_rad < R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(
-            "Nozzle half-angle cannot be negative".into(),
+            "Nozzle half-angle cannot be negative or non-finite".into(),
         ));
     }
     let d_throat = throat_diameter.value();
@@ -476,9 +520,8 @@ where
     };
     let mut sum = cot(a_lim)? + cot(upper)?;
     let four: R = lift(4.0, "R::from_f64(4.0) failed")?;
-    let mut r_i = a_lim;
     for i in 1..n {
-        r_i += h;
+        let r_i = a_lim + h * lift(i as f64, "R::from_f64(i) failed")?;
         let w = if i % 2 == 1 { four } else { two };
         sum += w * cot(r_i)?;
     }

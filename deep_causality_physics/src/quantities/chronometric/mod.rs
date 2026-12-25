@@ -79,6 +79,12 @@ pub struct SpaceTimeCoordinate<R: Real + Div<Output = R>> {
 impl<R: Real + Div<Output = R> + FromPrimitive> SpaceTimeCoordinate<R> {
     /// Helper to restore relativistic effects removed by IGS.
     /// Calculates $\Delta t_{periodic} = -2(\vec{r} \cdot \vec{v}) / c^2$
+    ///
+    /// The rotation of the ITRF adds a velocity perpendicular to the position, which does not
+    /// change the product.
+    ///
+    /// # References
+    /// * Sanz Subirana, J., et al., "Relativistic Clock Correction," Navipedia (2011), Eq. (2).
     pub fn get_total_bias(&self) -> R {
         let dot_rv = self.position[0] * self.velocity[0]
             + self.position[1] * self.velocity[1]

@@ -249,18 +249,11 @@ fn stage_lund_fragmentation(
 
     match lund_string_fragmentation_kernel(&endpoints, &params, &mut rng) {
         Ok(hadrons) => {
-            let valid: Vec<&Hadron<FloatType>> =
-                hadrons.iter().filter(|h| h.energy() > ZERO).collect();
+            println!("  Produced {} hadrons", hadrons.len());
+            print_hadron_sample(&hadrons);
 
-            println!(
-                "  Produced {} hadrons ({} physical)",
-                hadrons.len(),
-                valid.len()
-            );
-            print_hadron_sample(&valid);
-
-            let total_e: FloatType = valid.iter().map(|h| h.energy()).sum();
-            emit((valid.len(), total_e), world)
+            let total_e: FloatType = hadrons.iter().map(|h| h.energy()).sum();
+            emit((hadrons.len(), total_e), world)
         }
         Err(e) => PropagatingProcess::from_error(e.into()),
     }
@@ -586,7 +579,7 @@ fn custom(reason: impl Into<String>) -> CausalityError {
 // =============================================================================
 
 /// Prints a sample of produced hadrons.
-fn print_hadron_sample(hadrons: &[&Hadron<FloatType>]) {
+fn print_hadron_sample(hadrons: &[Hadron<FloatType>]) {
     println!("\n  Sample hadrons:");
     for (i, h) in hadrons.iter().take(5).enumerate() {
         println!(
@@ -637,7 +630,13 @@ fn pdg_name(pdg_id: i32) -> &'static str {
             }
         }
         221 => "η",
-        311 => "K⁰",
+        311 => {
+            if pdg_id > 0 {
+                "K⁰"
+            } else {
+                "K̄⁰"
+            }
+        }
         321 => {
             if pdg_id > 0 {
                 "K⁺"

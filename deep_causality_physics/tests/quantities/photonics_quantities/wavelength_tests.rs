@@ -37,3 +37,15 @@ fn test_wavelength_into_f64() {
     let v: f64 = Wavelength::<f64>::new(500e-9).unwrap().into();
     assert!((v - 500e-9).abs() < 1e-18);
 }
+
+#[test]
+fn test_wavelength_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        match Wavelength::<f64>::new(bad).unwrap_err().0 {
+            PhysicsErrorEnum::PhysicalInvariantBroken(msg) => {
+                assert!(msg.contains("Wavelength must be finite"), "{msg}")
+            }
+            other => panic!("expected PhysicalInvariantBroken, got {other:?}"),
+        }
+    }
+}

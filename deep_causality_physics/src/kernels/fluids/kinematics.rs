@@ -11,8 +11,22 @@
 //! underlying matrix follows the Jacobian convention `[i][j] = ∂u_i / ∂x_j`.
 //! The newtype pins this convention at the call site; see `quantities.rs`
 //! for the type definition.
+//!
+//! A kernel that returns a plain value has no error channel: non-finite input or an overflow gives a
+//! non-finite result.
+//!
+//! # References
+//! * Batchelor, G. K., "An Introduction to Fluid Dynamics," Cambridge University Press (1967), Ch. 2
+//!   (strain rate, rotation rate, vorticity).
+//! * Chong, M. S., Perry, A. E., & Cantwell, B. J., "A general classification of three-dimensional
+//!   flow fields," Phys. Fluids A 2(5):765–777 (1990) (invariants `P`, `Q`, `R`).
+//! * Moffatt, H. K., "The degree of knottedness of tangled vortex lines," J. Fluid Mech.
+//!   35:117–129 (1969) (helicity).
+//! * Doering, C. R., & Gibbon, J. D., "Applied Analysis of the Navier–Stokes Equations," Cambridge
+//!   University Press (1995) (enstrophy).
 
 use crate::PhysicsError;
+use crate::kernels::fluids::dimensionless::ensure_finite;
 use crate::{RotationRateTensor, StrainRateTensor, Velocity3, VelocityGradient, VorticityVector};
 use deep_causality_algebra::RealField;
 use deep_causality_linear::{determinant_3x3, trace_of_square_3x3};
@@ -24,9 +38,7 @@ use deep_causality_num::FromPrimitive;
 /// of fluid elements (stretching, shearing) independent of rigid-body rotation.
 /// Vanishes for rigid-body motion.
 ///
-/// Returned via [`StrainRateTensor::new_unchecked`]: the algebra of
-/// `0.5·(G + Gᵀ)` guarantees `S_ij == S_ji` exactly in IEEE 754, so the
-/// construction-time symmetry check is redundant here.
+/// Errors when a component is not finite.
 pub fn strain_rate_tensor_kernel<R>(
     grad_u: &VelocityGradient<R>,
 ) -> Result<StrainRateTensor<R>, PhysicsError>
@@ -42,7 +54,7 @@ where
             s[i][j] = half * (g[i][j] + g[j][i]);
         }
     }
-    Ok(StrainRateTensor::new_unchecked(s))
+    StrainRateTensor::new(s)
 }
 
 /// Rate-of-rotation (spin) tensor `Ω = 0.5 · (∇u − ∇uᵀ)`.
@@ -50,8 +62,7 @@ where
 /// Antisymmetric part of the velocity gradient. Captures the rate of rigid-body
 /// rotation of fluid elements. Vanishes for irrotational flow.
 ///
-/// Returned via [`RotationRateTensor::new_unchecked`]: the algebra of
-/// `0.5·(G − Gᵀ)` guarantees antisymmetry exactly in IEEE 754.
+/// Errors when a component is not finite.
 pub fn rotation_rate_tensor_kernel<R>(
     grad_u: &VelocityGradient<R>,
 ) -> Result<RotationRateTensor<R>, PhysicsError>
@@ -67,7 +78,7 @@ where
             omega[i][j] = half * (g[i][j] - g[j][i]);
         }
     }
-    Ok(RotationRateTensor::new_unchecked(omega))
+    RotationRateTensor::new(omega)
 }
 
 /// Vorticity vector `ω = ∇ × u`, computed from the velocity gradient.
@@ -77,8 +88,8 @@ where
 /// - `ω_y = ∂u_x/∂z − ∂u_z/∂x = grad_u[0][2] − grad_u[2][0]`
 /// - `ω_z = ∂u_y/∂x − ∂u_x/∂y = grad_u[1][0] − grad_u[0][1]`
 ///
-/// Equivalent to twice the axial vector of the rate-of-rotation tensor:
-/// `ω_i = ε_{ijk} Ω_{jk}`. Vanishes for irrotational flow.
+/// In terms of the rate-of-rotation tensor `Ω_{jk} = 0.5·(∂u_j/∂x_k − ∂u_k/∂x_j)`:
+/// `ω_i = −ε_{ijk} Ω_{jk}`. Vanishes for irrotational flow.
 pub fn vorticity_from_gradient_kernel<R>(grad_u: &VelocityGradient<R>) -> VorticityVector<R>
 where
     R: RealField,
@@ -97,6 +108,9 @@ where
 ///
 /// For incompressible flow `P = 0`, and `(Q, R)` parametrise the standard
 /// vortex-classification chart.
+///
+/// # Errors
+/// `NumericalInstability` if an invariant is not finite.
 pub fn velocity_gradient_invariants_kernel<R>(
     grad_u: &VelocityGradient<R>,
 ) -> Result<(R, R, R), PhysicsError>
@@ -118,6 +132,11 @@ where
     // R = −det(A).
     let r = -determinant_3x3(g);
 
+    if !p.is_finite() || !q.is_finite() || !r.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "velocity_gradient_invariants_kernel: result is not finite".into(),
+        ));
+    }
     Ok((p, q, r))
 }
 
@@ -136,7 +155,10 @@ where
 
 /// Enstrophy density `ξ = 0.5 · ‖ω‖²`.
 ///
-/// Non-negative scalar measuring local rotational kinetic energy density.
+/// Non-negative, in `s⁻²`. Doering & Gibbon define the enstrophy as the integral of `‖ω‖²`, without
+/// the factor `0.5` used here.
+///
+/// Errors when the result is not finite.
 pub fn enstrophy_density_kernel<R>(omega: &VorticityVector<R>) -> Result<R, PhysicsError>
 where
     R: RealField + FromPrimitive,
@@ -144,5 +166,8 @@ where
     let half = R::from_f64(0.5)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5) failed".into()))?;
     let w = omega.value();
-    Ok(half * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]))
+    ensure_finite(
+        half * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]),
+        "enstrophy_density_kernel",
+    )
 }

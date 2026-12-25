@@ -1,7 +1,7 @@
 ---
 title: "The W mass from three measured numbers"
 question: "What does the Standard Model predict for the W boson mass?"
-summary: "The one-loop W mass is 80.369072 GeV against a measured 80.377000 GeV, a 7.928 MeV gap inside the 20 MeV tolerance; tree level is 1.459770 GeV low."
+summary: "The one-loop W mass is 80.367204 GeV against a measured 80.369200 GeV, a 1.996 MeV gap inside the 20 MeV tolerance; tree level is 1.465491 GeV low."
 order: 14
 group: other
 command: "cargo run --release -p quantum_examples --example gauge_electroweak"
@@ -13,29 +13,29 @@ crates:
 source: "examples/quantum_examples/gauge_electroweak"
 ---
 
-The run predicts a W boson mass of 80.369072 GeV against a measured 80.377000 GeV. The 7.928 MeV
-difference is inside the 20 MeV tolerance the run sets. Tree level, `M_W = g·v/2`, gives 78.909302
-GeV, which is 1.459770 GeV low.
+The run predicts a W boson mass of 80.367204 GeV against a measured 80.369200 GeV. The 1.996 MeV
+difference is inside the 20 MeV tolerance the run sets. Tree level, `M_W = g·v/2`, gives 78.901712
+GeV, which is 1.465491 GeV low.
 
 The loop solver takes four measured inputs: the fine structure constant at the Z mass, the Fermi
-constant, the Z mass and the top-quark mass (172.52 GeV). From them the run derives the couplings,
+constant, the Z mass and the top-quark mass (172.57 GeV). From them the run derives the couplings,
 the W mass, the Z widths and the resonance cross-section. The tree-level gap is roughly two percent
 of `M_W`; the one-loop radiative corrections close it, and the top quark in the loop dominates them.
 
 ## The loop correction closes a 1.46 GeV gap
 
 ```text
-  M_W tree level        78.909302 GeV   from g*v/2
-  M_W loop corrected    80.369072 GeV   from the loop solver
-  the corrections move it by 1.459770 GeV
+  M_W tree level        78.901712 GeV   from g*v/2
+  M_W loop corrected    80.367204 GeV   from the loop solver
+  the corrections move it by 1.465491 GeV
 ...
-  M_W computed          80.369072 GeV
-  M_W measured          80.377000 GeV   PDG
-  deviation                 7.928 MeV   tolerance 20 MeV
+  M_W computed          80.367204 GeV
+  M_W measured          80.369200 GeV   PDG
+  deviation                 1.996 MeV   tolerance 20 MeV
   verdict            inside one-loop accuracy
 ```
 
-The first three lines come from stage 2: the tree value, the loop-solver value and the 1.459770 GeV
+The first three lines come from stage 2: the tree value, the loop-solver value and the 1.465491 GeV
 between them. The last four come from stage 3. The deviation is the absolute difference between the
 computed mass and the PDG value, and the verdict line reports whether that difference is below the
 tolerance.
@@ -52,7 +52,7 @@ with the measurement.
 A `CausalFlow` chains the stages: unification (the couplings `g` and `g'`), symmetry breaking (the
 masses), gauge mixing (the W/Z mass relation and the `ρ` parameter) and the Z resonance (widths and
 peak cross-section). `bind_or_error` links them, so a stage that fails stops the later stages and
-passes its error to the printed summary. The invisible width of the Z, 0.502289 GeV, is three neutrino
+passes its error to the printed summary. The invisible width of the Z, 0.502299 GeV, is three neutrino
 generations times one neutrino's partial width; its LEP measurement established that there are
 three light neutrino generations.
 

@@ -5,8 +5,9 @@
 
 use deep_causality_multivector::{CausalMultiVector, Metric};
 use deep_causality_physics::{
-    Frequency, Mass, MomentOfInertia, PhysicalVector, angular_momentum_kernel,
-    kinetic_energy_kernel, rotational_kinetic_energy_kernel, torque_kernel,
+    Frequency, Mass, MomentOfInertia, PhysicalVector, PhysicsError, PhysicsErrorEnum,
+    angular_momentum_kernel, kinetic_energy_kernel, rotational_kinetic_energy_kernel,
+    torque_kernel,
 };
 
 // =============================================================================
@@ -162,25 +163,6 @@ fn test_torque_is_antisymmetric_in_radius_and_force() {
     }
 }
 
-#[test]
-fn test_torque_kernel_parallel_vectors() {
-    // Parallel vectors have zero cross product
-    let radius = CausalMultiVector::new(
-        vec![0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        Metric::Euclidean(3),
-    )
-    .unwrap();
-    let force = CausalMultiVector::new(
-        vec![0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        Metric::Euclidean(3),
-    )
-    .unwrap();
-
-    let result = torque_kernel(&radius, &force);
-    assert!(result.is_ok());
-    // Result should be zero bivector
-}
-
 // =============================================================================
 // angular_momentum_kernel Tests
 // =============================================================================
@@ -262,51 +244,90 @@ fn test_physical_vector_new_and_accessors() {
 }
 
 // =============================================================================
-// kinetic_energy_kernel error branches (kinematics.rs:55-57, 62-64)
+// Worked examples of Ling, Sanny and Moebs, "University Physics," Vol. 1, OpenStax (2016)
 // =============================================================================
 
 #[test]
-fn test_kinetic_energy_kernel_non_finite_velocity() {
-    // A velocity component of +∞ makes the squared magnitude non-finite,
-    // hitting the `!v_sq.is_finite()` branch (kinematics.rs:55-57).
-    let mass = Mass::<f64>::new(2.0).unwrap();
+fn test_kinetic_energies_of_the_worked_examples() {
+    // Example 7.6(a): 80 kg at 10 m/s carry 4.0 kJ.
     let velocity = CausalMultiVector::new(
-        vec![0.0, f64::INFINITY, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        vec![0.0, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
         Metric::Euclidean(3),
     )
     .unwrap();
+    let runner = kinetic_energy_kernel(Mass::new(80.0).unwrap(), &velocity).unwrap();
+    assert!((runner - 4.0e3_f64).abs() < 1e-9, "{runner}");
 
-    let result = kinetic_energy_kernel(mass, &velocity);
-    match result.unwrap_err().0 {
-        deep_causality_physics::PhysicsErrorEnum::NumericalInstability(_) => {}
-        e => panic!("Expected NumericalInstability, got {e:?}"),
+    // Example 10.9: rotor blades of 1067.0 kg m^2 at 31.4 rad/s carry 5.26e5 J.
+    let blades = rotational_kinetic_energy_kernel(
+        MomentOfInertia::new(1067.0).unwrap(),
+        Frequency::new(31.4).unwrap(),
+    )
+    .unwrap();
+    assert!((blades - 5.26e5_f64).abs() < 500.0, "{blades}");
+}
+
+#[test]
+fn test_angular_momentum_of_the_meteor() {
+    // Example 11.4: a meteor of 15.0 kg at (25, 25) km with the velocity -2.0 km/s along y has an
+    // angular momentum of 7.50e8 kg m^2/s along -z, the blade e12 with a negative sign.
+    let vector = |x: f64, y: f64| {
+        CausalMultiVector::new(
+            vec![0.0, x, y, 0.0, 0.0, 0.0, 0.0, 0.0],
+            Metric::Euclidean(3),
+        )
+        .unwrap()
+    };
+    let l = angular_momentum_kernel(&vector(2.5e4, 2.5e4), &vector(0.0, 15.0 * -2.0e3)).unwrap();
+    assert!((l.inner().data()[3] + 7.50e8).abs() < 1.0, "{l:?}");
+}
+
+fn is_unstable<T>(result: Result<T, PhysicsError>) -> bool {
+    matches!(
+        result.map(|_| ()).unwrap_err().0,
+        PhysicsErrorEnum::NumericalInstability { .. }
+    )
+}
+
+#[test]
+fn test_kinetic_energy_refuses_squares_whose_sum_overflows() {
+    // v^2 = (1.2^2 - 1.3^2) 1e308 is finite and negative, the sum of its unsigned terms is not.
+    let mut data = vec![0.0; 16];
+    (data[1], data[2]) = (1.2e154, 1.3e154);
+    let velocity = CausalMultiVector::new(data, Metric::Minkowski(4)).unwrap();
+    assert!(is_unstable(kinetic_energy_kernel(
+        Mass::new(1.0).unwrap(),
+        &velocity
+    )));
+}
+
+#[test]
+fn test_products_refuse_a_non_finite_factor_of_a_zero_vector() {
+    let vector = |x: f64| {
+        CausalMultiVector::new(
+            vec![0.0, x, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            Metric::Euclidean(3),
+        )
+        .unwrap()
+    };
+    for bad in [f64::NAN, f64::INFINITY] {
+        for (a, b) in [(bad, 0.0), (0.0, bad)] {
+            assert!(is_unstable(torque_kernel(&vector(a), &vector(b))));
+            assert!(is_unstable(angular_momentum_kernel(&vector(a), &vector(b))));
+        }
     }
 }
 
 #[test]
-fn test_kinetic_energy_kernel_negative_squared_speed() {
-    // Under a Minkowski (+ - - -) metric a purely spacelike vector has a
-    // strictly negative squared magnitude, hitting the negative-squared-speed
-    // branch (kinematics.rs:62-64).
-    let mass = Mass::<f64>::new(2.0).unwrap();
-    // Cl(1,3): 16 basis blades; place a unit value on a spacelike grade-1 axis.
-    let mut data = vec![0.0_f64; 16];
-    data[2] = 1.0; // spacelike basis vector e1
-    let velocity = CausalMultiVector::new(data, Metric::Minkowski(4)).unwrap();
-
-    // Only proceed if this metric does yield a negative squared magnitude.
-    let v_sq = {
-        use deep_causality_multivector::MultiVector;
-        velocity.squared_magnitude()
+fn test_products_refuse_an_overflow() {
+    let vector = |x: f64, y: f64| {
+        CausalMultiVector::new(
+            vec![0.0, x, y, 0.0, 0.0, 0.0, 0.0, 0.0],
+            Metric::Euclidean(3),
+        )
+        .unwrap()
     };
-    assert!(
-        v_sq < 0.0,
-        "expected negative squared magnitude, got {v_sq}"
-    );
-
-    let result = kinetic_energy_kernel(mass, &velocity);
-    match result.unwrap_err().0 {
-        deep_causality_physics::PhysicsErrorEnum::PhysicalInvariantBroken(_) => {}
-        e => panic!("Expected PhysicalInvariantBroken, got {e:?}"),
-    }
+    let (a, b) = (vector(1e200, 0.0), vector(0.0, 1e200));
+    assert!(is_unstable(torque_kernel(&a, &b)));
+    assert!(is_unstable(angular_momentum_kernel(&a, &b)));
 }

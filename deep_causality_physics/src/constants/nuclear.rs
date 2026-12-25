@@ -3,6 +3,11 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+//! # References
+//! * Mohr, P. J., Newell, D. B., Taylor, B. N., & Tiesinga, E., "CODATA recommended values of the
+//!   fundamental physical constants: 2022," Rev. Mod. Phys. 97, 025002 (2025); values from
+//!   <https://physics.nist.gov/cuu/Constants/Table/allascii.txt>.
+
 // Atomic & Nuclear Constants (CODATA 2022)
 
 pub const ELECTRON_MASS: f64 = 9.109_383_713_9e-31; // kg

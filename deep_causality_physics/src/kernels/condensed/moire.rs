@@ -2,8 +2,9 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
+use crate::kernels::finite::{require_finite, require_finite_complex};
 use crate::{Displacement, Energy, Momentum, PhysicsError, Ratio, Speed, Stiffness, TwistAngle};
-use alloc::{vec, vec::Vec};
+use alloc::{format, vec, vec::Vec};
 #[cfg(feature = "topology")]
 use core::fmt::Debug;
 
@@ -15,7 +16,6 @@ use deep_causality_par::MaybeParallel;
 use deep_causality_tensor::{CausalTensor, Tensor};
 
 use crate::constants::{graphene_lattice_const, real_from_f64, reduced_planck_constant};
-use core::f64::consts::PI;
 #[cfg(feature = "topology")]
 use deep_causality_topology::SimplicialManifold;
 
@@ -41,21 +41,32 @@ use deep_causality_topology::SimplicialManifold;
 ///     *   Off-diagonal Blocks: Constant tunneling matrices $T_j$ connecting the shells.
 /// *   **Cutoff**: Currently supports `shell_cutoff = 1`, which includes the central cone and
 ///     the first shell of 3 nearest-neighbor cones in the Moiré Brillouin Zone.
+/// *   **Conventions**: The Dirac cones are $\hbar v_F \boldsymbol{\sigma} \cdot \mathbf{k}$ and
+///     $T_{2,3}$ the complex conjugates of the published matrices, up to a phase. The rotation of
+///     each cone by $\pm \theta / 2$ is neglected.
 /// *   **Dimensions**: Returns an $8 \times 8$ complex tensor (matrix) representing the
 ///     coupled spinor states.
 ///
 /// # Arguments
 /// *   `twist_angle` - Moiré twist angle $\theta$ (in radians).
-/// *   `interlayer_coupling` - Tunneling energy amplitude $w$ (in Joules or eV).
+/// *   `interlayer_coupling` - Tunneling energy amplitude $w$ in Joules, the unit of $\hbar v_F k$.
 /// *   `fermi_velocity` - Monolayer graphene Fermi velocity $v_F$ (in m/s).
-/// *   `k_point` - Momentum vector $\mathbf{k}$ in the Moiré Brillouin Zone (relative to the $\Gamma$ point).
+/// *   `k_point` - Wavevector $\mathbf{k}$ in m⁻¹, measured from the Dirac point of layer 1. Its $x$ and $y$
+///     components are read at the indices 1 and 2 of the multivector; an absent component is zero.
 /// *   `shell_cutoff` - Number of shells to include in the basis expansion (Must be 1).
 ///
 /// # Returns
-/// *   `Result<CausalTensor<Complex<R>>, PhysicsError>` - The Hamiltonian matrix.
+/// *   `Result<CausalTensor<Complex<R>>, PhysicsError>` - The Hamiltonian matrix in Joules.
 ///
 /// # Errors
 /// *   `CalculationError` - If `shell_cutoff` is not 1.
+/// *   `NumericalInstability` - If a component of `k_point`, including those the model does not read,
+///     or an entry of the matrix is not finite.
+///
+/// # References
+/// * Bistritzer, R., and MacDonald, A. H., "Moire bands in twisted double-layer graphene,"
+///   Proceedings of the National Academy of Sciences 108(30), 12233-12237 (2011), arXiv:1009.4203,
+///   Eqs. 1-3.
 pub fn bistritzer_macdonald_kernel<R>(
     twist_angle: TwistAngle<R>,
     interlayer_coupling: Energy<R>,
@@ -77,7 +88,7 @@ where
     let three = real_from_f64::<R>(3.0);
     let eight = real_from_f64::<R>(8.0);
     let half = real_from_f64::<R>(0.5);
-    let pi = real_from_f64::<R>(PI);
+    let pi = R::pi();
 
     let theta = twist_angle.value();
     let w = interlayer_coupling.value();
@@ -95,6 +106,10 @@ where
 
     // Extract input momentum components (assuming Euclidean 3D metric layout: [scalar, x, y, z])
     let k_vec = k_point.inner().data();
+    require_finite(
+        k_vec,
+        "Non-finite wavevector in the Bistritzer-MacDonald Hamiltonian",
+    )?;
     let kx = k_vec.get(1).copied().unwrap_or(zero);
     let ky = k_vec.get(2).copied().unwrap_or(zero);
 
@@ -189,7 +204,34 @@ where
         set_block(&mut data, 0, blk_idx, t_dag);
     }
 
+    require_finite_complex(
+        &data,
+        "Non-finite entry in the Bistritzer-MacDonald Hamiltonian",
+    )?;
+
     CausalTensor::new(data, vec![8, 8]).map_err(PhysicsError::from)
+}
+
+/// The plane-stress prefactor $E / (1 - \nu^2)$, defined for $-1 < \nu < 1$.
+fn plane_stress_modulus<R>(e: R, nu: R) -> Result<R, PhysicsError>
+where
+    R: RealField,
+{
+    if nu.is_nan() || nu.abs() >= R::one() {
+        return Err(PhysicsError::PhysicalInvariantBroken(
+            "Poisson's ratio must lie strictly between -1 and 1".into(),
+        ));
+    }
+    Ok(e / (R::one() - nu * nu))
+}
+
+/// Refuses a stress with an entry that is not finite.
+fn finite_stress<R>(sigma: CausalTensor<R>) -> Result<CausalTensor<R>, PhysicsError>
+where
+    R: RealField,
+{
+    require_finite(sigma.as_slice(), "Non-finite Föppl-von Kármán stress")?;
+    Ok(sigma)
 }
 
 /// Calculates the Föppl-von Kármán stress tensor (Simplified / Local).
@@ -200,13 +242,23 @@ where
 /// $$ \sigma_{ij} = \frac{E}{1-\nu^2} \left[ (1-\nu)\epsilon_{ij} + \nu \delta_{ij} \text{Tr}(\boldsymbol{\epsilon}) \right] $$
 ///
 /// # Arguments
-/// *   `displacement_u` - Input Strain Tensor $\boldsymbol{\epsilon}$ (Rank 2).
+/// *   `displacement_u` - Input Strain Tensor $\boldsymbol{\epsilon}$ (shape $2 \times 2$).
 ///     *Note*: Despite the name `displacement`, this argument expects the computed strain tensor in this simplified kernel.
 /// *   `youngs_modulus` - Young's Modulus $E$ (Stiffness).
 /// *   `poisson_ratio` - Poisson's Ratio $\nu$.
 ///
 /// # Returns
 /// *   `Result<CausalTensor<R>, PhysicsError>` - Stress Tensor $\boldsymbol{\sigma}$.
+///
+/// # Errors
+/// *   `DimensionMismatch` - If the strain is not a $2 \times 2$ tensor.
+/// *   `PhysicalInvariantBroken` - If $|\nu| \ge 1$.
+/// *   `NumericalInstability` - If the stress is not finite.
+///
+/// # References
+/// * Patricio da Silva, P., and Krauth, W., "Numerical Solutions of the Von Karman Equations for a
+///   Thin Plate," International Journal of Modern Physics C 8(2), 427-434 (1997),
+///   arXiv:cond-mat/9612156, Eq. 1.
 pub fn foppl_von_karman_strain_simple_kernel<R>(
     displacement_u: &Displacement<R>,
     youngs_modulus: Stiffness<R>,
@@ -220,11 +272,13 @@ where
     let e = youngs_modulus.value();
     let nu = poisson_ratio.value();
 
-    if epsilon.num_dim() != 2 {
-        return Err(PhysicsError::DimensionMismatch(
-            "Strain tensor must be Rank 2".into(),
-        ));
+    if epsilon.shape() != [2, 2] {
+        return Err(PhysicsError::DimensionMismatch(format!(
+            "The plane-stress strain tensor must have shape [2, 2], got {:?}",
+            epsilon.shape()
+        )));
     }
+    let prefactor = plane_stress_modulus(e, nu)?;
 
     // Calculate Trace: Tr(epsilon) = eps_xx + eps_yy
     let trace_op = deep_causality_tensor::EinSumOp::<R>::trace(epsilon.clone(), 0, 1);
@@ -245,39 +299,48 @@ where
     let sum = term1 + term2;
 
     // Apply Prefactor: E / (1 - nu^2)
-    let prefactor = e / (one - nu * nu);
-    let sigma = sum * prefactor;
-
-    Ok(sigma)
+    finite_stress(sum * prefactor)
 }
 
 /// Calculates the Föppl-von Kármán stress tensor using the complete theory (Field-based).
 ///
 /// This kernel implements the large deflection plate theory, computing the strain field
-/// from spatial derivatives of the in-plane ($\\mathbf{u}$) and out-of-plane ($w$) displacement fields.
+/// from spatial derivatives of the in-plane ($\mathbf{u}$) and out-of-plane ($w$) displacement fields.
 ///
 /// # Physical Model
 /// *   **Strain-Displacement Relation**: Includes the non-linear geometric term for large deflections.
-///     $$ \epsilon_{ij} = \frac{1}{2}(\\partial_i u_j + \\partial_j u_i) + \frac{1}{2}\\partial_i w \\partial_j w $$
+///     $$ \epsilon_{ij} = \frac{1}{2}(\partial_i u_j + \partial_j u_i) + \frac{1}{2}\partial_i w \partial_j w $$
 /// *   **Constitutive Relation**: Linear isotropic elasticity (Hooke's Law for plane stress).
-///     $$ \sigma_{ij} = \frac{E}{1-\nu^2} ((1-\nu)\\epsilon_{ij} + \nu \delta_{ij} \text{Tr}(\\epsilon)) $$
+///     $$ \sigma_{ij} = \frac{E}{1-\nu^2} ((1-\nu)\epsilon_{ij} + \nu \delta_{ij} \text{Tr}(\epsilon)) $$
 ///
 /// # Numerical Method
 /// *   **Gradient Calculation**: Uses the `exterior_derivative` operator from the provided `Manifold`
-///     to approximate the fields $\\nabla \\mathbf{u}$ and $\\nabla w$.
+///     to approximate the fields $\nabla \mathbf{u}$ and $\nabla w$.
 /// *   **Approximations**:
-///     *   The non-linear term $\\partial_i w \\partial_j w$ is approximated by the element-wise square
+///     *   The non-linear term $\partial_i w \partial_j w$ is approximated by the element-wise square
 ///         of the gradient field magnitudes if full tensor product fields are not supported by the Manifold.
-///     *   The linear strain $\\epsilon_{linear}$ is approximated by the 1-form derivative $d\\mathbf{u}$.
+///     *   The linear strain $\epsilon_{linear}$ is approximated by the 1-form derivative $d\mathbf{u}$.
 ///
 /// # Arguments
-/// *   `u_manifold` - Manifold containing the in-plane displacement field $\\mathbf{u}$ (as 0-forms).
+/// *   `u_manifold` - Manifold containing the in-plane displacement field $\mathbf{u}$ (as 0-forms).
 /// *   `w_manifold` - Manifold containing the out-of-plane deflection field $w$ (as 0-forms).
 /// *   `youngs_modulus` - Stiffness $E$.
-/// *   `poisson_ratio` - Poisson's Ratio $\\nu$.
+/// *   `poisson_ratio` - Poisson's Ratio $\nu$.
 ///
 /// # Returns
-/// *   `Result<CausalTensor<R>, PhysicsError>` - The computed Stress Tensor field.
+/// *   `Result<CausalTensor<R>, PhysicsError>` - $\frac{E}{1-\nu^2} (du + \frac{1}{2} dw^2)$ on each edge, with
+///     $du$ and $dw$ the differences of the fields across the edge. They are not divided by the
+///     length of the edge, so the value is a stress only on a mesh whose edges have unit length.
+///
+/// # Errors
+/// *   `DimensionMismatch` - If the two complexes differ in their number of edges.
+/// *   `PhysicalInvariantBroken` - If $|\nu| \ge 1$.
+/// *   `NumericalInstability` - If the stress is not finite.
+///
+/// # References
+/// * Patricio da Silva, P., and Krauth, W., "Numerical Solutions of the Von Karman Equations for a
+///   Thin Plate," International Journal of Modern Physics C 8(2), 427-434 (1997),
+///   arXiv:cond-mat/9612156, Eq. 1 and the strain tensor below it.
 #[cfg(feature = "topology")]
 pub fn foppl_von_karman_strain_kernel<R>(
     u_manifold: &SimplicialManifold<R, R>,
@@ -288,8 +351,8 @@ pub fn foppl_von_karman_strain_kernel<R>(
 where
     R: RealField + FromPrimitive + MaybeParallel + Default + Debug,
 {
-    let one = R::one();
     let half = real_from_f64::<R>(0.5);
+    let prefactor = plane_stress_modulus(youngs_modulus.value(), poisson_ratio.value())?;
 
     // 1. Non-linear term: 1/2 (grad w)^2
     // Calculate gradient dw (1-form) from w (0-form)
@@ -313,14 +376,7 @@ where
     let epsilon = strain_linear + strain_nonlinear;
 
     // 4. Stress Calculation
-    // Apply constitutive relation to the strain field
-    let e = youngs_modulus.value();
-    let nu = poisson_ratio.value();
-    let prefactor = e / (one - nu * nu);
-
     // For this field-based approximation, we treat epsilon as the effective strain magnitude/trace.
     // Full tensor reconstruction would require a tensor-valued manifold.
-    let sigma = epsilon * prefactor;
-
-    Ok(sigma)
+    finite_stress(epsilon * prefactor)
 }

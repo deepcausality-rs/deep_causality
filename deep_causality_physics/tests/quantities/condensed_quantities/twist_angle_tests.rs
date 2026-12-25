@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_physics::TwistAngle;
+use deep_causality_physics::{PhysicsErrorEnum, TwistAngle};
 
 #[test]
 fn test_twist_angle() {
@@ -32,4 +32,21 @@ fn test_twist_angle_into_f64() {
     let ta = TwistAngle::<f64>::new(1.1).unwrap();
     let val: f64 = ta.into();
     assert!((val - 1.1).abs() < 1e-10);
+}
+
+#[test]
+fn test_twist_angle_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        match TwistAngle::<f64>::new(bad).unwrap_err().0 {
+            PhysicsErrorEnum::PhysicalInvariantBroken(msg) => {
+                assert!(msg.contains("TwistAngle must be finite"), "{msg}")
+            }
+            other => panic!("expected PhysicalInvariantBroken, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn test_twist_angle_from_degrees_does_not_validate() {
+    assert!(TwistAngle::<f64>::from_degrees(f64::NAN).value().is_nan());
 }

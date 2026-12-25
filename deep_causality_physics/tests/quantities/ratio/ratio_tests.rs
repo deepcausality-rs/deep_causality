@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_physics::Ratio;
+use deep_causality_physics::{PhysicsErrorEnum, Ratio};
 
 #[test]
 fn test_ratio_new_valid() {
@@ -60,4 +60,16 @@ fn test_ratio_new_unchecked() {
     // dimensionless/mod.rs:26-28
     let r = Ratio::<f64>::new_unchecked(-2.5);
     assert!((r.value() - (-2.5)).abs() < 1e-10);
+}
+
+#[test]
+fn test_ratio_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        match Ratio::<f64>::new(bad).unwrap_err().0 {
+            PhysicsErrorEnum::PhysicalInvariantBroken(msg) => {
+                assert!(msg.contains("Ratio must be finite"), "{msg}")
+            }
+            other => panic!("expected PhysicalInvariantBroken, got {other:?}"),
+        }
+    }
 }

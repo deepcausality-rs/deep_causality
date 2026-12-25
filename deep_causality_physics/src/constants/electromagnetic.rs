@@ -3,6 +3,11 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+//! # References
+//! * Mohr, P. J., Newell, D. B., Taylor, B. N., & Tiesinga, E., "CODATA recommended values of the
+//!   fundamental physical constants: 2022," Rev. Mod. Phys. 97, 025002 (2025); values from
+//!   <https://physics.nist.gov/cuu/Constants/Table/allascii.txt>.
+
 // Electromagnetic Constants (CODATA 2022)
 
 pub const ELEMENTARY_CHARGE: f64 = 1.602_176_634e-19; // C (exact)

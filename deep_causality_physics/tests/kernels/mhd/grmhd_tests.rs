@@ -52,7 +52,7 @@ fn test_relativistic_current_kernel_4d() {
     }
 
     // The codifferential reads the mass matrices a Regge geometry vends, so the manifold must
-    // carry one. This was `Manifold::new` while the kernel open-coded its own operator chain.
+    // carry one.
     let regge = ReggeGeometry::new(CausalTensor::new(vec![1.0; n1], vec![n1]).unwrap());
     let manifold = Manifold::with_metric(
         complex,
@@ -76,9 +76,7 @@ fn test_relativistic_current_kernel_4d() {
     let j = result.unwrap();
     // J is a current-density 1-form, so it is indexed by the 1-simplices.
     //
-    // This assertion read `&[n3]` while the kernel open-coded the codifferential as a chain
-    // ending in the *coboundary* d: Lambda^2 -> Lambda^3. That put the answer on 3-simplices,
-    // and the test pinned it there. delta takes a 2-form to a 1-form; n1 is the only shape a
+    // delta takes a 2-form to a 1-form, so n1 is the only shape a
     // current density can have.
     assert_eq!(
         j.shape(),
@@ -443,10 +441,18 @@ fn pentatope_manifold(
     let hodge = full.hodge_star_operators().unwrap().clone();
     let complex = SimplicialComplex::new(skeletons, boundary, coboundary, hodge);
 
-    let mut data = vec![0.0_f64; total];
-    for i in 0..n2 {
-        data[n0 + n1 + i] = 1.0 + (i as f64) * 0.37;
-    }
+    let faces = (0..n2).map(|i| 1.0 + (i as f64) * 0.37);
+    let mut data = vec![0.0_f64; n0 + n1];
+    data.extend(faces);
+    data.resize(total, 0.0);
+    with_unit_edges(complex, data)
+}
+
+fn with_unit_edges(
+    complex: SimplicialComplex<f64>,
+    data: Vec<f64>,
+) -> Manifold<SimplicialComplex<f64>, f64> {
+    let (n1, total) = (complex.skeletons()[1].simplices().len(), data.len());
     let regge = ReggeGeometry::new(CausalTensor::new(vec![1.0; n1], vec![n1]).unwrap());
     Manifold::with_metric(
         complex,
@@ -491,17 +497,11 @@ fn test_relativistic_current_refuses_a_complex_without_boundary_operators() {
     }
 }
 
-// NOTE on defensively-unreachable GRMHD branches:
+// NOTE on an unreachable GRMHD branch:
 //   * `relativistic_current_kernel`, "Manifold data too short for 2-form extraction".
 //     `Manifold::new` and `Manifold::with_metric` reject any data tensor whose length differs
 //     from the complex's total simplex count, and that total is at least n0 + n1 + n2, so the
 //     data slab is never shorter than the 2-form domain.
-//   * `energy_momentum_tensor_em_kernel`, the `|| (len == 1 && [0] == 1)` operand and the
-//     "Scalar contraction failed" else-arm: the kernel admits only rank-2
-//     `em_tensor` and `metric`, and contracting two rank-2 tensors over both
-//     axes always yields a scalar whose shape `is_empty()` is true. That
-//     short-circuits the `||` and never takes the else. The scalar path is
-//     exercised by `test_energy_momentum_tensor`.
 
 #[test]
 fn test_energy_momentum_tensor_dimension_error() {
@@ -516,4 +516,102 @@ fn test_energy_momentum_tensor_dimension_error() {
         ),
         "expected a DimensionMismatch refusal"
     );
+}
+
+#[test]
+fn test_energy_momentum_tensor_refuses_a_non_finite_result() {
+    let em = CausalTensor::new(vec![0.0, f64::MAX, -f64::MAX, 0.0], vec![2, 2]).unwrap();
+    let metric = CausalTensor::new(vec![-1.0, 0.0, 0.0, 1.0], vec![2, 2]).unwrap();
+    assert!(matches!(
+        energy_momentum_tensor_em_kernel(&em, &metric)
+            .unwrap_err()
+            .0,
+        PhysicsErrorEnum::NumericalInstability { .. }
+    ));
+}
+
+#[test]
+fn test_energy_momentum_tensor_changes_sign_with_the_signature() {
+    // At fixed F^{uv} the first term is linear in g, the second is g^-1 times a square in g:
+    // g -> -g gives -T, so (+,-,-,-) yields T^00 = -u.
+    let mut f = vec![0.0_f64; 16];
+    (f[1], f[4], f[6], f[9]) = (3.0, -3.0, -4.0, 4.0);
+    let em = CausalTensor::new(f, vec![4, 4]).unwrap();
+    let g = |s: f64| {
+        let mut d = vec![0.0; 16];
+        (d[0], d[5], d[10], d[15]) = (-s, s, s, s);
+        CausalTensor::new(d, vec![4, 4]).unwrap()
+    };
+    let east = energy_momentum_tensor_em_kernel(&em, &g(1.0)).unwrap();
+    let west = energy_momentum_tensor_em_kernel(&em, &g(-1.0)).unwrap();
+    assert!((west.as_slice()[0] + 12.5).abs() < 1e-12);
+    for (a, b) in east.as_slice().iter().zip(west.as_slice()) {
+        assert!((a + b).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn test_relativistic_current_on_a_spatial_slice() {
+    // A tetrahedron carries exactly the four Hodge operators the kernel asks for.
+    let points = CausalTensor::new(
+        vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        vec![4, 3],
+    )
+    .unwrap();
+    let cloud = PointCloud::new(points, CausalTensor::<f64>::zeros(&[4]), 0).unwrap();
+    let complex = cloud.triangulate(1.5).unwrap();
+    let data: Vec<f64> = (0..15).map(|i| f64::from(i * i) - 20.0).collect();
+    let regge = ReggeGeometry::new(CausalTensor::new(vec![1.0; 6], vec![6]).unwrap());
+    let manifold = Manifold::with_metric(
+        complex,
+        CausalTensor::new(data, vec![15]).unwrap(),
+        Some(regge),
+        0,
+    )
+    .unwrap();
+
+    let j = relativistic_current_kernel(&manifold, &EastCoastMetric::minkowski_4d()).unwrap();
+    assert_eq!(j, manifold.codifferential(2));
+    assert!(j.as_slice().iter().any(|v| v.abs() > 1.0));
+}
+
+#[test]
+fn test_energy_momentum_tensor_refuses_a_non_finite_input() {
+    let tensor = |d: [f64; 4]| CausalTensor::new(d.to_vec(), vec![2, 2]).unwrap();
+    let (em, metric) = ([0.0, 1.0, -1.0, 0.0], [-1.0, 0.0, 0.0, 1.0]);
+    for bad in [f64::NAN, f64::INFINITY] {
+        for (f, g) in [([0.0, bad, -1.0, 0.0], metric), (em, [-1.0, 0.0, 0.0, bad])] {
+            assert!(matches!(
+                energy_momentum_tensor_em_kernel(&tensor(f), &tensor(g))
+                    .unwrap_err()
+                    .0,
+                PhysicsErrorEnum::NumericalInstability { .. }
+            ));
+        }
+    }
+}
+
+#[test]
+fn test_relativistic_current_refuses_non_finite_values() {
+    let full = pentatope_manifold(true, true);
+    let faces = full.complex().skeletons()[2].simplices().len();
+    let start = full.complex().skeletons()[0].simplices().len()
+        + full.complex().skeletons()[1].simplices().len();
+    let current = |face: usize, value: f64| {
+        let mut data = full.data().as_slice().to_vec();
+        data[start + face] = value;
+        let manifold = with_unit_edges(full.complex().clone(), data);
+        relativistic_current_kernel(&manifold, &EastCoastMetric::minkowski_4d())
+    };
+    for face in 0..faces {
+        for bad in [f64::NAN, f64::INFINITY] {
+            assert!(
+                matches!(
+                    current(face, bad).unwrap_err().0,
+                    PhysicsErrorEnum::NumericalInstability { .. }
+                ),
+                "face {face} = {bad}"
+            );
+        }
+    }
 }

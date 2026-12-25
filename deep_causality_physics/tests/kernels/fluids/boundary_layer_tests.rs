@@ -191,11 +191,9 @@ fn test_viscous_sublayer_law_is_identity() {
 #[test]
 fn test_log_law_known_value_at_y_plus_100() {
     // κ = 0.41, B = 5.0, y⁺ = 100: u⁺ = (1/0.41)·ln(100) + 5
-    //   = ln(100)/0.41 + 5 ≈ 11.231 + 5 = 16.231
     let u_plus = log_law_velocity_kernel(100.0_f64, 0.41, 5.0).unwrap();
-    let expected = 100.0_f64.ln() / 0.41 + 5.0;
-    assert!((u_plus - expected).abs() < TOL);
-    assert!((u_plus - 16.231).abs() < 0.01);
+    // ln(100) = 4.605170185988091.
+    assert!((u_plus - 16.232_122_404_849).abs() < TOL);
 }
 
 #[test]
@@ -303,4 +301,114 @@ fn test_log_law_f32() {
     let u_plus = log_law_velocity_kernel(100.0_f32, 0.41, 5.0).unwrap();
     let expected = 100.0_f32.ln() / 0.41 + 5.0;
     assert!((u_plus - expected).abs() < 1.0e-5);
+}
+
+#[test]
+fn test_wall_scales_with_a_density_and_a_speed_other_than_one() {
+    // u_τ = √(18/2) = 3, and C_f = 18/(½·2·6²) = ½.
+    let tau = WallShearStress::<f64>::new(18.0).unwrap();
+    let rho = Density::<f64>::new(2.0).unwrap();
+    assert_eq!(friction_velocity_kernel(&tau, &rho).unwrap().value(), 3.0);
+    let u_inf = Speed::<f64>::new(6.0).unwrap();
+    assert_eq!(
+        skin_friction_coefficient_kernel(&tau, &rho, &u_inf).unwrap(),
+        0.5
+    );
+}
+
+#[test]
+fn test_log_law_refuses_inputs_outside_its_domain() {
+    for (y_plus, kappa, b, message) in [
+        (100.0, -0.41, 5.0, "kappa"),
+        (100.0, f64::NAN, 5.0, "kappa"),
+        (100.0, f64::INFINITY, 5.0, "kappa"),
+        (f64::NAN, 0.41, 5.0, "y_plus"),
+        (f64::INFINITY, 0.41, 5.0, "y_plus"),
+        (100.0, 0.41, f64::NAN, "b must be"),
+    ] {
+        let err = log_law_velocity_kernel(y_plus, kappa, b).unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains(message)),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
+fn test_wall_ratios_refuse_an_overflowing_result() {
+    let y = Length::<f32>::new(1e30).unwrap();
+    let u_tau = Speed::<f32>::new(1.0).unwrap();
+    let nu = KinematicViscosity::<f32>::new(1e-10).unwrap();
+    let tau = WallShearStress::<f32>::new(1e30).unwrap();
+    let rho = Density::<f32>::new(1e-10).unwrap();
+    for err in [
+        y_plus_kernel(&y, &u_tau, &nu).unwrap_err(),
+        skin_friction_coefficient_kernel(&tau, &rho, &u_tau).unwrap_err(),
+    ] {
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("finite")),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
+fn test_wall_kernels_refuse_an_infinite_divisor() {
+    // A division by infinity gives zero, which would pass for a result.
+    let tau = WallShearStress::<f64>::new(1.0).unwrap();
+    let one = Speed::<f64>::new(1.0).unwrap();
+    let nu = KinematicViscosity::<f64>::new(1.5e-5).unwrap();
+    let y = Length::<f64>::new(1.0e-3).unwrap();
+    let rho = Density::new_unchecked(f64::INFINITY);
+    let fast = Speed::new_unchecked(f64::INFINITY);
+    for (err, message) in [
+        (friction_velocity_kernel(&tau, &rho).unwrap_err(), "density"),
+        (
+            viscous_length_scale_kernel(&nu, &fast).unwrap_err(),
+            "friction velocity",
+        ),
+        (
+            y_plus_kernel(&y, &one, &KinematicViscosity::new_unchecked(f64::INFINITY)).unwrap_err(),
+            "kinematic viscosity",
+        ),
+        (
+            skin_friction_coefficient_kernel(&tau, &rho, &one).unwrap_err(),
+            "ρ · u_∞²",
+        ),
+    ] {
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains(message)),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
+fn test_skin_friction_refuses_an_overflowing_dynamic_pressure() {
+    // ρ·u² = 1e40 is above the range of f32.
+    let tau = WallShearStress::<f32>::new(1.0e30).unwrap();
+    let rho = Density::<f32>::new(1.0).unwrap();
+    let u = Speed::<f32>::new(1.0e20).unwrap();
+    let err = skin_friction_coefficient_kernel(&tau, &rho, &u).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("ρ · u_∞²")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn test_wall_kernels_resolve_air_in_f32() {
+    // y⁺ = 1e-3·0.5/1.5e-5 = 100/3, and C_f = 2·0.3/(1.2·10²) = 0.005.
+    let y = Length::<f32>::new(1.0e-3).unwrap();
+    let u_tau = Speed::<f32>::new(0.5).unwrap();
+    let nu = KinematicViscosity::<f32>::new(1.5e-5).unwrap();
+    let y_plus = y_plus_kernel(&y, &u_tau, &nu).unwrap();
+    assert!((y_plus - 100.0 / 3.0).abs() < 1e-5 * y_plus, "{y_plus}");
+    let c_f = skin_friction_coefficient_kernel(
+        &WallShearStress::new(0.3_f32).unwrap(),
+        &Density::new(1.2_f32).unwrap(),
+        &Speed::new(10.0_f32).unwrap(),
+    )
+    .unwrap();
+    assert!((c_f - 0.005).abs() < 1e-6 * 0.005, "{c_f}");
 }

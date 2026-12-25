@@ -9,7 +9,7 @@ use deep_causality_physics::theories::general_relativity::lie_index_to_pair;
 use deep_causality_physics::{
     PhysicsErrorEnum, contract_riemann_to_lie, expand_lie_to_riemann, pair_to_lie_index,
 };
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 use std::f64::consts::PI;
 
 // ============================================================================
@@ -157,18 +157,23 @@ fn test_multipoint_expand_lie_to_riemann() {
 // ============================================================================
 
 #[test]
-fn test_expand_lie_too_small_dimension() {
-    // Create a 2D tensor (too small)
-    let small = CausalTensor::from_vec(vec![1.0; 24], &[4, 6]);
-
-    let result = expand_lie_to_riemann(&small);
-    assert!(
-        matches!(
-            result.as_ref().unwrap_err().0,
-            PhysicsErrorEnum::DimensionMismatch { .. }
-        ),
-        "expected a DimensionMismatch refusal"
-    );
+fn test_expand_lie_to_riemann_rejects_other_shapes() {
+    for shape in [
+        &[4, 6][..],
+        &[4, 6, 4],
+        &[3, 4, 6],
+        &[2, 6, 4, 4],
+        &[1, 1, 4, 4, 6],
+    ] {
+        let result = expand_lie_to_riemann(&CausalTensor::<f64>::zeros(shape));
+        assert!(
+            matches!(
+                result.as_ref().unwrap_err().0,
+                PhysicsErrorEnum::DimensionMismatch(_)
+            ),
+            "{shape:?}"
+        );
+    }
 }
 
 #[test]
@@ -186,40 +191,46 @@ fn test_contract_riemann_to_lie_rejects_wrong_shape() {
     );
 }
 
+/// Every component has its own value, so an index read from the wrong place shows.
 #[test]
-fn test_contract_riemann_wrong_shape() {
-    // Create a correctly-sized tensor with wrong shape [4,4,4,4] -> 256 elements
-    // Then test that a [3,3,3,3] shape is rejected
-    let correct = CausalTensor::from_vec(vec![0.0; 256], &[4, 4, 4, 4]);
+fn test_expand_and_contract_place_every_component() {
+    let lie = CausalTensor::from_vec((1..=192).map(f64::from).collect(), &[2, 4, 4, 6]);
+    let riemann = expand_lie_to_riemann(&lie).unwrap();
+    for i in 0..192 {
+        let (point, rho, sigma, index) = (i / 96, i / 24 % 4, i / 6 % 4, i % 6);
+        let (mu, nu) = lie_index_to_pair(index).unwrap();
+        let value = (i + 1) as f64;
+        assert_eq!(riemann.get(&[point, rho, sigma, mu, nu]), Some(&value));
+        assert_eq!(riemann.get(&[point, rho, sigma, nu, mu]), Some(&-value));
+    }
 
-    // First verify the correct one works
-    let result = contract_riemann_to_lie(&correct);
-    assert!(result.is_ok(), "[4,4,4,4] should succeed");
-
-    // Now test that we can't roundtrip with wrong shapes by verifying
-    // the error message behavior - the function checks shape explicitly
-    // We use the expand function which has the <3D check
-    let too_small = CausalTensor::from_vec(vec![1.0; 24], &[4, 6]);
-    let expand_result = expand_lie_to_riemann(&too_small);
-    assert!(
-        matches!(
-            expand_result.as_ref().unwrap_err().0,
-            PhysicsErrorEnum::DimensionMismatch { .. }
-        ),
-        "expected a DimensionMismatch refusal"
-    );
+    let first = CausalTensor::from_vec((1..=96).map(f64::from).collect(), &[4, 4, 6]);
+    let riemann = expand_lie_to_riemann(&first).unwrap();
+    assert_eq!(contract_riemann_to_lie(&riemann).unwrap(), first);
 }
 
-// NOTE on three defensively-unreachable lines in `gr_lie_mapping`:
-//   * gr_lie_mapping.rs:49 — the `_ => return None` arm of the inner `match` in
-//     `pair_to_lie_index`. The function's first statement (line 37) already
-//     returns `None` for every invalid pair (`mu >= nu || mu >= 4 || nu >= 4`),
-//     so any pair reaching the `match` is one of the six valid antisymmetric
-//     pairs (0,1)..(2,3) — all of which have explicit arms. The catch-all is
-//     dead for every input the `match` can actually see.
-//   * gr_lie_mapping.rs:148, 159 — the `else { T::zero() }` arms in
-//     `expand_lie_to_riemann` taken when `pair_to_lie_index(mu, nu)` (resp.
-//     `(nu, mu)`) returns `None`. The surrounding loop only calls them with
-//     `mu < nu < 4` (line 148) or `nu < mu < 4` (line 159), which always map to
-//     a valid Lie index, so `pair_to_lie_index` always returns `Some` here and
-//     these `else` branches never execute.
+/// A permuted tensor holds its elements in another storage order.
+#[test]
+fn test_mapping_reads_permuted_tensors_by_index() {
+    let lie = CausalTensor::from_vec((1..=96).map(f64::from).collect(), &[4, 4, 6]);
+    let swapped = lie.permute_axes(&[1, 0, 2]).unwrap();
+    let riemann = expand_lie_to_riemann(&swapped).unwrap();
+    assert_eq!(riemann.get(&[1, 2, 0, 1]), lie.get(&[2, 1, 0]));
+
+    let riemann = expand_lie_to_riemann(&lie).unwrap();
+    let swapped = riemann.permute_axes(&[1, 0, 2, 3]).unwrap();
+    let contracted = contract_riemann_to_lie(&swapped).unwrap();
+    assert_eq!(contracted.get(&[1, 2, 0]), lie.get(&[2, 1, 0]));
+}
+
+/// A batch of one point keeps its batch axis; a single point has none.
+#[test]
+fn test_expand_keeps_the_axis_of_a_batch_of_one_point() {
+    let data: Vec<f64> = (1..=96).map(f64::from).collect();
+    let batch = expand_lie_to_riemann(&CausalTensor::from_vec(data.clone(), &[1, 4, 4, 6]));
+    let single = expand_lie_to_riemann(&CausalTensor::from_vec(data, &[4, 4, 6]));
+    let (batch, single) = (batch.unwrap(), single.unwrap());
+    assert_eq!(batch.shape(), &[1, 4, 4, 4, 4]);
+    assert_eq!(single.shape(), &[4, 4, 4, 4]);
+    assert_eq!(batch.as_slice(), single.as_slice());
+}

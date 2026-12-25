@@ -33,3 +33,25 @@ fn test_complex_beam_parameter_default() {
     let q: ComplexBeamParameter<f64> = Default::default();
     assert_eq!(q.value(), Complex::new(0.0, 0.0));
 }
+
+#[test]
+fn test_complex_beam_parameter_rejects_non_finite_parts_and_zero_rayleigh_range() {
+    let cases = [
+        (f64::NAN, 1.0, "must be finite"),
+        (f64::INFINITY, 1.0, "must be finite"),
+        (0.0, f64::NAN, "must be finite"),
+        (0.0, f64::INFINITY, "must be finite"),
+        (1.0, 0.0, "must be positive"),
+    ];
+    for (re, im, expected) in cases {
+        match ComplexBeamParameter::<f64>::new(Complex::new(re, im))
+            .unwrap_err()
+            .0
+        {
+            PhysicsErrorEnum::PhysicalInvariantBroken(msg) => {
+                assert!(msg.contains(expected), "q = {re} + {im}i: {msg}")
+            }
+            other => panic!("expected PhysicalInvariantBroken, got {other:?}"),
+        }
+    }
+}

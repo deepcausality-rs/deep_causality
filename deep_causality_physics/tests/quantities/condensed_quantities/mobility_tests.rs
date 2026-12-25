@@ -38,3 +38,15 @@ fn test_mobility_into_f64() {
     let val: f64 = m.into();
     assert!((val - 0.25).abs() < 1e-10);
 }
+
+#[test]
+fn test_mobility_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        match Mobility::<f64>::new(bad).unwrap_err().0 {
+            PhysicsErrorEnum::PhysicalInvariantBroken(msg) => {
+                assert!(msg.contains("Mobility must be finite"), "{msg}")
+            }
+            other => panic!("expected PhysicalInvariantBroken, got {other:?}"),
+        }
+    }
+}

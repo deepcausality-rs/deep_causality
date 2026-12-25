@@ -13,10 +13,15 @@
 //!
 //! The returned tensor is the *viscous* stress `τ`, packaged as a dedicated
 //! [`ViscousStress<R>`] newtype to distinguish it from the full Cauchy
-//! stress `σ = −p I + τ` at the type level. Downstream dissipation /
-//! entropy-production kernels demand `ViscousStress`, so the `Φ = τ:∇u ≥ 0`
-//! Clausius–Duhem guarantee is preserved by type-checking, not by docstring
-//! discipline.
+//! stress `σ = −p I + τ` at the type level. The dissipation and
+//! entropy-production kernels take a `ViscousStress`. `Φ = τ:∇u ≥ 0` holds when
+//! `τ` is the Newtonian stress of the same velocity gradient.
+//!
+//! # References
+//! * Landau, L. D., & Lifshitz, E. M., "Fluid Mechanics," 2nd ed., Pergamon (1987)
+//!   (Newtonian stress with shear and bulk viscosity).
+//! * Batchelor, G. K., "An Introduction to Fluid Dynamics," Cambridge University Press (1967), Ch. 3.
+//! * Ostwald, W., Kolloid-Zeitschrift 47:176 (1929) (power law).
 
 use crate::PhysicsError;
 use crate::{StrainRateTensor, Viscosity, ViscousStress};
@@ -40,8 +45,9 @@ where
 {
     let two = R::from_f64(2.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0) failed".into()))?;
-    let two_thirds = R::from_f64(2.0 / 3.0)
-        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0/3.0) failed".into()))?;
+    let three = R::from_f64(3.0)
+        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(3.0) failed".into()))?;
+    let two_thirds = two / three;
     let m = mu.value();
     let s = strain_rate.value();
     let bulk_term = two_thirds * m * div_u; // scalar multiplying the identity
@@ -77,8 +83,9 @@ where
 {
     let two = R::from_f64(2.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0) failed".into()))?;
-    let two_thirds = R::from_f64(2.0 / 3.0)
-        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0/3.0) failed".into()))?;
+    let three = R::from_f64(3.0)
+        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(3.0) failed".into()))?;
+    let two_thirds = two / three;
     let m = mu.value();
     let z = zeta.value();
     let s = strain_rate.value();
@@ -105,7 +112,7 @@ where
 /// `K` is the consistency index (Pa·sⁿ); `n` is the flow-behaviour index.
 /// At `n = 1` this reduces to Newtonian behaviour `μ_eff = K`.
 ///
-/// Errors when `shear_rate < 0` (shear rate is a magnitude). When
+/// Errors when an input is not finite or `shear_rate < 0` (shear rate is a magnitude). When
 /// `shear_rate = 0` and `n < 1`, the apparent viscosity diverges; the
 /// non-finite result is caught by [`Viscosity::new`] and surfaces as a
 /// `PhysicalInvariantBroken` error.
@@ -117,6 +124,11 @@ pub fn power_law_apparent_viscosity_kernel<R>(
 where
     R: RealField,
 {
+    if !consistency.is_finite() || !flow_index.is_finite() || !shear_rate.is_finite() {
+        return Err(PhysicsError::PhysicalInvariantBroken(
+            "power_law_apparent_viscosity_kernel: inputs must be finite".into(),
+        ));
+    }
     if shear_rate < R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "power_law_apparent_viscosity_kernel: shear_rate must be non-negative".into(),

@@ -3,18 +3,22 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+//! Common physical constants used throughout the library.
+//!
+//! The electromagnetic, atomic and thermodynamic values, and the universal ones except the
+//! cosmological constant, are the [CODATA 2022](https://physics.nist.gov/cuu/Constants/)
+//! recommended values. The other modules state a source where the value has a published one.
+//!
+//! Note:
+//! * "Exact" values are defined by international agreement (SI definition).
+//! * Other values are measurements with an uncertainty, or exact values rounded to the digits that
+//!   CODATA prints. The uncertainty is not represented.
+
 pub(crate) mod condensed;
 pub(crate) mod earth;
 pub(crate) mod electro_weak;
 pub(crate) mod electromagnetic;
 pub(crate) mod hypersonic;
-/// Common physical constants used throughout the library.
-///
-/// Values are taken from the [CODATA 2022](https://physics.nist.gov/cuu/Constants/) recommended values.
-///
-/// Note:
-/// * "Exact" values are defined by international agreement (SI definition).
-/// * Other values are experimental measurements with associated uncertainties (ignored here for standard f64 precision).
 pub(crate) mod nuclear;
 pub(crate) mod particle;
 pub(crate) mod propulsion;

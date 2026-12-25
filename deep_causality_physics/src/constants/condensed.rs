@@ -3,6 +3,10 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+//! # References
+//! * Castro Neto, A. H., et al., "The electronic properties of graphene," Rev. Mod. Phys. 81, 109
+//!   (2009), Eq. (1): lattice vectors of length √3 a with the carbon-carbon distance a ≈ 1.42 Å.
+
 pub const GRAPHENE_LATTICE_CONST: f64 = 0.246e-9; // Approximate experimental value for graphene's lattice constant (in meters)
 
 use deep_causality_algebra::RealField;

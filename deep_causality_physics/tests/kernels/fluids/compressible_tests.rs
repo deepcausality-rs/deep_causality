@@ -20,13 +20,10 @@ const TOL: f64 = 1e-6;
 #[test]
 fn test_speed_of_sound_air_at_room_temperature() {
     // Air at 20°C: γ ≈ 1.4, R_s ≈ 287.05 J/(kg·K), T = 293.15 K.
-    // a = sqrt(1.4 · 287.05 · 293.15) ≈ 343.21 m/s.
+    // a = sqrt(1.4 · 287.05 · 293.15) = sqrt(117808.1905) = 343.23198 m/s.
     let t = Temperature::<f64>::new(293.15).unwrap();
     let a = speed_of_sound_ideal_gas_kernel(1.4, 287.05, &t).unwrap();
-    let expected = (1.4 * 287.05 * 293.15_f64).sqrt();
-    assert!((a.value() - expected).abs() < TOL);
-    // sanity: should be around 343 m/s
-    assert!((a.value() - 343.21).abs() < 0.1);
+    assert!((a.value() - 343.231_98).abs() < 1e-5, "{}", a.value());
 }
 
 #[test]
@@ -270,8 +267,7 @@ fn test_entropy_production_accepts_zero_thermal_conductivity() {
 fn test_speed_of_sound_f32() {
     let t = Temperature::<f32>::new(293.15).unwrap();
     let a = speed_of_sound_ideal_gas_kernel(1.4_f32, 287.05, &t).unwrap();
-    // expected ~343.21 m/s
-    assert!((a.value() - 343.21_f32).abs() < 0.5);
+    assert!((a.value() - 343.232_f32).abs() < 1e-3);
 }
 
 #[test]
@@ -280,13 +276,6 @@ fn test_total_temperature_f32() {
     let t0 = total_temperature_isentropic_kernel(&t, 1.0_f32, 1.4).unwrap();
     assert!((t0.value() - 360.0_f32).abs() < 1e-3);
 }
-
-// NOTE on compressible.rs:88-90 — the "base of exponent must be positive" guard
-// in `total_pressure_isentropic_kernel`. By the time this guard runs the kernel
-// has already required `gamma > 1` (line 79). The base is
-// `1 + (gamma - 1)/2 · mach²`; with `gamma > 1` the coefficient `(gamma-1)/2`
-// is positive and `mach²` is non-negative for any real `mach`, so `base >= 1`
-// always. `base <= 0` is therefore unreachable for any real-valued input.
 
 // =============================================================================
 // isentropic ratio kernels (Anderson, Modern Compressible Flow, Ch. 3)
@@ -532,5 +521,167 @@ fn test_area_mach_ratio_has_its_minimum_at_the_throat() {
                 "A/A* must exceed 1 away from the throat"
             );
         }
+    }
+}
+
+// =============================================================================
+// Values away from M = 1 and γ = 1.4, and refusals
+// =============================================================================
+
+#[test]
+fn test_isentropic_relations_at_mach_three_and_gamma_six_fifths() {
+    // The stagnation factor is 1 + 0.1·9 = 1.9. The exponents are 6 for pressure and 5 for
+    // density: 1.9⁶ = 47.045881 and 1.9⁵ = 24.76099. A/A* = (1.9/1.1)^5.5/3.
+    let (m, gamma) = (3.0_f64, 1.2);
+    let close = |got: f64, want: f64| assert!((got - want).abs() < 1e-12 * want, "{got} vs {want}");
+    close(isentropic_temperature_ratio_kernel(m, gamma).unwrap(), 1.9);
+    close(
+        isentropic_pressure_ratio_kernel(m, gamma).unwrap(),
+        47.045_881,
+    );
+    close(
+        isentropic_density_ratio_kernel(m, gamma).unwrap(),
+        24.760_99,
+    );
+    close(
+        area_mach_ratio_kernel(m, gamma).unwrap(),
+        6.735_406_041_776_027,
+    );
+    let p0 = total_pressure_isentropic_kernel(&Pressure::new(1.0e4).unwrap(), m, gamma).unwrap();
+    close(p0.value(), 470_458.81);
+    let t0 = total_temperature_isentropic_kernel(&Temperature::new(200.0).unwrap(), m, gamma);
+    close(t0.unwrap().value(), 380.0);
+}
+
+#[test]
+fn test_total_enthalpy_counts_every_velocity_component() {
+    let h = SpecificEnthalpy::<f64>::new(1.5).unwrap();
+    let u = Velocity3::<f64>::new([3.0, 4.0, 12.0]).unwrap();
+    assert_eq!(total_enthalpy_kernel(&h, &u).unwrap().value(), 86.0);
+}
+
+#[test]
+fn test_entropy_production_on_full_inputs() {
+    // τ:∇u = 59 and |∇T|² = 9: 59/2 + 0.5·9/4.
+    let tau = ViscousStress::new([[2.0, 1.0, 0.0], [1.0, 3.0, -1.0], [0.0, -1.0, 5.0]]).unwrap();
+    let g = VelocityGradient::new([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 10.0]]).unwrap();
+    let t = Temperature::<f64>::new(2.0).unwrap();
+    let sigma = entropy_production_rate_kernel(&t, &tau, &g, 0.5, &[1.0, 2.0, 2.0]).unwrap();
+    assert_eq!(sigma, 30.625);
+}
+
+#[test]
+fn test_total_state_kernels_refuse_a_mach_number_or_gamma_outside_the_domain() {
+    let p = Pressure::<f64>::new(1.0e5).unwrap();
+    let t = Temperature::<f64>::new(300.0).unwrap();
+    for (mach, gamma, message) in [
+        (-0.5, 1.4, "Mach number"),
+        (f64::NAN, 1.4, "Mach number"),
+        (f64::INFINITY, 1.4, "Mach number"),
+        (2.0, f64::NAN, "γ must be"),
+        (2.0, f64::INFINITY, "γ must be"),
+    ] {
+        for err in [
+            total_pressure_isentropic_kernel(&p, mach, gamma).unwrap_err(),
+            total_temperature_isentropic_kernel(&t, mach, gamma).unwrap_err(),
+        ] {
+            assert!(
+                matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains(message)),
+                "M = {mach}, γ = {gamma}: {err:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_speed_of_sound_refuses_two_negative_factors() {
+    let t = Temperature::<f64>::new(293.15).unwrap();
+    let err = speed_of_sound_ideal_gas_kernel(-1.4, -287.0, &t).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("must be positive")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn test_entropy_production_refuses_non_finite_inputs() {
+    let tau = ViscousStress::<f64>::default();
+    let g = VelocityGradient::<f64>::default();
+    let t = Temperature::<f64>::new(300.0).unwrap();
+    for bad in [f64::NAN, f64::INFINITY] {
+        let err = entropy_production_rate_kernel(&t, &tau, &g, bad, &[1.0, 0.0, 0.0]).unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m)
+                if m.contains("thermal_conductivity")),
+            "{err:?}"
+        );
+        let err = entropy_production_rate_kernel(&t, &tau, &g, 1.0, &[bad, 0.0, 0.0]).unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::NumericalInstability(m) if m.contains("finite")),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
+fn test_total_enthalpy_refuses_an_overflowing_kinetic_term() {
+    let h = SpecificEnthalpy::<f32>::new(0.0).unwrap();
+    let u = Velocity3::<f32>::new([1.0e20, 0.0, 0.0]).unwrap();
+    let err = total_enthalpy_kernel(&h, &u).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("finite")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn test_isentropic_relations_match_naca_report_1135() {
+    // NACA Report 1135 (1953), γ = 7/5: M, p/p_t, ρ/ρ_t, T/T_t, A/A*, and half a unit of the last
+    // printed digit of A/A*. Table I (subsonic) and Table II (supersonic).
+    for (mach, p, rho, t, area, area_tol) in [
+        (0.5_f64, 0.8430, 0.8852, 0.9524, 1.3398, 5.1e-5),
+        (0.8, 0.6560, 0.7400, 0.8865, 1.0382, 5.1e-5),
+        (2.2, 0.09352, 0.1841, 0.5081, 2.005, 5.1e-4),
+        (2.5, 0.05853, 0.1317, 0.4444, 2.637, 5.1e-4),
+    ] {
+        let p_ratio = isentropic_pressure_ratio_kernel(mach, 1.4).unwrap();
+        let rho_ratio = isentropic_density_ratio_kernel(mach, 1.4).unwrap();
+        let t_ratio = isentropic_temperature_ratio_kernel(mach, 1.4).unwrap();
+        let a_ratio = area_mach_ratio_kernel(mach, 1.4).unwrap();
+        assert!((1.0 / p_ratio - p).abs() < 5.1e-5, "p/p_t at M = {mach}");
+        assert!((1.0 / rho_ratio - rho).abs() < 5.1e-5, "rho at M = {mach}");
+        assert!((1.0 / t_ratio - t).abs() < 5.1e-5, "T/T_t at M = {mach}");
+        assert!((a_ratio - area).abs() < area_tol, "A/A* at M = {mach}");
+    }
+}
+
+#[test]
+fn test_entropy_production_refuses_a_non_finite_temperature() {
+    let tau = ViscousStress::<f64>::default();
+    let g = VelocityGradient::<f64>::default();
+    for bad in [f64::NAN, f64::INFINITY] {
+        let t = Temperature::new_unchecked(bad);
+        let err = entropy_production_rate_kernel(&t, &tau, &g, 1.0, &[1.0, 0.0, 0.0]).unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("temperature")),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
+fn test_isentropic_ratios_refuse_an_overflowing_result() {
+    // At γ = 1.4 and M = 1e15 the pressure, density and area ratios are about 4e102, 2e73 and 5e72. At M = 1e20, M²
+    // itself is above the range of f32.
+    for err in [
+        isentropic_pressure_ratio_kernel(1.0e15_f32, 1.4).unwrap_err(),
+        isentropic_density_ratio_kernel(1.0e15_f32, 1.4).unwrap_err(),
+        area_mach_ratio_kernel(1.0e15_f32, 1.4).unwrap_err(),
+        isentropic_temperature_ratio_kernel(1.0e20_f32, 1.4).unwrap_err(),
+    ] {
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("finite")),
+            "{err:?}"
+        );
     }
 }

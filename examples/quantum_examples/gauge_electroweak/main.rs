@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! # Electroweak unification: the W mass, from first principles to within 8 MeV
+//! # Electroweak unification: the W mass, from first principles to within 2 MeV
 //!
 //! The electromagnetic and weak forces are one force above about 100 GeV, described by a gauge
 //! theory with symmetry `SU(2) × U(1)`. Below that scale the Higgs field takes a vacuum value and
@@ -12,12 +12,12 @@
 //!
 //! The theory then has almost no freedom left. Fix the fine-structure constant, the Fermi constant
 //! and the Z mass, and everything else is predicted — including the W mass, which is measured to
-//! better than a part in ten thousand. Comparing the two is one of the sharpest tests the Standard
+//! about two parts in ten thousand. Comparing the two is one of the sharpest tests the Standard
 //! Model faces.
 //!
 //! # Why the tree level is not enough
 //!
-//! At tree level `M_W = g·v/2`, which gives about 78.9 GeV against a measured 80.377. That is a
+//! At tree level `M_W = g·v/2`, which gives about 78.9 GeV against a measured 80.369. That is a
 //! gap of 1.5 GeV, roughly two percent, and it is not experimental error: it is the one-loop
 //! radiative corrections, dominated by the top quark running around the loop. The `ρ` parameter is
 //! exactly 1 at tree level, and the loops move it by `Δρ ≈ 0.009`.

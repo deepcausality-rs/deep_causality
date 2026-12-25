@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 use crate::constants::real_from_f64;
+use crate::kernels::finite::require_finite;
 use crate::{
     ChemicalPotentialGradient, Concentration, Energy, Mobility, OrderParameter, PhysicsError,
     VectorPotential,
@@ -35,13 +36,21 @@ use deep_causality_tensor::CausalTensor;
 /// # Arguments
 /// *   `psi` - Order parameter $\psi$ (Complex).
 /// *   `alpha` - Phenomenological coefficient $\alpha(T)$.
-/// *   `beta` - Phenomenological coefficient $\beta$ (must be positive for stability).
+/// *   `beta` - Phenomenological coefficient $\beta$. The free energy is bounded from below only for $\beta > 0$, which the kernel does not check.
 /// *   `gradient_psi` - Gradient vector $\nabla \psi$ (Complex MultiVector).
 /// *   `vector_potential` - Electromagnetic vector potential $\mathbf{A}$ (Real MultiVector).
 ///     If `None`, $\mathbf{A}=0$ is assumed.
 ///
 /// # Returns
 /// *   `Result<Energy, PhysicsError>` - Free energy density.
+///
+/// # Errors
+/// *   `DimensionMismatch` - If the gradient and the vector potential have different metrics.
+/// *   `NumericalInstability` - If the free energy is not finite.
+///
+/// # References
+/// * Rosenstein, B., and Li, D., "Ginzburg-Landau theory of type II superconductors in magnetic
+///   field," Reviews of Modern Physics 82, 109-168 (2010), arXiv:0905.4224, Eq. 2.
 pub fn ginzburg_landau_free_energy_kernel<R>(
     psi: OrderParameter<R>,
     alpha: R,
@@ -96,6 +105,7 @@ where
     };
 
     let total = potential_term + kinetic_norm_sq;
+    require_finite(&[total], "Non-finite Ginzburg-Landau free energy")?;
     Energy::new(total)
 }
 
@@ -117,13 +127,21 @@ where
 /// *   `chem_potential_grad` - Gradient of the chemical potential $\nabla \mu$ (Vector Field Tensor).
 ///
 /// # Implementation Details
-/// *   **Clamping**: The concentration $c$ used in the mobility calculation is clamped to $[0, 1]$ to
-///     prevent non-physical negative mobility if numerical noise causes $c$ to exceed bounds.
+/// *   **Clamping**: Where numerical noise takes $c$ outside $[0, 1]$ the mobility $M(c)$ is negative;
+///     it is replaced by zero.
 /// *   **Element-wise Operation**: The flux is computed by iterating over the tensor data slices
 ///     to handle the scalar-vector multiplication correctly.
 ///
 /// # Returns
-/// *   `Result<CausalTensor<f64>, PhysicsError>` - Flux vector field $\mathbf{J}$.
+/// *   `Result<CausalTensor<R>, PhysicsError>` - Flux vector field $\mathbf{J}$.
+///
+/// # Errors
+/// *   `DimensionMismatch` - If the concentration and the gradient have different shapes.
+/// *   `NumericalInstability` - If an argument or the flux is not finite.
+///
+/// # References
+/// * Elliott, C. M., and Garcke, H., "On the Cahn-Hilliard Equation with Degenerate Mobility," SIAM
+///   Journal on Mathematical Analysis 27(2), 404-423 (1996).
 pub fn cahn_hilliard_flux_kernel<R>(
     concentration: &Concentration<R>,
     mobility: Mobility<R>,
@@ -142,6 +160,11 @@ where
             c_tensor.shape(),
             grad_mu.shape()
         )));
+    }
+
+    // The clamp below would turn an infinite concentration or mobility into a flux of zero.
+    for field in [c_tensor.as_slice(), grad_mu.as_slice(), &[m0]] {
+        require_finite(field, "Non-finite input in the Cahn-Hilliard flux")?;
     }
 
     // 1. Calculate degenerate mobility field M(c)
@@ -174,6 +197,7 @@ where
             -m_clamped * g_val
         })
         .collect();
+    require_finite(&flux_data, "Non-finite Cahn-Hilliard flux")?;
 
     CausalTensor::new(flux_data, grad_mu.shape().to_vec()).map_err(PhysicsError::from)
 }

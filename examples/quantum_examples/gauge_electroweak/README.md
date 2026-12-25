@@ -1,7 +1,7 @@
 # Electroweak Unification: The W Mass, From First Principles
 
 This example predicts the W boson mass from three measured numbers and compares the prediction with
-the measurement, which is good to better than a part in ten thousand. The comparison is one of the
+the measurement, which is good to about two parts in ten thousand. The comparison is one of the
 sharpest tests the Standard Model faces.
 
 ```bash
@@ -24,9 +24,9 @@ cross-section all follow.
 At tree level `M_W = g·v/2`. The run prints what that gives:
 
 ```text
-  M_W tree level        78.909302 GeV   from g*v/2
-  M_W loop corrected    80.369072 GeV   from the loop solver
-  the corrections move it by 1.459770 GeV
+  M_W tree level        78.901712 GeV   from g*v/2
+  M_W loop corrected    80.367204 GeV   from the loop solver
+  the corrections move it by 1.465491 GeV
 ```
 
 The 1.5 GeV gap, roughly two percent, comes from the one-loop radiative corrections, dominated by
@@ -65,20 +65,20 @@ reason to the summary, so no stage reads a state an earlier one never filled.
 ```text
 Stage 3: gauge boson mixing
   rho tree level     1.000000000   the relation M_W = M_Z cos th_W, exactly
-  rho effective      1.009326850   with the loop correction
-  d_rho = rho - 1    0.009326850   dominated by the top quark in the loop
+  rho effective      1.009332258   with the loop correction
+  d_rho = rho - 1    0.009332258   dominated by the top quark in the loop
 
-  M_W computed          80.369072 GeV
-  M_W measured          80.377000 GeV   PDG
-  deviation                 7.928 MeV   tolerance 20 MeV
+  M_W computed          80.367204 GeV
+  M_W measured          80.369200 GeV   PDG
+  deviation                 1.996 MeV   tolerance 20 MeV
   verdict            inside one-loop accuracy
 
 Stage 4: the Z resonance
-  peak energy           91.187600 GeV
-  total width            2.511175 GeV   G_Z
-  hadronic width         1.756205 GeV   G_had
-  invisible width        0.502289 GeV   three neutrino generations
-  peak cross-section    41.409896 nb
+  peak energy           91.188000 GeV
+  total width            2.511097 GeV   G_Z
+  hadronic width         1.756120 GeV   G_had
+  invisible width        0.502299 GeV   three neutrino generations
+  peak cross-section    41.409679 nb
 ```
 
 The invisible width is a prediction. Its measurement at LEP established that there are three light
@@ -102,13 +102,13 @@ All four scalars run, and the verdict line is where the difference shows:
 
 | Scalar | Deviation | Verdict |
 |---|---|---|
-| `f32` | 7.927 MeV | inside one-loop accuracy |
-| `f64` | 7.928 MeV | inside one-loop accuracy |
-| `Float106` | 7.928 MeV | inside one-loop accuracy |
+| `f32` | 1.999 MeV | inside one-loop accuracy |
+| `f64` | 1.996 MeV | inside one-loop accuracy |
+| `Float106` | 1.996 MeV | inside one-loop accuracy |
 | `BFloat16` | 500.000 MeV | outside one-loop accuracy |
 
-`BFloat16` carries an eight-bit mantissa, so it resolves `80.4 GeV` to about half a GeV, and an
-8 MeV difference between two such numbers falls below the last bit. The tolerance check reports
+`BFloat16` carries an eight-bit mantissa, so it resolves `80.4 GeV` to about half a GeV, and a
+2 MeV difference between two such numbers falls below the last bit. The tolerance check reports
 that, and the claim it guards is stated in the same place.
 
 ## What this example covers

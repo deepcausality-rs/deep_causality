@@ -4,7 +4,7 @@
  */
 
 use deep_causality_physics::{PhysicsErrorEnum, einstein_tensor_kernel, geodesic_deviation_kernel};
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 
 // =============================================================================
 // einstein_tensor_kernel Tests
@@ -554,4 +554,93 @@ fn test_geodesic_deviation_rejects_a_rank4_tensor_whose_extents_are_not_four() {
         ),
         "expected a DimensionMismatch refusal"
     );
+}
+
+#[test]
+fn test_tensors_are_read_in_index_order_after_a_permutation() {
+    // Transposed inputs, with every element distinct.
+    let transpose = |v: [f64; 4]| {
+        CausalTensor::new(v.to_vec(), vec![2, 2])
+            .unwrap()
+            .permute_axes(&[1, 0])
+            .unwrap()
+    };
+    // R = [[1, 3], [2, 4]], g = [[5, 8], [6, 7]], scalar 2: G = R - g.
+    let g = einstein_tensor_kernel(
+        &transpose([1.0, 2.0, 3.0, 4.0]),
+        2.0,
+        &transpose([5.0, 6.0, 8.0, 7.0]),
+    )
+    .unwrap();
+    assert_eq!(g.ravel().into_vec(), [-4.0, -5.0, -4.0, -3.0]);
+
+    // R^0_{1 0 1} = 2 reached by swapping the first two axes of a tensor holding it at [1, 0, 0, 1].
+    let mut data = vec![0.0f64; 256];
+    data[65] = 2.0;
+    let riemann = CausalTensor::new(data, vec![4; 4])
+        .unwrap()
+        .permute_axes(&[1, 0, 2, 3])
+        .unwrap();
+    let a = geodesic_deviation_kernel(&riemann, &[1.0, 3.0, 0.0, 0.0], &[5.0, 7.0, 0.0, 0.0]);
+    assert_eq!(a.unwrap(), [-90.0, 0.0, 0.0, 0.0]);
+
+    // Γ^0_{01} = 1 reached by moving the first axis last: the entry sits at [1, 0, 0].
+    let mut data = vec![0.0f64; 8];
+    data[4] = 1.0;
+    let gamma = CausalTensor::new(data, vec![2, 2, 2])
+        .unwrap()
+        .permute_axes(&[1, 2, 0])
+        .unwrap();
+    let path = geodesic_integrator_kernel(&[0.0, 0.0], &[1.0, 0.5], &gamma, 1e-3, 1).unwrap();
+    // a⁰ = -Γ^0_{01} u⁰ u¹, so u⁰ decays as exp(-u¹ τ) and u¹ is constant.
+    let u = &path[1].1;
+    assert!(
+        (u[0] - (-0.5e-3f64).exp()).abs() < 1e-15 && u[1] == 0.5,
+        "{u:?}"
+    );
+}
+
+#[test]
+fn test_kernels_refuse_results_that_are_not_finite() {
+    let refused = |error: deep_causality_physics::PhysicsError| {
+        assert!(
+            matches!(error.0, PhysicsErrorEnum::NumericalInstability(_)),
+            "{error}"
+        );
+    };
+    let ricci = CausalTensor::<f64>::zeros(&[2, 2]);
+    let metric = CausalTensor::from_vec(vec![1e200, 0.0, 0.0, 1.0], &[2, 2]);
+    // The scalar multiplies a finite metric beyond the range; the last one is not finite itself.
+    for scalar in [1e200, f64::NAN] {
+        refused(einstein_tensor_kernel(&ricci, scalar, &metric).unwrap_err());
+    }
+
+    // R^1_010 = 1e200, once with a velocity that takes the product out of range.
+    let mut data = vec![0.0; 256];
+    data[64 + 4] = 1e200;
+    let riemann = CausalTensor::from_vec(data, &[4, 4, 4, 4]);
+    let n = [0.0, 1.0, 0.0, 0.0];
+    refused(geodesic_deviation_kernel(&riemann, &[1e100, 0.0, 0.0, 0.0], &n).unwrap_err());
+    refused(geodesic_deviation_kernel(&riemann, &[f64::NAN, 0.0, 0.0, 0.0], &n).unwrap_err());
+}
+
+/// Without a step nothing is integrated, so only the check of the inputs can refuse them.
+#[test]
+fn test_geodesic_integrator_refuses_inputs_that_are_not_finite_for_zero_steps() {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for slot in 0..3 {
+            let (mut x, mut u, mut gamma) = ([0.0, 0.0], [1.0, 0.0], vec![0.0; 8]);
+            match slot {
+                0 => x[1] = value,
+                1 => u[1] = value,
+                _ => gamma[7] = value,
+            }
+            let gamma = CausalTensor::from_vec(gamma, &[2, 2, 2]);
+            let err = geodesic_integrator_kernel(&x, &u, &gamma, 0.1, 0).unwrap_err();
+            assert!(
+                matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)),
+                "slot {slot} = {value}: {err}"
+            );
+        }
+    }
 }

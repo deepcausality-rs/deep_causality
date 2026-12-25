@@ -3,6 +3,13 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+//! # References
+//! * Mohr, P. J., Newell, D. B., Taylor, B. N., & Tiesinga, E., "CODATA recommended values of the
+//!   fundamental physical constants: 2022," Rev. Mod. Phys. 97, 025002 (2025); values from
+//!   <https://physics.nist.gov/cuu/Constants/Table/allascii.txt>.
+//! * Planck Collaboration, "Planck 2018 results. VI. Cosmological parameters," Astron. Astrophys.
+//!   641, A6 (2020): H₀ and Ω_m, from which the cosmological constant follows.
+
 // Universal Constants (CODATA 2022)
 
 pub const G: f64 = 9.80665; // m s^-2 (exact)
@@ -22,10 +29,10 @@ pub fn speed_of_light<R: RealField + FromPrimitive>() -> R {
     crate::constants::real_from_f64(SPEED_OF_LIGHT)
 }
 
-/// Cosmological constant upper bound (in m⁻²)
+/// Cosmological constant (in m⁻²), rounded to two digits
 ///
 /// ```text
-/// Λ ≈ 1.1 × 10⁻⁵² m⁻² (from observations)
+/// Λ = 3 (H₀/c)² (1 - Ω_m) ≈ 1.1 × 10⁻⁵² m⁻²   (flat ΛCDM)
 /// ```
 pub const COSMOLOGICAL_CONSTANT: f64 = 1.1e-52;
 

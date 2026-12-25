@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use crate::PhysicsError;
 use alloc::vec;
 use deep_causality_core::CausalityError;
 
@@ -17,9 +18,20 @@ impl<R: deep_causality_algebra::RealField> Default for SpacetimeInterval<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> SpacetimeInterval<R> {
+    /// # Errors
+    /// Returns a `CausalityError` with the text of `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, CausalityError> {
+        if !val.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "SpacetimeInterval must be finite".into(),
+            )
+            .into());
+        }
         Ok(Self(val))
     }
+    /// Creates a new `SpacetimeInterval` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }

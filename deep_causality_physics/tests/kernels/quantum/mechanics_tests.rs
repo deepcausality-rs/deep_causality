@@ -5,7 +5,9 @@
 
 use deep_causality_physics::{PhysicsErrorEnum, klein_gordon_kernel};
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{Manifold, PointCloud, ReggeGeometry, SimplicialManifold};
+use deep_causality_topology::{
+    Manifold, PointCloud, ReggeGeometry, Simplex, SimplicialComplexBuilder, SimplicialManifold,
+};
 
 // Helper to create a simple manifold for Klein-Gordon test with a unit-edge
 // metric attached (required by R4.5: `klein_gordon_kernel` calls
@@ -33,25 +35,29 @@ fn create_simple_manifold() -> SimplicialManifold<f64, f64> {
 // Klein-Gordon Kernel Tests
 // =============================================================================
 
-// NOTE: The klein_gordon_kernel has a known shape mismatch issue:
-// - laplacian(0) returns tensor of shape [num_vertices]
-// - psi_manifold.data() returns tensor of shape [total_simplices]
-// When the manifold has edges/faces, these shapes differ causing panic on addition.
-// This test documents the current behavior.
+#[test]
+fn test_klein_gordon_of_a_constant_field_is_the_mass_term() {
+    // The Laplacian of a constant vanishes, so every vertex carries m² ψ = 2.25.
+    let kg = klein_gordon_kernel(&create_simple_manifold(), 1.5).unwrap();
+    assert_eq!(kg.shape(), [3]);
+    for v in kg.as_slice() {
+        assert!((v - 2.25).abs() < 1e-14, "got {v}");
+    }
+}
 
 #[test]
-fn test_klein_gordon_kernel_valid() {
-    // This manifold has vertices + edges + faces.
-    // Previously caused shape mismatch, now should work by slicing.
-    let manifold = create_simple_manifold();
-    let mass = 1.0;
-
-    let result = klein_gordon_kernel(&manifold, mass);
-    assert!(
-        result.is_ok(),
-        "Klein-Gordon kernel failed: {:?}",
-        result.err()
-    );
+fn test_massless_klein_gordon_is_the_positive_laplacian() {
+    // On an equilateral triangle every vertex is equivalent, so the Hodge Laplacian is
+    // λ(ψ - mean ψ), and it is positive semi-definite, so λ > 0. The fixture rounds the height
+    // √3/2 to 0.866, which sets the tolerance.
+    let mut data = vec![0.0f64; 7];
+    data[..3].copy_from_slice(&[1.0, 2.0, 6.0]);
+    let kg = klein_gordon_kernel(&create_manifold_with_data(data), 0.0).unwrap();
+    let v = kg.as_slice();
+    let lambda = v[2] / 3.0;
+    assert!(lambda > 0.0, "got {v:?}");
+    assert!((v[0] + 2.0 * lambda).abs() < 1e-3 * lambda, "got {v:?}");
+    assert!((v[1] + lambda).abs() < 1e-3 * lambda, "got {v:?}");
 }
 
 #[test]
@@ -214,4 +220,39 @@ fn test_klein_gordon_mass_term_is_quadratic_not_linear() {
             "vertex {i}: doubling the mass gave {doubled}, expected 4 x {single}"
         );
     }
+}
+
+#[test]
+fn test_klein_gordon_on_isolated_points_is_the_mass_term() {
+    // Without edges the Laplacian vanishes and the manifold stores exactly one value for each vertex.
+    let mut builder = SimplicialComplexBuilder::new(0);
+    for vertex in 0..3 {
+        builder.add_simplex(Simplex::new(vec![vertex])).unwrap();
+    }
+    let psi = CausalTensor::new(vec![1.0, -2.0, 4.0], vec![3]).unwrap();
+    let points: SimplicialManifold<f64, f64> =
+        Manifold::new(builder.build().unwrap(), psi, 0).unwrap();
+    let kg = klein_gordon_kernel(&points, 3.0).unwrap();
+    assert_eq!(kg.as_slice(), [9.0, -18.0, 36.0]);
+}
+
+#[test]
+fn test_klein_gordon_refuses_a_triangle_without_a_metric() {
+    let points = CausalTensor::new(vec![0.0, 0.0, 1.0, 0.0, 0.5, 0.866], vec![3, 2]).unwrap();
+    let complex = PointCloud::new(points, CausalTensor::new(vec![0.0; 3], vec![3]).unwrap(), 0)
+        .unwrap()
+        .triangulate(1.1)
+        .unwrap();
+    let n = complex.total_simplices();
+    let bare: SimplicialManifold<f64, f64> = Manifold::new(
+        complex,
+        CausalTensor::new(vec![1.0; n], vec![n]).unwrap(),
+        0,
+    )
+    .unwrap();
+    let err = klein_gordon_kernel(&bare, 1.0).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::CalculationError(m) if m.contains("with_metric")),
+        "{err:?}"
+    );
 }

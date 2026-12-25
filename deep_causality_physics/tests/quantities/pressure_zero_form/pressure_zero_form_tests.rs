@@ -88,3 +88,17 @@ fn derives_debug_clone_partial_eq() {
     assert_eq!(p, q);
     assert!(format!("{p:?}").contains("PressureZeroForm"));
 }
+
+#[test]
+fn a_lattice_without_cells_of_the_grade_gives_an_empty_form() {
+    // An empty lattice has no vertices.
+    let lattice: LatticeComplex<1, f64> = LatticeComplex::open([0]);
+    let total: usize = (0..=1).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let manifold =
+        Manifold::from_cubical_with_metric(lattice, data, CubicalReggeGeometry::unit(), 0);
+    let none = CausalTensor::new(Vec::<f64>::new(), vec![0]).unwrap();
+    let form = PressureZeroForm::new(none, &manifold).unwrap();
+    assert!(form.is_empty());
+    assert_eq!(form.len(), 0);
+}

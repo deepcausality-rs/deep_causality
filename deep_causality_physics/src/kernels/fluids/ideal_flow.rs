@@ -10,8 +10,19 @@
 //! Conventions: standard surface gravity `g = 9.80665 m/s²` (constant `G`)
 //! is used for the Bernoulli head. 2D differential updates `dψ`, `dφ` are
 //! returned per call; integrating along a path is the caller's concern.
+//!
+//! A kernel that returns a plain value has no error channel: non-finite input or an overflow gives a
+//! non-finite result.
+//!
+//! # References
+//! * Batchelor, G. K., "An Introduction to Fluid Dynamics," Cambridge University Press (1967)
+//!   (stream function, velocity potential, circulation).
+//! * White, F. M., "Fluid Mechanics," 5th ed., McGraw-Hill (2003) (dynamic pressure, total head).
+//! * Anderson, J. D., "Fundamentals of Aerodynamics," McGraw-Hill (1984), Secs. 2.13 and 3.16
+//!   (circulation, Kutta–Joukowski theorem).
 
 use crate::PhysicsError;
+use crate::kernels::fluids::turbulence::require_positive;
 use crate::{Density, G};
 use crate::{Length, Speed};
 use crate::{Pressure, Velocity3};
@@ -36,8 +47,8 @@ where
 
 /// Bernoulli total head `H = p / (ρ · g) + u² / (2 · g) + h` (m).
 ///
-/// Errors on `ρ = 0` (division by zero) or when [`Length::new`] rejects a
-/// negative head.
+/// Errors unless `ρ · g` is finite and positive, or when [`Length::new`] rejects a
+/// negative or non-finite head.
 pub fn bernoulli_total_head_kernel<R>(
     p: &Pressure<R>,
     rho: &Density<R>,
@@ -47,17 +58,12 @@ pub fn bernoulli_total_head_kernel<R>(
 where
     R: RealField + FromPrimitive,
 {
-    let r = rho.value();
-    if r == R::zero() {
-        return Err(PhysicsError::PhysicalInvariantBroken(
-            "bernoulli_total_head_kernel: density is zero".into(),
-        ));
-    }
     let g = R::from_f64(G)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(G) failed".into()))?;
+    let rho_g = require_positive(rho.value() * g, "bernoulli_total_head_kernel: ρ · g")?;
     let two = R::one() + R::one();
     let v = u.value();
-    let head = p.value() / (r * g) + (v * v) / (two * g) + h.value();
+    let head = p.value() / rho_g + (v * v) / (two * g) + h.value();
     Length::new(head)
 }
 
@@ -85,7 +91,9 @@ where
 ///
 /// `velocity_at_loop_points[i]` and `tangents[i]` are paired sample points
 /// along the closed loop; `tangents[i]` is the directed edge vector `dl_i`.
-/// Errors when the two slices have different lengths.
+/// The sign follows the direction of travel: positive for a counterclockwise loop in a
+/// counterclockwise rotation. [`kutta_joukowski_lift_kernel`] takes the opposite sign.
+/// Errors when the two slices have different lengths or the sum is not finite.
 pub fn circulation_kernel<R>(
     velocity_at_loop_points: &[Velocity3<R>],
     tangents: &[[R; 3]],
@@ -103,13 +111,19 @@ where
         let u = u_pt.value();
         gamma += u[0] * dl[0] + u[1] * dl[1] + u[2] * dl[2];
     }
+    if !gamma.is_finite() {
+        return Err(PhysicsError::PhysicalInvariantBroken(
+            "circulation_kernel: circulation must be finite".into(),
+        ));
+    }
     Ok(gamma)
 }
 
 /// Kutta–Joukowski lift per unit span `L' = ρ · u_∞ · Γ` (N/m).
 ///
 /// Sign convention: positive `Γ` corresponds to clockwise circulation in
-/// the conventional 2D setup (x right, y up), giving positive lift.
+/// the conventional 2D setup (x right, y up), giving positive lift. Negate a
+/// [`circulation_kernel`] value taken around a counterclockwise loop.
 pub fn kutta_joukowski_lift_kernel<R>(rho: &Density<R>, u_inf: &Speed<R>, circulation: R) -> R
 where
     R: RealField,

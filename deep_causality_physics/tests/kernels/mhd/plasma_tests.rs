@@ -3,10 +3,14 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use core::fmt::Debug;
+use deep_causality_algebra::RealField;
 use deep_causality_multivector::{CausalMultiVector, Metric};
+use deep_causality_num::{BFloat16, Float106, FromPrimitive};
 use deep_causality_physics::{
-    ElectronDensity, Mass, PhysicalField, PhysicsErrorEnum, Speed, Temperature,
-    debye_length_kernel, larmor_radius_kernel, plasma_frequency_kernel,
+    Density, ElectronDensity, Mass, PhysicalField, PhysicsError, PhysicsErrorEnum, Speed,
+    Temperature, alfven_speed_kernel, debye_length_kernel, larmor_radius_kernel,
+    magnetic_pressure_kernel, plasma_frequency_kernel,
 };
 
 #[test]
@@ -40,6 +44,38 @@ fn test_plasma_frequency_matches_reference() {
         sparse.value() * 1000.0,
         w.value()
     );
+}
+
+#[test]
+fn test_plasma_frequency_matches_the_published_coefficient() {
+    // Gibbon, arXiv:1705.10529, Eq. 11: 5.6e4 (n_e / cm^-3)^(1/2) s^-1, given to two digits.
+    let density = ElectronDensity::<f64>::new(1.0e6).unwrap();
+    let omega = plasma_frequency_kernel(density).unwrap().value();
+    assert!((omega - 5.6e4).abs() < 0.05e4, "{omega}");
+}
+
+fn check_plasma_frequency<R: RealField + FromPrimitive + Debug>(tolerance: f64) {
+    // The CODATA 2022 value above, scaled by √n_e to the densities of a re-entry plasma.
+    for (n_e, want) in [
+        (1.0e16, 5.641_460_225_429_499e9),
+        (1.0e18, 5.641_460_225_429_499e10),
+        (1.0e20, 5.641_460_225_429_5e11),
+    ] {
+        let density = ElectronDensity::new(R::from_f64(n_e).unwrap()).unwrap();
+        let got = plasma_frequency_kernel(density).unwrap().value();
+        let error = (got.to_f64().unwrap() - want).abs() / want;
+        assert!(error <= tolerance, "n_e = {n_e}: {got:?}, expected {want}");
+    }
+}
+
+#[test]
+fn test_plasma_frequency_at_each_scalar_type() {
+    // Four units of rounding. The reference and the constants are f64 literals, which bounds
+    // the agreement at Float106.
+    check_plasma_frequency::<BFloat16>(4.0 * 2.0_f64.powi(-8));
+    check_plasma_frequency::<f32>(4.0 * 2.0_f64.powi(-24));
+    check_plasma_frequency::<f64>(4.0 * 2.0_f64.powi(-53));
+    check_plasma_frequency::<Float106>(4.0 * 2.0_f64.powi(-53));
 }
 
 #[test]
@@ -248,4 +284,115 @@ fn test_larmor_radius_matches_codata_reference_for_electron_and_proton() {
         "mass ratio from radii = {}, expected {PROTON_ELECTRON_MASS_RATIO}",
         proton.value() / electron.value()
     );
+}
+
+fn check_plasma_lengths<R: RealField + FromPrimitive + Debug>() {
+    // The CODATA references above, at the precision of R.
+    let r = |x: f64| R::from_f64(x).unwrap();
+    let close = |got: R, want: f64| {
+        assert!(
+            (got - r(want)).abs() <= r(want) * R::epsilon() * r(8.0),
+            "{got:?}, expected {want}"
+        );
+    };
+    let (eps0, e) = (r(8.854_187_818_8e-12), r(1.602_176_634e-19));
+    let t = Temperature::new(r(11_604.518_121_550_082)).unwrap();
+    let lambda = debye_length_kernel(t, r(1.0e18), eps0, e).unwrap();
+    close(lambda.value(), 7.433_941_997_219_252e-6);
+
+    let b = CausalMultiVector::new(vec![r(0.0), r(0.6), r(0.8), r(0.0)], Metric::Euclidean(2));
+    let electron = larmor_radius_kernel(
+        Mass::new(r(9.109_383_713_9e-31)).unwrap(),
+        Speed::new(r(1.0e6)).unwrap(),
+        -e,
+        &PhysicalField::new(b.unwrap()),
+    )
+    .unwrap();
+    close(electron.value(), 5.685_630_111_305_193_5e-6);
+}
+
+#[test]
+fn test_debye_length_and_larmor_radius_at_each_scalar_type() {
+    check_plasma_lengths::<BFloat16>();
+    check_plasma_lengths::<f32>();
+    check_plasma_lengths::<f64>();
+}
+
+#[test]
+fn test_field_magnitude_kernels_refuse_a_field_of_negative_square() {
+    // In the west-coast metric a spatial vector squares to -|B|^2, which has no real magnitude.
+    let mut data = vec![0.0; 16];
+    data[2] = 1.0;
+    let b = PhysicalField::<f64>::new(CausalMultiVector::new(data, Metric::Minkowski(4)).unwrap());
+    let one = Speed::new(1.0).unwrap();
+    assert!(larmor_radius_kernel(Mass::new(1.0).unwrap(), one, 1.0, &b).is_err());
+    assert!(alfven_speed_kernel(&b, &Density::new(1.0).unwrap(), 1.0).is_err());
+    assert!(magnetic_pressure_kernel(&b, 1.0).is_err());
+}
+
+fn is_unstable<T>(result: Result<T, PhysicsError>) -> bool {
+    matches!(
+        result.map(|_| ()).unwrap_err().0,
+        PhysicsErrorEnum::NumericalInstability { .. }
+    )
+}
+
+fn field_along_x(b: f64) -> PhysicalField<f64> {
+    let data = vec![0.0, b, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    PhysicalField::new(CausalMultiVector::new(data, Metric::Euclidean(3)).unwrap())
+}
+
+#[test]
+fn test_debye_length_refuses_non_finite_values() {
+    let debye = |t: f64, n: f64, eps: f64, q: f64| {
+        debye_length_kernel(Temperature::new_unchecked(t), n, eps, q)
+    };
+    assert!(debye(1e4, 1e18, 8.8e-12, 1.6e-19).is_ok());
+    for bad in [f64::NAN, f64::INFINITY] {
+        assert!(is_unstable(debye(bad, 1e18, 8.8e-12, 1.6e-19)));
+        assert!(is_unstable(debye(1e4, bad, 8.8e-12, 1.6e-19)));
+        assert!(is_unstable(debye(1e4, 1e18, bad, 1.6e-19)));
+        assert!(is_unstable(debye(1e4, 1e18, 8.8e-12, bad)));
+    }
+    // n e^2 overflows although both are finite.
+    assert!(is_unstable(debye(1e4, 1e18, 8.8e-12, 1e200)));
+}
+
+#[test]
+fn test_larmor_radius_refuses_non_finite_values() {
+    let larmor = |m: f64, v: f64, q: f64, b: f64| {
+        let (m, v) = (Mass::new_unchecked(m), Speed::new_unchecked(v));
+        larmor_radius_kernel(m, v, q, &field_along_x(b))
+    };
+    assert!(larmor(1.0, 1.0, 1.0, 1.0).is_ok());
+    for bad in [f64::NAN, f64::INFINITY] {
+        assert!(is_unstable(larmor(bad, 1.0, 1.0, 1.0)));
+        assert!(is_unstable(larmor(1.0, bad, 1.0, 1.0)));
+        assert!(is_unstable(larmor(1.0, 1.0, bad, 1.0)));
+        assert!(is_unstable(larmor(1.0, 1.0, 1.0, bad)));
+        // The input is checked before a zero field or a zero charge.
+        assert!(is_unstable(larmor(bad, 1.0, 1.0, 0.0)));
+        assert!(is_unstable(larmor(1.0, bad, 0.0, 1.0)));
+    }
+    // |q| B overflows although both are finite.
+    assert!(is_unstable(larmor(1.0, 1.0, 1e200, 1e150)));
+}
+
+#[test]
+fn test_alfven_speed_and_magnetic_pressure_refuse_non_finite_values() {
+    let alfven = |b: f64, rho: f64, mu: f64| {
+        alfven_speed_kernel(&field_along_x(b), &Density::new_unchecked(rho), mu)
+    };
+    let pressure = |b: f64, mu: f64| magnetic_pressure_kernel(&field_along_x(b), mu);
+    assert!(alfven(1.0, 1.0, 1.0).is_ok() && pressure(1.0, 1.0).is_ok());
+    for bad in [f64::NAN, f64::INFINITY] {
+        assert!(is_unstable(alfven(bad, 1.0, 1.0)));
+        assert!(is_unstable(alfven(1.0, bad, 1.0)));
+        assert!(is_unstable(alfven(1.0, 1.0, bad)));
+        assert!(is_unstable(pressure(bad, 1.0)));
+        assert!(is_unstable(pressure(1.0, bad)));
+    }
+    // The denominators mu rho and 2 mu overflow although the arguments are finite.
+    assert!(is_unstable(alfven(1.0, 1e200, 1e200)));
+    assert!(is_unstable(pressure(1.0, 1.7e308)));
 }

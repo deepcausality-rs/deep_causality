@@ -4,6 +4,7 @@
  */
 
 use crate::PhysicsError;
+use crate::quantities::finite::require_finite_quantity;
 use alloc::vec;
 use deep_causality_algebra::DivisionAlgebra;
 use deep_causality_multivector::{CausalMultiVector, Metric};
@@ -30,7 +31,11 @@ impl<R: deep_causality_algebra::RealField> Default for QuantumMetric<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> QuantumMetric<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        require_finite_quantity(val, "QuantumMetric")?;
         // Metric components can be negative (off-diagonal), so no invariant check here.
         Ok(Self(val))
     }
@@ -61,7 +66,11 @@ impl<R: deep_causality_algebra::RealField> Default for BerryCurvature<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> BerryCurvature<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        require_finite_quantity(val, "BerryCurvature")?;
         Ok(Self(val))
     }
     pub fn value(&self) -> R {
@@ -89,7 +98,11 @@ impl<R: deep_causality_algebra::RealField> Default for BandDrudeWeight<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> BandDrudeWeight<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        require_finite_quantity(val, "BandDrudeWeight")?;
         Ok(Self(val))
     }
     pub fn value(&self) -> R {
@@ -116,7 +129,11 @@ impl<R: deep_causality_algebra::RealField> Default for OrbitalAngularMomentum<R>
 }
 
 impl<R: deep_causality_algebra::RealField> OrbitalAngularMomentum<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        require_finite_quantity(val, "OrbitalAngularMomentum")?;
         Ok(Self(val))
     }
     pub fn value(&self) -> R {
@@ -143,7 +160,11 @@ impl<R: deep_causality_algebra::RealField> Default for Conductance<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Conductance<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        require_finite_quantity(val, "Conductance")?;
         if val < R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Negative Conductance".into(),
@@ -151,6 +172,8 @@ impl<R: deep_causality_algebra::RealField> Conductance<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Conductance` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -178,7 +201,11 @@ impl<R: deep_causality_algebra::RealField> Default for Mobility<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Mobility<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        require_finite_quantity(val, "Mobility")?;
         if val < R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Negative Mobility".into(),
@@ -186,6 +213,8 @@ impl<R: deep_causality_algebra::RealField> Mobility<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Mobility` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -213,7 +242,11 @@ impl<R: deep_causality_algebra::RealField> Default for TwistAngle<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> TwistAngle<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        require_finite_quantity(val, "TwistAngle")?;
         Ok(Self(val))
     }
     pub fn value(&self) -> R {
@@ -227,6 +260,7 @@ impl<R: deep_causality_algebra::RealField + deep_causality_num::FromPrimitive> T
             R::from_f64(180.0 / core::f64::consts::PI).expect("R::from_f64(180/PI) failed");
         self.0 * factor
     }
+    /// Converts an angle in degrees. The value is not validated: NaN and infinity pass through.
     pub fn from_degrees(deg: R) -> Self {
         let factor =
             R::from_f64(core::f64::consts::PI / 180.0).expect("R::from_f64(PI/180) failed");
@@ -243,7 +277,7 @@ impl<R: deep_causality_algebra::RealField + Into<f64>> From<TwistAngle<R>> for f
 /// Superconducting Order Parameter ($ψ$).
 ///
 /// A complex scalar field describing the macroscopic condensate wavefunction.
-/// *   $|ψ|^2 ≠ n_s$ (superfluid density).
+/// *   $|ψ|^2 ∝ n_s$ (superfluid density).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct OrderParameter<R: deep_causality_algebra::RealField>(Complex<R>);
 
@@ -336,14 +370,16 @@ impl<R: deep_causality_algebra::RealField> Displacement<R> {
 /// Concentration field $c(\mathbf{r})$.
 ///
 /// Represents the local concentration (mole fraction) of a species.
-/// *   **Values**: Must be non-negative.
+/// *   **Values**: Must be finite and non-negative.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Concentration<R: deep_causality_algebra::RealField>(CausalTensor<R>);
 
 impl<R: deep_causality_algebra::RealField> Concentration<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if any value is NaN, infinite or negative.
     pub fn new(tensor: CausalTensor<R>) -> Result<Self, PhysicsError> {
-        // Concentration cannot be negative
         for &val in tensor.as_slice() {
+            require_finite_quantity(val, "Concentration")?;
             if val < R::zero() {
                 return Err(PhysicsError::PhysicalInvariantBroken(
                     "Negative Concentration detected".into(),
@@ -353,7 +389,7 @@ impl<R: deep_causality_algebra::RealField> Concentration<R> {
         Ok(Self(tensor))
     }
     /// Creates a new Concentration without validation.
-    /// Use only if the tensor is guaranteed to be non-negative.
+    /// Use only if the tensor is guaranteed to be finite and non-negative.
     pub fn new_unchecked(tensor: CausalTensor<R>) -> Self {
         Self(tensor)
     }

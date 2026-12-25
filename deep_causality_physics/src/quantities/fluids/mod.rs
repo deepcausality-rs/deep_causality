@@ -3,6 +3,12 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+//! Fluid quantities: scalars, vectors and the rank-2 tensors of the velocity gradient and stress.
+//!
+//! # References
+//! * Gonzalez, O., & Stuart, A. M., "A First Course in Continuum Mechanics," Cambridge University
+//!   Press (2008): strain-rate and spin tensors as the parts of the velocity gradient.
+
 use crate::PhysicsError;
 
 /// Pressure (Pascals).
@@ -16,6 +22,9 @@ impl<R: deep_causality_algebra::RealField> Default for Pressure<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Pressure<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -29,6 +38,8 @@ impl<R: deep_causality_algebra::RealField> Pressure<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Pressure` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -54,6 +65,9 @@ impl<R: deep_causality_algebra::RealField> Default for Density<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Density<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -67,6 +81,8 @@ impl<R: deep_causality_algebra::RealField> Density<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Density` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -92,6 +108,9 @@ impl<R: deep_causality_algebra::RealField> Default for Viscosity<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Viscosity<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -105,6 +124,8 @@ impl<R: deep_causality_algebra::RealField> Viscosity<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Viscosity` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -130,6 +151,9 @@ impl<R: deep_causality_algebra::RealField> Default for KinematicViscosity<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> KinematicViscosity<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -143,6 +167,8 @@ impl<R: deep_causality_algebra::RealField> KinematicViscosity<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `KinematicViscosity` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -168,6 +194,9 @@ impl<R: deep_causality_algebra::RealField> Default for SpecificEnthalpy<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> SpecificEnthalpy<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -176,6 +205,8 @@ impl<R: deep_causality_algebra::RealField> SpecificEnthalpy<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `SpecificEnthalpy` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -202,6 +233,9 @@ impl<R: deep_causality_algebra::RealField> Default for WallShearStress<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> WallShearStress<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -215,6 +249,8 @@ impl<R: deep_causality_algebra::RealField> WallShearStress<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `WallShearStress` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -247,6 +283,8 @@ impl<R: deep_causality_algebra::RealField> Default for Velocity3<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Velocity3<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if a component of `raw` is NaN or infinite.
     pub fn new(raw: [R; 3]) -> Result<Self, PhysicsError> {
         if !raw[0].is_finite() || !raw[1].is_finite() || !raw[2].is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -255,6 +293,8 @@ impl<R: deep_causality_algebra::RealField> Velocity3<R> {
         }
         Ok(Self(raw))
     }
+    /// Creates a new `Velocity3` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(raw: [R; 3]) -> Self {
         Self(raw)
     }
@@ -283,6 +323,8 @@ impl<R: deep_causality_algebra::RealField> Default for VorticityVector<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> VorticityVector<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if a component of `raw` is NaN or infinite.
     pub fn new(raw: [R; 3]) -> Result<Self, PhysicsError> {
         if !raw[0].is_finite() || !raw[1].is_finite() || !raw[2].is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -291,6 +333,8 @@ impl<R: deep_causality_algebra::RealField> VorticityVector<R> {
         }
         Ok(Self(raw))
     }
+    /// Creates a new `VorticityVector` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(raw: [R; 3]) -> Self {
         Self(raw)
     }
@@ -319,6 +363,8 @@ impl<R: deep_causality_algebra::RealField> Default for AccelerationVector<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> AccelerationVector<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if a component of `raw` is NaN or infinite.
     pub fn new(raw: [R; 3]) -> Result<Self, PhysicsError> {
         if !raw[0].is_finite() || !raw[1].is_finite() || !raw[2].is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -327,6 +373,8 @@ impl<R: deep_causality_algebra::RealField> AccelerationVector<R> {
         }
         Ok(Self(raw))
     }
+    /// Creates a new `AccelerationVector` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(raw: [R; 3]) -> Self {
         Self(raw)
     }
@@ -355,6 +403,8 @@ impl<R: deep_causality_algebra::RealField> Default for BodyForceDensity<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> BodyForceDensity<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if a component of `raw` is NaN or infinite.
     pub fn new(raw: [R; 3]) -> Result<Self, PhysicsError> {
         if !raw[0].is_finite() || !raw[1].is_finite() || !raw[2].is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -363,6 +413,8 @@ impl<R: deep_causality_algebra::RealField> BodyForceDensity<R> {
         }
         Ok(Self(raw))
     }
+    /// Creates a new `BodyForceDensity` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(raw: [R; 3]) -> Self {
         Self(raw)
     }
@@ -411,6 +463,8 @@ impl<R: deep_causality_algebra::RealField> Default for VelocityGradient<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> VelocityGradient<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if a component of `raw` is NaN or infinite.
     pub fn new(raw: [[R; 3]; 3]) -> Result<Self, PhysicsError> {
         if !all_finite_3x3(&raw) {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -419,6 +473,8 @@ impl<R: deep_causality_algebra::RealField> VelocityGradient<R> {
         }
         Ok(Self(raw))
     }
+    /// Creates a new `VelocityGradient` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(raw: [[R; 3]; 3]) -> Self {
         Self(raw)
     }
@@ -450,6 +506,9 @@ impl<R: deep_causality_algebra::RealField> Default for StrainRateTensor<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> StrainRateTensor<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if a component of `raw` is NaN or
+    /// infinite, or if `raw` is not symmetric.
     pub fn new(raw: [[R; 3]; 3]) -> Result<Self, PhysicsError> {
         if !all_finite_3x3(&raw) {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -463,6 +522,8 @@ impl<R: deep_causality_algebra::RealField> StrainRateTensor<R> {
         }
         Ok(Self(raw))
     }
+    /// Creates a new `StrainRateTensor` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(raw: [[R; 3]; 3]) -> Self {
         Self(raw)
     }
@@ -493,6 +554,9 @@ impl<R: deep_causality_algebra::RealField> Default for RotationRateTensor<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> RotationRateTensor<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if a component of `raw` is NaN or
+    /// infinite, or if `raw` is not antisymmetric.
     pub fn new(raw: [[R; 3]; 3]) -> Result<Self, PhysicsError> {
         if !all_finite_3x3(&raw) {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -512,6 +576,8 @@ impl<R: deep_causality_algebra::RealField> RotationRateTensor<R> {
         }
         Ok(Self(raw))
     }
+    /// Creates a new `RotationRateTensor` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(raw: [[R; 3]; 3]) -> Self {
         Self(raw)
     }
@@ -540,6 +606,9 @@ impl<R: deep_causality_algebra::RealField> Default for CauchyStress<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> CauchyStress<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if a component of `raw` is NaN or
+    /// infinite, or if `raw` is not symmetric.
     pub fn new(raw: [[R; 3]; 3]) -> Result<Self, PhysicsError> {
         if !all_finite_3x3(&raw) {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -553,6 +622,8 @@ impl<R: deep_causality_algebra::RealField> CauchyStress<R> {
         }
         Ok(Self(raw))
     }
+    /// Creates a new `CauchyStress` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(raw: [[R; 3]; 3]) -> Self {
         Self(raw)
     }
@@ -583,6 +654,9 @@ impl<R: deep_causality_algebra::RealField> Default for ViscousStress<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> ViscousStress<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if a component of `raw` is NaN or
+    /// infinite, or if `raw` is not symmetric.
     pub fn new(raw: [[R; 3]; 3]) -> Result<Self, PhysicsError> {
         if !all_finite_3x3(&raw) {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -596,6 +670,8 @@ impl<R: deep_causality_algebra::RealField> ViscousStress<R> {
         }
         Ok(Self(raw))
     }
+    /// Creates a new `ViscousStress` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(raw: [[R; 3]; 3]) -> Self {
         Self(raw)
     }
@@ -629,6 +705,9 @@ impl<R: deep_causality_algebra::RealField> Default for ReynoldsStress<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> ReynoldsStress<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if a component of `raw` is NaN or
+    /// infinite, or if `raw` is not symmetric.
     pub fn new(raw: [[R; 3]; 3]) -> Result<Self, PhysicsError> {
         if !all_finite_3x3(&raw) {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -642,6 +721,8 @@ impl<R: deep_causality_algebra::RealField> ReynoldsStress<R> {
         }
         Ok(Self(raw))
     }
+    /// Creates a new `ReynoldsStress` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(raw: [[R; 3]; 3]) -> Self {
         Self(raw)
     }

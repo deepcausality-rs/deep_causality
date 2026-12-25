@@ -37,3 +37,15 @@ fn test_beam_waist_into_f64() {
     let v: f64 = BeamWaist::<f64>::new(1e-3).unwrap().into();
     assert!((v - 1e-3).abs() < 1e-12);
 }
+
+#[test]
+fn test_beam_waist_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        match BeamWaist::<f64>::new(bad).unwrap_err().0 {
+            PhysicsErrorEnum::PhysicalInvariantBroken(msg) => {
+                assert!(msg.contains("Beam Waist must be finite"), "{msg}")
+            }
+            other => panic!("expected PhysicalInvariantBroken, got {other:?}"),
+        }
+    }
+}

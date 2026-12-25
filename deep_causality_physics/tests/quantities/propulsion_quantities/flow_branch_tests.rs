@@ -16,5 +16,5 @@ fn test_flow_branch_copy_and_debug() {
     let b = FlowBranch::Supersonic;
     let c = b; // Copy
     assert_eq!(b, c);
-    assert!(!format!("{b:?}").is_empty());
+    assert_eq!(format!("{b:?}"), "Supersonic");
 }

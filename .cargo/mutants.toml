@@ -588,6 +588,24 @@ exclude_re = [
     'replace < with <= in <impl Freezable<N, W> for DynamicGraph<N, W>>::freeze$',
     # The only caller passes at least 128 entries, so the shortcut for a short list is not taken.
     'replace < with (==|<=) in radix_sort_adjacencies$',
+
+    # deep_causality_physics
+    #
+    # Maximum scans and clamps that write the compared value: on a tie both branches store it.
+    'replace > with >= in sup_norm$',
+    'em/solver\.rs:\d+:48: replace > with >= in MaxwellSolver::validate_pure_grade$',
+    'replace < with <= in cahn_hilliard_flux_kernel$',
+    'dynamics/kinematics\.rs:\d+:32: replace < with <= in kinetic_energy_kernel$',
+    # A mass squared of zero has the root zero, which is what the other branch returns.
+    'replace > with >= in FourMomentum<R>::invariant_mass$',
+    # At pz = 0 the magnitude is ln(1) = 0, and its negative is equal to it.
+    'replace < with <= in FourMomentum<R>::pseudorapidity$',
+    # Sorting a repeated index flips the sign of a structure constant that is zero.
+    'replace > with >= in structure_constant$',
+    # An open meson has two different flavors.
+    'replace > with >= in open_meson_id$',
+    # The conjugate of a diagonal entry of the tunnelling matrix, which is real.
+    'moire\.rs:(190|195):42: delete - in bistritzer_macdonald_kernel$',
 ]
 
 # ---------------------------------------------------------------------------------------------
@@ -793,6 +811,14 @@ exclude_re = [
 #   tensor, OPEN       33 mutants: 15 in gaussian_vec, 9 in round_rand/mod.rs, 8 in the sampling of
 #     cross.rs, and the noise threshold in pivot_rows. They change the quality of a random sketch,
 #     or its cost. No test pins them, and they are not proven equivalent.
+#   physics            nozzle.rs, plume.rs: inclusive and strict comparisons in the bracketing of the
+#     area ratio and shock Mach solves, where the endpoint itself is a root or is bisected again.
+#     wilson_loop_kernel: the sign of an eigenvalue inside a cosine. solve_kepler: `< upper` and
+#     `> lower` at the bracket ends, and the early exit, whose later test accepts the same root.
+#     unit_of_rounding: a factor of two in the noise level of a determinant.
+#     solve_w_mass: the convergence tolerance raised to the rounding of the iterate. For 401 top masses
+#     within 10 GeV of the measured one the `f32` iteration reaches its fixed point exactly, so the
+#     raised tolerance only saves steps.
 #   uncertain          replace DistributionEnum<T>::draws -> bool with true. It differs only for a
 #     point distribution inside a graph, which no public constructor builds.
 
