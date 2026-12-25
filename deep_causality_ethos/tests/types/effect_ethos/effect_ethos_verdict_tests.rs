@@ -89,7 +89,7 @@ fn test_explain_verdict_obligatory() {
 
     assert!(explanation.contains("The final verdict is Obligatory."));
     assert!(explanation.contains("Norm 1: 'drive' (Obligatory, Specificity: 1, Timestamp: 1"));
-    assert!(explanation.contains("no impermissible norm was."));
+    assert!(explanation.contains("no impermissible norm was active and undefeated."));
 }
 
 #[test]
@@ -170,6 +170,6 @@ This was based on 2 active and undefeated norm(s):
 - Norm 1: 'drive' (Obligatory, Specificity: 5, Timestamp: 3)
 
 Reasoning Summary:
-The outcome is Obligatory because at least one obligatory norm was active and undefeated, and no impermissible norm was.";
+The outcome is Obligatory because at least one obligatory norm was active and undefeated, and no impermissible norm was active and undefeated.";
     assert_eq!(explanation, expected);
 }

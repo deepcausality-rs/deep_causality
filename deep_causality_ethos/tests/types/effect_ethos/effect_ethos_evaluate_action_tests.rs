@@ -595,9 +595,9 @@ fn test_an_uncertain_norm_is_active_when_its_probability_exceeds_the_threshold()
         uncertain_verdict(never, UncertainParameter::default()),
         inactive
     );
-    // P(true) = 0.5 lies far outside the indifference region of both thresholds. A wrong decision
-    // needs at least 24 draws of one kind, and over four times as many as of the other kind.
-    let with_threshold = |threshold| UncertainParameter::new(threshold, 0.95, 0.05, 1000);
+    // P(true) = 0.5 lies far outside the indifference region of both thresholds. At this confidence
+    // the random draws lead to a wrong decision with a probability below 1e-30.
+    let with_threshold = |threshold| UncertainParameter::new(threshold, 0.999_999, 0.05, 1000);
     assert_eq!(uncertain_verdict(even, with_threshold(0.2)), active);
     assert_eq!(uncertain_verdict(even, with_threshold(0.8)), inactive);
 }

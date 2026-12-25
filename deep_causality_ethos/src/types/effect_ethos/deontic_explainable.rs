@@ -47,7 +47,7 @@ where
                 "The outcome is Impermissible because at least one impermissible norm was active and undefeated, which has the highest precedence."
             }
             TeloidModal::Obligatory => {
-                "The outcome is Obligatory because at least one obligatory norm was active and undefeated, and no impermissible norm was."
+                "The outcome is Obligatory because at least one obligatory norm was active and undefeated, and no impermissible norm was active and undefeated."
             }
             TeloidModal::Optional(_) => {
                 "The outcome is Optional because only optional norms were active and undefeated."
