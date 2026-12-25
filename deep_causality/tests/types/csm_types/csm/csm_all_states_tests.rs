@@ -6,9 +6,25 @@
 use deep_causality::utils_test::test_utils;
 use deep_causality::utils_test::test_utils_csm;
 use deep_causality::{
-    ActionError, CSM, CausalAction, CausalState, CsmError, PropagatingEffect, UncertainParameter,
+    ActionError, BaseCausaloid, CSM, CausalAction, CausalState, CsmError, CsmEvaluable,
+    PropagatingEffect, UncertainParameter,
 };
+use deep_causality_context::BaseContext;
+use std::fmt::Debug;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, RwLock};
+
+/// The machine's own log entry of every state, in evaluation order.
+fn machine_entries<O>(csm: &CSM<f64, O, Arc<RwLock<BaseContext>>>) -> Vec<String>
+where
+    O: CsmEvaluable + Default + Debug + Clone + Send + Sync + 'static,
+{
+    csm.eval_all_states()
+        .expect("every state evaluates")
+        .iter()
+        .filter_map(|(_, effect)| effect.logs().messages().last().map(str::to_string))
+        .collect()
+}
 
 #[test]
 fn eval_all_states_inactive_state_fires_nothing() {
@@ -45,14 +61,8 @@ fn update_all_states_replaces_every_previous_state() {
     assert!(res.is_ok());
 
     assert_eq!(csm.len(), 2);
-    let entries: Vec<String> = csm
-        .eval_all_states()
-        .expect("every state evaluates")
-        .iter()
-        .filter_map(|(_, effect)| effect.logs().messages().last().map(str::to_string))
-        .collect();
     assert_eq!(
-        entries,
+        machine_entries(&csm),
         [
             "CSM state 2 (version 7): inactive",
             "CSM state 3 (version 8): inactive"
@@ -133,28 +143,25 @@ fn eval_all_states_error_action_fails() {
     assert!(err_msg.contains("CSM Action Error: ActionError: Error"));
 }
 
-#[test]
-fn eval_all_states_uncertain_bool() {
+/// State 1 with the value 0.6 is active and fires, state 2 with the value 0.23 is not.
+fn check_uncertain_states<O>(causaloid: BaseCausaloid<f64, O>)
+where
+    O: CsmEvaluable + Default + Debug + Clone + Send + Sync + 'static,
+{
     let state = |id, data| {
         CausalState::new(
             id,
             1,
             PropagatingEffect::from_value(data),
-            test_utils::get_test_causaloid_uncertain_bool(),
+            causaloid.clone(),
             Some(UncertainParameter::new(0.9, 0.99, 0.01, 100)),
         )
     };
     let ca = test_utils_csm::get_test_action();
     let csm = CSM::new(&[(&state(1, 0.6), &ca), (&state(2, 0.23), &ca)]);
 
-    let entries: Vec<String> = csm
-        .eval_all_states()
-        .expect("every state evaluates")
-        .iter()
-        .filter_map(|(_, effect)| effect.logs().messages().last().map(str::to_string))
-        .collect();
     assert_eq!(
-        entries,
+        machine_entries(&csm),
         [
             "CSM state 1 (version 1): active; fired 'Test action' (version 1)",
             "CSM state 2 (version 1): inactive"
@@ -163,32 +170,13 @@ fn eval_all_states_uncertain_bool() {
 }
 
 #[test]
-fn eval_all_states_uncertain_float() {
-    let state = |id, data| {
-        CausalState::new(
-            id,
-            1,
-            PropagatingEffect::from_value(data),
-            test_utils::get_test_causaloid_uncertain_float(),
-            Some(UncertainParameter::new(0.9, 0.99, 0.01, 100)),
-        )
-    };
-    let ca = test_utils_csm::get_test_action();
-    let csm = CSM::new(&[(&state(1, 0.6), &ca), (&state(2, 0.23), &ca)]);
+fn eval_all_states_uncertain_bool() {
+    check_uncertain_states(test_utils::get_test_causaloid_uncertain_bool());
+}
 
-    let entries: Vec<String> = csm
-        .eval_all_states()
-        .expect("every state evaluates")
-        .iter()
-        .filter_map(|(_, effect)| effect.logs().messages().last().map(str::to_string))
-        .collect();
-    assert_eq!(
-        entries,
-        [
-            "CSM state 1 (version 1): active; fired 'Test action' (version 1)",
-            "CSM state 2 (version 1): inactive"
-        ]
-    );
+#[test]
+fn eval_all_states_uncertain_float() {
+    check_uncertain_states(test_utils::get_test_causaloid_uncertain_float());
 }
 
 // Eight states inserted out of order: an unordered map returns them sorted by chance once in

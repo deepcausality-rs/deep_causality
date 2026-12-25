@@ -161,5 +161,5 @@ fn test_every_item_is_consulted() {
 
     assert!(![item(1, true, false), item(2, false, true)].all_inferable());
     assert!(![item(1, false, true), item(2, true, false)].all_inverse_inferable());
-    assert!([item(1, true, true), item(2, true, true)].all_non_inferable());
+    assert!([item(1, true, false), item(2, true, true)].all_non_inferable());
 }

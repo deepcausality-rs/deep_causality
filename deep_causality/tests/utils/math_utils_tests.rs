@@ -38,7 +38,9 @@ fn test_abs_num_pos() {
 #[test]
 fn test_abs_num_clears_the_sign_of_zero_and_nan() {
     for n in [0.0, -0.0, f64::NAN, -f64::NAN] {
-        assert!(math_utils::abs_num(n).is_sign_positive());
+        let res = math_utils::abs_num(n);
+        assert!(res.is_sign_positive());
+        assert_eq!(res.is_nan(), n.is_nan());
     }
     assert_eq!(math_utils::abs_num(0.0), 0.0);
     assert_eq!(math_utils::abs_num(f64::NEG_INFINITY), f64::INFINITY);
