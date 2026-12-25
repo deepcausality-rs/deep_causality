@@ -138,6 +138,21 @@ where
     fn normalize_l2(&self) -> Self {
         let norm = self.norm_l2();
 
+        // Finite coefficients can have a norm beyond the range of the scalar.
+        if norm.is_infinite() {
+            let shrunk = Self {
+                data: self
+                    .data
+                    .iter()
+                    .map(|x| x.scale_by_real(<T as Normed>::Real::epsilon()))
+                    .collect(),
+                metric: self.metric,
+            };
+            if shrunk.norm_l2().is_finite() {
+                return shrunk.normalize_l2();
+            }
+        }
+
         if norm == <T as Normed>::Real::zero() {
             return self.clone();
         }

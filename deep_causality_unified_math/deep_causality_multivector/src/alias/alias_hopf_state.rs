@@ -30,12 +30,27 @@ pub struct HopfState<R: RealField>(CausalMultiVector<R>);
 impl<R: RealField> HopfState<R> {
     /// Creates a new HopfState from raw coefficients.
     /// Enforces Euclidean(3) metric and Normalization.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `data` does not have 8 coefficients, if a coefficient of odd grade is
+    /// not zero, or if all coefficients are zero: none of these is a point of $S^3$.
     pub fn new(data: Vec<R>) -> Result<Self, CausalMultiVectorError> {
         let metric = Metric::Euclidean(3);
 
         // Ensure we are in 3D space (8 components in Cl(3))
         if data.len() != 8 {
             return Err(CausalMultiVectorError::data_length_mismatch(8, data.len()));
+        }
+
+        if let Some(blade) = (0..data.len())
+            .filter(|blade| blade.count_ones() % 2 == 1)
+            .find(|&blade| !data[blade].is_zero())
+        {
+            return Err(CausalMultiVectorError::odd_grade(blade));
+        }
+        if data.iter().all(|c| c.is_zero()) {
+            return Err(CausalMultiVectorError::zero_magnitude());
         }
 
         let mv = CausalMultiVector::new(data, metric)?;
@@ -62,6 +77,8 @@ impl<R: RealField> HopfState<R> {
     /// ```
     ///
     /// which puts $|{+}\rangle$ on $+x$, $|{+i}\rangle$ on $+y$ and $|0\rangle$ on $+z$.
+    ///
+    /// The amplitudes must not both be zero: the zero spinor is no state, and stays zero.
     pub fn from_spinor(alpha: Complex<R>, beta: Complex<R>) -> Self {
         // Mapping C^2 -> Cl(3) Even Subalgebra (Quaternions)
 
@@ -154,6 +171,12 @@ impl<R: RealField> TryFrom<&HilbertState<R>> for HopfState<R> {
 
         let alpha = data[0];
         let beta = data[1];
+        if [alpha.re, alpha.im, beta.re, beta.im]
+            .iter()
+            .all(|c| c.is_zero())
+        {
+            return Err(CausalMultiVectorError::zero_magnitude());
+        }
 
         Ok(HopfState::from_spinor(alpha, beta))
     }

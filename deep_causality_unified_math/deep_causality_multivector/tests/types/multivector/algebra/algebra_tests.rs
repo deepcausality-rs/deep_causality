@@ -517,3 +517,42 @@ fn test_euclidean_cross_product_3d() {
     // Lagrange: |a x b|² = |a|² |b|² - (a.b)² = 14 * 90 - 27²
     assert_eq!(cross.euclidean_squared_magnitude_3d(), 531.0);
 }
+
+/// The norm of finite coefficients can exceed the range of the scalar; the direction does not.
+#[test]
+fn test_normalize_when_the_norm_overflows() {
+    use deep_causality_multivector::MultiVectorL2Norm;
+    let mv = |c: f64| CausalMultiVector::new(vec![c; 4], Metric::Euclidean(2)).unwrap();
+    let big = mv(f64::MAX);
+    assert!(big.norm_l2().is_infinite());
+    for unit in [big.normalize(), big.normalize_l2()] {
+        for c in unit.data() {
+            assert!((c - 0.5).abs() < 1e-15, "{c}");
+        }
+    }
+    // An infinite coefficient has no direction to keep.
+    let infinite = mv(f64::INFINITY).normalize_l2();
+    assert!(infinite.data().iter().all(|c| !c.is_normal()));
+}
+
+#[test]
+fn test_constructors_refuse_an_algebra_beyond_the_pointer_width() {
+    for dim in [usize::BITS as usize, usize::BITS as usize + 1] {
+        let metric = Metric::Euclidean(dim);
+        type Make = fn(Metric) -> CausalMultiVector<f64>;
+        let constructors: [Make; 3] = [
+            CausalMultiVector::zero,
+            CausalMultiVector::pseudoscalar,
+            |metric| CausalMultiVector::scalar(1.0, metric),
+        ];
+        for make in constructors {
+            let panic = std::panic::catch_unwind(|| make(metric)).unwrap_err();
+            let message = panic.downcast_ref::<String>().cloned();
+            let message = message.or(panic.downcast_ref::<&str>().map(|s| s.to_string()));
+            assert_eq!(
+                message.as_deref(),
+                Some("the number of basis blades exceeds the range of usize")
+            );
+        }
+    }
+}

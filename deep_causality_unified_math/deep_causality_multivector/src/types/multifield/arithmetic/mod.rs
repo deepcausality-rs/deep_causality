@@ -40,8 +40,7 @@ where
     type Output = Self;
 
     fn add(self, rhs: Self) -> Self::Output {
-        assert_eq!(self.metric, rhs.metric, "Metric mismatch");
-        assert_eq!(self.shape, rhs.shape, "Shape mismatch");
+        self.assert_same_grid(&rhs);
 
         let result = &self.data + &rhs.data;
 
@@ -61,8 +60,7 @@ where
     type Output = CausalMultiField<T>;
 
     fn add(self, rhs: Self) -> Self::Output {
-        assert_eq!(self.metric, rhs.metric, "Metric mismatch");
-        assert_eq!(self.shape, rhs.shape, "Shape mismatch");
+        self.assert_same_grid(rhs);
 
         let result = &self.data + &rhs.data;
 
@@ -84,8 +82,7 @@ where
     type Output = Self;
 
     fn sub(self, rhs: Self) -> Self::Output {
-        assert_eq!(self.metric, rhs.metric, "Metric mismatch");
-        assert_eq!(self.shape, rhs.shape, "Shape mismatch");
+        self.assert_same_grid(&rhs);
 
         let result = &self.data - &rhs.data;
 
@@ -105,8 +102,7 @@ where
     type Output = CausalMultiField<T>;
 
     fn sub(self, rhs: Self) -> Self::Output {
-        assert_eq!(self.metric, rhs.metric, "Metric mismatch");
-        assert_eq!(self.shape, rhs.shape, "Shape mismatch");
+        self.assert_same_grid(rhs);
 
         let result = &self.data - &rhs.data;
 
@@ -151,8 +147,7 @@ where
     type Output = Self;
 
     fn mul(self, rhs: Self) -> Self::Output {
-        assert_eq!(self.metric, rhs.metric, "Metric mismatch");
-        assert_eq!(self.shape, rhs.shape, "Shape mismatch");
+        self.assert_same_algebra(&rhs);
 
         let result = self.data.batched_matmul(&rhs.data);
 
@@ -173,8 +168,7 @@ where
     type Output = CausalMultiField<T>;
 
     fn mul(self, rhs: Self) -> Self::Output {
-        assert_eq!(self.metric, rhs.metric, "Metric mismatch");
-        assert_eq!(self.shape, rhs.shape, "Shape mismatch");
+        self.assert_same_algebra(rhs);
 
         let result = self.data.batched_matmul(&rhs.data);
 
@@ -195,8 +189,7 @@ where
     type Output = CausalMultiField<T>;
 
     fn mul(self, rhs: &CausalMultiField<T>) -> Self::Output {
-        assert_eq!(self.metric, rhs.metric, "Metric mismatch");
-        assert_eq!(self.shape, rhs.shape, "Shape mismatch");
+        self.assert_same_algebra(rhs);
 
         let result = self.data.batched_matmul(&rhs.data);
 

@@ -209,9 +209,8 @@ fn print_algebra(
     println!("  2F        e1  = {}", blade(doubled, 3, E1));
     println!("  reversion e1  = {}", blade(reversed, 3, E1));
 
-    // `squared_magnitude` reduces the whole field to one scalar rather than one per cell,
-    // and it sums over the stored matrix representation. Each blade occupies `matrix_dim`
-    // entries of the D x D matrix, so the result is that multiple of the blade-space sum.
+    // `squared_magnitude` reduces the whole field to one scalar rather than one per cell: the
+    // sum of the squared coefficients of its multivectors.
     let blade_sum: f64 = (0..f.len())
         .map(|k| {
             (0..num_blades(N))
@@ -221,9 +220,8 @@ fn print_algebra(
         .sum();
     println!("  sum of |cell|^2 in blade space   = {blade_sum}");
     println!(
-        "  field.squared_magnitude()        = {}  ({}x, one per matrix row)",
-        lower(squared_magnitude),
-        matrix_dim(N)
+        "  field.squared_magnitude()        = {}",
+        lower(squared_magnitude)
     );
 }
 

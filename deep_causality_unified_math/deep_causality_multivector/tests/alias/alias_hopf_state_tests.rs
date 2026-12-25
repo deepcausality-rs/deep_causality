@@ -396,3 +396,36 @@ fn test_constructors_normalize_at_every_scale() {
         assert_spinor_close(spinor_of(&from_raw), (alpha, beta));
     }
 }
+
+/// A point of S³ is a non-zero even multivector.
+#[test]
+fn test_new_refuses_what_is_no_point_of_the_sphere() {
+    let zero = HopfState::new(vec![0.0f64; 8]).unwrap_err();
+    assert_eq!(zero, CausalMultiVectorError::zero_magnitude());
+
+    for blade in [1, 2, 4, 7] {
+        let mut data = vec![0.0f64; 8];
+        data[0] = 1.0;
+        data[blade] = 0.5;
+        let err = HopfState::new(data).unwrap_err();
+        assert_eq!(err, CausalMultiVectorError::odd_grade(blade));
+        assert!(err.to_string().contains(&format!("blade {blade} ")));
+    }
+    for blade in [0, 3, 5, 6] {
+        let mut data = vec![0.0f64; 8];
+        data[blade] = 2.0;
+        let hopf = HopfState::new(data).unwrap();
+        assert_eq!(hopf.as_inner().data()[blade], 1.0);
+    }
+}
+
+#[test]
+fn test_try_from_refuses_the_zero_spinor() {
+    let mut data = vec![Complex::new(0.0f64, 0.0); 1024];
+    data[5] = Complex::new(1.0, 0.0);
+    let state = HilbertState::new_spin10(data).unwrap();
+    assert_eq!(
+        HopfState::try_from(&state).unwrap_err(),
+        CausalMultiVectorError::zero_magnitude()
+    );
+}

@@ -49,8 +49,12 @@ where
     T: AbelianGroup + Copy,
 {
     /// Creates a Zero vector (Additive Identity).
+    ///
+    /// # Panics
+    ///
+    /// Panics if $2^N$ is not representable in `usize`.
     pub fn zero(metric: Metric) -> Self {
-        let size = 1 << metric.dimension();
+        let size = super::blade_count(metric);
         Self {
             data: vec![T::zero(); size],
             metric,
@@ -309,7 +313,14 @@ where
         if l2.is_zero() {
             return self.clone();
         }
-        let scaled = self / l2;
+        let scaled = if l2.is_infinite() {
+            // Finite coefficients can have a norm beyond the range of the scalar.
+            let shrunk = self * T::epsilon();
+            let l2 = vector_norm_l2(&shrunk.data);
+            shrunk / l2
+        } else {
+            self / l2
+        };
         let mag_sq = scaled.squared_magnitude_impl();
         if mag_sq <= T::epsilon() {
             return self.clone();

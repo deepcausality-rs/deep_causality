@@ -258,16 +258,13 @@ fn test_squared_magnitude_of_zeros() {
 }
 
 #[test]
-fn test_squared_magnitude_is_the_squared_frobenius_norm() {
-    // Cl(2) represents a + b e1 + c e2 + d e12 as [[a + c, b - d], [b + d, a - c]].
+fn test_squared_magnitude_is_the_sum_of_the_squared_coefficients() {
     let metric = Metric::Euclidean(2);
     let mv = |data: [f64; 4]| CausalMultiVector::new(data.to_vec(), metric).expect("2^n");
     let single = |data| CausalMultiField::from_coefficients(&[mv(data)], [1, 1, 1], DX).unwrap();
 
-    // 3 * I
-    assert_eq!(single([3.0, 0.0, 0.0, 0.0]).squared_magnitude(), 18.0);
-    // [[4, -2], [6, -2]]
-    assert_eq!(single([1.0, 2.0, 3.0, 4.0]).squared_magnitude(), 60.0);
+    assert_eq!(single([3.0, 0.0, 0.0, 0.0]).squared_magnitude(), 9.0);
+    assert_eq!(single([1.0, 2.0, 3.0, 4.0]).squared_magnitude(), 30.0);
 
     let both = CausalMultiField::from_coefficients(
         &[mv([3.0, 0.0, 0.0, 0.0]), mv([1.0, 2.0, 3.0, 4.0])],
@@ -275,7 +272,7 @@ fn test_squared_magnitude_is_the_squared_frobenius_norm() {
         DX,
     )
     .unwrap();
-    assert_eq!(both.squared_magnitude(), 78.0);
+    assert_eq!(both.squared_magnitude(), 39.0);
 }
 
 #[test]
@@ -285,4 +282,37 @@ fn test_squared_magnitude_is_quadratic_in_the_scale() {
         a.scale(-3.0).squared_magnitude(),
         9.0 * a.squared_magnitude()
     );
+}
+
+/// In every dimension the magnitude agrees with the coefficients, and does not leave the range.
+#[test]
+fn test_magnitude_agrees_with_the_coefficients_in_every_dimension() {
+    for dim in 0..=3 {
+        let mvs = random_mvs(11, 6, Metric::Euclidean(dim));
+        let sum: f64 = mvs.iter().flat_map(|mv| mv.data()).map(|c| c * c).sum();
+        assert!(sum > 0.0);
+        let field = field(&mvs);
+        assert!(
+            (field.squared_magnitude() - sum).abs() < 1e-12 * sum,
+            "Cl({dim})"
+        );
+        let unit = field.normalize();
+        assert!(max_difference(&field.scale(1e200).normalize(), &unit) < 1e-14);
+        assert!(max_difference(&field.scale(1e-200).normalize(), &unit) < 1e-14);
+    }
+}
+
+/// A grid without cells has no coefficients; every operation returns it unchanged.
+#[test]
+fn test_operations_keep_a_field_without_cells() {
+    let empty = CausalMultiField::<f64>::zeros([0, 2, 1], Metric::Euclidean(3), DX).unwrap();
+    assert_eq!(empty.reversion(), empty);
+    assert_eq!(empty.inverse(), empty);
+    assert_eq!(empty.normalize(), empty);
+    assert_eq!(empty.grade_project(1), empty);
+    assert_eq!(empty.hodge_dual(), empty);
+    assert_eq!(empty.outer_product(&empty), empty);
+    assert_eq!(empty.inner_product(&empty), empty);
+    assert_eq!(empty.cross(&empty), empty);
+    assert_eq!(empty.curl(), empty);
 }

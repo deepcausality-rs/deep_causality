@@ -180,7 +180,7 @@ fn test_double_hodge_dual_negates_in_cl3() {
 }
 
 #[test]
-#[should_panic(expected = "Hodge dual failed")]
+#[should_panic(expected = "No matrix representation for metric PGA(3)")]
 fn test_hodge_dual_of_a_degenerate_metric_panics() {
     let [x, y, z] = SHAPE;
     let data = CausalTensor::<f64>::zeros(&[x, y, z, 4, 4]);
@@ -214,4 +214,53 @@ mismatch_panics! {
     test_inner_product_shape_mismatch, test_inner_product_metric_mismatch: inner_product;
     test_outer_product_shape_mismatch, test_outer_product_metric_mismatch: outer_product;
     test_cross_shape_mismatch, test_cross_metric_mismatch: cross;
+}
+
+/// Fields on grids of different spacing are not on the same grid.
+#[test]
+fn test_binary_operations_refuse_a_different_spacing() {
+    type Op = fn(&CausalMultiField<f64>, &CausalMultiField<f64>) -> CausalMultiField<f64>;
+    let ops: [(&str, Op); 11] = [
+        ("add", |a, b| a + b),
+        ("sub", |a, b| a - b),
+        ("mul", |a, b| a * b),
+        ("add owned", |a, b| a.clone() + b.clone()),
+        ("sub owned", |a, b| a.clone() - b.clone()),
+        ("mul owned", |a, b| a.clone() * b.clone()),
+        ("mul mixed", |a, b| a.clone() * b),
+        ("inner", |a, b| a.inner_product(b)),
+        ("outer", |a, b| a.outer_product(b)),
+        ("lie", |a, b| a.commutator_lie(b)),
+        ("geometric", |a, b| a.commutator_geometric(b)),
+    ];
+    let ones = |dx| CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), dx).unwrap();
+    let (a, b) = (ones(DX), ones([DX[0], DX[1], 2.0 * DX[2]]));
+    for (name, op) in ops {
+        let _ = op(&a, &a);
+        let result = std::panic::catch_unwind(|| op(&a, &b));
+        assert!(result.is_err(), "{name}");
+    }
+}
+
+/// The stored matrices multiply as the algebra does only for a Euclidean metric of dimension 0 to
+/// 3. A field built from its carrier with another metric is refused, not computed.
+#[test]
+fn test_products_refuse_a_metric_without_matrices() {
+    type Op = fn(&CausalMultiField<f64>) -> CausalMultiField<f64>;
+    let ops: [(&str, Op); 6] = [
+        ("mul", |a| a * a),
+        ("inner", |a| a.inner_product(a)),
+        ("lie", |a| a.commutator_lie(a)),
+        ("geometric", |a| a.commutator_geometric(a)),
+        ("gradient", |a| a.gradient()),
+        ("reversion", |a| a.reversion()),
+    ];
+    let [x, y, z] = SHAPE;
+    let data = CausalTensor::<f64>::zeros(&[x, y, z, 2, 2]);
+    let field = |metric| CausalMultiField::from((data.clone(), metric, DX, SHAPE));
+    for (name, op) in ops {
+        let _ = op(&field(Metric::Euclidean(2)));
+        let refused = field(Metric::NonEuclidean(2));
+        assert!(std::panic::catch_unwind(|| op(&refused)).is_err(), "{name}");
+    }
 }

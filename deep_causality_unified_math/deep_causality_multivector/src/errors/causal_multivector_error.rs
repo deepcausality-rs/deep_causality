@@ -32,6 +32,8 @@ pub enum CausalMultiVectorErrorInner {
     EmptyMultiVector,
     /// Error when the real matrix representation is asked for a metric it does not represent.
     UnsupportedMatrixMetric(Metric),
+    /// Error when a rotor is built from a multivector with a non-zero odd-grade coefficient.
+    OddGrade { blade: usize },
 }
 
 impl core::error::Error for CausalMultiVectorError {}
@@ -48,6 +50,13 @@ impl CausalMultiVectorError {
     pub fn unsupported_matrix_metric(metric: Metric) -> Self {
         Self {
             inner: CausalMultiVectorErrorInner::UnsupportedMatrixMetric(metric),
+        }
+    }
+
+    /// Creates an OddGrade error, for a rotor with a coefficient on the odd-grade blade `blade`.
+    pub fn odd_grade(blade: usize) -> Self {
+        Self {
+            inner: CausalMultiVectorErrorInner::OddGrade { blade },
         }
     }
 
@@ -115,6 +124,13 @@ impl fmt::Display for CausalMultiVectorError {
                     f,
                     "No matrix representation for metric {:?}: only Euclidean metrics of dimension 0 to 3 have one",
                     metric
+                )
+            }
+            CausalMultiVectorErrorInner::OddGrade { blade } => {
+                write!(
+                    f,
+                    "A rotor has even grades only: the coefficient of blade {} is not zero",
+                    blade
                 )
             }
             CausalMultiVectorErrorInner::EmptyMultiVector => {

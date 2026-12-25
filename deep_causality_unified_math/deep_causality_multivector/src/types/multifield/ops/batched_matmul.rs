@@ -58,6 +58,9 @@ where
         let d_cols = shape[rank - 1];
         let batch_dims = &shape[0..rank - 2];
         let batch_size: usize = batch_dims.iter().product();
+        if batch_size == 0 {
+            return self.clone();
+        }
 
         // Reshape to [Batch, D, D]
         let a_flat = self

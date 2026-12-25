@@ -161,10 +161,16 @@ where
     /// `d = 2^ceil(dim/2)`. In a field of characteristic 2 that divisor is zero for every
     /// `dim >= 1`, so the scaling step below would divide by zero. `Field` alone does not exclude
     /// such a scalar — it is blanket-implemented and admits every finite field automatically.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the metric is not a Euclidean one of dimension 0 to 3, which only a field built
+    /// from its carrier tuple can have.
     pub fn to_coefficients(&self) -> Vec<CausalMultiVector<T>>
     where
         T: core::ops::Neg<Output = T> + DivisibleByIntegers,
     {
+        self.assert_matrix_metric();
         let num_cells = self.num_cells();
         let num_blades = 1 << self.metric.dimension();
         let matrix_dim = Self::compute_matrix_dim(self.metric.dimension());
@@ -211,6 +217,19 @@ where
             .chunks(num_blades)
             .map(|chunk| CausalMultiVector::unchecked(chunk.to_vec(), self.metric))
             .collect()
+    }
+
+    /// The field on the same grid with one multivector of `mvs` per cell. A field without cells is
+    /// returned unchanged.
+    pub(crate) fn with_coefficients(&self, mvs: &[CausalMultiVector<T>]) -> Self
+    where
+        T: core::ops::Neg<Output = T>,
+    {
+        if self.num_cells() == 0 {
+            return self.clone();
+        }
+        Self::from_coefficients(mvs, self.shape, self.dx)
+            .expect("a field holds one multivector per cell, of a metric with matrices")
     }
 
     /// Computes the matrix dimension for a given algebra dimension.

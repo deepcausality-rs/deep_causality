@@ -283,3 +283,16 @@ fn test_curl_of_a_scalar_gradient_vanishes() {
     }
     assert_eq!(checked, 6);
 }
+
+/// `Cl(0)` has no generator, so the sum `Σ γᵢ ∂ᵢF` is empty.
+#[test]
+fn test_gradient_in_cl0_is_zero() {
+    let metric = Metric::Euclidean(0);
+    let field = sample(SHAPE, DX, |[x, y, z]| {
+        CausalMultiVector::new(vec![x + 2.0 * y + 3.0 * z], metric).unwrap()
+    });
+    assert!(field.partial_derivative(Axis::X).as_slice().contains(&1.0));
+    let zero = CausalMultiField::zeros(SHAPE, metric, DX).unwrap();
+    assert_eq!(field.gradient(), zero);
+    assert_eq!(field.divergence(), zero);
+}

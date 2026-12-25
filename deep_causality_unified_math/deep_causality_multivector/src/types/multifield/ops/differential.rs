@@ -53,16 +53,33 @@ where
 
     /// Computes the gradient: ∇F.
     ///
-    /// Returns the full geometric derivative field (all grades).
+    /// Returns the full geometric derivative field (all grades), `Σ γᵢ ∂ᵢF` over the generators of
+    /// the algebra, at most three. In `Cl(0)`, which has none, it is zero.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the metric is not a Euclidean one of dimension 0 to 3.
     pub fn gradient(&self) -> Self
     where
         T: Ring + core::ops::Neg<Output = T>,
     {
-        let dx = self.partial_derivative(Axis::X);
-        let dy = self.partial_derivative(Axis::Y);
-        let dz = self.partial_derivative(Axis::Z);
+        self.assert_matrix_metric();
+        let n = self.metric.dimension();
+        let gammas = gamma::gammas::<T>(n);
+        let data = [Axis::X, Axis::Y, Axis::Z]
+            .into_iter()
+            .take(n)
+            .enumerate()
+            .map(|(i, axis)| self.apply_gamma(&gammas, i, &self.partial_derivative(axis)))
+            .reduce(|sum, term| &sum + &term)
+            .unwrap_or_else(|| CausalTensor::zeros(self.data.shape()));
 
-        self.construct_gradient(&dx, &dy, &dz)
+        Self {
+            data,
+            metric: self.metric,
+            dx: self.dx,
+            shape: self.shape,
+        }
     }
 
     /// Computes the partial derivative along a given axis.
@@ -126,92 +143,31 @@ where
         CausalTensor::from_slice(&result_vec, &shape)
     }
 
-    /// Constructs gradient from partial derivatives.
-    fn construct_gradient(
+    /// Multiplies the matrix of every cell of `t` by the gamma matrix `gamma_idx` from the left.
+    fn apply_gamma(
         &self,
-        dx: &CausalTensor<T>,
-        dy: &CausalTensor<T>,
-        dz: &CausalTensor<T>,
-    ) -> Self
+        gammas: &CausalTensor<T>,
+        gamma_idx: usize,
+        t: &CausalTensor<T>,
+    ) -> CausalTensor<T>
     where
-        T: Ring + core::ops::Neg<Output = T>,
+        T: Ring,
     {
-        let n = self.metric.dimension();
-        let gammas = gamma::gammas::<T>(n);
-        let matrix_dim = Self::compute_matrix_dim(n);
+        let d = self.matrix_dim();
+        let gamma_mat = gammas.slice(0, gamma_idx).expect("slice gamma failed");
+        let gamma_data = gamma_mat.to_vec();
+        let t_data = t.as_slice();
 
-        // Applies gamma matrix to a field tensor
-        let apply_gamma = |gamma_idx: usize, t: &CausalTensor<T>| -> CausalTensor<T> {
-            let shape_t = t.shape().to_vec();
-            let batch_size = shape_t[0] * shape_t[1] * shape_t[2];
-
-            // Get gamma matrix for this index
-            let gamma_mat = gammas.slice(0, gamma_idx).expect("slice gamma failed");
-            let gamma_data = gamma_mat.to_vec();
-
-            // Get field data
-            let t_flat = t
-                .reshape(&[batch_size, matrix_dim, matrix_dim])
-                .expect("reshape failed");
-            let t_data = t_flat.to_vec();
-
-            // Perform batched matrix multiplication manually
-            let mut result_data = vec![T::zero(); batch_size * matrix_dim * matrix_dim];
-
-            for b in 0..batch_size {
-                for i in 0..matrix_dim {
-                    for j in 0..matrix_dim {
-                        let mut sum = T::zero();
-                        for k in 0..matrix_dim {
-                            let g_ik = gamma_data[i * matrix_dim + k];
-                            let t_kj = t_data[b * matrix_dim * matrix_dim + k * matrix_dim + j];
-                            sum = sum + g_ik * t_kj;
-                        }
-                        result_data[b * matrix_dim * matrix_dim + i * matrix_dim + j] = sum;
-                    }
+        let mut result = vec![T::zero(); t_data.len()];
+        for (cell, out) in t_data.chunks(d * d).zip(result.chunks_mut(d * d)) {
+            for i in 0..d {
+                for j in 0..d {
+                    out[i * d + j] = (0..d).fold(T::zero(), |sum, k| {
+                        sum + gamma_data[i * d + k] * cell[k * d + j]
+                    });
                 }
             }
-
-            let result_flat =
-                CausalTensor::from_slice(&result_data, &[batch_size, matrix_dim, matrix_dim]);
-            let orig_shape = [shape_t[0], shape_t[1], shape_t[2], matrix_dim, matrix_dim];
-            result_flat.reshape(&orig_shape).expect("reshape failed")
-        };
-
-        // Term X: dx * Gamma_0
-        let term_x = apply_gamma(0, dx);
-
-        if n < 2 {
-            return Self {
-                data: term_x,
-                metric: self.metric,
-                dx: self.dx,
-                shape: self.shape,
-            };
         }
-
-        // Term Y: dy * Gamma_1
-        let term_y = apply_gamma(1, dy);
-        let sum_xy = &term_x + &term_y;
-
-        if n < 3 {
-            return Self {
-                data: sum_xy,
-                metric: self.metric,
-                dx: self.dx,
-                shape: self.shape,
-            };
-        }
-
-        // Term Z: dz * Gamma_2
-        let term_z = apply_gamma(2, dz);
-        let result = &sum_xy + &term_z;
-
-        Self {
-            data: result,
-            metric: self.metric,
-            dx: self.dx,
-            shape: self.shape,
-        }
+        CausalTensor::from_slice(&result, t.shape())
     }
 }
