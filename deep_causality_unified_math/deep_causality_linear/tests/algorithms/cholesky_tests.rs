@@ -531,12 +531,14 @@ fn test_least_squares_with_entries_further_apart_than_the_exponent_range() {
         &[5e299, 2e-300],
     );
     // The square of the second column is subnormal and its reciprocal is infinite. The columns are
-    // orthogonal, so `x₁ = 3e-300 / 1` regardless.
+    // orthogonal, so `x₁ = 3e-300 / 1` and `x₂ = 1e-200 / 1e-157`.
     let x = solve(
         vec![1.0, 0.0, 0.0, 1e-157, 0.0, 0.0],
         vec![3e-300, 1e-200, 1e300],
     );
     close(&x[..1], &[3e-300]);
+    // The subnormal square `1e-314` is a multiple of 5e-324, which leaves ten digits.
+    assert!((x[1] / 1e-43 - 1.0).abs() < 1e-9, "{x:?}");
     // `AᵀA = [[2, 1], [1, 2]]` and `Aᵀb = (3, 3)·1e-300`, scaled by `s = 1e-10`: `x = (1, 1)·1e-290`.
     let a = [1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0].map(|v| v * 1e-10);
     close(
