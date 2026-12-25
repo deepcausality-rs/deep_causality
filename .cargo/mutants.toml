@@ -563,6 +563,31 @@ exclude_re = [
     # SURD. The threshold is a rounding level, which no exact value meets.
     'replace > with >= in resolution$',
     'replace > with >= in state_increments$',
+
+    # `ultragraph`. The capacity of an empty container is not observable through its API.
+    'replace UltraGraphContainer<N, W>::with_capacity -> Self with Default::default\(\)$',
+    # Low-link updates `if x < low { low = x }`: `<=` assigns an equal value.
+    'replace < with <= in articulation_points_impl$',
+    ':23: replace < with <= in bridges_impl$',
+    ':23: replace < with <= in biconnected_components_impl$',
+    ':27: replace < with <= in biconnected_components_impl$',
+    # The two sides cannot be equal here: a discovery index is unique, and a self-loop is left out.
+    ':31: replace < with <= in biconnected_components_impl$',
+    ':39: replace < with <= in bridges_impl$',
+    ':18: replace < with <= in biconnected_components_impl$',
+    'replace < with <= in build_symmetric_adjacency$',
+    # The orientation of an undirected edge: the vertices of a component are sorted afterwards, and
+    # the pairs of the symmetric adjacency are swapped consistently.
+    ':18: replace < with > in biconnected_components_impl$',
+    'replace < with > in build_symmetric_adjacency$',
+    # The size of an allocation.
+    'replace / with \* in biconnected_components_impl$',
+    # The choice between a linear and a binary search of the same sorted list.
+    'replace < with (==|>|<=) in <impl GraphView<N, W> for CsmGraph<N, W>>::contains_edge$',
+    # `if start < end`: `<=` also sorts the empty range of a node without edges.
+    'replace < with <= in <impl Freezable<N, W> for DynamicGraph<N, W>>::freeze$',
+    # The only caller passes at least 128 entries, so the shortcut for a short list is not taken.
+    'replace < with (==|<=) in radix_sort_adjacencies$',
 ]
 
 # ---------------------------------------------------------------------------------------------

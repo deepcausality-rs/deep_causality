@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 use ultragraph::utils::utils_tests;
-use ultragraph::{GraphMut, StructuralGraphAlgorithms, UltraGraph, UltraGraphWeighted};
+use ultragraph::{GraphError, GraphMut, StructuralGraphAlgorithms, UltraGraph, UltraGraphWeighted};
 
 #[test]
 fn test_strongly_connected_components() {
@@ -40,9 +40,10 @@ fn test_strongly_connected_components() {
     g.add_edge(4, 5, ()).unwrap();
     g.add_edge(6, 7, ()).unwrap();
 
-    // triggers GraphNotFrozen error.
-    let res = g.strongly_connected_components();
-    assert!(res.is_err());
+    assert_eq!(
+        g.strongly_connected_components(),
+        Err(GraphError::GraphNotFrozen)
+    );
 
     // Freeze the graph to enable all algorithms.
     g.freeze();
