@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.6](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_discovery-v0.7.5...deep_causality_discovery-v0.7.6) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality_stats)* correct moments, sampling and binning at extremes and edges
+
 ## [0.7.5](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_discovery-v0.7.4...deep_causality_discovery-v0.7.5) - 2026-12-01
 
 ### Other

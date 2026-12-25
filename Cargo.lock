@@ -561,7 +561,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality"
-version = "0.20.1"
+version = "0.20.2"
 dependencies = [
  "criterion",
  "deep_causality_algebra",
@@ -576,14 +576,14 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_algebra"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "deep_causality_num",
 ]
 
 [[package]]
 name = "deep_causality_algorithms"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "criterion",
  "deep_causality_algebra",
@@ -603,7 +603,7 @@ version = "0.2.3"
 
 [[package]]
 name = "deep_causality_calculus"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "deep_causality_algebra",
  "deep_causality_haft",
@@ -613,7 +613,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_cfd"
-version = "0.3.5"
+version = "0.4.0"
 dependencies = [
  "criterion",
  "deep_causality_algebra",
@@ -636,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_context"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "deep_causality_algebra",
  "deep_causality_context_store",
@@ -664,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_data_structures"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "criterion",
  "deep_causality_rand",
@@ -672,7 +672,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_discovery"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "csv",
  "deep_causality_algebra",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_fft"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "criterion",
  "deep_causality_algebra",
@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_file"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "chrono",
  "deep_causality_algebra",
@@ -722,14 +722,14 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_haft"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "deep_causality_algebra",
 ]
 
 [[package]]
 name = "deep_causality_homology"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "deep_causality_linear",
  "deep_causality_num",
@@ -737,7 +737,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_linear"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "deep_causality_algebra",
  "deep_causality_haft",
@@ -748,11 +748,11 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_metric"
-version = "0.4.0"
+version = "0.4.1"
 
 [[package]]
 name = "deep_causality_multivector"
-version = "0.7.4"
+version = "0.8.0"
 dependencies = [
  "criterion",
  "deep_causality_algebra",
@@ -766,14 +766,14 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_num"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "deep_causality_num_complex"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "deep_causality_algebra",
  "deep_causality_haft",
@@ -782,7 +782,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_num_dual"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "deep_causality_algebra",
  "deep_causality_haft",
@@ -791,7 +791,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_num_rational"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "deep_causality_algebra",
  "deep_causality_num",
@@ -803,7 +803,7 @@ version = "0.2.0"
 
 [[package]]
 name = "deep_causality_physics"
-version = "0.10.4"
+version = "0.11.0"
 dependencies = [
  "deep_causality_algebra",
  "deep_causality_calculus",
@@ -824,7 +824,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_quantum"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "deep_causality",
  "deep_causality_algebra",
@@ -848,7 +848,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_rand"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "deep_causality_algebra",
  "deep_causality_num",
@@ -857,7 +857,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_stats"
-version = "0.2.5"
+version = "0.3.0"
 dependencies = [
  "deep_causality_algebra",
  "deep_causality_linear",
@@ -871,7 +871,7 @@ version = "0.1.1"
 
 [[package]]
 name = "deep_causality_tensor"
-version = "0.6.6"
+version = "0.7.0"
 dependencies = [
  "criterion",
  "deep_causality_algebra",
@@ -887,7 +887,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_topology"
-version = "0.12.4"
+version = "0.13.0"
 dependencies = [
  "deep_causality_algebra",
  "deep_causality_fft",
@@ -906,7 +906,7 @@ dependencies = [
 
 [[package]]
 name = "deep_causality_uncertain"
-version = "0.5.10"
+version = "0.5.11"
 dependencies = [
  "criterion",
  "deep_causality_algebra",

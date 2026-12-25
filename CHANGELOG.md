@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.2](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality-v0.20.1...deep_causality-v0.20.2) - 2026-12-25
+
+### Other
+
+- refresh the Float106 figures of the precision examples
+
 ## [0.20.1](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality-v0.20.0...deep_causality-v0.20.1) - 2026-11-26
 
 ### Other
