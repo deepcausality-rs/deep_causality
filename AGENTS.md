@@ -472,7 +472,8 @@ Work that spans several crates ships as one pull request per crate, in dependenc
 ## Numeric code
 
 1) State the supported input range in the documentation. It covers at least the magnitudes of ordinary
-   engineering use. Outside it, return an error, never a plausible number.
+   engineering use. Outside it, return an error, never a plausible number. An operation without an
+   error channel documents its non-finite results.
 2) Compare against a tolerance relative to the local scale and to the epsilon of the scalar type. A
    fixed constant fails for `f32` and `BFloat16`.
 3) Check sums, squares and products for overflow and underflow within the supported range.
@@ -517,8 +518,8 @@ vanishes, or only at one well-behaved input. Watch for it when a test
 ### Testing numeric code
 
 1) Test every implementor of a trait, not only the most common one.
-2) Run the tests with `f32` and `BFloat16` as well as `f64`, and on inputs scaled up and down within
-   the supported range.
+2) Run the tests with every scalar type the API supports, in particular `f32`, `f64`, `BFloat16` and
+   `Float106`, and on inputs scaled up and down within the supported range.
 3) Include unequal spacings, a non-trivial metric, a boundary and an immersed body where the code
    supports them.
 4) Follow the test protocol in `openspec/specs/unified-math-tdd-protocol/spec.md` for new math code,
