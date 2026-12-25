@@ -703,9 +703,15 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
         // Star diagonal through the public application on a unit cochain.
         let m1 = self.manifold.hodge_star_of(&vec![R::one(); self.n1], 1);
         let m1 = m1.as_slice();
-        let zero_tol = <R as FromPrimitive>::from_f64(1e-12)
-            // Coverage exemption: 1e-12 lifts into every real field.
-            .expect("1e-12 is representable in every RealField");
+        // Relative to the largest mass, so that the scale of the mesh does not matter.
+        let largest = m1.iter().fold(
+            R::zero(),
+            |acc, m| if m.abs() > acc { m.abs() } else { acc },
+        );
+        let zero_tol = largest
+            * <R as FromPrimitive>::from_f64(1e-12)
+                // Coverage exemption: 1e-12 lifts into every real field.
+                .expect("1e-12 is representable in every RealField");
 
         // G*_ω u: column j of G_ω is i_{e_j} ω;
         // (G*u)[j] = ⟨G e_j, M₁u⟩ / M₁[j].

@@ -100,6 +100,47 @@ fn spectral_matches_operator_3d_uniform() {
     assert_spectral_matches_operator(&m, 79);
 }
 
+/// The shear wave `u_y = sin(2πx/n)` decays at `ν (2 sin(π/n))²`. In single precision the rate of
+/// this longest wave holds to rounding.
+#[test]
+fn spectral_decay_rate_of_the_longest_wave_in_single_precision() {
+    let n = 256usize;
+    let lattice = LatticeComplex::<2, f32>::new([n, 4], [true, true]);
+    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0f32; total], vec![total]).unwrap();
+    let m = Manifold::from_cubical_with_metric(lattice, data, CubicalReggeGeometry::unit(), 0);
+
+    let wave: Vec<f32> = m
+        .complex()
+        .iter_cells(1)
+        .map(|edge| match edge.orientation() {
+            0b10 => (std::f64::consts::TAU * edge.position()[0] as f64 / n as f64).sin() as f32,
+            _ => 0.0,
+        })
+        .collect();
+    let u = CausalTensor::new(wave.clone(), vec![wave.len()]).unwrap();
+    let u = VelocityOneForm::new(u, &m).unwrap();
+    let nu = 0.5f32;
+    let rate = DecNsRate::new(&m, nu, None)
+        .unwrap()
+        .with_spectral_diffusion()
+        .unwrap()
+        .eval_unprojected(&u);
+
+    let dot = |a: &[f32], b: &[f32]| -> f64 {
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| f64::from(*x) * f64::from(*y))
+            .sum()
+    };
+    let decay = -dot(rate.as_tensor().as_slice(), &wave) / dot(&wave, &wave);
+    let exact = f64::from(nu) * (2.0 * (std::f64::consts::PI / n as f64).sin()).powi(2);
+    assert!(
+        (decay / exact - 1.0).abs() < 2e-6,
+        "decay rate {decay:e}, exact {exact:e}"
+    );
+}
+
 #[test]
 fn spectral_construction_rejects_mixed_periodicity() {
     let m = manifold_with_metric(
