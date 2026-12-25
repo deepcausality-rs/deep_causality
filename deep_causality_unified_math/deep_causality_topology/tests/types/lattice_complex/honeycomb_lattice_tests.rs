@@ -44,7 +44,9 @@ const BOUNDARY_CONDITIONS: [[bool; 2]; 4] =
 const SIZES: [[usize; 2]; 7] = [[1, 1], [1, 3], [3, 1], [2, 2], [2, 3], [3, 4], [4, 3]];
 
 fn complex(size: [usize; 2], periodic: [bool; 2]) -> CellComplex<impl Cell> {
-    HoneycombLattice::new(size, periodic).as_cell_complex()
+    HoneycombLattice::new(size, periodic)
+        .as_cell_complex()
+        .expect("closed under the boundary")
 }
 
 #[test]

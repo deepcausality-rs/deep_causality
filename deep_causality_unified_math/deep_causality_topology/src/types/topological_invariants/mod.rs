@@ -10,7 +10,7 @@
 //! given a manifold and the Hodge–Helmholtz decomposition of some k-form
 //! field on it, the invariants are the four Betti numbers `β_0..β_3` of the
 //! underlying chain complex plus the three component L2 norms
-//! `(‖α‖, ‖β‖, ‖h‖)` of the decomposition.
+//! `(‖α‖, ‖β‖, ‖h‖)` of the decomposition in the inner product of the metric.
 //!
 //! This is exactly the subset of the original B1 design that belongs in the
 //! topology crate. The physics quantities the original B1 conflated with

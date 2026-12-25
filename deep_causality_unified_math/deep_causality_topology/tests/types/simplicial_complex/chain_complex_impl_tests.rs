@@ -11,7 +11,7 @@
 
 use deep_causality_topology::utils_tests::create_triangle_complex;
 use deep_causality_topology::{
-    CellularComplex, ChainComplex, Simplex, SimplicialComplex, SimplicialComplexBuilder,
+    CellularComplex, ChainComplex, Simplex, SimplicialComplex, SimplicialComplexBuilder, Skeleton,
 };
 use std::borrow::Cow;
 
@@ -138,6 +138,20 @@ fn test_coboundary_matrix_missing_is_the_transposed_boundary() {
     let m_oor = c.coboundary_matrix(42);
     assert!(matches!(m_oor, Cow::Owned(_)));
     assert_eq!(m_oor.shape(), (0, 0));
+}
+
+/// `δₖ` maps into the cochains one grade up, and no grade lies above `usize::MAX`.
+#[test]
+fn test_coboundary_matrix_of_the_largest_grade_has_no_rows() {
+    let cells = |ids: &[usize]| ids.iter().map(|&v| Simplex::new(vec![v])).collect();
+    let skeletons = vec![
+        Skeleton::new(usize::MAX - 1, cells(&[0, 1])),
+        Skeleton::new(usize::MAX, cells(&[0, 1, 2])),
+    ];
+    let c = SimplicialComplex::<f64>::new(skeletons, vec![], vec![], vec![]);
+    assert_eq!(c.boundary_matrix(usize::MAX).shape(), (2, 3));
+    assert_eq!(c.coboundary_matrix(usize::MAX - 1).shape(), (3, 2));
+    assert_eq!(c.coboundary_matrix(usize::MAX).shape(), (0, 3));
 }
 
 #[test]

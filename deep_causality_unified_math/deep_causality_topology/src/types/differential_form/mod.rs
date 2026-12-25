@@ -110,6 +110,8 @@ impl<T: Clone + Default> DifferentialForm<T> {
 
     /// Creates a zero k-form.
     ///
+    /// It stores `C(dim, degree)` coefficients, and none when `degree > dim`.
+    ///
     /// # Arguments
     ///
     /// * `degree` - The form degree
@@ -118,8 +120,7 @@ impl<T: Clone + Default> DifferentialForm<T> {
     where
         T: FromPrimitive,
     {
-        // For a k-form, we have C(n,k) independent components
-        let num_components = binomial(dim, degree).max(1);
+        let num_components = binomial(dim, degree);
         let data = vec![lift::<T>(0.0); num_components];
         let coefficients = CausalTensor::from_vec(data, &[num_components]);
 
@@ -131,7 +132,8 @@ impl<T: Clone + Default> DifferentialForm<T> {
         }
     }
 
-    /// Creates a constant 0-form with a single value.
+    /// Creates a form whose `C(dim, degree)` coefficients all equal `value`. A form of
+    /// `degree > dim` has no coefficients.
     ///
     /// # Arguments
     ///
@@ -139,7 +141,7 @@ impl<T: Clone + Default> DifferentialForm<T> {
     /// * `dim` - The manifold dimension
     /// * `value` - The constant value
     pub fn constant(degree: usize, dim: usize, value: T) -> Self {
-        let num_components = binomial(dim, degree).max(1);
+        let num_components = binomial(dim, degree);
         let data = vec![value; num_components];
         let coefficients = CausalTensor::from_vec(data, &[num_components]);
 
@@ -151,7 +153,8 @@ impl<T: Clone + Default> DifferentialForm<T> {
         }
     }
 
-    /// Creates a form from a closure.
+    /// Creates a form from a closure, which is called once for each of the `C(dim, degree)`
+    /// coefficients, and never when `degree > dim`.
     ///
     /// # Arguments
     ///
@@ -162,7 +165,7 @@ impl<T: Clone + Default> DifferentialForm<T> {
     where
         F: FnMut(usize) -> T,
     {
-        let num_components = binomial(dim, degree).max(1);
+        let num_components = binomial(dim, degree);
         let data: Vec<T> = (0..num_components).map(generator).collect();
         let coefficients = CausalTensor::from_vec(data, &[num_components]);
 
@@ -224,7 +227,7 @@ impl<T> DifferentialForm<T> {
 
     /// Returns the number of independent components.
     ///
-    /// For a k-form in n dimensions: C(n, k)
+    /// For a k-form in n dimensions: C(n, k), which is zero for k > n.
     #[inline]
     pub fn num_components(&self) -> usize {
         binomial(self.dim, self.degree)

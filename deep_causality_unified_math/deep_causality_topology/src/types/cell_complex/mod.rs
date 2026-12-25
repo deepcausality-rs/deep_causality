@@ -5,6 +5,7 @@
 
 pub mod boundary_operator;
 
+use crate::TopologyError;
 use crate::traits::cell::Cell;
 use crate::traits::cellular_complex::CellularComplex;
 use crate::traits::chain_complex::ChainComplex;
@@ -32,22 +33,26 @@ impl<'a, C: Cell> Iterator for CellComplexCellIter<'a, C> {
 /// It is more general than a LatticeComplex or SimplicialComplex, allowing for any topology
 /// built from cells implementing the `Cell` trait.
 pub struct CellComplex<C: Cell> {
-    /// cells[k] = all k-cells
-    /// Ordered vector to establish matrix indices.
-    /// cells[k] = all k-cells
-    /// Ordered vector to establish matrix indices.
+    /// `cells[k]` holds the distinct k-cells. The position of a cell is its matrix index.
     cells: Vec<Vec<C>>,
+    /// `boundaries[k]` is ∂ₖ for `0 ≤ k ≤ dimension`.
+    boundaries: Vec<CsrMatrix<i8>>,
 }
 
 impl<C: Cell> CellComplex<C> {
     // --- Constructors ---
 
-    /// Build from a collection of cells.
-    /// Automatically computes dimensions and organizes cells.
-    /// Note: This assumes the collection is closed under boundary operations
-    /// (i.e. if a cell is included, its boundary cells must also be included).
-    /// If not, it will panic or error? Let's assume valid input or filter.
-    pub fn from_cells(all_cells: Vec<C>) -> Self {
+    /// Builds the complex from a collection of cells, in any order of dimension.
+    ///
+    /// A cell listed more than once is kept once. Within a dimension the cells keep the order of
+    /// their first occurrence, which fixes the row and column indices of the boundary matrices.
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyError::InvalidInput`] when the collection is not closed under the boundary: some
+    /// cell names a boundary cell that is not in the collection, or one that is not exactly one
+    /// dimension below it. Without that cell `∂ ∘ ∂ = 0` fails.
+    pub fn from_cells(all_cells: Vec<C>) -> Result<Self, TopologyError> {
         // Sort cells by dimension
         let max_dim = all_cells.iter().map(|c| c.dim()).max().unwrap_or(0);
         let mut cells_by_dim: Vec<Vec<C>> = vec![Vec::new(); max_dim + 1];
@@ -67,9 +72,19 @@ impl<C: Cell> CellComplex<C> {
             dim_cells.retain(|c| seen.insert(c.clone()));
         }
 
-        Self {
+        let boundaries = (0..cells_by_dim.len())
+            .map(|k| {
+                let faces = k
+                    .checked_sub(1)
+                    .map_or(&[][..], |below| &cells_by_dim[below]);
+                boundary_from_cells(faces, &cells_by_dim[k], k)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
+        Ok(Self {
             cells: cells_by_dim,
-        }
+            boundaries,
+        })
     }
 
     // --- Getters ---
@@ -86,51 +101,38 @@ impl<C: Cell> CellComplex<C> {
         self.cells.len().saturating_sub(1)
     }
 
-    /// Compute (or retrieve) the boundary matrix ∂_k.
-    /// Since we can't mutate `self` in `boundary_matrix` (Common pattern),
-    /// we might compute it on demand and return it, or use interior mutability.
-    /// Given `cells` are fixed, we can compute it deterministically.
-    /// The trait `ChainComplex` requires `boundary_matrix(&self)`.
+    /// The boundary matrix ∂ₖ, with one row per (k−1)-cell and one column per k-cell.
+    ///
+    /// The degenerate grades carry the shape their dimension implies, which keeps
+    /// `cols(∂ₖ) == rows(∂ₖ₊₁)` at both ends: `∂₀` has no rows and one column per 0-cell, and
+    /// `∂ₖ` above the top has one row per (k−1)-cell and no columns.
     pub fn compute_boundary_matrix(&self, k: usize) -> CsrMatrix<i8> {
-        // The degenerate grades carry the shape their dimension implies. `∂₀` maps `C₀` into a
-        // group with no generators, so it has no rows and one column per 0-cell; `∂_{max+1}` has
-        // one row per top cell and no columns. An empty matrix at either end breaks
-        // `cols(∂ₖ) == rows(∂ₖ₊₁)`, and the composite the `∂∘∂ = 0` law speaks about stops being
-        // formable there.
-        if k == 0 {
-            return CsrMatrix::from_triplets(0, self.num_cells(0), &[])
-                .expect("an empty matrix of a stated shape");
-        }
-        if k >= self.cells.len() {
-            return CsrMatrix::from_triplets(self.num_cells(k - 1), 0, &[])
-                .expect("an empty matrix of a stated shape");
-        }
-
-        let rows = self.num_cells(k - 1);
-        let cols = self.num_cells(k);
-
-        // Map (k-1)-cells to indices
-        let mut row_map = HashMap::new();
-        for (i, cell) in self.cells_vec(k - 1).iter().enumerate() {
-            row_map.insert(cell, i);
-        }
-
-        let mut triplets = Vec::new();
-
-        for (j, cell) in self.cells_vec(k).iter().enumerate() {
-            let boundary = cell.boundary();
-            // boundary is Vec<(Cell, i8)>
-            for (term_cell, coeff) in boundary {
-                if let Some(&i) = row_map.get(&term_cell) {
-                    triplets.push((i, j, coeff));
-                } else {
-                    // Start logging?
-                }
-            }
-        }
-
-        CsrMatrix::from_triplets(rows, cols, &triplets).unwrap_or_else(|_| CsrMatrix::new())
+        self.boundary_matrix(k).into_owned()
     }
+}
+
+/// Assembles ∂ₖ of the k-cells `cells` over the (k−1)-cells `faces`.
+fn boundary_from_cells<C: Cell>(
+    faces: &[C],
+    cells: &[C],
+    k: usize,
+) -> Result<CsrMatrix<i8>, TopologyError> {
+    let row_of: HashMap<&C, usize> = faces.iter().enumerate().map(|(i, c)| (c, i)).collect();
+
+    let mut triplets = Vec::new();
+    for (j, cell) in cells.iter().enumerate() {
+        for (face, coeff) in cell.boundary() {
+            let i = *row_of.get(&face).ok_or_else(|| {
+                TopologyError::InvalidInput(format!(
+                    "the boundary of {k}-cell {j} names a cell that is not among the cells one dimension below"
+                ))
+            })?;
+            triplets.push((i, j, coeff));
+        }
+    }
+
+    CsrMatrix::from_triplets(faces.len(), cells.len(), &triplets)
+        .map_err(|e| TopologyError::InvalidInput(e.to_string()))
 }
 
 impl<C: Cell> CellularComplex for CellComplex<C> {
@@ -156,11 +158,21 @@ impl<C: Cell> ChainComplex for CellComplex<C> {
     }
 
     fn boundary_matrix(&self, k: usize) -> Cow<'_, CsrMatrix<i8>> {
-        Cow::Owned(self.compute_boundary_matrix(k))
+        match self.boundaries.get(k) {
+            Some(m) => Cow::Borrowed(m),
+            None => {
+                let rows = k.checked_sub(1).map_or(0, |below| self.num_cells(below));
+                Cow::Owned(
+                    CsrMatrix::from_triplets(rows, 0, &[])
+                        .expect("an empty matrix of a stated shape"),
+                )
+            }
+        }
     }
 
     fn coboundary_matrix(&self, k: usize) -> Cow<'_, CsrMatrix<i8>> {
-        // No internal memoization for CellComplex; recompute as δ_k = (∂_{k+1})ᵀ on each call.
-        Cow::Owned(self.compute_boundary_matrix(k + 1).transpose())
+        // δₖ = (∂ₖ₊₁)ᵀ, recomputed on each call. No complex reaches grade `usize::MAX`, so
+        // saturating yields the same 0 × 0 shape there.
+        Cow::Owned(self.boundary_matrix(k.saturating_add(1)).transpose())
     }
 }

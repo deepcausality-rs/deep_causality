@@ -79,11 +79,25 @@ fn test_from_generator() {
 }
 
 #[test]
-fn test_zero_form_high_degree() {
-    // Above the dimension there is no independent component; the form stores one zero.
-    let form: DifferentialForm<f64> = DifferentialForm::zero(5, 3);
-    assert_eq!(form.num_components(), 0);
-    assert_eq!(form.coefficients().as_slice(), &[0.0]);
+fn the_stored_coefficients_are_the_independent_components() {
+    for dim in 0..5 {
+        for degree in 0..8 {
+            for form in [
+                DifferentialForm::<f64>::zero(degree, dim),
+                DifferentialForm::constant(degree, dim, 2.5),
+                DifferentialForm::from_generator(degree, dim, |i| i as f64),
+            ] {
+                let what = format!("degree {degree} in dimension {dim}");
+                assert_eq!(form.coefficients().len(), form.num_components(), "{what}");
+                assert_eq!(form.get(0).is_none(), degree > dim, "{what}");
+            }
+        }
+    }
+
+    // The space above the top degree holds the zero form only, and it is closed under addition.
+    let above: DifferentialForm<f64> = DifferentialForm::constant(4, 3, 2.5);
+    assert_eq!(above, DifferentialForm::zero(4, 3));
+    assert_eq!(above.add(&above), above);
 }
 
 // =============================================================================

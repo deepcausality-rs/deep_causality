@@ -34,7 +34,7 @@ fn triangle_complex() -> Arc<CellComplex<Simplex>> {
         Simplex::new(vec![1, 2]),
         Simplex::new(vec![0, 1, 2]),
     ];
-    Arc::new(CellComplex::from_cells(cells))
+    Arc::new(CellComplex::from_cells(cells).expect("closed under the boundary"))
 }
 
 fn lattice() -> Arc<LatticeComplex<2, f64>> {

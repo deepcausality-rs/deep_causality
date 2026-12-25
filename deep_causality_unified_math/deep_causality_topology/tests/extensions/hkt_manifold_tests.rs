@@ -85,9 +85,9 @@ fn test_manifold_bind() {
     assert_eq!(bound.data().as_slice(), &[10.0]);
 }
 
-/// `bind` concatenates what `f` returns for each cell in order and keeps the focus.
+/// `bind` reads at each cell what `f` returns for that cell and keeps the focus.
 #[test]
-fn test_manifold_bind_concatenates_in_cell_order() {
+fn test_manifold_bind_reads_each_continuation_at_its_own_cell() {
     let line = create_line_manifold();
     let at_end = Manifold::new(line.complex().clone(), line.data().clone(), 2).unwrap();
 
@@ -100,11 +100,50 @@ fn test_manifold_bind_concatenates_in_cell_order() {
         )
         .unwrap()
     });
-    assert_eq!(
-        doubled.data().as_slice(),
-        &[11.0, 21.0, 31.0, 12.0, 22.0, 32.0, 13.0, 23.0, 33.0]
-    );
+    // Cell i holds 10 vᵢ + vᵢ, on the complex and with the metric of the input.
+    assert_eq!(doubled.data().as_slice(), &[11.0, 22.0, 33.0]);
+    assert_eq!(doubled.complex(), line.complex());
+    assert_eq!(doubled.metric(), line.metric());
     assert_eq!(doubled.cursor(), 2);
+}
+
+/// A continuation over another number of cells has no value to read at some cell.
+#[test]
+#[should_panic(expected = "one value per cell")]
+fn test_manifold_bind_rejects_a_continuation_over_other_cells() {
+    let four_points = SimplicialComplex::<f64>::new(
+        vec![Skeleton::new(
+            0,
+            (0..4).map(|i| Simplex::new(vec![i])).collect(),
+        )],
+        vec![],
+        vec![],
+        vec![],
+    );
+    let _ = ManifoldWitness::<f64>::bind(create_line_manifold(), |x| {
+        let data = CausalTensor::new(vec![x; 4], vec![4]).unwrap();
+        Manifold::new(four_points.clone(), data, 0).unwrap()
+    });
+}
+
+/// `apply` pairs functions and arguments cell by cell, so both must cover the same cells.
+#[test]
+#[should_panic(expected = "must cover the same cells")]
+fn test_manifold_apply_rejects_arguments_over_other_cells() {
+    let four_points = SimplicialComplex::<f64>::new(
+        vec![Skeleton::new(
+            0,
+            (0..4).map(|i| Simplex::new(vec![i])).collect(),
+        )],
+        vec![],
+        vec![],
+        vec![],
+    );
+    let functions: SimplicialManifold<f64, fn(f64) -> f64> =
+        ManifoldWitness::<f64>::fmap(create_line_manifold(), |_| (|x| x) as fn(f64) -> f64);
+    let data = CausalTensor::new(vec![1.0; 4], vec![4]).unwrap();
+    let arguments = Manifold::new(four_points, data, 0).unwrap();
+    let _ = ManifoldWitness::<f64>::apply(functions, arguments);
 }
 
 #[test]
@@ -126,8 +165,7 @@ fn test_manifold_applicative_single_func() {
 
 #[test]
 fn test_manifold_applicative_multi_func() {
-    // When the function manifold carries MORE than one function, `apply` takes the
-    // `else` branch and zips functions with arguments pairwise.
+    // Each function meets the argument at its own cell.
     let complex = create_line_manifold().complex().clone();
 
     // Three distinct functions, one per simplex (2 vertices + 1 edge = 3 cells).

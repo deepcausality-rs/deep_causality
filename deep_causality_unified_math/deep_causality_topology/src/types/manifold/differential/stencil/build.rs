@@ -115,7 +115,6 @@ where
             entries.push(Vec::new());
             continue;
         }
-        let inv_mass = R::one() / star_km1[r];
         let mut row = Vec::with_capacity(ptr[r + 1] - ptr[r]);
         for e in ptr[r]..ptr[r + 1] {
             let sign = if vals[e] >= 0 {
@@ -123,7 +122,7 @@ where
             } else {
                 R::zero() - R::one()
             };
-            row.push((idx[e], sign * star_k[idx[e]] * inv_mass));
+            row.push((idx[e], sign * star_k[idx[e]] / star_km1[r]));
         }
         entries.push(row);
     }

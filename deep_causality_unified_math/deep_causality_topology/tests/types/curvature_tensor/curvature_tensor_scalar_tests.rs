@@ -76,9 +76,9 @@ macro_rules! curvature_tensor_scalar_tests {
             fn contraction_reads_the_three_lower_slots_in_order() {
                 let zero = lift::<$ty>(0.0);
                 let one = lift::<$ty>(1.0);
-                // R^d_abc u^a v^b w^c with u = e1, v = e0, w = e1 picks R^d_101.
+                // R^d_cab w^c u^a v^b with u = e0, v = e1, w = e1 picks R^d_101.
                 assert_eq!(
-                    curved().contract(&[zero, one], &[one, zero], &[zero, one]),
+                    curved().contract(&[one, zero], &[zero, one], &[zero, one]),
                     vec![one, zero]
                 );
             }

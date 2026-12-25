@@ -424,6 +424,34 @@ fn codifferential_drops_vertices_of_negligible_mass_only() {
     }
 }
 
+/// On a grid of femtometre cells the vertex masses `h³` are subnormal in `f32`, so their
+/// reciprocals overflow, while the quotient of the masses `h / h³` does not. The divergence of a
+/// field that points out of the corner is `3 · 2 / h²`, from the operator and from the tables.
+#[test]
+fn codifferential_divides_by_masses_whose_reciprocal_overflows() {
+    let h = 1.2e-13f32;
+    let lattice = LatticeComplex::<3, f32>::open([3, 3, 3]);
+    let total = (0..=3).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).expect("lengths agree");
+    let m = Manifold::from_cubical_with_metric(
+        lattice,
+        data,
+        CubicalReggeGeometry::per_axis([h; 3]),
+        0,
+    );
+    let u = vec![1.0f32; m.complex().num_cells(1)];
+    let tables = DecStencilTables::compile(&m).expect("metric attached");
+    let mut compiled = vec![f32::NAN; m.complex().num_cells(0)];
+    tables
+        .apply_delta1(&u, &mut compiled)
+        .expect("lengths agree");
+    let expected = -6.0 / (f64::from(h) * f64::from(h));
+    for value in [m.codifferential_of(&u, 1).as_slice()[0], compiled[0]] {
+        let relative = (f64::from(value) - expected).abs() / expected.abs();
+        assert!(relative < 1e-5, "{value} against {expected}");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Interior product
 // ---------------------------------------------------------------------------

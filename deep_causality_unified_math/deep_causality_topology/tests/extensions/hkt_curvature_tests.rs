@@ -24,14 +24,14 @@ use deep_causality_topology::{
 type W = CurvatureTensorWitness<f64>;
 const TOL: f64 = 1e-9;
 
-/// Components antisymmetric in the `(a, b)` pair.
+/// Components `R^d_cab` antisymmetric in the loop pair `(a, b)`.
 ///
 /// This is what makes `R(u,v)w == -R(v,u)w` a consequence rather than an accident. A generator that
 /// does not establish it turns the antisymmetry check into a test of nothing, so the result is
 /// verified before it is used.
 fn antisymmetric_tensor(dim: usize, rng: &mut LawRng) -> CurvatureTensor<f64> {
     let mut comps = vec![0.0f64; dim * dim * dim * dim];
-    let at = |d: usize, a: usize, b: usize, c: usize| ((d * dim + a) * dim + b) * dim + c;
+    let at = |d: usize, a: usize, b: usize, c: usize| ((d * dim + c) * dim + a) * dim + b;
 
     for d in 0..dim {
         for a in 0..dim {
@@ -62,7 +62,7 @@ fn antisymmetric_tensor(dim: usize, rng: &mut LawRng) -> CurvatureTensor<f64> {
 
     CurvatureTensor::from_generator(dim, Metric::Euclidean(dim), CurvatureSymmetry::None, {
         let comps = comps.clone();
-        move |d, a, b, c| comps[at(d, a, b, c)]
+        move |d, c, a, b| comps[at(d, a, b, c)]
     })
 }
 
@@ -250,11 +250,11 @@ fn scatter_rejects_a_second_in_state_of_another_dimension() {
     let _ = W::scatter(&v, &TensorVector::zeros(3), &TensorVector::zeros(4));
 }
 
-/// `R(u,v)w` on basis vectors is one column of components, `R^d_{abc} u^a v^b w^c`.
+/// `R(u,v)w` on basis vectors is one column of components, `R^d_{cab} w^c u^a v^b`.
 #[test]
 fn curvature_of_basis_vectors_reads_the_components() {
     let dim = 3;
-    let component = |d: usize, a: usize, b: usize, c: usize| (27 * d + 9 * a + 3 * b + c) as f64;
+    let component = |d: usize, c: usize, a: usize, b: usize| (27 * d + 9 * c + 3 * a + b) as f64;
     let t: CurvatureTensor<f64> = CurvatureTensor::from_generator(
         dim,
         Metric::Euclidean(dim),
@@ -264,7 +264,7 @@ fn curvature_of_basis_vectors_reads_the_components() {
     let e = |i| TensorVector::<f64>::basis(dim, i);
     for (a, b, c) in [(0, 1, 2), (1, 0, 2), (2, 1, 0), (0, 0, 1)] {
         let out = W::curvature(&t, &e(a), &e(b), &e(c));
-        let expected: Vec<f64> = (0..dim).map(|d| component(d, a, b, c)).collect();
+        let expected: Vec<f64> = (0..dim).map(|d| component(d, c, a, b)).collect();
         assert_eq!(out.as_slice(), expected, "({a}, {b}, {c})");
     }
 }

@@ -98,7 +98,7 @@ where
             }
 
             if mass_val.abs() > zero_tol {
-                result_data.push(numerator * (R::one() / mass_val));
+                result_data.push(numerator / mass_val);
             } else {
                 result_data.push(R::zero());
             }

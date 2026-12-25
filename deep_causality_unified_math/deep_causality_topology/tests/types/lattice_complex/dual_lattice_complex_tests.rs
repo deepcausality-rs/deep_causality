@@ -170,3 +170,15 @@ fn test_dual_coboundary_of_a_top_cell_and_of_a_foreign_cell_is_empty() {
         "the vertex lies outside the lattice"
     );
 }
+
+/// Axis 2 does not exist in the plane, so no cell that spans it belongs to the lattice.
+#[test]
+fn test_dual_coboundary_of_a_cell_along_a_foreign_axis_is_empty() {
+    for periodic in [false, true] {
+        let dual = DualLatticeComplex::new(LatticeComplex::<2, f64>::new([3, 4], [periodic; 2]));
+        for orientation in [0b100, 0b101, 0b111, 1 << 31] {
+            let cell = LatticeCell::new([1, 1], orientation);
+            assert!(dual.coboundary(&cell).is_empty(), "{cell:?}");
+        }
+    }
+}

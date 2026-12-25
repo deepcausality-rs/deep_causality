@@ -94,7 +94,11 @@ impl<T: deep_causality_algebra::RealField> ChainComplex for SimplicialComplex<T>
             Some(m) => Cow::Borrowed(m),
             // At the top grade and above, `∂ₖ₊₁` has no columns, so `δₖ` has no rows and its
             // kernel is all of `Cᵏ`.
-            None => Cow::Owned(self.boundary_matrix(k.saturating_add(1)).transpose()),
+            None => Cow::Owned(match k.checked_add(1) {
+                Some(above) => self.boundary_matrix(above).transpose(),
+                None => CsrMatrix::from_triplets(0, self.num_cells(k), &[])
+                    .expect("an empty matrix of a stated shape"),
+            }),
         }
     }
 }

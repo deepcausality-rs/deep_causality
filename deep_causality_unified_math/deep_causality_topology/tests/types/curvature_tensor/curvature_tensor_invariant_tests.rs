@@ -113,11 +113,12 @@ fn assert_matrix_is_multiple_of_metric(matrix: &[f64], dim: usize, metric: Metri
 // Layout
 // ---------------------------------------------------------------------------
 
-/// `from_generator`, `get`, `components` and `contract` agree on the slot order `(d, a, b, c)`.
+/// `from_generator`, `get`, `components` and `contract` agree on the slot order `(d, c, a, b)`:
+/// `R(u,v)w` reads the transported vector `w` in the second slot and the loop in the last two.
 #[test]
 fn every_component_sits_in_its_own_slot() {
     let dim = 3;
-    let label = |d: usize, a: usize, b: usize, c: usize| (1000 * d + 100 * a + 10 * b + c) as f64;
+    let label = |d: usize, c: usize, a: usize, b: usize| (1000 * d + 100 * c + 10 * a + b) as f64;
     let t = CurvatureTensor::from_generator(
         dim,
         Metric::Euclidean(dim),
@@ -135,11 +136,11 @@ fn every_component_sits_in_its_own_slot() {
             for c in 0..dim {
                 let column = t.contract(&basis(a), &basis(b), &basis(c));
                 for (d, &got) in column.iter().enumerate() {
-                    assert_eq!(got, label(d, a, b, c));
-                    assert_eq!(t.get(d, a, b, c), label(d, a, b, c));
+                    assert_eq!(got, label(d, c, a, b));
+                    assert_eq!(t.get(d, c, a, b), label(d, c, a, b));
                     assert_eq!(
-                        t.components().get(&[d, a, b, c]).copied(),
-                        Some(label(d, a, b, c))
+                        t.components().get(&[d, c, a, b]).copied(),
+                        Some(label(d, c, a, b))
                     );
                 }
             }
@@ -233,6 +234,57 @@ fn constant_curvature_contractions_match_the_closed_forms() {
                 assert!(w.abs() <= TOL, "{metric:?}: Weyl component {w}");
             }
         }
+    }
+}
+
+/// `contract` and `ricci_tensor` read one convention: the Ricci tensor is the trace of the
+/// curvature operator, `Ric(w, v) = Σ_d (R(e_d, v)w)^d`, and on a space of constant curvature
+/// `R(u,v)w = k (g(v,w) u − g(u,w) v)`.
+#[test]
+fn the_ricci_tensor_is_the_trace_of_the_curvature_operator() {
+    let basis = |dim: usize, i: usize| {
+        let mut e = vec![0.0; dim];
+        e[i] = 1.0;
+        e
+    };
+    let trace = |t: &CurvatureTensor<f64>, w: usize, v: usize| -> f64 {
+        let n = t.dim();
+        (0..n)
+            .map(|d| t.contract(&basis(n, d), &basis(n, v), &basis(n, w))[d])
+            .sum()
+    };
+    let asymmetric = CurvatureTensor::from_generator(
+        3,
+        Metric::Euclidean(3),
+        CurvatureSymmetry::None,
+        |d, c, a, b| ((d * 7 + c * 5 + a * 3 + b) % 11) as f64,
+    );
+    for t in [
+        &asymmetric,
+        &constant_curvature(4, Metric::Lorentzian(4), 0.75),
+        &schwarzschild(),
+    ] {
+        let n = t.dim();
+        let ricci = t.ricci_tensor();
+        for w in 0..n {
+            for v in 0..n {
+                assert_close(trace(t, w, v), ricci[w * n + v], &format!("({w}, {v})"));
+            }
+        }
+    }
+
+    let k = 0.75;
+    let metric = Metric::Lorentzian(4);
+    let t = constant_curvature(4, metric, k);
+    let (u, v, w) = (
+        [1.0, 2.0, -1.0, 0.5],
+        [0.5, -3.0, 2.0, 1.0],
+        [4.0, 0.0, 1.0, -2.0],
+    );
+    let g =
+        |x: &[f64; 4], y: &[f64; 4]| -> f64 { (0..4).map(|i| sign(metric, i) * x[i] * y[i]).sum() };
+    for (d, got) in t.contract(&u, &v, &w).into_iter().enumerate() {
+        assert_close(got, k * (g(&v, &w) * u[d] - g(&u, &w) * v[d]), "R(u,v)w");
     }
 }
 
@@ -450,7 +502,8 @@ fn kretschmann_with_a_wrongly_sized_inverse_metric_is_zero() {
 // Predicates
 // ---------------------------------------------------------------------------
 
-/// Flat means every component lies strictly below the working epsilon in magnitude.
+/// Flat means every component is zero, whatever the unit of length; the tolerance of
+/// `is_flat_within` bounds the magnitude of every component.
 #[test]
 fn is_flat_reads_every_component_by_magnitude() {
     let with_last = |value: f64| {
@@ -461,9 +514,29 @@ fn is_flat_reads_every_component_by_magnitude() {
             |d, a, b, c| if d + a + b + c == 4 { value } else { 0.0 },
         )
     };
-    assert!(with_last(f64::EPSILON / 2.0).is_flat());
-    assert!(!with_last(f64::EPSILON).is_flat());
-    assert!(!with_last(-1.0).is_flat());
+    assert!(with_last(0.0).is_flat());
+    assert!(with_last(-0.0).is_flat());
+    for curved in [1e-300, f64::EPSILON / 2.0, -1.0, f64::NAN] {
+        assert!(!with_last(curved).is_flat(), "{curved}");
+    }
+
+    assert!(with_last(1e-9).is_flat_within(1e-9));
+    assert!(with_last(-1e-9).is_flat_within(1e-9));
+    assert!(!with_last(-1.1e-9).is_flat_within(1e-9));
+    assert!(!with_last(f64::NAN).is_flat_within(1.0));
+}
+
+/// The curvature of the Earth's field at its surface, `R_abab ≈ G M / (c² r³)` in inverse square
+/// metres, is a curved field, and stays one in kilometres.
+#[test]
+fn a_weak_field_is_curved_in_every_unit_of_length() {
+    let tidal = 1.71e-23;
+    for unit in [1.0, 1e6] {
+        let t = from_planes(4, Metric::Lorentzian(4), |a, b| {
+            tidal * unit * schwarzschild_plane(a, b)
+        });
+        assert!(!t.is_flat());
+    }
 }
 
 /// The reported violation is the largest cyclic sum in magnitude. `R^0_012 = −3` alone leaves the

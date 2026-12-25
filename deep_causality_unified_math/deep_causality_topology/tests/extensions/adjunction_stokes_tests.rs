@@ -620,7 +620,7 @@ fn test_derivative_and_boundary_square_to_zero() {
 }
 
 // =============================================================================
-// Adjunction laws, on forms with one coefficient and chains with one weight
+// Adjunction laws
 // =============================================================================
 
 type A = (i32, &'static str);
@@ -691,4 +691,46 @@ fn test_unit_and_counit_are_the_adjuncts_of_the_identity() {
     let back = <StokesAdjunction as Adjunction<_, _, StokesContext<f64>>>::counit(&ctx, l_eta)
         .expect("the chain stores a form");
     assert_eq!(back, single(&ctx, a));
+}
+
+/// A form or a chain of another shape than the unit's has no image under the bijection, so the
+/// extracting operations report it instead of dropping what does not fit.
+#[test]
+fn test_the_extracting_operations_reject_every_other_shape() {
+    let ctx = StokesContext::new(simple_complex());
+    let chain = |grade: usize, cols: usize, weights: &[(usize, usize, f64)]| {
+        let weights = CsrMatrix::from_triplets(1, cols, weights).expect("indices in range");
+        Chain::new(ctx.complex_arc(), grade, weights)
+    };
+    let point = || chain(0, 1, &[(0, 0, 7.0)]);
+    let extract = |form: DifferentialForm<Chain<f64, f64>>| {
+        let adjunct = <StokesAdjunction as Adjunction<_, _, StokesContext<f64>>>::right_adjunct(
+            &ctx,
+            form.clone(),
+            |c| c,
+        );
+        let counit = <StokesAdjunction as Adjunction<_, _, StokesContext<f64>>>::counit(&ctx, form);
+        assert_eq!(
+            counit.clone().ok(),
+            adjunct.ok(),
+            "the counit is the right adjunct of the identity"
+        );
+        counit
+    };
+    assert_eq!(
+        extract(DifferentialForm::from_coefficients(0, 2, vec![point()])),
+        Ok(7.0)
+    );
+
+    for form in [
+        DifferentialForm::from_coefficients(0, 2, vec![]),
+        DifferentialForm::from_coefficients(0, 2, vec![point(), point()]),
+        DifferentialForm::from_coefficients(1, 2, vec![point()]),
+        DifferentialForm::from_coefficients(0, 3, vec![point()]),
+        DifferentialForm::from_coefficients(0, 2, vec![chain(1, 1, &[(0, 0, 7.0)])]),
+        DifferentialForm::from_coefficients(0, 2, vec![chain(0, 3, &[(0, 0, 7.0)])]),
+        DifferentialForm::from_coefficients(0, 2, vec![chain(0, 3, &[(0, 0, 7.0), (0, 2, 1.0)])]),
+    ] {
+        assert!(extract(form.clone()).is_err(), "{form:?}");
+    }
 }

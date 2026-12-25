@@ -48,6 +48,7 @@ fn create_circle_complex() -> CellComplex<TestCell> {
         TestCell::Edge(1, 2),
         TestCell::Edge(0, 2),
     ])
+    .expect("closed under the boundary")
 }
 
 #[test]
@@ -75,7 +76,7 @@ fn test_homology_disk() {
         TestCell::Edge(0, 2),
         TestCell::Face(0, 1, 2),
     ];
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
 
     assert_eq!(ChainComplex::betti_number(&complex, 0), 1);
     assert_eq!(ChainComplex::betti_number(&complex, 1), 0);
@@ -92,7 +93,7 @@ fn test_homology_two_components() {
         TestCell::Vertex(3),
         TestCell::Edge(2, 3),
     ];
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
 
     // b0 = 2 components
     assert_eq!(ChainComplex::betti_number(&complex, 0), 2);

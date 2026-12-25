@@ -273,38 +273,17 @@ use deep_causality_topology::{
     ChainComplex, SimplicialComplex, SimplicialComplexBuilder, Skeleton,
 };
 
-/// A repeated vertex makes the two ends of a pair compare equal, so the
-/// edge-length key is built from the second-then-first ordering. It has to name
-/// the same edge as the ordinary case, and a simplex with a repeated vertex has
-/// zero volume.
+/// The edge `[0,0]` has one end, so it is no cell of a manifold and the constructor refuses it.
 #[test]
-fn repeated_vertex_pair_resolves_to_the_same_edge_key() {
+fn a_simplex_with_a_repeated_vertex_is_refused_at_construction() {
     let sk0 = Skeleton::new(0, vec![Simplex::new(vec![0]), Simplex::new(vec![1])]);
-    // The 1-skeleton carries the self-pair [0,0] alongside the ordinary edge.
     let sk1 = Skeleton::new(1, vec![Simplex::new(vec![0, 0]), Simplex::new(vec![0, 1])]);
     let sk2 = Skeleton::new(2, vec![Simplex::new(vec![0, 0, 1])]);
-
-    let stars = vec![
-        CsrMatrix::from_triplets(2, 2, &[(0, 0, 1.0f64), (1, 1, 1.0)]).unwrap(),
-        CsrMatrix::from_triplets(2, 2, &[(0, 0, 1.0f64), (1, 1, 1.0)]).unwrap(),
-        CsrMatrix::from_triplets(1, 1, &[(0, 0, 1.0f64)]).unwrap(),
-    ];
     let complex: SimplicialComplex<f64> =
-        SimplicialComplex::new(vec![sk0, sk1, sk2], vec![], vec![], stars);
-
-    // |0,0| = 0 and |0,1| = 1.
-    let regge = ReggeGeometry::new(CausalTensor::new(vec![0.0f64, 1.0], vec![2]).unwrap());
+        SimplicialComplex::new(vec![sk0, sk1, sk2], vec![], vec![], vec![]);
     let data = CausalTensor::new(vec![0.0f64; 5], vec![5]).unwrap();
-    let m: SimplicialManifold<f64, f64> =
-        Manifold::with_metric(complex, data, Some(regge), 0).unwrap();
-
-    let vol_sq = m
-        .simplex_volume_squared(&Simplex::new(vec![0, 0, 1]))
-        .expect("every pair of the simplex resolves to a stored edge");
-    assert!(
-        vol_sq.abs() < 1e-12,
-        "a simplex with a repeated vertex is degenerate; got {vol_sq}"
-    );
+    let err = Manifold::new(complex, data, 0).expect_err("a repeated vertex");
+    assert!(err.to_string().contains("manifold properties"), "{err}");
 }
 
 /// Edge lengths are read out of the 1-skeleton, so a complex that has none

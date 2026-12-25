@@ -49,7 +49,7 @@ fn triangle_complex() -> Arc<CellComplex<SimpleCell>> {
         SimpleCell::Edge(1, 2),
         SimpleCell::Face(0, 1, 2),
     ];
-    Arc::new(CellComplex::from_cells(cells))
+    Arc::new(CellComplex::from_cells(cells).expect("closed under the boundary"))
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn test_boundary_operator_apply_single_edge() {
     // Apply boundary to the chain [Edge(0,1)] with coeff +1.
     // ∂(0,1) = Vertex(1) - Vertex(0)
     let chain = vec![(SimpleCell::Edge(0, 1), 1i8)];
-    let result = op.apply(&chain);
+    let result = op.apply(&chain).expect("fits an i8");
 
     // Result should be a chain of vertices summing to {V1: +1, V0: -1}.
     let mut v0_coeff = 0i8;
@@ -109,7 +109,7 @@ fn test_boundary_operator_apply_face_to_edges() {
     let op = BoundaryOperator::new(Arc::clone(&complex), 2);
 
     let chain = vec![(SimpleCell::Face(0, 1, 2), 1i8)];
-    let result = op.apply(&chain);
+    let result = op.apply(&chain).expect("fits an i8");
 
     // ∂[0,1,2] = [1,2] − [0,2] + [0,1], listed in the order of the edges in the complex.
     assert_eq!(
@@ -128,7 +128,7 @@ fn test_boundary_operator_apply_empty_chain() {
     let op = BoundaryOperator::new(complex, 1);
 
     let chain: Vec<(SimpleCell, i8)> = Vec::new();
-    let result = op.apply(&chain);
+    let result = op.apply(&chain).expect("fits an i8");
     assert!(
         result.is_empty(),
         "Applying boundary to an empty chain should be empty"
@@ -143,7 +143,7 @@ fn test_boundary_operator_apply_unknown_cell_is_ignored() {
     // An edge that does not belong to the complex must be silently ignored
     // by the index map lookup, not panic.
     let chain = vec![(SimpleCell::Edge(7, 9), 1i8)];
-    let result = op.apply(&chain);
+    let result = op.apply(&chain).expect("fits an i8");
     assert!(result.is_empty());
 }
 
@@ -155,8 +155,8 @@ fn test_boundary_operator_apply_squared_is_zero() {
     let op1 = BoundaryOperator::new(Arc::clone(&complex), 1);
 
     let chain = vec![(SimpleCell::Face(0, 1, 2), 1i8)];
-    let edges = op2.apply(&chain);
-    let vertices = op1.apply(&edges);
+    let edges = op2.apply(&chain).expect("fits an i8");
+    let vertices = op1.apply(&edges).expect("fits an i8");
 
     // The composed boundary should be zero, which is represented as an empty chain
     // (the implementation skips zero coefficients).
@@ -171,14 +171,14 @@ fn test_boundary_operator_apply_is_linear() {
     // ∂(3 [0,1] + 3 [1,2]) = 3 [2] − 3 [0].
     let path = [(SimpleCell::Edge(0, 1), 3), (SimpleCell::Edge(1, 2), 3)];
     assert_eq!(
-        op.apply(&path),
+        op.apply(&path).expect("fits an i8"),
         [(SimpleCell::Vertex(0), -3), (SimpleCell::Vertex(2), 3)]
     );
 
     // ∂(3 [0,1] − 2 [0,2]) = −[0] + 3 [1] − 2 [2].
     let fork = [(SimpleCell::Edge(0, 1), 3), (SimpleCell::Edge(0, 2), -2)];
     assert_eq!(
-        op.apply(&fork),
+        op.apply(&fork).expect("fits an i8"),
         [
             (SimpleCell::Vertex(0), -1),
             (SimpleCell::Vertex(1), 3),
@@ -194,17 +194,25 @@ fn test_boundary_operator_apply_sums_repeated_cells() {
     let edge = || SimpleCell::Edge(0, 1);
 
     assert_eq!(
-        op.apply(&[(edge(), 1), (edge(), 2)]),
-        op.apply(&[(edge(), 3)])
+        op.apply(&[(edge(), 1), (edge(), 2)]).expect("fits an i8"),
+        op.apply(&[(edge(), 3)]).expect("fits an i8")
     );
-    assert!(op.apply(&[(edge(), 1), (edge(), -1)]).is_empty());
+    assert!(
+        op.apply(&[(edge(), 1), (edge(), -1)])
+            .expect("fits an i8")
+            .is_empty()
+    );
 }
 
 /// The 0-cells have no boundary.
 #[test]
 fn test_boundary_operator_apply_at_grade_zero_is_empty() {
     let op = BoundaryOperator::new(triangle_complex(), 0);
-    assert!(op.apply(&[(SimpleCell::Vertex(1), 1)]).is_empty());
+    assert!(
+        op.apply(&[(SimpleCell::Vertex(1), 1)])
+            .expect("fits an i8")
+            .is_empty()
+    );
 }
 
 #[test]
@@ -213,4 +221,37 @@ fn test_boundary_operator_dims_above_one() {
     assert_eq!(op.source_dim(), 2);
     assert_eq!(op.target_dim(), 1);
     assert_eq!(op.matrix().shape(), (3, 1));
+}
+
+/// The sums are formed exactly; only a coefficient of the result that leaves the range of `i8` is
+/// an error.
+#[test]
+fn test_boundary_operator_apply_reports_a_coefficient_outside_i8() {
+    let op = BoundaryOperator::new(triangle_complex(), 1);
+    let edge = || SimpleCell::Edge(0, 1);
+
+    // 127 + 1 − 1 passes through 128 on the way to 127.
+    let through = op.apply(&[(edge(), 127), (edge(), 1), (edge(), -1)]);
+    assert_eq!(
+        through.expect("fits an i8"),
+        [(SimpleCell::Vertex(0), -127), (SimpleCell::Vertex(1), 127)]
+    );
+    // ∂(100 [0,1] − 100 [1,2]) has 200 at the shared vertex.
+    for chain in [
+        vec![(edge(), 127), (edge(), 1)],
+        vec![(edge(), 100), (SimpleCell::Edge(1, 2), -100)],
+    ] {
+        let error = op
+            .apply(&chain)
+            .expect_err("a coefficient leaves the range");
+        assert!(error.to_string().contains("does not fit an i8"), "{error}");
+    }
+    // −128 is in the range and its negative is not.
+    let lowest = op.apply(&[(edge(), -128)]);
+    assert!(
+        lowest
+            .expect_err("128 at vertex 0")
+            .to_string()
+            .contains("128")
+    );
 }

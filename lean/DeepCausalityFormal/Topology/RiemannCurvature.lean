@@ -24,7 +24,7 @@ with K = 1 absorbed). Antisymmetry holds unconditionally; the Bianchi identity n
 the symmetry of `g`; linearity in `w` needs exactly bilinearity of `g` — each hypothesis is
 stated, so the theorems exhibit which property of the metric carries which law. The Rust
 witness instantiates the same form on the concrete `CurvatureTensor` via `from_generator`
-(components `R^d_abc = K(δ^d_a g_bc − δ^d_b g_ac)`) and checks the same three laws through
+(components `R^d_cab = K(δ^d_a g_bc − δ^d_b g_ac)`) and checks the same three laws through
 `contract` / `check_bianchi_identity`.
 
 This file is self-contained (no imports) so it typechecks standalone with bare `lean`.

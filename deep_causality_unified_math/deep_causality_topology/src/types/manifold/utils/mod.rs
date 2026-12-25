@@ -5,5 +5,6 @@
 
 //! Utility functions for Manifold.
 
+mod link_shape;
 mod utils_manifold;
 pub(crate) use utils_manifold::*;

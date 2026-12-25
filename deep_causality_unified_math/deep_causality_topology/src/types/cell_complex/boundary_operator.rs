@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use crate::TopologyError;
 use crate::traits::cell::Cell;
 use crate::traits::chain_complex::ChainComplex;
 use crate::types::cell_complex::CellComplex;
@@ -42,11 +43,16 @@ impl<C: Cell> BoundaryOperator<C> {
     /// Apply ∂ to a k-chain.
     ///
     /// A cell listed more than once contributes the sum of its coefficients. A cell that is not
-    /// in the complex contributes nothing.
-    pub fn apply(&self, chain: &[(C, i8)]) -> Vec<(C, i8)> {
+    /// in the complex contributes nothing. The sums are formed in `i64`, so only the coefficients
+    /// of the result have to fit an `i8`.
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyError::InvalidInput`] when a coefficient of `∂(chain)` does not fit an `i8`.
+    pub fn apply(&self, chain: &[(C, i8)]) -> Result<Vec<(C, i8)>, TopologyError> {
         // Map input cells to vector indices
         let input_size = self.complex.num_cells(self.k);
-        let mut input_vec = vec![0i8; input_size];
+        let mut input_vec = vec![0i64; input_size];
 
         let cells = self.complex.cells_vec(self.k);
         let mut idx_map = HashMap::with_capacity(input_size);
@@ -56,14 +62,14 @@ impl<C: Cell> BoundaryOperator<C> {
 
         for (cell, coeff) in chain {
             if let Some(&idx) = idx_map.get(cell) {
-                input_vec[idx] += *coeff;
+                input_vec[idx] += i64::from(*coeff);
             }
         }
 
         // Matrix vector multiplication: y = M x
         // M is (target_dim x source_dim) i.e. (rows x cols)
         let output_size = self.complex.num_cells(self.target_dim());
-        let mut output_vec = vec![0i8; output_size];
+        let mut output_vec = vec![0i64; output_size];
 
         let row_indices = self.matrix.row_indices();
         let col_indices = self.matrix.col_indices();
@@ -77,12 +83,12 @@ impl<C: Cell> BoundaryOperator<C> {
             let start = row_indices[r];
             let end = row_indices[r + 1];
 
-            let mut sum = 0i8;
+            let mut sum = 0i64;
             for idx in start..end {
                 let c = col_indices[idx];
                 let v = values[idx];
                 if c < input_vec.len() {
-                    sum += v * input_vec[c];
+                    sum += i64::from(v) * input_vec[c];
                 }
             }
             output_vec[r] = sum;
@@ -94,10 +100,16 @@ impl<C: Cell> BoundaryOperator<C> {
 
         for (i, &val) in output_vec.iter().enumerate() {
             if val != 0 && i < target_cells.len() {
-                result_chain.push((target_cells[i].clone(), val));
+                let coeff = i8::try_from(val).map_err(|_| {
+                    TopologyError::InvalidInput(format!(
+                        "the boundary coefficient {val} of cell {i} at grade {} does not fit an i8",
+                        self.target_dim()
+                    ))
+                })?;
+                result_chain.push((target_cells[i].clone(), coeff));
             }
         }
 
-        result_chain
+        Ok(result_chain)
     }
 }

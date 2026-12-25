@@ -57,7 +57,7 @@ fn test_cell_complex_from_cells() {
         SimpleCell::Face(0, 1, 2),
     ];
 
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
 
     assert_eq!(complex.num_cells(0), 3); // 3 vertices
     assert_eq!(complex.num_cells(1), 3); // 3 edges
@@ -73,7 +73,7 @@ fn test_cell_complex_cells_vec() {
         SimpleCell::Edge(0, 1),
     ];
 
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
 
     let vertices = complex.cells_vec(0);
     assert_eq!(vertices.len(), 2);
@@ -98,7 +98,7 @@ fn test_cell_complex_cw_cells_iterator() {
         SimpleCell::Vertex(2),
     ];
 
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
 
     let vertices: Vec<_> = CellularComplex::cells(&complex, 0).collect();
     assert_eq!(vertices.len(), 3);
@@ -106,14 +106,18 @@ fn test_cell_complex_cw_cells_iterator() {
 
 #[test]
 fn test_cell_complex_max_dim() {
-    let cells = vec![SimpleCell::Vertex(0), SimpleCell::Edge(0, 1)];
+    let cells = vec![
+        SimpleCell::Vertex(0),
+        SimpleCell::Vertex(1),
+        SimpleCell::Edge(0, 1),
+    ];
 
-    let complex = CellComplex::from_cells(cells.clone());
+    let complex = CellComplex::from_cells(cells.clone()).expect("closed under the boundary");
     assert_eq!(ChainComplex::max_dim(&complex), 1);
 
     // Just vertices
     let vertex_only = vec![SimpleCell::Vertex(0)];
-    let complex2 = CellComplex::from_cells(vertex_only);
+    let complex2 = CellComplex::from_cells(vertex_only).expect("closed under the boundary");
     assert_eq!(ChainComplex::max_dim(&complex2), 0);
 }
 
@@ -126,7 +130,7 @@ fn test_cell_complex_boundary_matrix_k0() {
     // Boundary of 0-cells is empty
     let cells = vec![SimpleCell::Vertex(0), SimpleCell::Vertex(1)];
 
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
     let boundary = complex.compute_boundary_matrix(0);
 
     // Should be empty matrix
@@ -146,7 +150,7 @@ fn test_cell_complex_boundary_matrix_triangle() {
         SimpleCell::Face(0, 1, 2),
     ];
 
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
 
     // ∂_1: edges -> vertices
     let boundary_1 = complex.compute_boundary_matrix(1);
@@ -170,7 +174,7 @@ fn test_cell_complex_boundary_matrix_triangle() {
 fn test_cell_complex_betti_number_single_vertex() {
     // Single vertex: b0 = 1 (1 connected component)
     let cells = vec![SimpleCell::Vertex(0)];
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
 
     let b0 = ChainComplex::betti_number(&complex, 0);
     assert_eq!(b0, 1);
@@ -180,7 +184,7 @@ fn test_cell_complex_betti_number_single_vertex() {
 fn test_cell_complex_betti_number_two_vertices() {
     // Two disconnected vertices: b0 = 2
     let cells = vec![SimpleCell::Vertex(0), SimpleCell::Vertex(1)];
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
 
     let b0 = ChainComplex::betti_number(&complex, 0);
     assert_eq!(b0, 2);
@@ -194,7 +198,7 @@ fn test_cell_complex_betti_number_connected_edge() {
         SimpleCell::Vertex(1),
         SimpleCell::Edge(0, 1),
     ];
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
 
     let b0 = ChainComplex::betti_number(&complex, 0);
     assert_eq!(b0, 1);
@@ -212,7 +216,7 @@ fn test_cell_complex_betti_number_filled_triangle() {
         SimpleCell::Edge(1, 2),
         SimpleCell::Face(0, 1, 2),
     ];
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
 
     let b0 = ChainComplex::betti_number(&complex, 0);
     assert_eq!(b0, 1);
@@ -228,7 +232,7 @@ fn test_cell_complex_betti_number_filled_triangle() {
 #[test]
 fn test_cell_complex_empty() {
     let cells: Vec<SimpleCell> = vec![];
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
 
     assert_eq!(complex.dimension(), 0);
     assert_eq!(complex.num_cells(0), 0);
@@ -242,7 +246,7 @@ fn test_cell_complex_deduplication() {
         SimpleCell::Vertex(0), // duplicate
         SimpleCell::Vertex(1),
     ];
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
 
     assert_eq!(complex.num_cells(0), 2); // Only 2 unique vertices
 }

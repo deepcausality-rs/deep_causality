@@ -32,6 +32,7 @@
 //! A container can be empty, and a `Chain` whose weights are a sparse matrix storing no explicit
 //! entry is exactly that: CSR drops explicit zeros, so an all-zero chain has nothing to extract.
 //! The two extracting operations therefore return `Result` rather than assuming a value is there.
+//! They accept the shape `unit` builds, one coefficient and one weight, and report any other.
 
 use deep_causality_haft::{Adjunction, Pure};
 use deep_causality_linear::{CsrMatrix, CsrMatrixWitness};

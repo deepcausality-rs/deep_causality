@@ -22,7 +22,9 @@
 //! of the contraction when the two fields are parallel, and independence of the mesh used.
 
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{Manifold, Simplex, SimplicialComplex, Skeleton, TopologyErrorEnum};
+use deep_causality_topology::{
+    Manifold, Simplex, SimplicialComplex, Skeleton, TopologyError, TopologyErrorEnum,
+};
 
 // =============================================================================
 // Fixtures
@@ -59,7 +61,9 @@ fn tet_complex(tets: &[[usize; 4]], coords: &[[f64; 3]]) -> SimplicialComplex<f6
     SimplicialComplex::with_geometry(skeletons, Vec::new(), Vec::new(), flat, 3)
 }
 
-fn manifold(complex: SimplicialComplex<f64>) -> Manifold<SimplicialComplex<f64>, f64> {
+fn try_manifold(
+    complex: SimplicialComplex<f64>,
+) -> Result<Manifold<SimplicialComplex<f64>, f64>, TopologyError> {
     let n: usize = complex
         .skeletons()
         .iter()
@@ -70,7 +74,10 @@ fn manifold(complex: SimplicialComplex<f64>) -> Manifold<SimplicialComplex<f64>,
         CausalTensor::new(vec![0.0; n], vec![n]).unwrap(),
         0,
     )
-    .unwrap()
+}
+
+fn manifold(complex: SimplicialComplex<f64>) -> Manifold<SimplicialComplex<f64>, f64> {
+    try_manifold(complex).unwrap()
 }
 
 /// A single regular tetrahedron of edge length 1.
@@ -523,14 +530,8 @@ fn test_a_degenerate_tetrahedron_is_refused() {
 fn test_a_top_cell_that_is_not_a_tetrahedron_is_refused() {
     // `Skeleton::new` records the grade separately from the vertex lists and checks neither
     // against the other, so a caller assembling skeletons by hand can put a cell of any arity in
-    // the 3-skeleton — and `Manifold::new` accepts this one: a five-vertex entry beside a proper
-    // tetrahedron passes both the orientation check and the link condition.
-    //
-    // The Whitney basis is defined on four vertices, so such a cell cannot be interpolated on.
-    // Skipping it returned a 1-cochain missing that cell's contribution: on this mesh the second
-    // cell is the only one touching edge `(1, 4)`, and the skipped result was off the closed form
-    // `(B × V) · (p_b − p_a)` by `4.96` there while every other edge looked right. Refused
-    // instead, because a partial answer that carries no mark of being partial is worse than none.
+    // the 3-skeleton. The Whitney basis is defined on four vertices, and the link of a vertex of
+    // the five-vertex cell is not two-dimensional, so the manifold constructor refuses it.
     let (tets, coords) = two_tets();
     let proper = tet_complex(&tets, &coords);
 
@@ -552,17 +553,11 @@ fn test_a_top_cell_that_is_not_a_tetrahedron_is_refused() {
         SimplicialComplex::with_geometry(skeletons, Vec::new(), Vec::new(), flat, 3);
     let n1 = complex.skeletons()[1].simplices().len();
     let n2 = complex.skeletons()[2].simplices().len();
-    let m = manifold(complex);
-
-    let err = m
-        .interior_product(&tensor(vec![1.0; n1]), &tensor(vec![1.0; n2]), 2)
-        .unwrap_err();
+    let err = try_manifold(complex).expect_err("a five-vertex cell in the 3-skeleton");
     assert!(
-        matches!(err.0, TopologyErrorEnum::InvalidInput(_)),
+        matches!(err.0, TopologyErrorEnum::ManifoldError(_)),
         "got {err}"
     );
-    let msg = format!("{err}");
-    assert!(msg.contains("5 vertices"), "unexpected message: {msg}");
 
     // The control: the same mesh with both cells recorded properly is accepted.
     let ok = manifold(tet_complex(&tets, &coords));
@@ -597,27 +592,22 @@ fn test_an_incomplete_complex_is_refused() {
             skeletons[1].simplices().len(),
             skeletons[2].simplices().len(),
         );
-        manifold(SimplicialComplex::with_geometry(
+        try_manifold(SimplicialComplex::with_geometry(
             skeletons,
             Vec::new(),
             Vec::new(),
             coords,
             ambient,
         ))
-        .interior_product(&tensor(vec![1.0; n1]), &tensor(vec![1.0; n2]), 2)
+        .and_then(|m| m.interior_product(&tensor(vec![1.0; n1]), &tensor(vec![1.0; n2]), 2))
         .expect_err("the complex is incomplete")
         .to_string()
     };
-    let message = refusal(true, true, flat.clone(), 3);
-    assert!(
-        message.contains("edge (2, 3)") && message.contains("absent"),
-        "{message}"
-    );
-    let message = refusal(false, true, flat.clone(), 3);
-    assert!(
-        message.contains("face (1, 2, 3)") && message.contains("absent"),
-        "{message}"
-    );
+    // A missing face leaves a hole in the link of its vertices, so the constructor refuses it.
+    for (drop_edge, drop_face) in [(true, true), (false, true), (true, false)] {
+        let message = refusal(drop_edge, drop_face, flat.clone(), 3);
+        assert!(message.contains("manifold properties"), "{message}");
+    }
     let message = refusal(false, false, flat[..11].to_vec(), 3);
     assert!(message.contains("vertex 3 has no coordinates"), "{message}");
     let message = refusal(false, false, vec![0.0; 16], 4);

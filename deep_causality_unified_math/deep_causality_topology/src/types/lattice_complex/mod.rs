@@ -243,9 +243,10 @@ impl<const D: usize, R: RealField> LatticeComplex<D, R> {
 
     /// Flat index of `cell` in the canonical `iter_cells(grade)` ordering —
     /// the arithmetic inverse of `LatticeCellIterator` for arbitrary grades,
-    /// O(2^D + D) with no allocation. Returns `None` when the cell's
-    /// position is out of range for its orientation (the open-boundary
-    /// trim), mirroring exactly which cells the iterator visits.
+    /// O(2^D + D) with no allocation. Returns `None` when the orientation
+    /// names an axis outside the lattice or the cell's position is out of
+    /// range for its orientation (the open-boundary trim), mirroring
+    /// exactly which cells the iterator visits.
     ///
     /// The DEC operators — wedge, interior-product transport, de Rham, sharp —
     /// index through this rather than building a `HashMap` per call: on a
@@ -253,6 +254,11 @@ impl<const D: usize, R: RealField> LatticeComplex<D, R> {
     /// and no hashing.
     pub(crate) fn cell_index(&self, cell: &LatticeCell<D>) -> Option<usize> {
         let o = cell.orientation();
+
+        // Every axis of the cell must be an axis of the lattice.
+        if (u32::BITS - o.leading_zeros()) as usize > D {
+            return None;
+        }
 
         // Bounds check against the iterator's valid-position ranges.
         for (d, &p) in cell.position().iter().enumerate() {
@@ -758,7 +764,7 @@ mod edge_index_tests {
         // Positions one step beyond the extents, for every orientation.
         for_each_mixed_lattice(|l| {
             let shape = *l.shape();
-            for orientation in 0u32..8 {
+            for orientation in 0u32..16 {
                 let k = orientation.count_ones() as usize;
                 let members: Vec<_> = l.iter_cells(k).collect();
                 for x in 0..=shape[0] {

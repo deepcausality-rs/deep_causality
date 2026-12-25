@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use crate::TopologyError;
 use crate::traits::cell::Cell;
 use crate::types::cell_complex::CellComplex;
 
@@ -121,7 +122,12 @@ impl HoneycombLattice {
     /// first row and last column respectively along an open one.
     ///
     /// The open lattice is therefore a contractible patch and the fully periodic one a torus.
-    pub fn as_cell_complex(&self) -> CellComplex<HoneycombCell> {
+    ///
+    /// # Errors
+    ///
+    /// Those of [`CellComplex::from_cells`]. The cells generated here are closed under the
+    /// boundary, so none is expected.
+    pub fn as_cell_complex(&self) -> Result<CellComplex<HoneycombCell>, TopologyError> {
         let [rows, cols] = self.size;
         let [wrap_rows, wrap_cols] = self.periodic;
         let mut cells = Vec::new();
