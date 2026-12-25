@@ -281,3 +281,116 @@ fn test_an_inherited_norm_missing_from_the_store_is_reported() {
         DeonticError::TeloidNotFound { id: 2 }
     ));
 }
+
+#[test]
+fn test_the_justification_is_in_topological_order() {
+    // The chain runs against the order of the IDs and of insertion.
+    let ethos = ethos(
+        &[
+            (1, &[], true, TeloidModal::Optional(1), 1, 1, 1),
+            (2, &[], true, TeloidModal::Optional(1), 1, 1, 1),
+            (3, &["drive"], true, TeloidModal::Optional(1), 1, 1, 1),
+        ],
+        &[],
+        &[(3, 2), (2, 1)],
+    );
+    assert_eq!(verdict(&ethos).justification(), &vec![3, 2, 1]);
+}
+
+#[test]
+fn test_an_inherited_norm_stands_whatever_its_own_predicate_says() {
+    let ethos = ethos(
+        &[
+            (1, &["drive"], true, TeloidModal::Optional(1), 1, 1, 1),
+            (2, &["drive"], false, TeloidModal::Impermissible, 1, 1, 1),
+        ],
+        &[],
+        &[(1, 2)],
+    );
+    let v = verdict(&ethos);
+    assert_eq!(v.outcome(), TeloidModal::Impermissible);
+    assert_eq!(v.justification(), &vec![1, 2]);
+}
+
+#[test]
+fn test_an_inactive_norm_passes_nothing_on() {
+    let ethos = ethos(
+        &[
+            (1, &["drive"], false, TeloidModal::Optional(1), 1, 1, 1),
+            (2, &[], true, TeloidModal::Impermissible, 1, 1, 1),
+            (3, &["drive"], true, TeloidModal::Optional(5), 1, 1, 1),
+        ],
+        &[],
+        &[(1, 2)],
+    );
+    let v = verdict(&ethos);
+    assert_eq!(v.outcome(), TeloidModal::Optional(5));
+    assert_eq!(v.justification(), &vec![3]);
+}
+
+#[test]
+fn test_a_defeat_in_the_middle_cuts_the_chain_of_inheritance() {
+    // 1 passes on 2 and 2 passes on 3; 4 defeats 2, so neither 2 nor 3 stands.
+    let ethos = ethos(
+        &[
+            (1, &["drive"], true, TeloidModal::Optional(1), 1, 1, 1),
+            (2, &[], true, TeloidModal::Obligatory, 1, 1, 1),
+            (3, &[], true, TeloidModal::Impermissible, 1, 1, 1),
+            (4, &["drive"], true, TeloidModal::Optional(2), 1, 1, 9),
+        ],
+        &[(4, 2)],
+        &[(1, 2), (2, 3)],
+    );
+    let v = verdict(&ethos);
+    assert_eq!(v.outcome(), TeloidModal::Optional(3));
+    assert_eq!(sorted(&v), vec![1, 4]);
+}
+
+#[test]
+fn test_a_norm_with_a_standing_parent_survives_the_fall_of_the_other_parent() {
+    // Norms 1 and 2 both pass on 3; 4 defeats 1 only.
+    let ethos = ethos(
+        &[
+            (1, &["drive"], true, TeloidModal::Optional(1), 1, 1, 1),
+            (2, &["drive"], true, TeloidModal::Optional(10), 1, 1, 1),
+            (3, &[], true, TeloidModal::Optional(100), 1, 1, 1),
+            (4, &["drive"], true, TeloidModal::Optional(1000), 1, 1, 9),
+        ],
+        &[(4, 1)],
+        &[(1, 3), (2, 3)],
+    );
+    let v = verdict(&ethos);
+    assert_eq!(v.outcome(), TeloidModal::Optional(1110));
+    assert_eq!(sorted(&v), vec![2, 3, 4]);
+}
+
+#[test]
+fn test_one_of_several_defeaters_is_enough() {
+    // Norm 1 has two defeaters: 2 does not outrank it, 3 does.
+    let norms: [Norm; 3] = [
+        (1, &["drive"], true, TeloidModal::Impermissible, 1, 1, 5),
+        (2, &["drive"], true, TeloidModal::Optional(1), 1, 1, 1),
+        (3, &["drive"], true, TeloidModal::Optional(2), 1, 1, 9),
+    ];
+    for defeats in [[(2, 1), (3, 1)], [(3, 1), (2, 1)]] {
+        let v = verdict(&ethos(&norms, &defeats, &[]));
+        assert_eq!(v.outcome(), TeloidModal::Optional(3));
+        assert_eq!(sorted(&v), vec![2, 3]);
+    }
+}
+
+#[test]
+fn test_conflicting_norms_without_an_edge_both_stand() {
+    // Rank acts along `Defeats` edges only.
+    let ethos = ethos(
+        &[
+            (1, &["drive"], true, TeloidModal::Impermissible, 1, 1, 1),
+            (2, &["drive"], true, TeloidModal::Obligatory, 9, 9, 9),
+        ],
+        &[],
+        &[],
+    );
+    let v = verdict(&ethos);
+    assert_eq!(v.outcome(), TeloidModal::Impermissible);
+    assert_eq!(sorted(&v), vec![1, 2]);
+}

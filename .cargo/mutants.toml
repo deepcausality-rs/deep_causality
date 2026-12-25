@@ -510,6 +510,10 @@ exclude_re = [
     # `EffectLog::with_capacity` reserves space. No public method shows the capacity, so an empty
     # log of the default capacity cannot be told apart from it.
     'log_effect\.rs:\d+:\d+: replace EffectLog::with_capacity -> Self with Default::default\(\)$',
+    # `TagIndex::with_capacity` and `TeloidGraph::with_capacity` reserve space. Neither type shows
+    # its capacity, so an empty one and a reserved one behave alike.
+    'tag_index/mod\.rs:\d+:\d+: replace TagIndex::with_capacity -> Self with Default::default\(\)$',
+    'teloid_graph/mod\.rs:\d+:\d+: replace TeloidGraph::with_capacity -> Self with Default::default\(\)$',
 ]
 
 # ---------------------------------------------------------------------------------------------

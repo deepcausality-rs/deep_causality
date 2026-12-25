@@ -38,6 +38,13 @@ fn test_check_speed_predicate_false_below_threshold() {
 }
 
 #[test]
+fn test_check_speed_predicate_false_at_threshold() {
+    let context = get_dummy_context();
+    let action = get_dummy_action("limit_action", 50.0);
+    assert!(!check_speed_predicate(&context, &action));
+}
+
+#[test]
 fn test_check_speed_predicate_false_no_speed_param() {
     let context = get_dummy_context();
     let action = ProposedAction::new(0, "no_speed".to_string(), std::collections::HashMap::new());

@@ -35,6 +35,7 @@ fn test_add_teloid() {
     assert_eq!(idx1, 0);
     assert_eq!(idx2, 1);
     assert_eq!(graph.number_nodes(), 2);
+    assert!(!graph.is_empty());
     assert!(graph.contains_teloid(0));
     assert!(graph.contains_teloid(1));
     assert_eq!(graph.get_teloid_id(0), Some(id1));
@@ -73,6 +74,7 @@ fn test_add_inheritance_edge() {
     graph.add_inheritance_edge(idx1, idx2).unwrap();
     assert_eq!(graph.number_edges(), 1);
     assert!(graph.contains_edge(idx1, idx2));
+    assert!(!graph.contains_edge(idx2, idx1));
 }
 
 #[test]
@@ -84,6 +86,7 @@ fn test_add_defeasance_edge() {
     graph.add_defeasance_edge(idx1, idx2).unwrap();
     assert_eq!(graph.number_edges(), 1);
     assert!(graph.contains_edge(idx1, idx2));
+    assert!(!graph.contains_edge(idx2, idx1));
 
     let tel_id = graph.get_teloid_id(idx1).unwrap();
     assert_eq!(tel_id, 1);

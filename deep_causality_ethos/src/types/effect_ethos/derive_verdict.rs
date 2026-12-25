@@ -23,7 +23,8 @@ where
     /// 3. Optional norms: If any are present (and no Impermissible or Obligatory norms were found),
     ///    an `Optional` verdict is returned, with the total cost of all optional norms.
     ///
-    /// If the `norms` vector is empty, or if no norms with a clear modality are found, an `InconclusiveVerdict` error is returned.
+    /// If the `norms` vector is empty, if no norms with a clear modality are found, or if the total
+    /// cost does not fit into an `i64`, an `InconclusiveVerdict` error is returned.
     ///
     /// # Arguments
     ///
@@ -33,13 +34,14 @@ where
     ///
     /// A `Result` which is:
     /// * `Ok(Verdict)` if a verdict can be derived.
-    /// * `Err(DeonticError::InconclusiveVerdict)` if no clear verdict can be derived or the input is empty.
+    /// * `Err(DeonticError::InconclusiveVerdict)` if no clear verdict can be derived, the input is empty
+    ///   or the total cost overflows.
     pub(super) fn derive_verdict(
         &self,
         norms: Vec<Teloid<D, S, T, ST>>,
     ) -> Result<Verdict, DeonticError> {
         if norms.is_empty() {
-            return Err(DeonticError::NoRelevantNormsFound);
+            return Err(DeonticError::InconclusiveVerdict);
         }
 
         // Store all IDs for the final justification, regardless of modality.
@@ -63,12 +65,12 @@ where
             return Ok(Verdict::new(TeloidModal::Obligatory, all_norm_ids));
         }
 
-        // Finally, handle Optional norms.
-        let total_cost: i64 = norms
+        // Finally, handle Optional norms. An `i128` holds every partial sum of `i64` costs.
+        let total_cost: i128 = norms
             .iter()
             .filter_map(|n| {
                 if let TeloidModal::Optional(cost) = n.modality() {
-                    Some(cost)
+                    Some(i128::from(cost))
                 } else {
                     None
                 }
@@ -84,6 +86,9 @@ where
             // we default to the safest (inconclusive) verdict.
             return Err(DeonticError::InconclusiveVerdict);
         }
+
+        let total_cost =
+            i64::try_from(total_cost).map_err(|_| DeonticError::InconclusiveVerdict)?;
 
         Ok(Verdict::new(
             TeloidModal::Optional(total_cost),

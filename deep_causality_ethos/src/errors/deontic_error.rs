@@ -11,7 +11,8 @@ use ultragraph::GraphError;
 /// Errors related to the Deontic Inference process within the Effect Ethos.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DeonticError {
-    /// Failed to add a new teloid to the graph.
+    /// Failed to add a new teloid to the graph, because its ID is already in use, or two graph
+    /// nodes carry the same ID.
     FailedToAddTeloid,
 
     /// Failed to add edge to the graph.
@@ -33,8 +34,8 @@ pub enum DeonticError {
     /// and defeat another; the second relation is refused so the contradiction is seen.
     ConflictingRelation { from: usize, to: usize },
 
-    /// A TeloidID exists in the graph or tag index but not in the TeloidStore,
-    /// indicating a critical state inconsistency.
+    /// A TeloidID has no entry in the TeloidStore or no node in the TeloidGraph: either
+    /// the caller passed an unknown ID, or the parts of the ethos disagree.
     TeloidNotFound { id: TeloidID },
 
     /// The final set of active norms was empty or otherwise unable to produce
