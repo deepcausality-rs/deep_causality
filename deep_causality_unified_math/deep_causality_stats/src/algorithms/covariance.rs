@@ -165,19 +165,28 @@ where
             if x.iter().chain(&y).any(|v| !v.is_finite()) {
                 return Ok(total);
             }
-            // The products left the type although every observation is inside it.
-            let (u, factor_x, scale_x) = scaled_deviations(&x, centre(&x)?);
-            let (v, factor_y, scale_y) = scaled_deviations(&y, centre(&y)?);
-            let q = sum_of_products(&u, &v) / denominator;
-            // The smaller scale first, so the product leaves the type only where the answer does.
-            let (small, large) = if scale_x < scale_y {
-                (scale_x, scale_y)
-            } else {
-                (scale_y, scale_x)
-            };
-            Ok(q * small * large * factor_x * factor_y)
+            scaled_covariance(&x, &y, denominator)
         })
         .collect()
+}
+
+/// The covariance of two finite samples whose products of deviations leave the type.
+///
+/// The deviations are scaled before they are multiplied, and the scales are applied to the result.
+fn scaled_covariance<T>(x: &[T], y: &[T], denominator: T) -> Result<T, StatsError>
+where
+    T: RealField + FromPrimitive,
+{
+    let (u, factor_x, scale_x) = scaled_deviations(x, centre(x)?);
+    let (v, factor_y, scale_y) = scaled_deviations(y, centre(y)?);
+    let q = sum_of_products(&u, &v) / denominator;
+    // The smaller scale first, so the product leaves the type only where the answer does.
+    let (small, large) = if scale_x < scale_y {
+        (scale_x, scale_y)
+    } else {
+        (scale_y, scale_x)
+    };
+    Ok(q * small * large * factor_x * factor_y)
 }
 
 /// The variance of one variable given a set of others, over a covariance matrix.
