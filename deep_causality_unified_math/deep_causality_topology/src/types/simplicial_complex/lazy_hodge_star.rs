@@ -14,6 +14,7 @@
 //! at the point of access, since the degeneracy rejection lives here rather than in
 //! `PointCloud::triangulate`.
 
+use crate::utils::unit_scale::{normalize, scale};
 use crate::{Simplex, Skeleton, TopologyError};
 use deep_causality_algebra::RealField;
 use deep_causality_linear::{CsrMatrix, DenseMatrix, determinant};
@@ -33,7 +34,8 @@ where
 
 /// Cayley-Menger volume of a simplex against the supplied coordinate slab.
 /// Returns `T::zero()` for degenerate simplices (singular Gram matrix or
-/// non-positive determinant); the caller surfaces the degeneracy through the
+/// non-positive determinant), and for a simplex with more edge directions than
+/// the ambient space has; the caller surfaces the degeneracy through the
 /// top-volume threshold compare in [`build_lumped_mass_hodge_star`].
 fn simplex_volume<T>(simplex: &Simplex, points: &[T], dim: usize) -> T
 where
@@ -61,9 +63,28 @@ where
         vectors.push(vec_i);
     }
 
-    let mut matrix_data = Vec::new();
     let n_vecs = k - 1;
+    if n_vecs > dim {
+        return T::zero();
+    }
 
+    let mut factorial: usize = 1;
+    for i in 1..=n_vecs {
+        factorial *= i;
+    }
+    let factorial_t = <T as FromPrimitive>::from_usize(factorial)
+        .expect("factorial of n_vecs fits in every RealField");
+
+    // As many edges as dimensions: the volume is their determinant. The Gram determinant below is
+    // its square, whose rounding hides the volume of a thin simplex.
+    if n_vecs == dim {
+        let edges = DenseMatrix::from_vec(vectors.concat(), dim, dim)
+            .expect("the edge matrix is square by construction");
+        let det = determinant(&edges).expect("the edge matrix is square by construction");
+        return det.abs() / factorial_t;
+    }
+
+    let mut matrix_data = Vec::new();
     for i in 0..n_vecs {
         for j in 0..n_vecs {
             let mut dot = T::zero();
@@ -85,25 +106,39 @@ where
         return T::zero();
     }
 
-    let mut factorial: usize = 1;
-    for i in 1..=n_vecs {
-        factorial *= i;
-    }
-    let factorial_t = <T as FromPrimitive>::from_usize(factorial)
-        .expect("factorial of n_vecs fits in every RealField");
-
     det.sqrt() / factorial_t
+}
+
+/// The length of the longest edge of a simplex, to the power of the simplex's dimension. It bounds
+/// `n!` times the volume.
+fn extent_volume<T>(simplex: &Simplex, points: &[T], dim: usize) -> T
+where
+    T: RealField,
+{
+    let coord = |v: usize| &points[v * dim..(v + 1) * dim];
+    let vs = &simplex.vertices;
+    let longest = vs
+        .iter()
+        .enumerate()
+        .flat_map(|(i, &a)| vs[i + 1..].iter().map(move |&b| (a, b)))
+        .map(|(a, b)| euclidean_distance(coord(a), coord(b)))
+        .fold(T::zero(), |x, y| if y > x { y } else { x });
+    (1..vs.len()).fold(T::one(), |power, _| power * longest)
 }
 
 /// `P[a][b] = ∇λ_a · ∇λ_b` for one simplex, row-major over `(n+1)²`.
 ///
-/// Only the inner products are ever needed, never the gradient vectors, and they are read
-/// straight off the inverse edge-Gram: with `e_i = p_i − p_0`, the barycentric coordinates
+/// Only the inner products are needed. For a cell of lower dimension than the space they are
+/// read straight off the inverse edge-Gram: with `e_i = p_i − p_0`, the barycentric coordinates
 /// satisfy `λ = (EᵀE)⁻¹ Eᵀ (x − p_0)`, so `∇λ_i · ∇λ_j = (EᵀE)⁻¹[i][j]` for `i, j ≥ 1`. The
 /// row and column for `λ_0` follow from `Σ_a ∇λ_a = 0`, since the barycentric coordinates sum
 /// to one everywhere.
 ///
-/// Returns `None` when the edge-Gram is singular, which is a degenerate cell.
+/// A cell of full dimension has a square edge matrix, whose inverse holds `∇λ_1 … ∇λ_n` as its
+/// columns. The products are then taken from these, because the edge-Gram squares the condition
+/// number and is singular to working precision for a thin cell.
+///
+/// Returns `None` when the matrix to invert is singular, which is a degenerate cell.
 fn barycentric_gradient_gram<T>(simplex: &Simplex, points: &[T], dim: usize) -> Option<Vec<T>>
 where
     T: RealField + FromPrimitive,
@@ -123,6 +158,30 @@ where
         })
         .collect();
 
+    let m = n + 1;
+    let mut p = vec![T::zero(); m * m];
+
+    if n == dim {
+        let matrix = DenseMatrix::from_vec(edges.concat(), n, n).ok()?;
+        let inverse = deep_causality_linear::inverse(&matrix).ok()?;
+        let inverse = inverse.as_slice();
+        // Row d holds the d-th components of ∇λ_0 … ∇λ_n.
+        for d in 0..dim {
+            let mut slopes = vec![T::zero(); m];
+            for i in 1..m {
+                let slope = inverse[d * n + i - 1];
+                slopes[i] = slope;
+                slopes[0] -= slope;
+            }
+            for i in 0..m {
+                for j in 0..m {
+                    p[i * m + j] += slopes[i] * slopes[j];
+                }
+            }
+        }
+        return Some(p);
+    }
+
     let mut gram = vec![T::zero(); n * n];
     for i in 0..n {
         for j in 0..n {
@@ -138,8 +197,6 @@ where
     let ginv = deep_causality_linear::inverse(&gm).ok()?;
     let gi = ginv.as_slice();
 
-    let m = n + 1;
-    let mut p = vec![T::zero(); m * m];
     let mut total = T::zero();
     for i in 0..n {
         for j in 0..n {
@@ -225,9 +282,11 @@ where
 /// dimension).
 ///
 /// Returns `Err(TopologyError::PointCloudError)` when the complex contains a
-/// top-dimensional simplex of volume below `T::epsilon() * 100`. The error
-/// message contains the substrings `"top-dimensional simplex"` and
-/// `"below tolerance"` plus the offending simplex index.
+/// top-dimensional simplex of volume at most `T::epsilon() * 100` times the
+/// `n`-th power of its longest edge, with `n` the dimension of the simplex. The
+/// bound does not depend on the unit of length. The error message contains the
+/// substrings `"top-dimensional simplex"` and `"below tolerance"` plus the
+/// offending simplex index. A mass that `T` cannot represent is an error too.
 ///
 /// Empty complexes (no skeletons) return `Ok(Vec::new())`.
 pub(crate) fn build_lumped_mass_hodge_star<T>(
@@ -244,6 +303,12 @@ where
 
     let max_dim = skeletons.len() - 1;
 
+    // The masses are computed in a unit of length that keeps products of lengths in range. The
+    // mass of a k-simplex scales with the unit to the power `max_dim − 2k`.
+    let mut coords = coords.to_vec();
+    let exponent = normalize(&mut coords);
+    let coords = coords.as_slice();
+
     let mut primal_volumes: Vec<Vec<T>> = Vec::with_capacity(skeletons.len());
     for skel in skeletons {
         let vols: Vec<T> = skel
@@ -255,7 +320,7 @@ where
     }
 
     let hundred = <T as FromPrimitive>::from_f64(100.0).expect("100.0 fits in every RealField");
-    let top_threshold = T::epsilon() * hundred;
+    let tolerance = T::epsilon() * hundred;
     let max_dim_plus_one =
         <T as FromPrimitive>::from_usize(max_dim + 1).expect("max_dim + 1 fits in every RealField");
 
@@ -266,10 +331,11 @@ where
     // At `max_dim == 0` the top grade is the vertex grade, which the `k == 0` arm builds from dual
     // volumes, so a vertexless cell there is given no mass rather than rejected.
     if max_dim >= 1 {
-        for (i, v) in primal_volumes[max_dim].iter().enumerate() {
-            if *v <= top_threshold {
+        let cells = skeletons[max_dim].simplices.iter();
+        for (i, (v, cell)) in primal_volumes[max_dim].iter().zip(cells).enumerate() {
+            if *v <= tolerance * extent_volume(cell, coords, dim) {
                 return Err(TopologyError::PointCloudError(format!(
-                    "hodge_star_operators: top-dimensional simplex at index {i} has volume below tolerance (T::epsilon() * 100), indicating degenerate input geometry"
+                    "hodge_star_operators: top-dimensional simplex at index {i} has volume below tolerance (T::epsilon() * 100 times its longest edge to the power {max_dim}), indicating degenerate input geometry"
                 )));
             }
         }
@@ -377,7 +443,15 @@ where
                 mass
             };
 
-            triplets.push((i, i, mass_val));
+            let power = max_dim as i32 - 2 * k_dim as i32;
+            let mass = scale(mass_val, -exponent * power);
+            if !mass.is_finite() || (mass == T::zero() && mass_val != T::zero()) {
+                return Err(TopologyError::PointCloudError(format!(
+                    "hodge_star_operators: the mass of grade {k_dim} simplex {i} is outside the \
+                     range of the scalar type"
+                )));
+            }
+            triplets.push((i, i, mass));
         }
 
         hodge_ops.push(CsrMatrix::from_triplets(count, count, &triplets).unwrap());

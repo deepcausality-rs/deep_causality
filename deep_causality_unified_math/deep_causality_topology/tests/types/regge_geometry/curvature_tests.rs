@@ -523,11 +523,10 @@ fn degenerate_face_at_the_bone_is_reported() {
     }
 }
 
-/// The dihedral angle has closed forms for triangles and tetrahedra only. A top
-/// cell with five vertices (a 4-simplex) is not implemented, so it contributes a
-/// zero angle and every bone keeps the full 2π as its deficit.
+/// The bones of a 2-dimensional complex are vertices. A cell with five vertices in its top skeleton
+/// has triangles for bones, so no angle at a vertex exists.
 #[test]
-fn four_dimensional_top_cell_contributes_no_angle() {
+fn a_top_cell_with_too_many_vertices_is_refused() {
     let sk1 = Skeleton::new(1, vec![Simplex::new(vec![0, 1])]);
     let sk2 = Skeleton::new(
         2,
@@ -542,16 +541,14 @@ fn four_dimensional_top_cell_contributes_no_angle() {
     let complex: SimplicialComplex<f64> =
         SimplicialComplex::new(vec![verts(6), sk1, sk2], vec![d1, d2], vec![], vec![]);
 
-    let curvature = geometry(vec![1.0])
+    let err = geometry(vec![1.0])
         .calculate_ricci_curvature(&complex)
-        .expect("an unimplemented dimension is not an error");
-
-    assert_eq!(curvature.shape(), vec![6]);
-    for &val in curvature.data() {
-        assert!(
-            (val - 2.0 * PI).abs() < 1e-12,
-            "no angle was subtracted, so the deficit is the full turn; got {val}"
-        );
+        .unwrap_err();
+    match err.0 {
+        deep_causality_topology::TopologyErrorEnum::InvalidInput(msg) => {
+            assert_eq!(msg, "Bone not in simplex");
+        }
+        other => panic!("expected InvalidInput, got {other:?}"),
     }
 }
 
@@ -710,6 +707,73 @@ fn the_smallest_three_sphere_has_positive_curvature_at_every_edge() {
     for &got in deficits.as_slice() {
         assert!((got - want).abs() < 1e-14, "got {got}, expected {want}");
     }
+}
+
+/// The boundary of the 5-simplex is a 4-sphere with three regular 4-simplices around each triangle,
+/// so the deficit is `2π − 3·arccos(1/4)` everywhere.
+#[test]
+fn the_smallest_four_sphere_has_positive_curvature_at_every_triangle() {
+    let cells: Vec<Vec<usize>> = (0..6)
+        .map(|skip| (0..6).filter(|&v| v != skip).collect())
+        .collect();
+    let complex = complex_of::<f64>(4, &cells);
+    let deficits = lengths_by(&complex, |_, _| 1.75)
+        .calculate_ricci_curvature(&complex)
+        .unwrap();
+    assert_eq!(deficits.as_slice().len(), 20);
+    let want = 2.0 * PI - 3.0 * 0.25_f64.acos();
+    for &got in deficits.as_slice() {
+        assert!((got - want).abs() < 1e-14, "got {got}, expected {want}");
+    }
+}
+
+/// A 4-simplex cut into five by an interior point is flat at every triangle inside.
+#[test]
+fn an_interior_point_of_a_four_simplex_leaves_the_inner_triangles_flat() {
+    fn check<R: RealField + FromPrimitive + std::fmt::Debug>() {
+        let cells: Vec<Vec<usize>> = (0..5)
+            .map(|skip| (0..6).filter(|&v| v != skip).collect())
+            .collect();
+        let complex = complex_of::<R>(4, &cells);
+        let corners = [
+            [0.0, 0.0, 0.0, 0.0],
+            [3.0, 0.5, 0.0, 0.25],
+            [0.5, 2.5, 0.25, 0.0],
+            [0.75, 1.0, 2.0, 0.5],
+            [0.5, 0.25, 0.75, 2.25],
+        ];
+        let mut uniform = uniform_from(6);
+        for _ in 0..50 {
+            let weights = [(); 5].map(|_| 0.2 + uniform());
+            let total: f64 = weights.iter().sum();
+            let inner = [0, 1, 2, 3]
+                .map(|a| (0..5).map(|v| weights[v] * corners[v][a]).sum::<f64>() / total);
+            let point = |v: usize| if v < 5 { corners[v] } else { inner };
+            let geometry = lengths_by(&complex, |i, j| {
+                let (p, q) = (point(i), point(j));
+                (0..4)
+                    .map(|a| lift::<R>(p[a]) - lift(q[a]))
+                    .fold(R::zero(), |sum, d| sum + d * d)
+                    .sqrt()
+            });
+            let deficits = geometry.calculate_ricci_curvature(&complex).unwrap();
+            let bones = complex.skeletons()[2].simplices();
+            assert_eq!(bones.len(), 20);
+            for (bone, &deficit) in bones.iter().zip(deficits.as_slice()) {
+                if bone.vertices()[2] == 5 {
+                    assert!(
+                        deficit.abs() <= R::epsilon() * lift(256.0),
+                        "inner triangle {bone:?} at {inner:?}: {deficit:?}"
+                    );
+                } else {
+                    assert_eq!(deficit, R::zero(), "outer triangles are boundary");
+                }
+            }
+        }
+    }
+    check::<f32>();
+    check::<f64>();
+    check::<Float106>();
 }
 
 /// A tetrahedron cut into four by an interior point is flat inside. The three dihedral angles

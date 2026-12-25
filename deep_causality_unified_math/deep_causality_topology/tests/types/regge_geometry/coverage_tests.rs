@@ -5,8 +5,7 @@
 
 //! Coverage tests for the simplicial `ReggeGeometry<R>` curvature and signature
 //! paths: the successful 3D tetrahedron dihedral computation, `euclidean_metric_at`,
-//! the `SimplexNotFound` lookup error, and the `compute_signature` /
-//! `compute_eigenvalues` degenerate / negative-eigenvalue branches.
+//! the `SimplexNotFound` lookup error, and the signature of lengths that no Euclidean triangle has.
 
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::utils_tests::create_triangle_complex;
@@ -70,8 +69,7 @@ fn test_euclidean_metric_at_returns_grade_dim() {
 #[test]
 fn test_metric_at_non_euclidean_signature_negative_eigenvalue() {
     // A triangle whose edge lengths violate the (Euclidean) triangle inequality
-    // produces a Gram matrix with a negative eigenvalue, exercising the `q += 1`
-    // (negative / timelike) counting branch in `compute_signature`. Edges of
+    // produces a Gram matrix with a negative (timelike) direction. Edges of
     // `create_triangle_complex` are (0,1), (0,2), (1,2). With (1,2) far longer
     // than (0,1)+(0,2) the embedding is pseudo-Euclidean.
     let complex = create_triangle_complex();

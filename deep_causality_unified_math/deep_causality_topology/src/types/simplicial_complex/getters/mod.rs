@@ -48,16 +48,20 @@ where
     ///
     /// # Errors
     ///
-    /// Returns `Err(TopologyError::PointCloudError(msg))` in two cases:
+    /// Returns `Err(TopologyError::PointCloudError(msg))` in three cases:
     ///
     /// 1. **Degenerate top simplex.** The complex contains a top-dimensional
-    ///    simplex of volume below `T::epsilon() * 100`. The message contains
-    ///    the substrings `"top-dimensional simplex"` and `"below tolerance"`.
+    ///    simplex of volume at most `T::epsilon() * 100` times the `n`-th power
+    ///    of its longest edge, with `n` its dimension, or one of a dimension
+    ///    above that of the ambient space. The message contains the substrings
+    ///    `"top-dimensional simplex"` and `"below tolerance"`.
     /// 2. **No geometric data available.** The complex was constructed via
     ///    [`SimplicialComplex::new`] with an empty Hodge ⋆ vector and no
     ///    coordinates supplied. Lazy build cannot proceed; the caller must
     ///    either supply Hodge ⋆ at construction or build via
     ///    [`SimplicialComplex::with_geometry`].
+    /// 3. **Mass out of range.** A mass, which scales as the unit of length to
+    ///    the power `n − 2k` at grade `k`, is too large or too small for `T`.
     ///
     /// Empty complexes (no skeletons) return `Ok(&empty_vec)` without
     /// attempting to build. Once a successful build completes, the result is

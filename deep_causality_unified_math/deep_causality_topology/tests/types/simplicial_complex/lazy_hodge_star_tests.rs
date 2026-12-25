@@ -520,11 +520,47 @@ fn test_every_mass_of_a_folded_surface_in_space() {
     assert_masses(&ops[2], &faces, "face");
 }
 
+/// A cell is degenerate when its volume is at most 100 ε times its longest edge to the power of its
+/// dimension.
 #[test]
-fn test_the_volume_threshold_is_one_hundred_epsilon() {
+fn test_the_volume_threshold_is_one_hundred_epsilon_of_the_longest_edge() {
     let limit = 100.0 * f64::EPSILON;
 
-    // Segments of length 1 and h. The message names the index of the short one.
+    // Right triangle with legs `unit` and `2·h·unit`, of area `h·unit²`, in two and in three
+    // dimensions, after a sound triangle. The message names the index of the thin one.
+    let triangles = |h: f64, unit: f64, dim: usize| -> SimplicialComplex<f64> {
+        let mut coords = vec![0.0; 6 * dim];
+        for (vertex, axis, value) in [(1, 0, 1.0), (2, 1, 1.0), (4, 0, 1.0), (5, 1, 2.0 * h)] {
+            coords[vertex * dim + axis] = value * unit;
+        }
+        SimplicialComplex::with_geometry(
+            closure(&[vec![0, 1, 2], vec![3, 4, 5]]),
+            Vec::new(),
+            Vec::new(),
+            coords,
+            dim,
+        )
+    };
+    for unit in [2.0_f64.powi(-300), 1.0, 1024.0, 2.0_f64.powi(300)] {
+        for dim in [2, 3] {
+            let msg = triangles(limit, unit, dim)
+                .hodge_star_operators()
+                .expect_err("a volume at the threshold is rejected")
+                .to_string();
+            assert!(msg.contains("index 1 has volume"), "{msg}");
+        }
+        let above = 1.001 * limit;
+        let complex = triangles(above, unit, 2);
+        let ops = complex.hodge_star_operators().expect("above the threshold");
+        let mass = ops[2].get_value_at(1, 1) * unit * unit;
+        assert!((mass * above - 1.0).abs() < 1e-12, "unit {unit:e}: {mass}");
+    }
+}
+
+/// A segment next to one that is longer by many orders of magnitude keeps its own mass. A segment
+/// of length zero has none.
+#[test]
+fn test_a_short_segment_is_not_degenerate() {
     let segments = |h: f64| -> SimplicialComplex<f64> {
         SimplicialComplex::with_geometry(
             closure(&[vec![0, 1], vec![2, 3]]),
@@ -534,31 +570,16 @@ fn test_the_volume_threshold_is_one_hundred_epsilon() {
             1,
         )
     };
-    // Right triangle with legs 2^-20 and h 2^21, of area h.
-    let triangle = |h: f64| -> SimplicialComplex<f64> {
-        let (a, b) = (2.0_f64.powi(-20), h * 2.0_f64.powi(21));
-        SimplicialComplex::with_geometry(
-            closure(&[vec![0, 1, 2]]),
-            Vec::new(),
-            Vec::new(),
-            vec![0.0, 0.0, a, 0.0, 0.0, b],
-            2,
-        )
-    };
-    for (complex, index) in [(segments(limit), 1), (triangle(limit), 0)] {
-        let msg = complex
-            .hodge_star_operators()
-            .expect_err("a volume at the threshold is rejected")
-            .to_string();
-        assert!(msg.contains(&format!("index {index} has volume")), "{msg}");
+    for h in [1e-3, 1e-15, 1e-100] {
+        let complex = segments(h);
+        let ops = complex.hodge_star_operators().expect("two segments");
+        assert!((ops[1].get_value_at(1, 1) * h - 1.0).abs() < 1e-12, "{h:e}");
     }
-    let above = 1.001 * limit;
-    for complex in [segments(above), triangle(above)] {
-        let ops = complex.hodge_star_operators().expect("above the threshold");
-        let top = &ops[ops.len() - 1];
-        let last = top.shape().0 - 1;
-        assert!((top.get_value_at(last, last) * above - 1.0).abs() < 1e-12);
-    }
+    let msg = segments(0.0)
+        .hodge_star_operators()
+        .expect_err("no length")
+        .to_string();
+    assert!(msg.contains("index 1 has volume"), "{msg}");
 }
 
 #[test]

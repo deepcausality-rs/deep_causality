@@ -24,8 +24,9 @@
 //! same path used by Vietoris-Rips post-`harden-simplicial-hodge-degeneracy-
 //! detection`.
 
-use super::op_triangulate::{ambient_dim, find_duplicate_points};
+use super::op_triangulate::{ambient_dim, find_duplicate_points, largest_extent};
 use super::planar_predicates::{in_circumcircle, side_of_line};
+use crate::utils::unit_scale::normalize;
 use crate::{PointCloud, Simplex, SimplicialComplex, Skeleton, TopologyError};
 use deep_causality_linear::CsrMatrix;
 use deep_causality_num::{Float, FromPrimitive, Zero, lift};
@@ -36,6 +37,20 @@ use std::iter::Sum;
 /// Twice the signed area of the triangle `(a, b, c)`.
 fn twice_area<T: Float>(a: [T; 2], b: [T; 2], c: [T; 2]) -> T {
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+
+/// Whether twice the area of the triangle `(a, b, c)` is at most `tol` times its longest edge times
+/// the larger of that edge and `extent`, the size of the cloud.
+///
+/// Rounding moves the points by a multiple of ε times the size of the cloud, so three points of a
+/// line span a height of that order whatever their distances are. The bound is also at least
+/// `tol` times the square of the longest edge, so a triangle above it with `tol = 200·ε` has a
+/// Hodge star.
+fn is_flat<T: Float>(points: [[T; 2]; 3], extent: T, tol: T) -> bool {
+    let [a, b, c] = points;
+    let length = |p: [T; 2], q: [T; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
+    let longest = length(a, b).max(length(b, c)).max(length(c, a));
+    twice_area(a, b, c).abs() <= tol * longest * longest.max(extent)
 }
 
 /// A planar triangulation under construction, closed by ghost triangles.
@@ -117,12 +132,13 @@ where
         true
     }
 
-    /// Removes the triangles on the hull whose area is at most `tol`.
+    /// Removes the triangles on the hull that are flat to within `tol` for a cloud of size
+    /// `extent`.
     ///
     /// Collinear points on the hull carry rounding errors, and the exact hull then spans slivers
     /// between them. Removing one from its hull edge exposes its third vertex, which stays a
     /// vertex of the triangles further in.
-    fn peel_hull(&mut self, tol: T) {
+    fn peel_hull(&mut self, extent: T, tol: T) {
         let ghost = self.ghost;
         let mut hull: Vec<(usize, usize)> = self
             .apex
@@ -132,9 +148,9 @@ where
             .collect();
         while let Some((u, v)) = hull.pop() {
             let w = self.apex[&(u, v)];
-            let (a, b, c) = (self.point(u), self.point(v), self.point(w));
+            let points = [u, v, w].map(|i| self.point(i));
             let on_hull = self.apex.contains_key(&(w, ghost));
-            if !on_hull && twice_area(a, b, c).abs() <= tol + tol {
+            if !on_hull && is_flat(points, extent, tol) {
                 self.remove([u, v, w]);
                 self.remove([v, u, ghost]);
                 self.add([w, u, ghost]);
@@ -160,12 +176,12 @@ where
 /// The first point off the line through points 0 and 1, with the side of `0 → 1` it lies on, or
 /// `None` when the input is collinear.
 ///
-/// A point counts as on the line when twice the area it spans with points 0 and 1 is at most `tol`
-/// or exactly zero.
+/// A point counts as on the line when the triangle it spans with points 0 and 1 is flat to within
+/// `tol` for a cloud of size `extent`.
 ///
 /// Assumes `n >= 3` and that the first two points are distinct (the
 /// duplicate-point check at the top of `triangulate_delaunay` enforces this).
-fn first_off_line<T>(coords: &[T], n: usize, tol: T) -> Option<(usize, Ordering)>
+fn first_off_line<T>(coords: &[T], n: usize, extent: T, tol: T) -> Option<(usize, Ordering)>
 where
     T: Float + FromPrimitive + Copy,
 {
@@ -173,7 +189,7 @@ where
     let (a, b) = (point(0), point(1));
     (2..n).find_map(|k| {
         let side = side_of_line(a, b, point(k));
-        let off = twice_area(a, b, point(k)).abs() > tol && side != Ordering::Equal;
+        let off = !is_flat([a, b, point(k)], extent, tol) && side != Ordering::Equal;
         off.then_some((k, side))
     })
 }
@@ -200,8 +216,9 @@ where
     ///    rank, so both halves are checked here.
     /// 2. At least 3 input points.
     /// 3. No duplicate input points (within `T::epsilon() * max_extent`).
-    /// 4. Input points must not all be collinear (within
-    ///    `T::epsilon() * 100`).
+    /// 4. Input points must not all be collinear: some point must lie farther
+    ///    from the line through the first two than `T::epsilon() * 100` times
+    ///    the size of the cloud.
     ///
     /// Cocircular inputs (e.g. the four corners of the unit square on the
     /// unit circle) are accepted with a deterministic tiebreak: the
@@ -217,11 +234,17 @@ where
     ///
     /// The in-circle and orientation predicates return exact signs (Shewchuk
     /// 1997), so nearly cocircular and nearly collinear points are resolved
-    /// consistently. Hull triangles of area at most `T::epsilon() * 100`, the
-    /// volume up to which [`crate::SimplicialComplex::hodge_star_operators`]
-    /// rejects a cell, are removed: they are the slivers that rounding leaves
-    /// between collinear hull points. Both tolerances are absolute and assume
-    /// coordinates `O(1)` in magnitude.
+    /// consistently. Hull triangles whose height over their longest edge is at
+    /// most `T::epsilon() * 200` times the size of the cloud are removed: they
+    /// are the slivers that rounding leaves between collinear hull points. The
+    /// size of the cloud is its largest axis-aligned extent, so the result does
+    /// not depend on the unit of length.
+    ///
+    /// Every other triangle of the Delaunay triangulation is kept. The Hodge ⋆
+    /// rejects one that is flat relative to its own longest edge when it is
+    /// first accessed. Such a triangle has two vertices closer together than
+    /// `T::epsilon() * 800` times its circumradius: they are close to being
+    /// duplicates, or the triangle lies along the hull.
     pub fn triangulate_delaunay(&self) -> Result<SimplicialComplex<T>, TopologyError> {
         // 1. Degeneracy guards
         let n = self.len();
@@ -243,7 +266,10 @@ where
                 n
             )));
         }
-        let coords = self.points.as_slice();
+        // The predicates see the points in a unit of length that keeps their products in range.
+        let mut coords = self.points.as_slice().to_vec();
+        normalize(&mut coords);
+        let coords = coords.as_slice();
         if let Some((i, j)) = find_duplicate_points(coords, n, 2) {
             return Err(TopologyError::PointCloudError(format!(
                 "triangulate_delaunay: duplicate point at index {} matches index {}",
@@ -251,7 +277,8 @@ where
             )));
         }
         let tol = T::epsilon() * lift::<T>(100.0);
-        let Some((third, side)) = first_off_line(coords, n, tol) else {
+        let extent = largest_extent(coords, n, 2);
+        let Some((third, side)) = first_off_line(coords, n, extent, tol) else {
             return Err(TopologyError::PointCloudError(
                 "triangulate_delaunay requires non-collinear input".to_string(),
             ));
@@ -281,7 +308,7 @@ where
         }
 
         // 4. Drop the ghost triangles and the slivers along the hull.
-        triangulation.peel_hull(tol);
+        triangulation.peel_hull(extent, tol + tol);
         let triangles = triangulation.finite_triangles();
 
         // 5. Build the 0-, 1-, and 2-skeletons.
@@ -336,7 +363,7 @@ where
             skeletons,
             boundary_ops,
             coboundary_ops,
-            coords.to_vec(),
+            self.points.as_slice().to_vec(),
             2,
         ))
     }

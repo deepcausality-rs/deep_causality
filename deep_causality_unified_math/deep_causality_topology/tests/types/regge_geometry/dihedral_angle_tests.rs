@@ -10,7 +10,7 @@
 //! measured on coordinates. The edge lengths are the only input the geometry sees.
 
 use deep_causality_algebra::{Real, RealField};
-use deep_causality_linear::CsrMatrix;
+use deep_causality_linear::{CsrMatrix, DenseMatrix, determinant, inverse};
 use deep_causality_num::{BFloat16, Float106, FromPrimitive, ToPrimitive, lift, lower};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
@@ -573,6 +573,257 @@ fn a_face_that_breaks_the_triangle_inequality_is_reported() {
             assert_eq!(msg, "Triangle inequality failed for face", "{lengths:?}");
         }
     }
+}
+
+// -- Four dimensions and more --------------------------------------------------------------------
+
+/// The regular `n`-simplex has `cos θ = 1/n` at every bone, at every scale.
+#[test]
+fn regular_simplices_have_the_angle_arccos_one_over_n() {
+    fn check<R: Scalar>(units: &[R]) {
+        for dim in 4..=6 {
+            let want = (R::one() / lift(dim as f64)).acos();
+            let bones = (dim + 1) * dim / 2;
+            for &unit in units {
+                let got = angles(dim, &vec![unit; bones]).expect("a regular simplex exists");
+                let context = format!("dimension {dim}, unit {unit:?}");
+                assert_angles(
+                    &got,
+                    &vec![want; bones],
+                    R::epsilon() * lift(16.0),
+                    &context,
+                );
+            }
+        }
+    }
+    check::<BFloat16>(&[lift(1.0), lift(1e20)]);
+    check::<f32>(&[1e-44, 1e-20, 2.5, 1e38]);
+    check::<f64>(&[5e-324, 1e-200, 2.5, 1e200, 1e308]);
+    check::<Float106>(&[lift(1e-100), lift(2.5), lift(1e100)]);
+}
+
+/// Lengths between points in four dimensions, in 1-skeleton order.
+fn lengths_in_four<R: Scalar>(p: &[[R; 4]; 5]) -> Vec<R> {
+    let mut lengths = Vec::new();
+    for i in 0..5 {
+        for j in i + 1..5 {
+            let square = (0..4)
+                .map(|a| p[i][a] - p[j][a])
+                .fold(R::zero(), |sum, d| sum + d * d);
+            lengths.push(square.sqrt());
+        }
+    }
+    lengths
+}
+
+/// Dihedral angles from the facet normals. The barycentric gradients `∇λ_i`, which are the columns
+/// of the inverse of the edge matrix, point into the simplex orthogonal to the facet opposite `i`,
+/// so `cos θ = −∇λ_i · ∇λ_j / (|∇λ_i| |∇λ_j|)` at the bone opposite `i` and `j`.
+fn angles_from_normals(p: &[[Float106; 4]; 5]) -> Vec<Float106> {
+    let edges = (1..5)
+        .flat_map(|i| (0..4).map(move |a| (i, a)))
+        .map(|(i, a)| p[i][a] - p[0][a])
+        .collect();
+    let matrix = DenseMatrix::from_vec(edges, 4, 4).expect("four edges in four dimensions");
+    let inverse = inverse(&matrix).expect("the simplex has a volume");
+    let mut gradients = vec![[lift::<Float106>(0.0); 4]; 5];
+    for a in 0..4 {
+        for i in 1..5 {
+            let slope = inverse.as_slice()[a * 4 + i - 1];
+            gradients[i][a] = slope;
+            gradients[0][a] -= slope;
+        }
+    }
+    let product = |i: usize, j: usize| {
+        (0..4).fold(lift::<Float106>(0.0), |sum, a| {
+            sum + gradients[i][a] * gradients[j][a]
+        })
+    };
+    let mut angles = Vec::new();
+    for bone in 0..10 {
+        // The bones in lexicographic order are opposite the edges in reverse order.
+        let (i, j) = FOUR_SIMPLEX_EDGES[9 - bone];
+        let cosine = -product(i, j) / Real::sqrt(product(i, i) * product(j, j));
+        angles.push(Real::acos(cosine));
+    }
+    angles
+}
+
+const FOUR_SIMPLEX_EDGES: [(usize, usize); 10] = [
+    (0, 1),
+    (0, 2),
+    (0, 3),
+    (0, 4),
+    (1, 2),
+    (1, 3),
+    (1, 4),
+    (2, 3),
+    (2, 4),
+    (3, 4),
+];
+
+/// Random 4-simplices against the angles between their facet normals. Simplices close to flat are
+/// left out: there the angle itself is ill conditioned.
+#[test]
+fn random_four_simplices_match_the_angles_between_facet_normals() {
+    fn check<R: Scalar>() {
+        let mut uniform = Uniform(19);
+        let (mut tested, mut obtuse) = (0, 0);
+        while tested < 200 {
+            let p = [(); 5].map(|_| [(); 4].map(|_| lift::<Float106>(2.0 * uniform.next() - 1.0)));
+            let edges = (1..5)
+                .flat_map(|i| (0..4).map(move |a| (i, a)))
+                .map(|(i, a)| lower(p[i][a] - p[0][a]))
+                .collect();
+            let matrix = DenseMatrix::from_vec(edges, 4, 4).expect("a square matrix");
+            if determinant(&matrix).expect("a square matrix").abs() < 0.5 {
+                continue;
+            }
+            tested += 1;
+            let want: Vec<R> = angles_from_normals(&p).into_iter().map(narrow).collect();
+            obtuse += want.iter().filter(|&&a| a > R::pi() / lift(2.0)).count();
+            let lengths: Vec<R> = lengths_in_four(&p).into_iter().map(narrow).collect();
+            let got = angles(4, &lengths).expect("the points span a simplex");
+            assert_angles(&got, &want, R::epsilon() * lift(256.0), "random 4-simplex");
+        }
+        assert!(obtuse > 100, "only {obtuse} obtuse angles were tested");
+    }
+    check::<f32>();
+    check::<f64>();
+    check::<Float106>();
+}
+
+/// Two regular tetrahedra on one triangle, opened by a small angle: the free vertices are
+/// `2·h·sin(θ/2)` apart, with `h = √(2/3)` the height of a regular tetrahedron.
+#[test]
+fn small_angles_in_four_dimensions_keep_their_accuracy() {
+    for gap in [1e-3, 1e-6, 1e-9, 1e-12] {
+        let mut lengths = [1.0; 10];
+        lengths[9] = gap;
+        // The triangle 0 1 2 comes first.
+        let got = angles(4, &lengths).expect("a thin wedge exists")[0];
+        let want = 2.0 * (gap / 2.0 / (2.0_f64 / 3.0).sqrt()).asin();
+        // The angle is read back from a deficit near 2π, which rounds at 4ε.
+        let tolerance = 1e-14 * want + 8.0 * f64::EPSILON;
+        assert!(
+            (got - want).abs() <= tolerance,
+            "gap {gap}: {got} vs {want}"
+        );
+    }
+}
+
+/// Five points of a 3-space are accepted as a flat 4-simplex, with every angle at `0` or `π`.
+#[test]
+fn a_flat_four_simplex_is_accepted() {
+    fn check<R: Scalar>(tolerance: f64) {
+        let mut uniform = Uniform(29);
+        for _ in 0..500 {
+            let p = [(); 5].map(|_| {
+                let [x, y, z] = uniform.point::<Float106>();
+                [x, y, z, lift(0.0)]
+            });
+            let lengths: Vec<R> = lengths_in_four(&p).into_iter().map(narrow).collect();
+            match angles(4, &lengths) {
+                Ok(got) => {
+                    // Only the well-shaped samples pin the angle; the error is √ε over the shape.
+                    let solid = got
+                        .iter()
+                        .filter(|&&a| a > lift(tolerance) && R::pi() - a > lift(tolerance))
+                        .count();
+                    assert_eq!(solid, 0, "{p:?}: {got:?}");
+                }
+                Err(e) => assert!(
+                    e.to_string().contains("Degenerate bone or facet"),
+                    "flat points {p:?}: {e}"
+                ),
+            }
+        }
+    }
+    check::<f32>(0.3);
+    check::<f64>(1e-4);
+}
+
+/// The fifth vertex over a regular tetrahedron must be farther from its corners than the centre,
+/// which is at `√(3/8)`.
+#[test]
+fn lengths_of_no_four_simplex_are_refused() {
+    let centre = (3.0_f64 / 8.0).sqrt();
+    let over = |radius: f64| {
+        let mut lengths = [1.0; 10];
+        for edge in [3, 6, 8, 9] {
+            lengths[edge] = radius;
+        }
+        angles(4, &lengths)
+    };
+    assert!(over(centre + 1e-6).is_ok());
+    assert!(over(centre).is_ok());
+    for radius in [centre - 1e-6, 0.55] {
+        assert!(manifold_error(over(radius)).contains("no Euclidean simplex"));
+    }
+    // A face that cannot close, a negative length and one that is not a number.
+    for bad in [2.5, -1.0, f64::NAN, f64::INFINITY] {
+        let mut lengths = [1.0; 10];
+        lengths[0] = bad;
+        assert!(manifold_error(angles(4, &lengths)).contains("no Euclidean simplex"));
+    }
+}
+
+/// A bone with three collinear vertices, and a facet whose four vertices lie in a plane, have no
+/// direction to measure an angle from.
+#[test]
+fn a_degenerate_bone_or_facet_is_reported() {
+    let of = |p: [[f64; 4]; 5]| manifold_error(angles(4, &lengths_in_four(&p)));
+    let collinear = [
+        [0.0, 0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+    ];
+    assert_eq!(of(collinear), "Degenerate bone or facet in simplex");
+    for apex in [3, 4] {
+        // Vertices 0, 1, 2 and one of 3 and 4 lie in a plane.
+        let mut planar = [
+            [0.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0, 0.0],
+        ];
+        planar[apex] = [0.3, 0.2, 1.0, 0.0];
+        assert_eq!(of(planar), "Degenerate bone or facet in simplex");
+    }
+}
+
+/// The angles exist exactly when the signature is Euclidean, up to a flat direction.
+#[test]
+fn angles_and_signature_agree_on_which_lengths_are_euclidean() {
+    let mut builder = SimplicialComplexBuilder::new(4);
+    builder
+        .add_simplex(Simplex::new((0..5).collect()))
+        .expect("a 4-simplex");
+    let complex = builder.build::<f64>().expect("a single simplex");
+    let mut uniform = Uniform(37);
+    let (mut euclidean, mut indefinite) = (0, 0);
+    for _ in 0..3000 {
+        let lengths = [(); 10].map(|_| 1.0 + 0.8 * uniform.next());
+        let tensor = CausalTensor::new(lengths.to_vec(), vec![10]).expect("ten lengths");
+        let (p, q, _) = ReggeGeometry::new(tensor)
+            .metric_at(&complex, 4, 0)
+            .signature();
+        let result = angles(4, &lengths);
+        if p == 4 {
+            euclidean += 1;
+            assert!(result.is_ok(), "{lengths:?}: {result:?}");
+        } else if q > 0 {
+            indefinite += 1;
+            assert!(result.is_err(), "{lengths:?}: {result:?}");
+        }
+    }
+    assert!(
+        euclidean > 500 && indefinite > 100,
+        "{euclidean}, {indefinite}"
+    );
 }
 
 // -- Triangles -----------------------------------------------------------------------------------

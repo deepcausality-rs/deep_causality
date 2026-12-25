@@ -27,6 +27,7 @@ so a model can reason about the "shape" and connectivity of a causal system.
       the cache-rich simplicial path, lazy-memoized on the cubical path.
 * **Topological Algorithms**:
     * **Vietoris-Rips Triangulation**: Convert point clouds into simplicial complexes at a given scale.
+      `triangulate` stops at the ambient dimension, `triangulate_up_to` at a dimension you choose.
     * **Euler Characteristic**: Compute topological invariants ($\chi$) to classify shapes (e.g., healthy vs.
       pathological tissue).
     * **Boundary/Coboundary Operators**: Sparse matrix operators for algebraic topology computations.

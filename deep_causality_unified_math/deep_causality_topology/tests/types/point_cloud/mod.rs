@@ -24,3 +24,5 @@ mod op_triangulate_laws_tests;
 mod op_triangulate_tests;
 #[cfg(test)]
 mod point_cloud_tests;
+#[cfg(test)]
+mod scale_tests;

@@ -6,29 +6,32 @@
 use std::collections::BTreeSet;
 
 use deep_causality_algebra::RealField;
-use deep_causality_num::FromPrimitive;
 use deep_causality_tensor::CausalTensor;
 
 use crate::TopologyError;
 use crate::types::regge_geometry::ReggeGeometry;
+use crate::types::regge_geometry::gram::{Gram, shortest_tree};
+use crate::utils::unit_scale::normalize;
 use crate::{Simplex, SimplicialComplex};
 
 impl<R> ReggeGeometry<R>
 where
-    R: RealField + FromPrimitive,
+    R: RealField,
 {
     /// Calculates the Ricci Curvature (Deficit Angles) for all bones in the complex.
     ///
     /// The resulting tensor contains the deficit angle `δ` for each `(n-2)`-simplex: `2π` minus
-    /// the dihedral angles meeting there, and zero on the boundary of the complex. Dihedral angles
-    /// are computed for triangles and tetrahedra; a top cell of dimension four or more contributes
-    /// none.
+    /// the dihedral angles meeting there, and zero on the boundary of the complex. Triangles and
+    /// tetrahedra use closed forms, top cells of dimension four or more the Gram matrix of their
+    /// edge vectors.
     ///
     /// # Errors
-    /// A `ManifoldError` when the edge lengths belong to no Euclidean triangle or tetrahedron, or
-    /// when a face at the bone is collinear and so has no direction to measure the angle from. A
-    /// flat tetrahedron is accepted; the lengths count as those of a tetrahedron as long as
-    /// changes the size of their rounding make them so.
+    /// A `ManifoldError` when the edge lengths belong to no Euclidean simplex, or when the bone or
+    /// a facet at it is degenerate and so has no direction to measure the angle from.
+    ///
+    /// A flat cell is accepted, with an angle of `0` or `π`. Rounding moves the lengths of a flat
+    /// cell either way, so lengths are refused only when no change within the rounding of the edge
+    /// lengths turns them into those of a Euclidean simplex.
     pub fn calculate_ricci_curvature(
         &self,
         complex: &SimplicialComplex<R>,
@@ -135,9 +138,15 @@ where
             let q = other_verts[0];
             let r = other_verts[1];
 
-            let l_pq = self.get_edge_length(complex, p, q)?;
-            let l_pr = self.get_edge_length(complex, p, r)?;
-            let l_qr = self.get_edge_length(complex, q, r)?;
+            // The angle does not depend on the unit of length, and in this one the products below
+            // stay in range.
+            let mut lengths = [
+                self.get_edge_length(complex, p, q)?,
+                self.get_edge_length(complex, p, r)?,
+                self.get_edge_length(complex, q, r)?,
+            ];
+            normalize(&mut lengths);
+            let [l_pq, l_pr, l_qr] = lengths;
 
             let closed = excess(l_pq, l_pr, l_qr);
             let before_r = excess(l_pq, l_qr, l_pr);
@@ -175,21 +184,20 @@ where
             let o1 = others[0];
             let o2 = others[1];
 
-            let bone_length = self.get_edge_length(complex, b_u, b_v)?;
-            let faces = [
-                [
-                    self.get_edge_length(complex, b_u, o1)?,
-                    self.get_edge_length(complex, b_v, o1)?,
-                ],
-                [
-                    self.get_edge_length(complex, b_u, o2)?,
-                    self.get_edge_length(complex, b_v, o2)?,
-                ],
+            let mut lengths = [
+                self.get_edge_length(complex, b_u, b_v)?,
+                self.get_edge_length(complex, b_u, o1)?,
+                self.get_edge_length(complex, b_v, o1)?,
+                self.get_edge_length(complex, b_u, o2)?,
+                self.get_edge_length(complex, b_v, o2)?,
+                self.get_edge_length(complex, o1, o2)?,
             ];
+            normalize(&mut lengths);
+            let [bone_length, u1, v1, u2, v2, opposite] = lengths;
+            let faces = [[u1, v1], [u2, v2]];
             for [from_u, from_v] in faces {
                 check_face(bone_length, from_u, from_v)?;
             }
-            let opposite = self.get_edge_length(complex, o1, o2)?;
 
             return tetrahedron_angle(bone_length, faces, opposite).ok_or_else(|| {
                 TopologyError::ManifoldError(
@@ -198,24 +206,20 @@ where
             });
         }
 
-        // 4D not implemented
-        Ok(R::zero())
-    }
-
-    fn get_edge_length(
-        &self,
-        complex: &SimplicialComplex<R>,
-        u: usize,
-        v: usize,
-    ) -> Result<R, TopologyError> {
-        let edge = Simplex {
-            vertices: if u < v { vec![u, v] } else { vec![v, u] },
-        };
-        if let Some(idx) = complex.skeletons[1].get_index(&edge) {
-            Ok(self.edge_lengths.as_slice()[idx])
-        } else {
-            Err(TopologyError::SimplexNotFound())
+        // Dimension four and more: the bone's vertices first, then the two others.
+        let mut vertices = bone.vertices.clone();
+        vertices.extend(
+            simplex_n
+                .vertices
+                .iter()
+                .filter(|v| !bone.contains_vertex(v)),
+        );
+        if vertices.len() != n_dim + 1 || bone.vertices.len() + 2 != vertices.len() {
+            return Err(TopologyError::InvalidInput(
+                "Bone not in simplex".to_string(),
+            ));
         }
+        simplex_angle(&self.normalized_lengths(complex, &vertices)?)
     }
 }
 
@@ -247,9 +251,91 @@ fn check_face<R: RealField>(a: R, b: R, c: R) -> Result<(), TopologyError> {
     Ok(())
 }
 
+/// Dihedral angle of an `n`-simplex, `n ≥ 3`, at the bone spanned by all but its last two vertices.
+/// `lengths[a][b]` is the distance between the vertices `a` and `b`.
+///
+/// Elimination of the bone's edge vectors from the Gram matrix projects the two other vertices onto
+/// the plane orthogonal to the bone, where the angle between them is the dihedral angle. In that
+/// plane `h1` is the distance of the first vertex from the bone, and the second has the component
+/// `along` in the direction of the first and `across` orthogonal to it.
+fn simplex_angle<R: RealField>(lengths: &[Vec<R>]) -> Result<R, TopologyError> {
+    let zero = R::zero();
+    let length = |a: usize, b: usize| lengths[a][b];
+    let no_simplex = || {
+        TopologyError::ManifoldError("The edge lengths belong to no Euclidean simplex".to_string())
+    };
+    // A square that must be positive, for the bone and its two facets to have full dimension.
+    let check_positive = |(value, bound): (R, R)| {
+        if value > bound {
+            Ok(())
+        } else if value < -bound {
+            Err(no_simplex())
+        } else {
+            Err(TopologyError::ManifoldError(
+                "Degenerate bone or facet in simplex".to_string(),
+            ))
+        }
+    };
+
+    let n = lengths.len();
+    if (0..n).any(|a| (a + 1..n).any(|b| length(a, b) < zero || !length(a, b).is_finite())) {
+        return Err(no_simplex());
+    }
+
+    // The first vertex hangs on the bone, the second on whichever vertex is closest. A second
+    // vertex close to the first gives a small angle, and its short edge resolves it.
+    let (bone, first, second) = (n - 2, n - 2, n - 1);
+    let nearest = |v: usize, count: usize| {
+        (1..count).fold(0, |a, b| if length(b, v) < length(a, v) { b } else { a })
+    };
+    let mut edges = shortest_tree(bone, length);
+    let tail = nearest(second, n - 1);
+    edges.push((nearest(first, bone), first));
+    edges.push((tail, second));
+    let mut gram = Gram::new(&edges, length);
+
+    while gram.len() > 2 {
+        let largest = (1..gram.len() - 2).fold(0, |a, b| {
+            if gram.entry(b, b).0 > gram.entry(a, a).0 {
+                b
+            } else {
+                a
+            }
+        });
+        check_positive(gram.entry(largest, largest))?;
+        gram.eliminate(largest);
+    }
+
+    let two = R::one() + R::one();
+    let (h1_square, h1_bound) = gram.entry(0, 0);
+    let (mut product, product_bound) = gram.entry(0, 1);
+    let (mut h2_square, mut h2_bound) = gram.entry(1, 1);
+    if tail == first {
+        h2_square += h1_square + two * product;
+        h2_bound += h1_bound + two * product_bound;
+        product += h1_square;
+    }
+    check_positive((h1_square, h1_bound))?;
+    check_positive((h2_square, h2_bound))?;
+
+    gram.eliminate(0);
+    let (across_square, across_bound) = gram.entry(0, 0);
+    if across_square < -across_bound {
+        return Err(no_simplex());
+    }
+    let across = if across_square > zero {
+        across_square.sqrt()
+    } else {
+        zero
+    };
+    let along = product / h1_square.sqrt();
+    Ok(across.atan2(along))
+}
+
 /// Dihedral angle of a tetrahedron at the edge of length `bone`, or `None` when no tetrahedron has
 /// these edge lengths. `faces` holds, for each of the two faces at the bone, the distances of its
-/// third vertex from the two ends of the bone; `opposite` joins the two third vertices.
+/// third vertex from the two ends of the bone; `opposite` joins the two third vertices. The longest
+/// length is in `[1, 2)`, so that fourth powers stay in range.
 ///
 /// With `h1`, `h2` the heights of the faces over the bone and `x` the distance between their feet,
 /// `opposite² = x² + h1² + h2² - 2·h1·h2·cos θ`. Hence
@@ -265,21 +351,7 @@ fn tetrahedron_angle<R: RealField>(bone: R, faces: [[R; 2]; 2], opposite: R) -> 
     let (zero, one) = (R::zero(), R::one());
     let two = one + one;
 
-    // A power of two brings the longest edge into [1, 2), so fourth powers stay in range and the
-    // angle does not depend on the unit of length.
-    let longest = [faces[0][0], faces[0][1], faces[1][0], faces[1][1], opposite]
-        .into_iter()
-        .fold(bone, |x, y| if y > x { y } else { x });
-    let mut scale = one;
-    while longest * scale < one {
-        scale *= two;
-    }
-    while longest * scale >= two {
-        scale /= two;
-    }
-    let bone = bone * scale;
-    let opposite = opposite * scale;
-    let [[u1, v1], [u2, v2]] = faces.map(|face| face.map(|length| length * scale));
+    let [[u1, v1], [u2, v2]] = faces;
 
     // Everything below carries the common factor `2·bone`: `h1`, `h2` and `x` are products of two
     // lengths, and `across` is `4·bone²·(opposite² - x²)`.
@@ -316,4 +388,47 @@ fn height<R: RealField>(a: R, b: R, c: R) -> (R, R) {
     let (aa, bb, cc) = (a * a, b * b, c * c);
     let change = aa * (bb + cc - aa).abs() + bb * (aa + cc - bb).abs() + cc * (aa + bb - cc).abs();
     (value, change / value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The general angle and the closed form for tetrahedra agree on the same lengths.
+    #[test]
+    fn test_simplex_angle_matches_the_closed_form_for_tetrahedra() {
+        let mut state = 17u64;
+        let mut uniform = || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let (mut accepted, mut refused) = (0, 0);
+        for _ in 0..2000 {
+            let mut lengths = vec![vec![0.0; 4]; 4];
+            for a in 0..4 {
+                for b in a + 1..4 {
+                    let length = 1.0 + 0.95 * uniform();
+                    (lengths[a][b], lengths[b][a]) = (length, length);
+                }
+            }
+            let faces = [
+                [lengths[0][2], lengths[1][2]],
+                [lengths[0][3], lengths[1][3]],
+            ];
+            let closed = tetrahedron_angle(lengths[0][1], faces, lengths[2][3]);
+            match (simplex_angle(&lengths), closed) {
+                (Ok(got), Some(want)) => {
+                    accepted += 1;
+                    // The error of an angle grows as the tetrahedron becomes flat.
+                    let slack = 64.0 * f64::EPSILON / want.sin().abs();
+                    assert!((got - want).abs() < slack, "{lengths:?}: {got} vs {want}");
+                }
+                (Err(_), None) => refused += 1,
+                (got, want) => panic!("{lengths:?}: {got:?} vs {want:?}"),
+            }
+        }
+        assert!(accepted > 1000 && refused > 10, "{accepted}, {refused}");
+    }
 }

@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
+use crate::utils::unit_scale::{normalize, scale};
 use crate::{PointCloud, Simplex, SimplicialComplex, Skeleton, TopologyError};
 use deep_causality_linear::CsrMatrix;
 use std::collections::BTreeSet;
@@ -18,6 +19,32 @@ where
         .map(|(&a, &b)| (a - b).powi(2))
         .sum::<T>()
         .sqrt()
+}
+
+/// The largest axis-aligned bounding-box extent of the points, for at least one point.
+pub(super) fn largest_extent<T>(coords: &[T], num_points: usize, dim: usize) -> T
+where
+    T: Float,
+{
+    let mut max_extent = T::zero();
+    for axis in 0..dim {
+        let mut lo = coords[axis];
+        let mut hi = coords[axis];
+        for i in 1..num_points {
+            let v = coords[i * dim + axis];
+            if v < lo {
+                lo = v;
+            }
+            if v > hi {
+                hi = v;
+            }
+        }
+        let span = hi - lo;
+        if span > max_extent {
+            max_extent = span;
+        }
+    }
+    max_extent
 }
 
 /// Returns the first duplicate-input-point pair, or `None` if every pair of
@@ -38,25 +65,7 @@ where
         return None;
     }
 
-    let mut max_extent = T::zero();
-    for axis in 0..dim {
-        let mut lo = coords[axis];
-        let mut hi = coords[axis];
-        for i in 1..num_points {
-            let v = coords[i * dim + axis];
-            if v < lo {
-                lo = v;
-            }
-            if v > hi {
-                hi = v;
-            }
-        }
-        let span = hi - lo;
-        if span > max_extent {
-            max_extent = span;
-        }
-    }
-
+    let max_extent = largest_extent(coords, num_points, dim);
     let threshold = if max_extent > T::zero() {
         T::epsilon() * max_extent
     } else {
@@ -103,7 +112,14 @@ where
     /// Builds a Vietoris-Rips simplicial complex from the point cloud at the
     /// given connectivity radius. Two vertices form an edge iff their Euclidean
     /// distance is at most `radius`; higher simplices are built by clique
-    /// expansion, capped at the ambient dimension.
+    /// expansion, capped at the ambient dimension `M`.
+    ///
+    /// The cap keeps every top cell of a dimension that can carry a volume, which the
+    /// geometric operators need. It cuts the clique complex off at grade `M`: Betti
+    /// numbers below `M` are those of the clique complex, while the `M`-th one also
+    /// counts the cycles that larger cliques would fill, and the Euler characteristic
+    /// changes with it. [`Self::triangulate_up_to`] takes the largest dimension as an
+    /// argument.
     ///
     /// The returned `SimplicialComplex<T>` carries the input coordinates as
     /// geometric data for lazy Hodge ⋆ population. The Hodge ⋆ vector is not
@@ -139,23 +155,47 @@ where
     /// All numerical tolerance comparisons scale with `T::epsilon()`. No hard-
     /// coded `f64` literal appears in the rejection logic.
     ///
-    /// # Precondition contract
-    ///
-    /// Callers should ensure input geometry is non-degenerate in the regime
-    /// `coordinates ~ O(1)` magnitude. Inputs far outside that regime are
-    /// accepted but the floating-point rejection thresholds become less
-    /// reliable; downstream DEC consumers with strict-precision requirements
-    /// should pre-normalize coordinates.
+    /// Every tolerance is relative to the size of the input, so the unit of length
+    /// does not matter.
     pub fn triangulate(&self, radius: T) -> Result<SimplicialComplex<T>, TopologyError> {
+        let dim = ambient_dim(self.points.shape(), "triangulate")?;
+        self.triangulate_up_to(radius, dim)
+    }
+
+    /// Builds the Vietoris-Rips complex at the given connectivity radius with all
+    /// simplices of dimension up to `max_dimension`, which may exceed the ambient
+    /// dimension: every set of `k + 1 ≤ max_dimension + 1` points whose pairwise
+    /// distances are at most `radius` is a `k`-simplex. Vertices and edges are always
+    /// present.
+    ///
+    /// Betti numbers up to `p` need `max_dimension ≥ p + 1`. The Euler characteristic is
+    /// that of the clique complex once `max_dimension` reaches the largest clique, which
+    /// `num_points − 1` always does. A clique of `m` points has `2^m − 1` faces, so the
+    /// bound also limits the size of the result.
+    ///
+    /// Simplices above the ambient dimension are combinatorial: they have volume zero, so
+    /// [`SimplicialComplex::hodge_star_operators`] rejects a complex that contains one.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::triangulate`].
+    pub fn triangulate_up_to(
+        &self,
+        radius: T,
+        max_dimension: usize,
+    ) -> Result<SimplicialComplex<T>, TopologyError> {
         if self.is_empty() {
             return Err(TopologyError::PointCloudError("Empty Cloud".to_string()));
         }
 
         let num_points = self.len();
         let dim = ambient_dim(self.points.shape(), "triangulate")?;
-        let coords = self.points.as_slice();
 
-        if let Some((i, j)) = find_duplicate_points(coords, num_points, dim) {
+        // Distances are compared in a unit of length that keeps their squares in range.
+        let mut coords = self.points.as_slice().to_vec();
+        let radius = scale(radius, normalize(&mut coords));
+
+        if let Some((i, j)) = find_duplicate_points(&coords, num_points, dim) {
             return Err(TopologyError::PointCloudError(format!(
                 "triangulate: duplicate point at index {} matches index {} (distance below T::epsilon() * max_extent)",
                 i, j
@@ -188,20 +228,9 @@ where
 
         let mut skeletons = vec![zero_skeleton, one_skeleton];
 
-        // 3. Build Higher Skeletons (Clique Expansion) capped at ambient dim.
-        //
-        // The cap at `k > dim` reflects that simplices of dimension exceeding
-        // the ambient embedding dimension are geometrically degenerate. Clique
-        // expansion beyond `dim` produces simplices that contribute nothing to
-        // either TDA or DEC pipelines on a Vietoris-Rips complex.
-        //
-        // The cap is not what guards the Hodge ⋆ against degeneracy; the lazy
-        // accessor enforces that contract at the point of access.
+        // 3. Build Higher Skeletons (Clique Expansion) up to the requested dimension.
         let mut k = 2;
-        loop {
-            if k > dim {
-                break;
-            }
+        while k <= max_dimension {
             let prev_skel = &skeletons[k - 1];
             if prev_skel.simplices.is_empty() {
                 break;
@@ -265,7 +294,7 @@ where
             skeletons,
             boundary_ops,
             coboundary_ops,
-            coords.to_vec(),
+            self.points.as_slice().to_vec(),
             dim,
         ))
     }

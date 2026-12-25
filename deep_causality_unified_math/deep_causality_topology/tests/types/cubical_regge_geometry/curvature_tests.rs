@@ -453,6 +453,26 @@ fn regge_action_returns_zero_for_d1_lattice() {
     assert_eq!(geom.regge_action(&lattice), 0.0);
 }
 
+/// A lattice of one layer of vertices along an open axis has no top cube, so its hinges have no
+/// angle to measure and the action vanishes.
+#[test]
+fn deficit_angle_is_zero_at_a_hinge_without_a_top_cube() {
+    let geom = unit_geometry::<2>();
+    for periodic in [[false, false], [false, true]] {
+        let lattice = LatticeComplex::<2, f64>::new([1, 4], periodic);
+        assert!(lattice.num_cells(0) > 0);
+        assert_eq!(lattice.num_cells(2), 0);
+        for hinge in 0..lattice.num_cells(0) {
+            assert_eq!(
+                geom.deficit_angle(&lattice, hinge),
+                0.0,
+                "{periodic:?}, {hinge}"
+            );
+        }
+        assert_eq!(geom.regge_action(&lattice), 0.0);
+    }
+}
+
 #[test]
 fn deficit_angle_out_of_range_hinge_returns_zero() {
     let lattice = open_square_3();

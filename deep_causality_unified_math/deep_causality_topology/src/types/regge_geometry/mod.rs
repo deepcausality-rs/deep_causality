@@ -5,13 +5,16 @@
 
 use deep_causality_algebra::RealField;
 use deep_causality_metric::Metric;
-use deep_causality_num::FromPrimitive;
 use deep_causality_tensor::CausalTensor;
 
-use crate::{Simplex, SimplicialComplex};
+use crate::utils::unit_scale::normalize;
+use crate::{Simplex, SimplicialComplex, TopologyError};
 
 mod curvature;
+mod gram;
 mod has_hodge_star;
+
+use gram::{Gram, shortest_tree};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReggeGeometry<R: RealField> {
@@ -21,18 +24,22 @@ pub struct ReggeGeometry<R: RealField> {
 
 impl<R> ReggeGeometry<R>
 where
-    R: RealField + FromPrimitive,
+    R: RealField,
 {
     pub fn new(edge_lengths: CausalTensor<R>) -> Self {
         ReggeGeometry { edge_lengths }
     }
 
-    /// Computes the Riemannian Metric for a specific simplex using the Cayley-Menger
-    /// determinant approach to determine the metric signature from edge lengths.
+    /// The metric signature of a simplex, read from its edge lengths.
     ///
-    /// This properly detects whether the local geometry is Euclidean, Lorentzian,
-    /// or has a more general signature by analyzing the eigenvalues of the Gram matrix
-    /// constructed from squared edge lengths.
+    /// The signature counts the positive, negative and vanishing directions of the Gram matrix of
+    /// the edge vectors. The lengths of a Euclidean simplex give positive directions only; lengths
+    /// that no Euclidean simplex has give negative ones.
+    ///
+    /// A direction counts as vanishing when a rounding of the edge lengths can change its sign.
+    /// Each direction is held against the rounding of the edges that determine it, so a simplex
+    /// much shorter along one axis than along another keeps its full rank, and the unit of length
+    /// does not matter.
     ///
     /// # Arguments
     /// * `complex` - The simplicial complex containing the simplex
@@ -51,11 +58,13 @@ where
             return Metric::Euclidean(0);
         }
 
-        // 2. Collect all squared edge lengths for this simplex
-        let squared_lengths = self.collect_squared_edge_lengths(complex, simplex);
+        // 2. The lengths between its vertices, in a unit that keeps their squares in range
+        let lengths = self
+            .normalized_lengths(complex, &simplex.vertices)
+            .expect("Edge not found in 1-skeleton");
 
-        // 3. Compute signature from Cayley-Menger Gram matrix
-        let (p, q, r) = compute_signature(&squared_lengths, n_vertices);
+        // 3. Compute the signature from the Gram matrix
+        let (p, q, r) = signature(&lengths);
 
         // 4. Return the appropriate metric
         Metric::from_signature(p, q, r)
@@ -75,280 +84,141 @@ where
         Metric::Euclidean(grade)
     }
 
-    /// Collects squared edge lengths for all edges in a simplex.
-    fn collect_squared_edge_lengths(
+    /// The distances between all pairs of `vertices` as a symmetric matrix, scaled by the power of
+    /// two that brings the longest into `[1, 2)`.
+    fn normalized_lengths(
         &self,
         complex: &SimplicialComplex<R>,
-        simplex: &Simplex,
-    ) -> Vec<R> {
-        let n_vertices = simplex.vertices.len();
-        let mut squared_lengths = Vec::new();
-
-        // Iterate over all unique pairs of vertices to find edges
-        for i in 0..n_vertices {
-            for j in (i + 1)..n_vertices {
-                let u = simplex.vertices[i];
-                let v = simplex.vertices[j];
-
-                // Construct edge simplex to look up index
-                let edge = Simplex {
-                    vertices: vec![u, v],
-                };
-
-                // Find edge index in 1-skeleton
-                if let Some(edge_idx) = complex.skeletons[1].get_index(&edge) {
-                    // Get length from tensor
-                    let length = self.edge_lengths.as_slice()[edge_idx];
-                    squared_lengths.push(length * length);
-                } else {
-                    // Should not happen in a valid complex
-                    panic!("Edge not found in 1-skeleton");
-                }
-            }
-        }
-
-        squared_lengths
-    }
-}
-
-/// Computes the metric signature (p, q, r) from squared edge lengths using
-/// the Cayley-Menger Gram matrix approach.
-///
-/// The Gram matrix G is constructed such that G_ij = (d_0i² + d_0j² - d_ij²) / 2,
-/// where d_ij is the distance between vertices i and j.
-///
-/// The signature is determined by counting:
-/// - p: positive eigenvalues (Euclidean dimensions)
-/// - q: negative eigenvalues (timelike dimensions in Lorentzian geometry)
-/// - r: zero eigenvalues (degenerate dimensions)
-///
-/// # Arguments
-/// * `squared_lengths` - Vector of squared edge lengths in order:
-///   (0,1), (0,2), ..., (0,n-1), (1,2), ..., (n-2,n-1)
-/// * `n_vertices` - Number of vertices in the simplex
-///
-/// # Returns
-/// Tuple (p, q, r) representing the metric signature.
-fn compute_signature<R>(squared_lengths: &[R], n_vertices: usize) -> (usize, usize, usize)
-where
-    R: RealField + FromPrimitive,
-{
-    // For a k-simplex with (k+1) vertices, the intrinsic dimension is k
-    let k = n_vertices.saturating_sub(1);
-
-    if k == 0 {
-        return (0, 0, 0);
-    }
-
-    // Build the distance matrix D where D[i][j] = d_ij²
-    let mut d_sq = vec![vec![R::zero(); n_vertices]; n_vertices];
-    let mut idx = 0;
-
-    #[allow(clippy::needless_range_loop)]
-    for i in 0..n_vertices {
-        for j in (i + 1)..n_vertices {
-            if idx < squared_lengths.len() {
-                d_sq[i][j] = squared_lengths[idx];
-                d_sq[j][i] = squared_lengths[idx];
-                idx += 1;
-            }
-        }
-    }
-
-    // Build Gram matrix G where G[i][j] = (d[0][i]² + d[0][j]² - d[i][j]²) / 2
-    // This is for vertices 1..n-1 (excluding vertex 0 as origin)
-    let gram_dim = k; // Dimension is (n_vertices - 1)
-    let mut gram = vec![vec![R::zero(); gram_dim]; gram_dim];
-    let two = <R as FromPrimitive>::from_f64(2.0).expect("2.0 is representable in every RealField");
-
-    for i in 0..gram_dim {
-        for j in 0..gram_dim {
-            // i+1 and j+1 because we skip vertex 0
-            let d_0i_sq = d_sq[0][i + 1];
-            let d_0j_sq = d_sq[0][j + 1];
-            let d_ij_sq = d_sq[i + 1][j + 1];
-            gram[i][j] = (d_0i_sq + d_0j_sq - d_ij_sq) / two;
-        }
-    }
-
-    // Compute eigenvalues using power iteration / Jacobi method
-    let eigenvalues = compute_eigenvalues(&gram, gram_dim);
-
-    // An eigenvalue counts as zero when rounding can produce it. For points of a line or a plane,
-    // rounded edge lengths and the rotations below leave the vanishing eigenvalues within
-    // 2.4·ε times the longest squared length, at two and at three dimensions.
-    let longest = squared_lengths
-        .iter()
-        .fold(R::zero(), |x, &y| if y > x { y } else { x });
-    let dimension = <R as FromPrimitive>::from_usize(gram_dim)
-        .expect("the dimension of a simplex is representable in every RealField");
-    let epsilon = two * dimension * R::epsilon() * longest;
-    let mut p = 0usize;
-    let mut q = 0usize;
-    let mut r_zero = 0usize;
-
-    for &ev in &eigenvalues {
-        if ev > epsilon {
-            p += 1;
-        } else if ev < -epsilon {
-            q += 1;
-        } else {
-            r_zero += 1;
-        }
-    }
-
-    (p, q, r_zero)
-}
-
-/// Computes eigenvalues of a symmetric matrix using the Jacobi eigenvalue algorithm.
-///
-/// This is a simple, robust algorithm suitable for small matrices (typical for simplex dimensions).
-pub(crate) fn compute_eigenvalues<R>(matrix: &[Vec<R>], n: usize) -> Vec<R>
-where
-    R: RealField + FromPrimitive,
-{
-    if n == 0 {
-        return vec![];
-    }
-
-    if n == 1 {
-        return vec![matrix[0][0]];
-    }
-
-    // Copy matrix for in-place modification
-    let mut a: Vec<Vec<R>> = matrix.to_vec();
-
-    // Jacobi rotation method for small symmetric matrices
-    let max_iterations = 100;
-    // Off-diagonal entries below the rounding of the largest entry no longer move an eigenvalue.
-    let tolerance = a
-        .iter()
-        .flatten()
-        .fold(R::zero(), |x, y| if y.abs() > x { y.abs() } else { x })
-        * R::epsilon();
-    let two = <R as FromPrimitive>::from_f64(2.0).expect("2.0 fits in every RealField");
-    let half = <R as FromPrimitive>::from_f64(0.5).expect("0.5 fits in every RealField");
-    let pi_over_four = R::pi() * half * half;
-
-    for _ in 0..max_iterations {
-        // Find largest off-diagonal element
-        let mut max_off_diag = R::zero();
-        let mut p = 0;
-        let mut q_idx = 1;
-
-        for (i, row) in a.iter().enumerate().take(n) {
-            for (j, val) in row.iter().enumerate().skip(i + 1) {
-                let abs_val = val.abs();
-                if abs_val > max_off_diag {
-                    max_off_diag = abs_val;
-                    p = i;
-                    q_idx = j;
-                }
-            }
-        }
-
-        // Check convergence
-        if max_off_diag <= tolerance {
-            break;
-        }
-
-        // Compute rotation angle
-        let diff = a[q_idx][q_idx] - a[p][p];
-        let theta = if diff == R::zero() {
-            pi_over_four
-        } else {
-            half * (two * a[p][q_idx] / diff).atan()
-        };
-
-        let cos_t = theta.cos();
-        let sin_t = theta.sin();
-
-        // Apply Jacobi rotation
-        let a_pp = a[p][p];
-        let a_qq = a[q_idx][q_idx];
-        let a_pq = a[p][q_idx];
-
-        a[p][p] = cos_t * cos_t * a_pp - two * cos_t * sin_t * a_pq + sin_t * sin_t * a_qq;
-        a[q_idx][q_idx] = sin_t * sin_t * a_pp + two * cos_t * sin_t * a_pq + cos_t * cos_t * a_qq;
-        a[p][q_idx] = R::zero();
-        a[q_idx][p] = R::zero();
-
-        // Update other elements
-        #[allow(clippy::needless_range_loop)]
+        vertices: &[usize],
+    ) -> Result<Vec<Vec<R>>, TopologyError> {
+        let n = vertices.len();
+        let mut lengths = vec![R::zero(); n * n];
         for i in 0..n {
-            if i != p && i != q_idx {
-                let a_ip = a[i][p];
-                let a_iq = a[i][q_idx];
-                a[i][p] = cos_t * a_ip - sin_t * a_iq;
-                a[p][i] = a[i][p];
-                a[i][q_idx] = sin_t * a_ip + cos_t * a_iq;
-                a[q_idx][i] = a[i][q_idx];
+            for j in (i + 1)..n {
+                let length = self.get_edge_length(complex, vertices[i], vertices[j])?;
+                lengths[i * n + j] = length;
+                lengths[j * n + i] = length;
             }
         }
+        normalize(&mut lengths);
+        Ok(lengths.chunks(n).map(<[R]>::to_vec).collect())
     }
 
-    // Extract diagonal (eigenvalues)
-    (0..n).map(|i| a[i][i]).collect()
+    fn get_edge_length(
+        &self,
+        complex: &SimplicialComplex<R>,
+        u: usize,
+        v: usize,
+    ) -> Result<R, TopologyError> {
+        let edge = Simplex {
+            vertices: if u < v { vec![u, v] } else { vec![v, u] },
+        };
+        if let Some(idx) = complex.skeletons[1].get_index(&edge) {
+            Ok(self.edge_lengths.as_slice()[idx])
+        } else {
+            Err(TopologyError::SimplexNotFound())
+        }
+    }
+}
+
+/// The metric signature `(p, q, r)` of the simplex with these distances between its vertices:
+/// the numbers of positive, negative and vanishing directions of its Gram matrix.
+fn signature<R: RealField>(lengths: &[Vec<R>]) -> (usize, usize, usize) {
+    let length = |a: usize, b: usize| lengths[a][b];
+    Gram::new(&shortest_tree(lengths.len(), length), length).inertia()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use deep_causality_algebra::Real;
-    #[test]
-    fn test_compute_signature_equilateral_triangle() {
-        // Equilateral triangle with side length 1: should be Euclidean (2, 0, 0)
-        let squared_lengths = vec![1.0, 1.0, 1.0]; // All edges equal
-        let (p, q, r) = compute_signature(&squared_lengths, 3);
-        assert_eq!(p, 2);
-        assert_eq!(q, 0);
-        assert_eq!(r, 0);
-    }
 
-    #[test]
-    fn test_compute_signature_tetrahedron() {
-        // Regular tetrahedron with side length 1: should be Euclidean (3, 0, 0)
-        let squared_lengths = vec![1.0, 1.0, 1.0, 1.0, 1.0, 1.0]; // 6 edges
-        let (p, q, r) = compute_signature(&squared_lengths, 4);
-        assert_eq!(p, 3);
-        assert_eq!(q, 0);
-        assert_eq!(r, 0);
-    }
-
-    #[test]
-    fn test_compute_eigenvalues_identity() {
-        let matrix = vec![vec![1.0, 0.0], vec![0.0, 1.0]];
-        let eigenvalues = compute_eigenvalues(&matrix, 2);
-        assert!((eigenvalues[0] - 1.0).abs() < 1e-10);
-        assert!((eigenvalues[1] - 1.0).abs() < 1e-10);
-    }
-
-    /// Tridiagonal matrices with a spectrum known in closed form.
-    #[test]
-    fn test_compute_eigenvalues_of_known_spectra() {
-        let check = |diagonal: &[f64], off_diagonal: f64, want: &[f64]| {
-            let n = diagonal.len();
-            let mut matrix = vec![vec![0.0; n]; n];
-            for i in 0..n {
-                matrix[i][i] = diagonal[i];
-                if i + 1 < n {
-                    matrix[i][i + 1] = off_diagonal;
-                    matrix[i + 1][i] = off_diagonal;
-                }
-            }
-            let mut got = compute_eigenvalues(&matrix, n);
-            got.sort_by(f64::total_cmp);
-            assert_eq!(got.len(), want.len());
-            for (g, w) in got.iter().zip(want) {
-                assert!((g - w).abs() < 1e-14, "{got:?} vs {want:?}");
+    /// The inertia of a matrix with this diagonal and one value next to it, entered as a Gram
+    /// matrix through the distances of the vertices from an origin and from each other.
+    fn inertia_of_tridiagonal(diagonal: &[f64], off_diagonal: f64) -> (usize, usize, usize) {
+        let entry = |i: usize, j: usize| match i.abs_diff(j) {
+            0 => diagonal[i],
+            1 => off_diagonal,
+            _ => 0.0,
+        };
+        // Vertex 0 is the origin and vertex i + 1 the head of vector i.
+        let length = |a: usize, b: usize| match (a.min(b), a.max(b)) {
+            (a, b) if a == b => 0.0,
+            (0, b) => entry(b - 1, b - 1).sqrt(),
+            (a, b) => {
+                (entry(a - 1, a - 1) + entry(b - 1, b - 1) - 2.0 * entry(a - 1, b - 1)).sqrt()
             }
         };
-        let root = 3.0_f64.sqrt();
-        check(&[5.0, 2.0], 2.0, &[1.0, 6.0]);
-        check(&[2.0, 3.0, 4.0], 1.0, &[3.0 - root, 3.0, 3.0 + root]);
+        let edges: Vec<_> = (0..diagonal.len()).map(|i| (0, i + 1)).collect();
+        Gram::new(&edges, length).inertia()
+    }
+
+    #[test]
+    fn test_signature_equilateral_triangle() {
+        let lengths = vec![
+            vec![0.0, 1.0, 1.0],
+            vec![1.0, 0.0, 1.0],
+            vec![1.0, 1.0, 0.0],
+        ];
+        assert_eq!(signature(&lengths), (2, 0, 0));
+    }
+
+    #[test]
+    fn test_signature_tetrahedron() {
+        let lengths: Vec<Vec<f64>> = (0..4)
+            .map(|i| (0..4).map(|j| if i == j { 0.0 } else { 1.0 }).collect())
+            .collect();
+        assert_eq!(signature(&lengths), (3, 0, 0));
+    }
+
+    #[test]
+    fn test_inertia_of_the_identity() {
+        assert_eq!(inertia_of_tridiagonal(&[1.0, 1.0], 0.0), (2, 0, 0));
+    }
+
+    /// Tridiagonal matrices whose eigenvalues are known in closed form.
+    #[test]
+    fn test_inertia_of_known_spectra() {
+        // Eigenvalues 1 and 6.
+        assert_eq!(inertia_of_tridiagonal(&[5.0, 2.0], 2.0), (2, 0, 0));
+        // Eigenvalues 3 − √3, 3 and 3 + √3.
+        assert_eq!(inertia_of_tridiagonal(&[2.0, 3.0, 4.0], 1.0), (3, 0, 0));
         // The path graph on four vertices: 2 − 2·cos(kπ/5).
-        let path =
-            [1.0, 2.0, 3.0, 4.0].map(|k: f64| 2.0 - 2.0 * (k * std::f64::consts::PI / 5.0).cos());
-        check(&[2.0; 4], -1.0, &path);
+        assert_eq!(inertia_of_tridiagonal(&[2.0; 4], -1.0), (4, 0, 0));
+        // Diagonal d and neighbours −1 give d − 2·cos(kπ/5), so 1.618 and 0.618 are crossed.
+        assert_eq!(inertia_of_tridiagonal(&[1.7; 4], -1.0), (4, 0, 0));
+        assert_eq!(inertia_of_tridiagonal(&[1.0; 4], -1.0), (3, 1, 0));
+        assert_eq!(inertia_of_tridiagonal(&[0.5; 4], -1.0), (2, 2, 0));
+    }
+
+    /// Entries of very different size: each block keeps its own signature.
+    #[test]
+    fn test_inertia_of_separated_scales() {
+        let small = 1e-20;
+        let gram = Gram {
+            value: vec![
+                vec![1.0, 0.0, 0.0],
+                vec![0.0, small, 2.0 * small],
+                vec![0.0, 2.0 * small, small],
+            ],
+            bound: vec![
+                vec![1e-16, 0.0, 0.0],
+                vec![0.0, 1e-16 * small, 1e-16 * small],
+                vec![0.0, 1e-16 * small, 1e-16 * small],
+            ],
+        };
+        // The small block has the eigenvalues 3 and −1 in units of `small`.
+        assert_eq!(gram.inertia(), (2, 1, 0));
+    }
+
+    /// Two null vectors with a product of one span a plane of signature (1, 1).
+    #[test]
+    fn test_inertia_without_any_square() {
+        for product in [1.0, -1.0] {
+            let gram = Gram {
+                value: vec![vec![0.0, product], vec![product, 0.0]],
+                bound: vec![vec![1e-16; 2]; 2],
+            };
+            assert_eq!(gram.inertia(), (1, 1, 0));
+        }
     }
 }

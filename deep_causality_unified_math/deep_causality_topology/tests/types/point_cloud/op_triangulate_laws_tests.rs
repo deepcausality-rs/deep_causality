@@ -231,3 +231,82 @@ fn test_coincident_points_are_duplicates_without_any_extent() {
     let msg = duplicate(&[[2.0, 5.0], [2.0, 5.0], [2.0, 5.0]]).expect("a duplicate");
     assert!(msg.contains("index 0 matches index 1"), "{msg}");
 }
+
+/// Every bound on the dimension gives exactly the cliques up to that size.
+#[test]
+fn test_cliques_above_the_ambient_dimension_are_simplices() {
+    fn check<const M: usize>(radius: f64) {
+        let points = scattered::<M>();
+        let n = points.len();
+        let largest = (1..=n)
+            .rev()
+            .find(|&size| !cliques(&points, radius, size).is_empty())
+            .expect("a vertex is a clique");
+        assert!(largest > M + 1, "the radius admits cliques above the cap");
+        for max_dimension in [1, M, M + 1, n - 1] {
+            let complex = cloud(&points)
+                .triangulate_up_to(radius, max_dimension)
+                .expect("distinct points triangulate");
+            let top = max_dimension.min(largest - 1);
+            assert_eq!(complex.skeletons().len(), top + 1);
+            for (k, skeleton) in complex.skeletons().iter().enumerate() {
+                assert_eq!(skeleton.simplices(), &cliques(&points, radius, k + 1));
+            }
+            // The boundary of a boundary vanishes in the added grades too.
+            for pair in complex.boundary_operators().windows(2) {
+                let (rows, cols) = (pair[0].shape().0, pair[1].shape().1);
+                for (row, col) in (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c))) {
+                    let sum: i32 = (0..pair[1].shape().0)
+                        .map(|m| {
+                            pair[0].get_value_at(row, m) as i32
+                                * pair[1].get_value_at(m, col) as i32
+                        })
+                        .sum();
+                    assert_eq!(sum, 0);
+                }
+            }
+        }
+        assert_eq!(
+            rips(&points, radius),
+            cloud(&points).triangulate_up_to(radius, M).expect("cap")
+        );
+    }
+    check::<1>(0.5);
+    check::<2>(0.6);
+    check::<3>(0.8);
+}
+
+#[test]
+fn test_a_full_clique_is_contractible() {
+    // Six points of a plane within reach of each other fill the 5-simplex. The complex that stops
+    // at the plane is its 2-skeleton, with the ten independent spheres that carries.
+    let points = &scattered::<2>()[..6];
+    let full = cloud(points).triangulate_up_to(2.0, 5).expect("distinct");
+    assert_eq!(betti(&full), [1, 0, 0, 0, 0, 0]);
+    assert_eq!(full.euler_characteristic(), 1);
+    assert_eq!(betti(&rips(points, 2.0)), [1, 0, 10]);
+}
+
+#[test]
+fn test_simplices_above_the_ambient_dimension_have_no_volume() {
+    let points = scattered::<2>();
+    let complex = cloud(&points[..5])
+        .triangulate_up_to(2.0, 3)
+        .expect("distinct");
+    assert_eq!(complex.max_simplex_dimension(), 3);
+    let err = complex.hodge_star_operators().expect_err("no volume");
+    assert!(err.to_string().contains("top-dimensional simplex"), "{err}");
+}
+
+#[test]
+fn test_triangulate_up_to_checks_the_shape_and_the_points() {
+    let coords = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).expect("a vector");
+    let metadata = CausalTensor::new(vec![0.0; 3], vec![3]).expect("metadata");
+    let flat: PointCloud<f64, f64> = PointCloud::new(coords, metadata, 0).expect("a cloud");
+    assert!(flat.triangulate_up_to(1.0, 2).is_err());
+    assert!(
+        cloud(&[[0.0, 1.0], [0.0, 1.0]])
+            .triangulate_up_to(1.0, 2)
+            .is_err()
+    );
+}

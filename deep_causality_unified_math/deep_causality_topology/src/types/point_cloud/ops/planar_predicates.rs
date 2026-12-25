@@ -12,8 +12,10 @@
 //! Fast Robust Geometric Predicates", Discrete Comput. Geom. 18, 305-363 (1997).
 //!
 //! The signs are exact for the types that round to nearest, `BFloat16`, `f32` and `f64`, while no
-//! intermediate product underflows or overflows. `Float106` arithmetic is not exactly rounded, so
-//! its expansions are accurate to its own precision relative to the terms.
+//! intermediate product underflows or overflows. The in-circle determinant has products of four
+//! coordinate differences, so callers pass coordinates of magnitude about one. `Float106`
+//! arithmetic is not exactly rounded, so its expansions are accurate to its own precision relative
+//! to the terms.
 
 use deep_causality_num::Float;
 use std::cmp::Ordering;

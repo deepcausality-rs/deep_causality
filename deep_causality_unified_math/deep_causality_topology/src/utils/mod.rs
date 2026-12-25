@@ -8,3 +8,4 @@
 //! Helpers consumed by other modules but not part of the public API.
 
 pub(crate) mod cg_solver;
+pub(crate) mod unit_scale;
