@@ -186,7 +186,9 @@ fn test_feature_select_numbers_columns_without_a_name() {
         .clean_data(OptionNoneDataCleaner);
     let mut cdl = effect.inner.unwrap();
     cdl.state.column_names.clear();
-    let variables = cdl.feature_select().inner.unwrap().state.variables;
+    let mut variables = cdl.feature_select().inner.unwrap().state.variables;
     assert_eq!(variables[0], "column 3");
-    assert_eq!(variables.len(), 4);
+    // The order of the features is that of the selection.
+    variables.sort();
+    assert_eq!(variables, ["column 0", "column 1", "column 2", "column 3"]);
 }

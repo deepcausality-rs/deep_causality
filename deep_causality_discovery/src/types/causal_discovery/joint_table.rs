@@ -125,4 +125,11 @@ mod tests {
         assert_eq!(three.table.shape().iter().product::<usize>(), MAX_CELLS);
         assert!(joint_table(&vec![column; 4], 256).is_err());
     }
+
+    #[test]
+    fn test_the_cells_are_the_shares_of_the_rows() {
+        let column = vec![Some(0.0), Some(1.0), Some(1.0), Some(1.0)];
+        let joint = joint_table(&[column], 2).unwrap();
+        assert_eq!(joint.table.as_slice(), [Some(0.25), Some(0.75)]);
+    }
 }
