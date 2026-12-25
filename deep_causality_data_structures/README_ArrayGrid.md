@@ -208,8 +208,8 @@ impl<T, const W: usize, const H: usize> Storage<T> for [[T; W]; H]
 Besides `get` and `set`, the 2D array implements `height` and overrides `width` to expose the
 array boundaries. Indexing stays bounds-checked, so an out-of-range index panics; each type returns
 all its applicable bounds so a caller can check an index first. The 1D array reads `x` alone and
-reports its length as `height`. Coordinates beyond the dimension of the array are ignored. The 3D
-and 4D types follow the same pattern.
+reports its length as `height`. Coordinates of axes the array does not have are ignored; an index
+out of bounds on an axis it has still panics. The 3D and 4D types follow the same pattern.
 
 ## Grid Type
 

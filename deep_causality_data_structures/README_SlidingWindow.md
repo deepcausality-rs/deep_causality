@@ -54,8 +54,8 @@ run an optimizer to find the M that maximizes write throughput.
 * Size is the maximum number of elements the sliding window holds.
 * Capacity is the maximum number of elements stored before a rewind.
 * The constructors panic on a size of zero, on an ArrayStorage capacity that does not exceed the size, and on a VectorStorage multiple of zero or a capacity too large to allocate.
-* With a VectorStorage multiple of 1, every push to a filled window copies the window; use at least 2.
-* `arr` returns an error unless the array length equals the window size.
+* With a VectorStorage multiple of 1, every push to a filled window copies `size - 1` elements; use at least 2.
+* `arr` returns an error unless the window is filled and the array length equals the window size.
 
 ```rust
 use deep_causality_data_structures::{ArrayStorage, SlidingWindow, window_type};

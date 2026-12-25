@@ -88,7 +88,7 @@ where
         if self.tail == self.capacity {
             // The capacity is at least `size`, so the start index is at least one.
             self.vec
-                .copy_within(self.tail + 1 - self.size..self.tail, 0);
+                .copy_within(self.tail - (self.size - 1)..self.tail, 0);
             self.tail = self.size - 1;
         }
 
