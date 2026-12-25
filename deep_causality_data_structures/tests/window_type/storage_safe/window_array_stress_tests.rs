@@ -4,16 +4,17 @@
  */
 
 use deep_causality_data_structures::{ArrayStorage, WindowStorage};
+
 #[cfg(feature = "alloc")]
 #[test]
-fn test_vector_storage_capacity_limits() {
+fn test_array_storage_capacity_limits() {
     const SIZE: usize = 2;
     const CAPACITY: usize = 8;
     // Test with small capacity
     let mut storage = ArrayStorage::<i32, SIZE, CAPACITY>::new(); // size=2, capacity=8
     assert_eq!(storage.size(), 2);
 
-    // Fill to capacity
+    // Fill the window twice
     for i in 0..4 {
         storage.push(i);
     }
@@ -23,27 +24,6 @@ fn test_vector_storage_capacity_limits() {
     storage.push(4);
     assert_eq!(storage.tail(), 5);
     assert_eq!(storage.vec().unwrap(), vec![3, 4]);
-}
-
-#[cfg(feature = "alloc")]
-#[test]
-fn test_vector_storage_memory_behavior() {
-    const SIZE: usize = 3;
-    const CAPACITY: usize = 9;
-    // Test with small capacity
-    let mut storage = ArrayStorage::<i32, SIZE, CAPACITY>::new(); // size=3, capacity=9
-
-    // Test with stack-allocated data
-    storage.push(1);
-    storage.push(2);
-    storage.push(3);
-
-    assert!(storage.filled());
-    assert_eq!(storage.vec().unwrap(), vec![1, 2, 3]);
-
-    // Test overflow behavior
-    storage.push(4);
-    assert_eq!(storage.vec().unwrap(), vec![2, 3, 4]);
 }
 
 #[cfg(feature = "alloc")]

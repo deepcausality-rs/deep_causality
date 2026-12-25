@@ -5,9 +5,10 @@
 
 use deep_causality_data_structures::{ArrayGrid, ArrayType, Grid, PointIndex};
 
-const WIDTH: usize = 5;
-const HEIGHT: usize = 5;
-const DEPTH: usize = 5;
+// Distinct extents: exchanging two axes changes a result or leaves the bounds.
+const WIDTH: usize = 2;
+const HEIGHT: usize = 3;
+const DEPTH: usize = 4;
 const TIME: usize = 5;
 
 fn get_array_grid<T: Copy + Default>(
@@ -82,7 +83,7 @@ fn test_array_grid_array_4d() {
     let array_type = ArrayType::Array4D;
     let ag = get_array_grid(array_type);
 
-    let p = PointIndex::new4d(1, 2, 1, 1);
+    let p = PointIndex::new4d(1, 2, 3, 4);
     ag.set(p, 4);
     let res = ag.get(p);
     let exp = 4;
@@ -124,7 +125,7 @@ fn test_array_grid_2d() {
     assert_eq!(g.height().unwrap(), HEIGHT);
     assert_eq!(g.width().unwrap(), WIDTH);
 
-    let p = PointIndex::new2d(1, 1);
+    let p = PointIndex::new2d(1, 2);
     g.set(p, 42.0f64);
 
     let res = g.get(p);
@@ -139,7 +140,7 @@ fn test_array_grid_3d() {
     assert_eq!(g.width().unwrap(), WIDTH);
     assert_eq!(g.depth().unwrap(), DEPTH);
 
-    let p = PointIndex::new3d(1, 1, 1);
+    let p = PointIndex::new3d(1, 2, 3);
     g.set(p, 42);
 
     let res = g.get(p);
@@ -155,7 +156,7 @@ fn test_array_grid_4d() {
     assert_eq!(g.depth().unwrap(), DEPTH);
     assert_eq!(g.time().unwrap(), TIME);
 
-    let p = PointIndex::new4d(1, 1, 1, 1);
+    let p = PointIndex::new4d(1, 2, 3, 4);
     g.set(p, 23);
 
     let res = g.get(p);
@@ -172,20 +173,40 @@ fn test_array_grid_display() {
     // Test 1D Grid Display
     let grid_1d: ArrayGrid<i32, W, H, D, T> = ArrayGrid::new(ArrayType::Array1D);
     let display_str = format!("{grid_1d}");
-    assert!(display_str.contains("ArrayGrid1D"));
+    assert_eq!(display_str, "ArrayGrid1D");
 
     // Test 2D Grid Display
     let grid_2d: ArrayGrid<i32, W, H, D, T> = ArrayGrid::new(ArrayType::Array2D);
     let display_str = format!("{grid_2d}");
-    assert!(display_str.contains("ArrayGrid2D"));
+    assert_eq!(display_str, "ArrayGrid2D");
 
     // Test 3D Grid Display
     let grid_3d: ArrayGrid<i32, W, H, D, T> = ArrayGrid::new(ArrayType::Array3D);
     let display_str = format!("{grid_3d}");
-    assert!(display_str.contains("ArrayGrid3D"));
+    assert_eq!(display_str, "ArrayGrid3D");
 
     // Test 4D Grid Display
     let grid_4d: ArrayGrid<i32, W, H, D, T> = ArrayGrid::new(ArrayType::Array4D);
     let display_str = format!("{grid_4d}");
-    assert!(display_str.contains("ArrayGrid4D"));
+    assert_eq!(display_str, "ArrayGrid4D");
+}
+
+#[test]
+fn test_array_grid_accessors_return_none_for_other_variants() {
+    let types = [
+        ArrayType::Array1D,
+        ArrayType::Array2D,
+        ArrayType::Array3D,
+        ArrayType::Array4D,
+    ];
+    for (i, array_type) in types.into_iter().enumerate() {
+        let ag = get_array_grid::<u8>(array_type);
+        let present = [
+            ag.array_grid_1d().is_some(),
+            ag.array_grid_2d().is_some(),
+            ag.array_grid_3d().is_some(),
+            ag.array_grid_4d().is_some(),
+        ];
+        assert_eq!(present, [0, 1, 2, 3].map(|k| k == i));
+    }
 }

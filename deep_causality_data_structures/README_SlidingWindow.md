@@ -7,11 +7,11 @@
 # sliding_window
 
 The sliding window over-allocates memory to delay array copies, trading space for time.
-A window of size N holds about C-1 elements without an array copy, where the capacity C is N x M
+A window of size N takes C elements before the first array copy, where the capacity C is N x M
 for a multiple M.
 
 For example, a window size N of 7 and a multiple M of 7 give a capacity C of 49 (7*7),
-so the window holds up to 48 elements before a rewind copies the window to the start of the array.
+so the window takes 49 elements before a rewind copies the window to the start of the array.
 
 Two implementations exist:
 
@@ -53,6 +53,9 @@ run an optimizer to find the M that maximizes write throughput.
 * ArrayStorage and VectorStorage have different signatures because only ArrayStorage uses const generics.
 * Size is the maximum number of elements the sliding window holds.
 * Capacity is the maximum number of elements stored before a rewind.
+* The constructors panic on a size of zero, on an ArrayStorage capacity that does not exceed the size, and on a VectorStorage multiple of zero or a capacity too large to allocate.
+* With a VectorStorage multiple of 1, every push to a filled window copies the window; use at least 2.
+* `arr` returns an error unless the array length equals the window size.
 
 ```rust
 use deep_causality_data_structures::{ArrayStorage, SlidingWindow, window_type};
@@ -82,10 +85,11 @@ pub fn main(){
     // Filled means, the window holds 4 elements. 
     assert!(!window.filled());
 
-    // If you try to access an element before the window id filled, you get an error.
+    // The first element of an empty window is an error.
     let res = window.first();
     assert!(res.is_err());
 
+    // The last element is an error until the window is filled.
     let res = window.last();
     assert!(res.is_err());
 
@@ -121,9 +125,8 @@ pub fn main(){
     let data = res.unwrap();
     assert_eq!(data.dats, 42);
 
-    // Because 42 was added at the front,
-    // 3 was dropped at the end therefore
-    // the oldest element is now 2
+    // The window was full, so adding 42 dropped 3
+    // and the oldest element is now 2.
     let res = window.first();
     assert!(res.is_ok());
     let data = res.unwrap();
@@ -175,7 +178,7 @@ Sequential Operations
 
 **Head Management**
 * `push` writes at the tail and moves the head to `tail - size` once the window is filled.
-* When the tail reaches the capacity, a rewind moves the last `size` elements to the start with `copy_within`.
+* When the tail is at the capacity, the next `push` first rewinds: `copy_within` moves the newest elements to the start.
 
 **Safe Rust**
 * Both storages use bounds-checked indexing and no `unsafe`.

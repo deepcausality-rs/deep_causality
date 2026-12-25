@@ -145,6 +145,8 @@ where
 
     /// Retrieves the value at the specified [`PointIndex`] from the active grid.
     ///
+    /// Coordinates beyond the dimension of the grid are ignored: a 1D grid reads only `x`.
+    ///
     /// # Panics
     ///
     /// Will panic if the index is out of bounds for the internal array structure.
@@ -159,6 +161,8 @@ where
     }
 
     /// Sets the value at the specified [`PointIndex`] in the active grid.
+    ///
+    /// Coordinates beyond the dimension of the grid are ignored: a 1D grid reads only `x`.
     ///
     /// # Panics
     ///

@@ -112,6 +112,10 @@ rust_test_suite(
     srcs = glob([
         "tests/window_type/storage_safe/*_tests.rs",
     ]),
+    crate_features = [
+        "alloc",
+        "std",
+    ],
     tags = [
         "unit-test",
     ],

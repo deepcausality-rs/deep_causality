@@ -28,12 +28,9 @@ pub enum PointIndexType {
 /// the type of index (1D–4D) to support safe formatting and introspection.
 #[derive(Debug, Clone, Copy)]
 pub struct PointIndex {
-    pub x: usize,
-    // Height
-    pub y: usize,
-    // Width
-    pub z: usize,
-    // Depth
+    pub x: usize, // Width
+    pub y: usize, // Height
+    pub z: usize, // Depth
     pub t: usize, // Time
     point_type: PointIndexType,
 }

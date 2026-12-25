@@ -24,6 +24,11 @@ pub(crate) mod storage_safe;
 ///
 /// Capacity refers to the maximum number of elements before a rewind occurs.
 ///
+/// # Panics
+///
+/// If `size` or `multiple` is zero, if `size * multiple` overflows `usize`, or if the storage
+/// would exceed `isize::MAX` bytes.
+///
 /// # Example
 ///
 /// ```
@@ -68,6 +73,10 @@ where
 /// For example, size 4 should be stored 300 times before rewind;
 /// 4 * 300 = 1200
 ///
+/// # Panics
+///
+/// If SIZE is zero or CAPACITY is not greater than SIZE.
+///
 /// # Example
 /// ```
 /// use deep_causality_data_structures::{ArrayStorage, SlidingWindow,window_type};
@@ -107,13 +116,17 @@ where
     SlidingWindow::with_storage(storage)
 }
 
+/// Returns the same sliding window as [`new_with_array_storage`], built through
+/// `ArrayStorage::default`.
+///
+/// # Panics
+///
+/// If SIZE is zero or CAPACITY is not greater than SIZE.
 pub fn default_array_storage<
     T: PartialEq + Copy + Default,
     const SIZE: usize,
     const CAPACITY: usize,
 >() -> SlidingWindow<ArrayStorage<T, SIZE, CAPACITY>, T> {
-    assert!(CAPACITY > SIZE);
-
     SlidingWindow::with_storage(ArrayStorage::default())
 }
 
@@ -144,16 +157,24 @@ where
     T: PartialEq + Copy + Default,
     S: WindowStorage<T>,
 {
-    /// Pushes a new element to the beginning of the sliding window.
-    /// If the window is filled, the last element will be dropped.
+    /// Appends a new element at the end of the sliding window.
+    /// If the window is filled, the oldest element is dropped.
     pub fn push(&mut self, value: T) {
         self.storage.push(value)
     }
-    /// Returns the first element in the sliding window
+    /// Returns the first (oldest) element in the sliding window
+    ///
+    /// # Errors
+    ///
+    /// If the window is empty.
     pub fn first(&self) -> Result<T, &'static str> {
         self.storage.first()
     }
-    /// Returns the last element in the sliding window
+    /// Returns the last (newest) element in the sliding window
+    ///
+    /// # Errors
+    ///
+    /// If the window is not yet filled.
     pub fn last(&self) -> Result<T, &'static str> {
         self.storage.last()
     }
@@ -170,14 +191,26 @@ where
         self.storage.size()
     }
     /// Returns the sliding window as a fixed size static array.
+    ///
+    /// # Errors
+    ///
+    /// If the window is not yet filled, or if `SIZE` is not the window size.
     pub fn arr<const SIZE: usize>(&self) -> Result<[T; SIZE], &'static str> {
         self.storage.arr()
     }
     /// Returns sliding window as slice
+    ///
+    /// # Errors
+    ///
+    /// If the window is not yet filled.
     pub fn slice(&self) -> Result<&[T], &'static str> {
         self.storage.slice()
     }
     /// Returns the sliding window as a vector.
+    ///
+    /// # Errors
+    ///
+    /// If the window is not yet filled.
     #[cfg(feature = "alloc")]
     pub fn vec(&self) -> Result<Vec<T>, &'static str> {
         self.storage.vec()
