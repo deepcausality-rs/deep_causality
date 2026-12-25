@@ -125,7 +125,7 @@ Every wall-clock figure: Apple M3 Max, 16 cores, 128 GB, release build, `f64`.
 - Gate labels: `[reference]` cites an analytic or published bound; `[tripwire]` pins this code's
   prior output and guards only against regression. (V)
 - Lid cavity, Re 1000: primary vortex (0.5312, 0.5625) against Ghia's (0.5313, 0.5625). (V)
-- Cylinder, Re 100: St 0.171 against 0.164 (+4.3 %); C_d 1.348 inside 1.314–1.370; friction share
+- Cylinder, Re 100: St 0.171 against 0.164 (+4.4 %); C_d 1.351 inside 1.314–1.370; friction share
   about 13 % against the reference's 25 %. (V)
 - Sod: L1 errors 0.018 / 0.027 / 0.015 against the exact Riemann solution. (V)
 - Taylor-Green, Re 1600 at 16³: peak dissipation −80 %, under-resolved. (V)
@@ -358,7 +358,7 @@ limits where users will meet them.
 **Supporting points:**
 
 - Gate labels: `[reference]` and `[tripwire]`. (V)
-- Matches and misses in one table: Ghia vortex to 1e-4; cylinder St +4.3 %, C_d −1.6 %, friction
+- Matches and misses in one table: Ghia vortex to 1e-4; cylinder St +4.4 %, C_d −1.4 %, friction
   share 13 % against 25 %; Sod L1 under 0.03; Taylor-Green Re 1600 −80 %, under-resolved; RAM-C II
   −0.16 decades inside ±0.70, blackout exit 45.7 km against 25–30 km; QTT cylinder red and offline.
   (V, C)
