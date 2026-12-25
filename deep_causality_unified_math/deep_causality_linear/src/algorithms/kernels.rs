@@ -106,6 +106,16 @@ pub(crate) fn apply_scale<T: ConjugateScalar>(data: &mut [T], scale: Re<T>) {
     }
 }
 
+/// The unit phase `z/|z|` of a scalar with the given modulus.
+///
+/// `None` when the reciprocal of the modulus is not finite: at zero, and below the reciprocal of the
+/// scalar's maximum, which in `f64` is `5.6e-309`. In a matrix at unit scale such an entry is
+/// negligible. A NaN has the phase NaN, so that it reaches the result.
+fn unit_phase<T: ConjugateScalar>(z: T, modulus: Re<T>) -> Option<T> {
+    let inverse = Re::<T>::one() / modulus;
+    (inverse.is_finite() || modulus.is_nan()).then(|| z * T::from_real(inverse))
+}
+
 /// Eigendecomposition of a **Hermitian** row-major `n×n` matrix by cyclic Jacobi rotations.
 ///
 /// Returns `(eigenvalues, v)` where the columns of the row-major `n×n` `v` are the eigenvectors, so
@@ -161,9 +171,9 @@ pub(crate) fn sym_eig<T: ConjugateScalar>(mat: &[T], n: usize) -> (Vec<T>, Vec<T
             for q in (p + 1)..n {
                 let apq = a[p * n + q];
                 let gmod = apq.modulus(); // |γ|
-                if gmod <= Re::<T>::zero() {
+                let Some(rho) = unit_phase(apq, gmod) else {
                     continue;
-                }
+                };
                 // A Hermitian matrix has a real diagonal.
                 let app = a[p * n + p].real_part();
                 let aqq = a[q * n + q].real_part();
@@ -178,7 +188,6 @@ pub(crate) fn sym_eig<T: ConjugateScalar>(mat: &[T], n: usize) -> (Vec<T>, Vec<T
                 let s = t * c;
 
                 // U = diag(1, conj(ρ))·[[c, -s], [s, c]] with the phase ρ = γ/|γ|; apply Uᴴ A U.
-                let rho = apq * T::from_real(one / gmod);
                 let ct = T::from_real(c);
                 let cs = T::from_real(s);
                 let conj_rho = rho.conjugate();
@@ -275,14 +284,10 @@ pub(crate) fn householder_qr<T: ConjugateScalar>(
         let norm = norm_sq.sqrt();
 
         // α = −phase(r[j,j])·‖x‖. Choosing the phase against the pivot avoids cancellation, and
-        // reduces to the real ±sign convention when the phase is ±1.
+        // reduces to the real ±sign convention when the phase is ±1. A pivot without a phase is
+        // negligible against ‖x‖, so nothing cancels and the choice is free.
         let pivot = r[j * n + j];
-        let pmod = pivot.modulus();
-        let phase = if pmod > Re::<T>::zero() {
-            pivot * T::from_real(Re::<T>::one() / pmod)
-        } else {
-            T::one()
-        };
+        let phase = unit_phase(pivot, pivot.modulus()).unwrap_or_else(T::one);
         let alpha = -(phase * T::from_real(norm));
 
         // v = x − α·e_j, supported on rows j..m.
@@ -542,11 +547,26 @@ fn complete_basis<T: ConjugateScalar>(u: &mut [T], rows: usize, cols: usize, set
     }
     bound = one / (bound + bound);
 
+    // The rounding error of a sum of `cols` squares that is at most one.
+    let slack = (0..cols).fold(Re::<T>::zero(), |acc, _| acc + Re::<T>::epsilon());
+
+    // A coordinate vector rejected once stays rejected: settling a column only shrinks residuals.
+    let mut candidates = 0..rows;
     for j in 0..cols {
         if settled[j] {
             continue;
         }
-        for r in 0..rows {
+        for r in candidates.by_ref() {
+            // `1 − Σ|u[r, k]|²` is the squared residual to within `slack`, without forming the
+            // vector.
+            let covered = (0..cols)
+                .filter(|&k| settled[k])
+                .fold(Re::<T>::zero(), |acc, k| {
+                    acc + u[r * cols + k].modulus_squared()
+                });
+            if one - covered + slack < bound / (one + one) {
+                continue;
+            }
             let mut w = vec![T::zero(); rows];
             w[r] = T::one();
             for _ in 0..2 {

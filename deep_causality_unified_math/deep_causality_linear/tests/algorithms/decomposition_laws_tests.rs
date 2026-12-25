@@ -19,7 +19,7 @@ use deep_causality_linear::{
     DenseMatrix, DenseVector, LinearError, LinearErrorEnum, MatrixView, Truncation, cholesky,
     eigen_hermitian, qr, solve_least_squares, svd_sorted, svd_truncated,
 };
-use deep_causality_num::{Float106, FromPrimitive, Zero};
+use deep_causality_num::{BFloat16, Float106, FromPrimitive, Zero};
 use deep_causality_num_complex::Complex;
 
 // =============================================================================
@@ -611,4 +611,125 @@ fn test_least_squares_is_homogeneous_at_scales_whose_squares_are_out_of_range() 
             assert!((got - want).abs() < 1e-9, "s = 2^{s}, t = 2^{t}: {got}");
         }
     }
+}
+
+// =============================================================================
+// Entries whose reciprocal is not finite
+// =============================================================================
+
+/// The largest power of two whose reciprocal is not finite.
+fn without_reciprocal<R: Working>() -> R {
+    let two = R::one() + R::one();
+    let mut x = R::one();
+    while (R::one() / x).is_finite() {
+        x /= two;
+    }
+    assert!(x > R::zero(), "the scalar has no such value");
+    x
+}
+
+/// `tiny` is the first pivot of the QR, and the off-diagonal of the first pair the eigensolver
+/// visits, next to entries of order one.
+fn check_tiny_entries<S: ConjugateScalar<Real: Debug> + Debug>(what: &str, tiny: S) {
+    let (o, z) = (S::one(), S::zero());
+    let two = o + o;
+    check_qr(what, &[tiny, o, o, two, two, o], 3, 2);
+    check_svd(what, &[tiny, o, o, two, two, o], 3, 2);
+    check_eigen(
+        what,
+        &[two, tiny, o, tiny.conjugate(), o, z, o, z, two + o],
+        3,
+    );
+}
+
+fn check_tiny_real<T: Working>(what: &str) {
+    let tiny = without_reciprocal::<T>();
+    check_tiny_entries(what, tiny);
+    check_tiny_entries(what, -tiny);
+}
+
+#[test]
+fn test_an_entry_without_a_finite_reciprocal_decomposes() {
+    check_tiny_real::<f32>("f32");
+    check_tiny_real::<f64>("f64");
+    check_tiny_real::<BFloat16>("BFloat16");
+    check_tiny_real::<Float106>("Float106");
+}
+
+#[test]
+fn test_a_complex_entry_without_a_finite_reciprocal_decomposes() {
+    let tiny = without_reciprocal::<f64>();
+    check_tiny_entries("real part", Complex::new(tiny, 0.0));
+    check_tiny_entries("imaginary part", Complex::new(0.0, -tiny));
+}
+
+/// The non-zero columns are the first eight coordinate vectors, in the odd positions, so the basis
+/// can only be completed from the later ones.
+fn check_late_completion<T: Working>(what: &str) {
+    let (m, n) = (24, 16);
+    let a: Vec<T> = (0..m * n)
+        .map(|t| {
+            let (i, j) = (t / n, t % n);
+            lift(if j % 2 == 1 && i == j / 2 { 1.0 } else { 0.0 })
+        })
+        .collect();
+    check_svd(what, &a, m, n);
+}
+
+#[test]
+fn test_the_basis_is_completed_from_late_coordinate_vectors() {
+    check_late_completion::<f32>("f32");
+    check_late_completion::<f64>("f64");
+    check_late_completion::<Float106>("Float106");
+}
+
+#[test]
+fn test_a_nan_off_diagonal_does_not_come_back_as_a_finite_spectrum() {
+    let nan = f64::NAN;
+    for a in [
+        vec![1.0, nan, nan, 2.0],
+        vec![1.0, nan, 0.5, nan, 2.0, 0.0, 0.5, 0.0, 3.0],
+    ] {
+        let n = a.len().isqrt();
+        if let Ok((values, _)) = eigen_hermitian(&dense(&a, n, n)) {
+            assert!(
+                values.as_slice().iter().any(|v| !v.is_finite()),
+                "{values:?}"
+            );
+        }
+    }
+}
+
+/// A Hadamard matrix of order 64 with its last column set to zero. Every coordinate vector has the
+/// squared residual `1/64`, the smallest that the best candidate can have, and the missing column
+/// of `U` is the removed one up to its sign.
+fn check_completion_from_equal_residuals<T: Working>(what: &str) {
+    let n = 64;
+    let sign = |i: usize, j: usize| {
+        if (i & j).count_ones() % 2 == 0 {
+            1.0
+        } else {
+            -1.0
+        }
+    };
+    let a: Vec<T> = (0..n * n)
+        .map(|t| (t / n, t % n))
+        .map(|(i, j)| lift(if j == n - 1 { 0.0 } else { sign(i, j) }))
+        .collect();
+    let (u, _, _) = svd_sorted(&dense(&a, n, n)).expect("SVD of a dense matrix");
+    let column: Vec<T> = (0..n).map(|i| u.as_slice()[i * n + n - 1]).collect();
+    let want: Vec<T> = (0..n)
+        .map(|i| {
+            lift::<T>(sign(i, n - 1) / 8.0) * lift(if column[0] < T::zero() { -1.0 } else { 1.0 })
+        })
+        .collect();
+    assert_close(&column, &want, lift(1.0 / 64.0), what);
+}
+
+#[test]
+fn test_the_basis_is_completed_from_equal_residuals() {
+    check_completion_from_equal_residuals::<BFloat16>("BFloat16");
+    check_completion_from_equal_residuals::<f32>("f32");
+    check_completion_from_equal_residuals::<f64>("f64");
+    check_completion_from_equal_residuals::<Float106>("Float106");
 }
