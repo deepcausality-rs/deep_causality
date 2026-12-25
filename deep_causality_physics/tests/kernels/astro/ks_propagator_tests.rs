@@ -258,7 +258,7 @@ fn float106_period_closes_tighter_than_f64() {
 fn rejects_non_finite_inputs() {
     let state = [7.0e6, 0.0, 0.0, 0.0, 7.5e3, 0.0, EARTH_GM];
     for slot in 0..state.len() {
-        for bad in [f64::NAN, f64::INFINITY] {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let mut s = state;
             s[slot] = bad;
             let err =
@@ -318,4 +318,43 @@ fn propagates_the_published_kepler_example() {
     let velocity = km([3.689866, -1.916735, -6.112511]);
     assert!(n3(r, position) < 50.0, "off by {} m", n3(r, position));
     assert!(n3(v, velocity) < 0.05, "off by {} m/s", n3(v, velocity));
+}
+
+#[test]
+fn a_time_step_that_is_not_finite_is_refused() {
+    let (r0, v0) = state_3d();
+    let ks = KsPropagator::from_state(r0, v0, EARTH_GM).unwrap();
+    for dt in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        let err = ks.propagate(dt).unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::NotConverged(_)),
+            "{dt}: {err}"
+        );
+    }
+}
+
+/// The energy of each state is finite and negative. Half of the first one underflows to zero, and twice
+/// the second one overflows.
+#[test]
+fn rejects_an_orbital_frequency_out_of_range() {
+    for gm in [f64::from_bits(1), 1.5e308] {
+        let err = KsPropagator::from_state([1.0, 0.0, 0.0], [0.0; 3], gm).unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)),
+            "GM = {gm:e}: {err}"
+        );
+    }
+}
+
+#[test]
+fn strang_step_refuses_an_acceleration_that_is_not_finite_at_the_end_of_the_step() {
+    let (r0, v0) = state_3d();
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let accel = |r: [f64; 3], _: [f64; 3]| if r == r0 { [0.0; 3] } else { [0.0, bad, 0.0] };
+        let err = ks_strang_step(r0, v0, EARTH_GM, 10.0, accel).unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)),
+            "{bad}: {err}"
+        );
+    }
 }

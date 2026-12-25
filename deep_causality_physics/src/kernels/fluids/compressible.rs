@@ -12,10 +12,15 @@
 //! Conventions: SI units throughout. `γ` is the ratio of specific heats
 //! (dimensionless); `R_specific` is the specific gas constant (J/(kg·K));
 //! `c_p` is the specific heat at constant pressure (J/(kg·K)).
+//!
+//! A kernel that returns a plain value has no error channel: non-finite input or an overflow gives a
+//! non-finite result.
 
 use crate::PhysicsError;
 use crate::Speed;
 use crate::Temperature;
+use crate::kernels::fluids::dimensionless::ensure_finite;
+use crate::kernels::fluids::turbulence::require_positive;
 use crate::{Pressure, SpecificEnthalpy, Velocity3, VelocityGradient, ViscousStress};
 use alloc::format;
 use deep_causality_algebra::RealField;
@@ -138,7 +143,7 @@ where
     }
     let half = R::from_f64(0.5)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5) failed".into()))?;
-    Ok(R::one() + (gamma - R::one()) * half * mach * mach)
+    ensure_finite(R::one() + (gamma - R::one()) * half * mach * mach, ctx)
 }
 
 /// Isentropic stagnation-to-static pressure ratio
@@ -148,7 +153,8 @@ where
 ///
 /// # Errors
 /// [`PhysicsError::PhysicalInvariantBroken`] unless `M` is finite and `≥ 0`
-/// and `γ` is finite and `> 1` (NaN inputs are rejected).
+/// and `γ` is finite and `> 1` (NaN inputs are rejected), or if the result
+/// is not finite.
 ///
 /// # References
 /// * Anderson, "Modern Compressible Flow: With Historical Perspective,"
@@ -160,7 +166,10 @@ where
     R: RealField + FromPrimitive,
 {
     let factor = isentropic_stagnation_factor(mach, gamma, "isentropic_pressure_ratio_kernel")?;
-    Ok(factor.powf(gamma / (gamma - R::one())))
+    ensure_finite(
+        factor.powf(gamma / (gamma - R::one())),
+        "isentropic_pressure_ratio_kernel",
+    )
 }
 
 /// Isentropic stagnation-to-static temperature ratio
@@ -171,7 +180,8 @@ where
 ///
 /// # Errors
 /// [`PhysicsError::PhysicalInvariantBroken`] unless `M` is finite and `≥ 0`
-/// and `γ` is finite and `> 1` (NaN inputs are rejected).
+/// and `γ` is finite and `> 1` (NaN inputs are rejected), or if the result
+/// is not finite.
 ///
 /// # References
 /// * Anderson, "Modern Compressible Flow: With Historical Perspective,"
@@ -192,7 +202,8 @@ where
 ///
 /// # Errors
 /// [`PhysicsError::PhysicalInvariantBroken`] unless `M` is finite and `≥ 0`
-/// and `γ` is finite and `> 1` (NaN inputs are rejected).
+/// and `γ` is finite and `> 1` (NaN inputs are rejected), or if the result
+/// is not finite.
 ///
 /// # References
 /// * Anderson, "Modern Compressible Flow: With Historical Perspective,"
@@ -204,7 +215,10 @@ where
     R: RealField + FromPrimitive,
 {
     let factor = isentropic_stagnation_factor(mach, gamma, "isentropic_density_ratio_kernel")?;
-    Ok(factor.powf(R::one() / (gamma - R::one())))
+    ensure_finite(
+        factor.powf(R::one() / (gamma - R::one())),
+        "isentropic_density_ratio_kernel",
+    )
 }
 
 /// Area–Mach relation for quasi-one-dimensional isentropic duct flow:
@@ -217,7 +231,7 @@ where
 /// # Errors
 /// [`PhysicsError::PhysicalInvariantBroken`] unless `M` is finite and `> 0`
 /// (the relation divides by `M`, and `A/A*` diverges at rest) and `γ` is
-/// finite and `> 1` (NaN inputs are rejected).
+/// finite and `> 1` (NaN inputs are rejected), or if the result is not finite.
 ///
 /// # References
 /// * Anderson, "Modern Compressible Flow: With Historical Perspective,"
@@ -238,7 +252,10 @@ where
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0) failed".into()))?;
     let gp1 = gamma + R::one();
     let exponent = gp1 / (two * (gamma - R::one()));
-    Ok((two / gp1 * factor).powf(exponent) / mach)
+    ensure_finite(
+        (two / gp1 * factor).powf(exponent) / mach,
+        "area_mach_ratio_kernel",
+    )
 }
 
 /// Local entropy-production rate density (W/(m³·K)) for a Newtonian fluid:
@@ -246,7 +263,7 @@ where
 /// where `Φ = τ : ∇u` is viscous dissipation and `κ` is thermal conductivity.
 ///
 /// For a Newtonian fluid both terms are non-negative (Clausius–Duhem
-/// inequality). Errors unless `T > 0`, `κ` is finite and `≥ 0`,
+/// inequality). Errors unless `T` and `T²` are finite and positive, `κ` is finite and `≥ 0`,
 /// and the result is finite.
 ///
 /// The `tau` argument is typed as [`ViscousStress<R>`], so the full Cauchy
@@ -264,12 +281,11 @@ pub fn entropy_production_rate_kernel<R>(
 where
     R: RealField,
 {
-    let t = temperature.value();
-    if t <= R::zero() {
-        return Err(PhysicsError::PhysicalInvariantBroken(
-            "entropy_production_rate_kernel: temperature must be > 0".into(),
-        ));
-    }
+    let t = require_positive(
+        temperature.value(),
+        "entropy_production_rate_kernel: temperature",
+    )?;
+    let t_sq = require_positive(t * t, "entropy_production_rate_kernel: temperature²")?;
     // Fourier's law fixes the sign of κ ≥ 0 for any physically realisable
     // material; a negative thermal conductivity would have heat flowing
     // from cold to hot and would let the kernel return σ < 0.
@@ -284,7 +300,7 @@ where
 
     let grad_t_norm_sq = dot_n(grad_temperature, grad_temperature);
 
-    let rate = phi / t + thermal_conductivity * grad_t_norm_sq / (t * t);
+    let rate = phi / t + thermal_conductivity * grad_t_norm_sq / t_sq;
     if !rate.is_finite() {
         return Err(PhysicsError::NumericalInstability(
             "entropy_production_rate_kernel: result must be finite".into(),

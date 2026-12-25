@@ -86,11 +86,39 @@ fn test_solve_w_mass_f32() {
     assert!((c.w_mass_corrected - 80.3692).abs() < 0.0133);
 }
 
+/// At a fixed Δρ the relation depends on `M_Z² G_F` and `M_W / M_Z` alone. The top mass fixes Δρ.
 #[test]
-fn test_solve_w_mass_refuses_nan() {
-    let error =
-        solve_w_mass(f64::NAN, TOP_MASS, ALPHA_EM_MZ, ALPHA_EM, FERMI_CONSTANT).unwrap_err();
-    assert!(matches!(error.0, PhysicsErrorEnum::NotConverged(_)));
+fn test_solve_w_mass_f32_scales_with_the_z_mass() {
+    let reference: f64 = solve_w_mass(Z_MASS, TOP_MASS, ALPHA_EM_MZ, ALPHA_EM, FERMI_CONSTANT)
+        .unwrap()
+        .w_mass_corrected
+        / Z_MASS;
+    for scale in [1.0e-2, 1.0, 1.0e3, 1.0e6] {
+        let g_f = FERMI_CONSTANT / scale / scale;
+        let args = [Z_MASS * scale, TOP_MASS, ALPHA_EM_MZ, ALPHA_EM, g_f].map(|x| x as f32);
+        let c = solve_w_mass(args[0], args[1], args[2], args[3], args[4]).unwrap();
+        let ratio = c.w_mass_corrected / args[0];
+        assert!(
+            (ratio - reference as f32).abs() <= 4.0 * f32::EPSILON,
+            "scale {scale}: {ratio}, expected {reference}"
+        );
+    }
+}
+
+#[test]
+fn test_solve_w_mass_refuses_non_finite_input() {
+    let args = [Z_MASS, TOP_MASS, ALPHA_EM_MZ, ALPHA_EM, FERMI_CONSTANT];
+    for bad in [f64::NAN, f64::INFINITY] {
+        for i in 0..args.len() {
+            let mut a = args;
+            a[i] = bad;
+            let error = solve_w_mass(a[0], a[1], a[2], a[3], a[4]).unwrap_err();
+            assert!(
+                matches!(error.0, PhysicsErrorEnum::NumericalInstability(_)),
+                "argument {i} = {bad}: {error:?}"
+            );
+        }
+    }
 }
 
 #[test]

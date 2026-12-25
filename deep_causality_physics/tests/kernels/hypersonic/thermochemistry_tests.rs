@@ -5,8 +5,8 @@
 
 use deep_causality_physics::{
     PARK_NO_IONIZATION_ACTIVATION_TEMP, PARK_NO_IONIZATION_EXPONENT, PARK_NO_IONIZATION_PREFACTOR,
-    PhysicsErrorEnum, THETA_VIB_N2, Temperature, VibrationalTemperature, arrhenius_rate_kernel,
-    vibrational_relaxation_kernel,
+    PhysicsErrorEnum, THETA_VIB_N2, THETA_VIB_O2, Temperature, VibrationalTemperature,
+    arrhenius_rate_kernel, vibrational_relaxation_kernel,
 };
 
 // ── Arrhenius rate kernel ────────────────────────────────────────────────
@@ -105,14 +105,14 @@ fn test_vibrational_relaxation_large_dt_reaches_target() {
 fn test_vibrational_relaxation_matches_the_millikan_white_time() {
     // The Millikan–White time and the exponential update, evaluated in 40-digit decimal
     // arithmetic from A = 1.16e-3, B = 0.015 and C = 18.42. τ is 1.721e-6 s in the first row
-    // (N₂–N₂ at 1 atm) and 2.335e-6 s in the second (O₂–O₂ at 0.05 atm).
+    // (N₂–N₂ at 1 atm) and 2.454e-6 s in the second (O₂–O₂ at 0.05 atm).
     for (t_ve, t_tr, p, mu, theta, dt, want) in [
         (
             300.0,
             7_000.0,
             1.0,
             14.0,
-            3_393.0,
+            THETA_VIB_N2,
             2.0e-6,
             4_903.983_090_567_594,
         ),
@@ -121,9 +121,9 @@ fn test_vibrational_relaxation_matches_the_millikan_white_time() {
             9_000.0,
             0.05,
             16.0,
-            2_239.0,
+            THETA_VIB_O2,
             1.0e-5,
-            8_931.019_711_022_258,
+            8_915.040_758_272_085,
         ),
     ] {
         let out = vibrational_relaxation_kernel(
@@ -240,4 +240,17 @@ fn test_thermochemistry_rejects_non_finite_inputs() {
         matches!(&err.0, PhysicsErrorEnum::Singularity(m) if m.contains("Translational")),
         "{err:?}"
     );
+}
+
+#[test]
+fn test_arrhenius_refuses_a_non_finite_temperature() {
+    // T^η with η < 0 is zero at an infinite temperature.
+    for bad in [f64::NAN, f64::INFINITY] {
+        let err =
+            arrhenius_rate_kernel(Temperature::new_unchecked(bad), 1.0, -1.0, 0.0).unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::Singularity(m) if m.contains("Temperature")),
+            "{err:?}"
+        );
+    }
 }

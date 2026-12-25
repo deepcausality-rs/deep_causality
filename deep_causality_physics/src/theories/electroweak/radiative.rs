@@ -5,6 +5,7 @@
 
 use crate::PhysicsError;
 use crate::constants::FERMI_CONSTANT;
+use crate::kernels::finite::require_finite;
 use deep_causality_algebra::RealField;
 use deep_causality_num::{FromPrimitive, lift};
 use std::f64::consts::PI;
@@ -110,9 +111,9 @@ where
 /// rounding of `M_W` where the scalar type cannot resolve that.
 ///
 /// # Errors
-/// * [`PhysicsError::NumericalInstability`] if the equation has no real solution for the inputs.
-/// * [`PhysicsError::NotConverged`] if 20 iterations do not reach the target accuracy, as for a
-///   non-finite input.
+/// * [`PhysicsError::NumericalInstability`] if an input or `Δr` is not finite, or the equation has
+///   no real solution for the inputs.
+/// * [`PhysicsError::NotConverged`] if 20 iterations do not reach the target accuracy.
 ///
 /// # References
 /// * Navas, S., et al. (Particle Data Group), "Review of Particle Physics," Phys. Rev. D 110, 030001
@@ -127,16 +128,17 @@ pub fn solve_w_mass<T>(
 where
     T: RealField + FromPrimitive,
 {
+    // An infinite `g_f` would converge to `M_Z`, and `alpha_0` does not enter the iteration.
+    require_finite(
+        &[mz, top_mass, alpha_mz, alpha_0, g_f],
+        "Non-finite input in the W mass iteration",
+    )?;
+
     // 1. Calculate Δρ (depends only on m_t, G_F)
     let delta_rho = calculate_delta_rho(top_mass);
 
     // 2. Initial guess
     let mut mw = lift::<T>(80.30);
-    let rounding = lift::<T>(4.0) * T::epsilon() * mw;
-    let mut target_accuracy = lift::<T>(1e-6);
-    if rounding > target_accuracy {
-        target_accuracy = rounding;
-    }
     let max_iters = 20;
 
     let mut delta_r_weak = lift::<T>(0.0);
@@ -177,6 +179,11 @@ where
         let mw_new = mw2_new.sqrt();
 
         // Check convergence
+        let mut target_accuracy = lift::<T>(1e-6);
+        let rounding = lift::<T>(4.0) * T::epsilon() * mw_new;
+        if rounding > target_accuracy {
+            target_accuracy = rounding;
+        }
         if (mw_new - mw).abs() < target_accuracy {
             mw = mw_new;
             converged = true;
@@ -200,6 +207,7 @@ where
     // So: Δr_std = 1 - (α(0) / α(M_Z)) * (1 - Δr_weak)
     let term = (alpha_0 / alpha_mz) * (lift::<T>(1.0) - delta_r_weak);
     let delta_r_std = lift::<T>(1.0) - term;
+    require_finite(&[delta_r_std], "Non-finite radiative correction Δr")?;
 
     Ok(RadiativeCorrections {
         delta_rho,

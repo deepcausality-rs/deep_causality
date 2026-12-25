@@ -16,13 +16,13 @@ use deep_causality_metric::{EastCoastMetric, LorentzianMetric};
 use deep_causality_tensor::CausalTensor;
 use std::f64::consts::PI;
 
-/// Refuses coordinates and parameters that are not finite.
+/// Refuses coordinates, parameters and components that are not finite.
 fn check_finite(values: &[f64]) -> Result<(), PhysicsError> {
     if values.iter().all(|x| x.is_finite()) {
         Ok(())
     } else {
         Err(PhysicsError::NumericalInstability(
-            "Metric parameters and coordinates must be finite".into(),
+            "Metric parameters, coordinates and components must be finite".into(),
         ))
     }
 }
@@ -72,8 +72,8 @@ pub fn minkowski_metric() -> CausalTensor<f64> {
 ///
 /// # Errors
 /// * [`PhysicsError::DimensionMismatch`] if `r` is negative.
-/// * [`PhysicsError::NumericalInstability`] if an argument is not finite, or if Δ (a horizon) or Σ
-///   (the ring singularity) vanishes to rounding.
+/// * [`PhysicsError::NumericalInstability`] if an argument or a component is not finite, or if Δ
+///   (a horizon) or Σ (the ring singularity) vanishes to rounding.
 ///
 /// # References
 /// * Visser, M., "The Kerr spacetime: A brief introduction," arXiv:0706.0622 (2008),
@@ -141,6 +141,7 @@ pub fn kerr_metric_at(
     data[3] = g_tphi;
     data[12] = g_tphi;
 
+    check_finite(&data)?;
     Ok(CausalTensor::from_vec(data, &[4, 4]))
 }
 
@@ -158,8 +159,8 @@ pub fn kerr_metric_at(
 ///
 /// # Errors
 /// * [`PhysicsError::DimensionMismatch`] if the scale factor is not positive.
-/// * [`PhysicsError::NumericalInstability`] if an argument is not finite, or if `1 - kr² < 1e-10`:
-///   the coordinates of a closed universe end at `kr² = 1`.
+/// * [`PhysicsError::NumericalInstability`] if an argument or a component is not finite, or if
+///   `1 - kr² < 1e-10`: the coordinates of a closed universe end at `kr² = 1`.
 ///
 /// # References
 /// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
@@ -196,6 +197,7 @@ pub fn flrw_metric_at(
         g_tt, 0.0, 0.0, 0.0, 0.0, g_rr, 0.0, 0.0, 0.0, 0.0, g_theta, 0.0, 0.0, 0.0, 0.0, g_phi,
     ];
 
+    check_finite(&data)?;
     Ok(CausalTensor::from_vec(data, &[4, 4]))
 }
 
@@ -212,8 +214,8 @@ pub fn flrw_metric_at(
 ///
 /// # Errors
 /// * [`PhysicsError::DimensionMismatch`] if `r` is not positive.
-/// * [`PhysicsError::NumericalInstability`] if an argument is not finite, or `r` is at or inside the
-///   horizon.
+/// * [`PhysicsError::NumericalInstability`] if an argument or a component is not finite, or `r` is at
+///   or inside the horizon.
 ///
 /// # References
 /// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
@@ -247,6 +249,7 @@ pub fn schwarzschild_metric_at(mass: f64, r: f64) -> Result<CausalTensor<f64>, P
         g_tt, 0.0, 0.0, 0.0, 0.0, g_rr, 0.0, 0.0, 0.0, 0.0, g_theta, 0.0, 0.0, 0.0, 0.0, g_phi,
     ];
 
+    check_finite(&data)?;
     Ok(CausalTensor::from_vec(data, &[4, 4]))
 }
 
@@ -324,6 +327,7 @@ pub fn schwarzschild_christoffel_at(mass: f64, r: f64) -> Result<CausalTensor<f6
     gamma[3 * 16 + 2 * 4 + 3] = theta.cos() / theta.sin();
     gamma[3 * 16 + 3 * 4 + 2] = theta.cos() / theta.sin();
 
+    check_finite(&gamma)?;
     Ok(CausalTensor::from_vec(gamma, &[dim, dim, dim]))
 }
 
@@ -333,7 +337,8 @@ pub fn schwarzschild_christoffel_at(mass: f64, r: f64) -> Result<CausalTensor<f6
 /// ```text
 /// K = 48 M² / r⁶
 /// ```
-/// This is an exact analytical result for the Schwarzschild solution. It is infinite at `r = 0`.
+/// This is an exact analytical result for the Schwarzschild solution. There is no error channel: the
+/// result is infinite at `r = 0` for `M ≠ 0`, and NaN if an argument is NaN.
 ///
 /// # References
 /// * Visser, M., "The Kerr spacetime: A brief introduction," arXiv:0706.0622 (2008),

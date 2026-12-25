@@ -38,9 +38,9 @@ use deep_causality_num::FromPrimitive;
 /// 1PN terms by orders of magnitude; FS-3 reproduces the GPS split to sub-µs/day without them).
 ///
 /// # Errors
-/// [`PhysicsError::NumericalInstability`] on a non-finite input; [`PhysicsError::Singularity`] on a
-/// non-positive `radius`; [`PhysicsError::PhysicalInvariantBroken`] on a non-positive `GM` or a negative
-/// `speed`.
+/// [`PhysicsError::NumericalInstability`] on a non-finite input or a rate that overflows;
+/// [`PhysicsError::Singularity`] on a non-positive `radius`; [`PhysicsError::PhysicalInvariantBroken`] on
+/// a non-positive `GM` or a negative `speed`.
 ///
 /// # References
 /// * Ashby, N., "Relativity in the Global Positioning System," *Living Reviews in Relativity* 6, 1 (2003),
@@ -82,7 +82,13 @@ where
     // Φ/c² − v²/(2c²), Φ = −GM/r.
     let gravitational = -(gravitational_parameter / radius) / c2;
     let kinematic = -(speed * speed) / (two * c2);
-    Ok(gravitational + kinematic)
+    let rate = gravitational + kinematic;
+    if !rate.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "Relativistic clock rate is not finite".into(),
+        ));
+    }
+    Ok(rate)
 }
 
 /// The fractional clock-rate **offset** of a moving clock relative to a reference clock — both in the same

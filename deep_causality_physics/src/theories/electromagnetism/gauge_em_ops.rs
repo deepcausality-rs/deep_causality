@@ -50,6 +50,10 @@ use deep_causality_topology::SimplicialManifold;
 /// ## Points
 /// A field on several base points is read at the first point.
 ///
+/// # Errors
+/// Every method that computes from the field strength returns
+/// [`PhysicsError::NumericalInstability`] if the field or the result is not finite.
+///
 /// # References
 /// * Jackson, J. D., "Classical Electrodynamics," 3rd ed., Wiley (1999), Ch. 11 (field-strength tensor
 ///   and its invariants).
@@ -68,7 +72,8 @@ where
     /// The fields are uniform: every point of `base` gets the same tensor.
     ///
     /// # Errors
-    /// [`PhysicsError::DimensionMismatch`] if the metrics differ or are not four-dimensional;
+    /// [`PhysicsError::DimensionMismatch`] if the metrics differ or are not four-dimensional, or a
+    /// multivector is too short to hold the spatial components;
     /// [`PhysicsError::NumericalInstability`] if a component is not finite.
     fn from_fields(
         base: SimplicialManifold<S, S>,
@@ -155,7 +160,8 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::DimensionMismatch`] if the metric of `current_density` is not the metric of the
-    /// field.
+    /// field, or its spatial components are missing; [`PhysicsError::NumericalInstability`] if one of
+    /// them or the force is not finite.
     fn lorentz_force(
         &self,
         current_density: &CausalMultiVector<S>,

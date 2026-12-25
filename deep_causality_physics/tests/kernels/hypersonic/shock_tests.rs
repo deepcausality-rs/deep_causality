@@ -154,3 +154,16 @@ fn test_shock_kernels_reject_non_finite_inputs() {
         );
     }
 }
+
+#[test]
+fn test_recovery_temperature_refuses_a_negative_speed() {
+    let t = Temperature::<f64>::new(24_500.0).unwrap();
+    let err = recovery_temperature_kernel(t, -2000.0, 1004.0).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("Speed")),
+        "{err:?}"
+    );
+    // Zero is the smallest speed accepted: a gas at rest keeps its temperature.
+    let at_rest = recovery_temperature_kernel(t, 0.0, 1004.0).unwrap();
+    assert_eq!(at_rest.value(), 24_500.0);
+}

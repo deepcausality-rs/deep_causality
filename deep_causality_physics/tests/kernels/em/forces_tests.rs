@@ -138,3 +138,22 @@ fn test_lorentz_force_kernel_overflow_result_is_rejected() {
         "expected a NumericalInstability refusal"
     );
 }
+
+#[test]
+fn test_lorentz_force_kernel_refuses_a_non_finite_factor_of_a_zero_field() {
+    let vector = |x: f64| {
+        CausalMultiVector::new(
+            vec![0.0, x, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            Metric::Euclidean(3),
+        )
+        .unwrap()
+    };
+    for bad in [f64::NAN, f64::INFINITY] {
+        for (j, b) in [(bad, 0.0), (0.0, bad)] {
+            assert!(matches!(
+                lorentz_force_kernel(&vector(j), &vector(b)).unwrap_err().0,
+                PhysicsErrorEnum::NumericalInstability { .. }
+            ));
+        }
+    }
+}

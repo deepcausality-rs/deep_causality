@@ -10,6 +10,7 @@
 //! powered-descent guidance (Açıkmeşe & Ploen 2007) are the named upgrade
 //! path beyond them.
 
+use crate::kernels::fluids::turbulence::require_positive;
 use crate::{Acceleration, Length, PhysicsError, Speed};
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
@@ -47,7 +48,8 @@ where
     let v = speed.value();
     let two = R::from_f64(2.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0) failed".into()))?;
-    Length::new(v * v / (two * a))
+    let two_a = require_positive(two * a, "stopping_distance_kernel: 2 · a_net")?;
+    Length::new(v * v / two_a)
 }
 
 /// Ignition altitude for a constant-thrust vertical stopping burn
@@ -135,5 +137,6 @@ where
     let v = speed.value();
     let two = R::from_f64(2.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0) failed".into()))?;
-    Acceleration::new(v * v / (two * h) + g)
+    let two_h = require_positive(two * h, "suicide_burn_deceleration_kernel: 2 · h")?;
+    Acceleration::new(v * v / two_h + g)
 }

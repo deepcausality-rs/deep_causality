@@ -282,7 +282,7 @@ fn rejects_a_radial_state() {
 fn rejects_non_finite_inputs() {
     let state = [7.0e6, 0.0, 0.0, 7.5e3, EARTH_GM];
     for slot in 0..state.len() {
-        for bad in [f64::NAN, f64::INFINITY] {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let mut s = state;
             s[slot] = bad;
             let err = TwoBodyPropagator::from_state([s[0], s[1]], [s[2], s[3]], s[4]).unwrap_err();
@@ -371,4 +371,42 @@ fn a_wide_orbit_moves_in_f32() {
     let ks = KsPropagator::from_state([a as f32, 0.0, 0.0], [0.0, speed as f32, 0.0], gm as f32)
         .unwrap();
     assert!((f64::from(ks.mean_motion()) / rate - 1.0).abs() < 1e-5);
+}
+
+/// The star S2 around the black hole Sagittarius A*, of 4.3 million solar masses: `GM·a` is 8e40 and
+/// overflows `f32`, while the state and the elements do not. The orbit in `f32` follows the one in `f64`.
+#[test]
+fn an_orbit_whose_gm_times_axis_overflows_f32_keeps_its_eccentricity() {
+    let gm = 5.7e26f64;
+    let (r0, v0) = ([1.0e14, 0.5e14], [-1.5e6, 1.5e6]);
+    let wide = TwoBodyPropagator::from_state(r0, v0, gm).unwrap();
+    let narrow =
+        TwoBodyPropagator::from_state(r0.map(|x| x as f32), v0.map(|x| x as f32), gm as f32)
+            .unwrap();
+    assert!((gm * wide.semi_major_axis()) as f32 == f32::INFINITY);
+    assert!((f64::from(narrow.eccentricity()) - wide.eccentricity()).abs() < 1e-5);
+    for turn in [0.0, 0.2, 0.7] {
+        let dt = turn * wide.period().unwrap();
+        let (r, v) = wide.propagate(dt).unwrap();
+        let (r32, v32) = narrow.propagate(dt as f32).unwrap();
+        let size = wide.semi_major_axis();
+        assert!(dist(r, r32.map(f64::from)) < 1e-4 * size, "turn {turn}");
+        assert!(
+            dist(v, v32.map(f64::from)) < 1e-4 * dist(v0, [0.0; 2]),
+            "turn {turn}"
+        );
+    }
+}
+
+/// `a/GM` overflows, while the semi-minor axis is that of a circle.
+#[test]
+fn a_circular_orbit_whose_axis_over_gm_overflows_moves_uniformly() {
+    let (gm, r) = (1e-155f64, 1e154f64);
+    let speed = (gm / r).sqrt();
+    let orbit = TwoBodyPropagator::from_state([r, 0.0], [0.0, speed], gm).unwrap();
+    let dt = 1e308;
+    let angle = speed / r * dt;
+    let (p, _) = orbit.propagate(dt).unwrap();
+    assert!((p[0] / r - angle.cos()).abs() < 1e-6, "{p:?}");
+    assert!((p[1] / r - angle.sin()).abs() < 1e-6, "{p:?}");
 }

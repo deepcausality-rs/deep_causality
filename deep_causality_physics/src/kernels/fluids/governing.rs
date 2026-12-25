@@ -16,6 +16,9 @@
 //! These kernels return the spatial RHS only; the explicit time-derivative
 //! term is the caller's concern.
 //!
+//! A kernel that returns a plain value has no error channel: non-finite input or an overflow gives a
+//! non-finite result.
+//!
 //! # References
 //! * Batchelor, G. K., "An Introduction to Fluid Dynamics," Cambridge University Press (1967), Ch. 3
 //!   (mass, momentum, dissipation, pressure work) and Ch. 5 (vorticity).
@@ -23,6 +26,8 @@
 //! * Patankar, S. V., "Numerical Heat Transfer and Fluid Flow," Hemisphere (1980) (scalar transport).
 
 use crate::PhysicsError;
+use crate::kernels::fluids::dimensionless::ensure_finite;
+use crate::kernels::fluids::turbulence::require_positive;
 use crate::{
     AccelerationVector, Density, KinematicViscosity, Pressure, Velocity3, VelocityGradient,
     ViscousStress, VorticityVector,
@@ -76,7 +81,7 @@ where
 
 /// Pressure gradient force per unit mass `−(1/ρ) · ∇p`.
 ///
-/// Errors when `ρ = 0`, or when the result is not finite.
+/// Errors unless `ρ` is finite and positive, or when the result is not finite.
 pub fn pressure_gradient_force_kernel<R>(
     rho: &Density<R>,
     grad_p: &[R; 3],
@@ -84,12 +89,7 @@ pub fn pressure_gradient_force_kernel<R>(
 where
     R: RealField,
 {
-    let r = rho.value();
-    if r == R::zero() {
-        return Err(PhysicsError::PhysicalInvariantBroken(
-            "pressure_gradient_force_kernel: density is zero".into(),
-        ));
-    }
+    let r = require_positive(rho.value(), "pressure_gradient_force_kernel: density")?;
     let inv_rho = R::one() / r;
     AccelerationVector::new([
         -inv_rho * grad_p[0],
@@ -204,7 +204,7 @@ where
 /// Kinetic energy density `ρ · 0.5 · ‖u‖²` (J/m³).
 ///
 /// Non-negative for any finite inputs (density invariant `ρ ≥ 0`, squared norm
-/// non-negative).
+/// non-negative). Errors when the result is not finite.
 pub fn kinetic_energy_density_kernel<R>(
     rho: &Density<R>,
     u: &Velocity3<R>,
@@ -216,7 +216,10 @@ where
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5) failed".into()))?;
     let u_raw = u.value();
     let speed_sq = u_raw[0] * u_raw[0] + u_raw[1] * u_raw[1] + u_raw[2] * u_raw[2];
-    Ok(rho.value() * half * speed_sq)
+    ensure_finite(
+        rho.value() * half * speed_sq,
+        "kinetic_energy_density_kernel",
+    )
 }
 
 /// Viscous dissipation rate `Φ = τ : ∇u` (W/m³).

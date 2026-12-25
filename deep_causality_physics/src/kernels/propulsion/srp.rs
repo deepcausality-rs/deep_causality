@@ -12,6 +12,8 @@
 use crate::constants::{
     JARVINEN_ADAMS_BASELINE_CA0, JARVINEN_ADAMS_PRESERVED_DRAG_M2, real_from_f64,
 };
+use crate::kernels::fluids::dimensionless::ensure_finite;
+use crate::kernels::fluids::turbulence::require_positive;
 use crate::{Area, Density, Force, PhysicsError, Pressure, Speed};
 use alloc::format;
 use deep_causality_algebra::RealField;
@@ -102,7 +104,8 @@ where
             "Reference area must be positive".into(),
         ));
     }
-    Ok(t / (q * s))
+    let q_s = require_positive(q * s, "srp_thrust_coefficient_kernel: q∞ · S_ref")?;
+    ensure_finite(t / q_s, "srp_thrust_coefficient_kernel")
 }
 
 /// Jet-to-freestream momentum-flux ratio
@@ -132,7 +135,11 @@ where
             "Freestream momentum flux must be positive".into(),
         ));
     }
-    Ok(rho_jet.value() * u_jet.value() * u_jet.value() / denom)
+    let denom = require_positive(denom, "momentum_flux_ratio_kernel: ρ∞ · u∞²")?;
+    ensure_finite(
+        rho_jet.value() * u_jet.value() * u_jet.value() / denom,
+        "momentum_flux_ratio_kernel",
+    )
 }
 
 /// Preserved-drag fraction of the central-nozzle SRP configuration — the

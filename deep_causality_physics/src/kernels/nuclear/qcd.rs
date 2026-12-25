@@ -17,6 +17,7 @@
 //! numeric constants (½, 3, 11, …) are cast into `R` via [`crate::real_from_f64`].
 
 use crate::PhysicsError;
+use crate::kernels::finite::require_finite;
 use crate::real_from_f64;
 use alloc::{format, vec, vec::Vec};
 use deep_causality_algebra::RealField;
@@ -264,11 +265,7 @@ where
     }
 
     // Check for numerical issues
-    if result.iter().any(|v| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite result in covariant derivative".into(),
-        ));
-    }
+    require_finite(&result, "Non-finite result in covariant derivative")?;
 
     Ok(result)
 }
@@ -329,11 +326,7 @@ where
     for component in &mut h {
         *component *= coupling;
     }
-    if h.iter().any(|v| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite line integral in the Wilson loop".into(),
-        ));
-    }
+    require_finite(&h, "Non-finite line integral in the Wilson loop")?;
 
     // Dividing by the largest component keeps the squares in range.
     let largest = h
@@ -416,15 +409,13 @@ where
     R: RealField,
 {
     let zero = R::zero();
+    require_finite(
+        &[distance, string_tension],
+        "Non-finite input to confinement potential",
+    )?;
     if distance <= zero {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Distance must be positive".into(),
-        ));
-    }
-
-    if !distance.is_finite() || !string_tension.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite input to confinement potential".into(),
         ));
     }
 
@@ -433,19 +424,11 @@ where
 
     // Optional Coulomb term for short-range behavior
     if let Some(alpha) = coulomb_term {
-        if !alpha.is_finite() {
-            return Err(PhysicsError::NumericalInstability(
-                "Non-finite Coulomb coefficient".into(),
-            ));
-        }
+        require_finite(&[alpha], "Non-finite Coulomb coefficient")?;
         v -= alpha / distance;
     }
 
-    if !v.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite confinement potential".into(),
-        ));
-    }
+    require_finite(&[v], "Non-finite confinement potential")?;
 
     Ok(v)
 }

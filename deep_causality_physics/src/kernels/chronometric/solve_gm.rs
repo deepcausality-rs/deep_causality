@@ -96,7 +96,7 @@ use crate::{CentralBody, PhysicsError, SPEED_OF_LIGHT, SpaceTimeCoordinate};
 /// |-----------|----------------|-----------------------------------|-----------------------------------------------------------------------|
 /// | LEO       | 200–2000 km    | ISS/ACES, GRACE-FO, LEO-PNT       | $J_2$ contribution ~10× stronger than at GNSS; drag perturbs orbit   |
 /// | MEO       | 20–35k km      | Galileo, GPS, GLONASS, BeiDou     | Design-target regime                                                  |
-/// | GEO       | 35,786 km      | Telecom satellites with onboard clocks | $|\Phi|/c^2 \sim 10^{-10}$, smaller signal but cleaner $J_2$        |
+/// | GEO       | 35,786 km      | Telecom satellites with onboard clocks | $\lvert\Phi\rvert/c^2 \sim 10^{-10}$, smaller signal but cleaner $J_2$        |
 /// | HEO       | varies         | Molniya, TESS-like elliptical orbits | One orbit naturally probes a wide $r$ range — favorable for GM recovery |
 /// | Lab/tower | 1 mm – 1 km    | Pound–Rebka, optical clock height comparisons | $J_2$ irrelevant at this scale; needs $\sim 10^{-15}$ or better clock stability |
 ///
@@ -157,8 +157,8 @@ use crate::{CentralBody, PhysicsError, SPEED_OF_LIGHT, SpaceTimeCoordinate};
 /// * [`PhysicsError::TopologyError`] if either radius is not positive, or if
 ///   `1/r_eff,a` and `1/r_eff,b` agree to within 16 units of rounding of the
 ///   scalar type, so that their difference carries no information.
-/// * [`PhysicsError::NumericalInstability`] if the recovered GM is not finite,
-///   as for a NaN input or an infinite speed or drift rate.
+/// * [`PhysicsError::NumericalInstability`] if a radius, a speed, a drift rate, a
+///   $z$ coordinate, $J_2$ or $R_{eq}$ is not finite, or if the recovered GM is not.
 ///
 /// # References
 ///
@@ -173,6 +173,19 @@ pub fn solve_gm_analytical_kernel<R>(
 where
     R: Real + Div<Output = R> + FromPrimitive + Debug,
 {
+    let inputs_finite = [coord_a, coord_b].iter().all(|coord| {
+        coord.r_m.is_finite()
+            && coord.v_ms.is_finite()
+            && coord.clock_drift_rate.is_finite()
+            && coord.position[2].is_finite()
+    }) && body.j2.is_finite()
+        && body.equatorial_radius_m.is_finite();
+    if !inputs_finite {
+        return Err(PhysicsError::NumericalInstability(
+            "Coordinates, J2 and equatorial radius must be finite".to_string(),
+        ));
+    }
+
     let c: R = lift::<R>(SPEED_OF_LIGHT);
     let c_sq = c * c;
 

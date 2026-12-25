@@ -58,9 +58,10 @@ where
     /// gravitational parameter `gm = GM`.
     ///
     /// # Errors
-    /// [`PhysicsError::NumericalInstability`] if an input is not finite or the orbital energy overflows
-    /// the scalar type; [`PhysicsError::PhysicalInvariantBroken`] if `gm ≤ 0` or the state is not bound
-    /// (`energy ≥ 0`); [`PhysicsError::Singularity`] on a non-positive radius.
+    /// [`PhysicsError::NumericalInstability`] if an input is not finite, or if the orbital energy or
+    /// frequency overflows or underflows the scalar type; [`PhysicsError::PhysicalInvariantBroken`] if
+    /// `gm ≤ 0` or the state is not bound (`energy ≥ 0`); [`PhysicsError::Singularity`] on a non-positive
+    /// radius.
     pub fn from_state(position: [R; 3], velocity: [R; 3], gm: R) -> Result<Self, PhysicsError> {
         if !(gm.is_finite() && position.iter().chain(&velocity).all(|x| x.is_finite())) {
             return Err(PhysicsError::NumericalInstability(
@@ -95,6 +96,12 @@ where
         }
         let omega = (-energy / two).sqrt();
         let semi_major_axis = gm / (four * omega * omega);
+        // Infinite when ω₀ underflows, zero when ω₀² overflows.
+        if !semi_major_axis.is_finite() || semi_major_axis <= R::zero() {
+            return Err(PhysicsError::NumericalInstability(
+                "Orbital frequency is out of range of the working scalar type".into(),
+            ));
+        }
 
         // KS lift r -> u (gauge branch keeps the leading component well away from zero).
         let a = Self::ks_lift(position, radius);
@@ -224,7 +231,7 @@ where
         let bound = tol * (dt.abs() + R::one());
         // Below the time resolution the linear guess is the answer. It may underflow to zero, which
         // the doubling search for a bracket could not leave.
-        if dt.abs() <= bound {
+        if dt.is_finite() && dt.abs() <= bound {
             return Ok(s);
         }
 
@@ -331,7 +338,8 @@ where
 /// aero force + J2).
 ///
 /// # Errors
-/// As [`KsPropagator::from_state`] / [`KsPropagator::propagate`] (the half-kicked state must stay bound).
+/// As [`KsPropagator::from_state`] / [`KsPropagator::propagate`] (the half-kicked state must stay bound);
+/// [`PhysicsError::NumericalInstability`] if the final velocity is not finite.
 pub fn ks_strang_step<R, A>(
     position: [R; 3],
     velocity: [R; 3],
@@ -365,5 +373,10 @@ where
         v1[1] + a1[1] * half_dt,
         v1[2] + a1[2] * half_dt,
     ];
+    if !v_out.iter().all(|x| x.is_finite()) {
+        return Err(PhysicsError::NumericalInstability(
+            "Velocity after the second half-kick is not finite".into(),
+        ));
+    }
     Ok((r1, v_out))
 }

@@ -802,3 +802,80 @@ fn test_proper_time_of_a_light_ray_far_from_the_origin() {
         assert!(tau < 1e-2, "step {step}: {tau}");
     }
 }
+
+/// Coordinates of 1e21 m with steps of 1e19 m: `dx·x` overflows `f32` and `ds²` does not. The second
+/// segment is spacelike.
+#[test]
+fn test_proper_time_refuses_a_path_that_leaves_the_light_cone_far_from_the_origin() {
+    let metric = CausalTensor::from_vec(vec![-1.0f32, 0.0, 0.0, 1.0], &[2, 2]);
+    let path = [vec![1.0e21, 0.0], vec![1.01e21, 0.0], vec![1.01e21, 1.0e19]];
+    let err = proper_time_kernel(&path, &metric).unwrap_err();
+    assert!(
+        matches!(err.0, PhysicsErrorEnum::CausalityViolation(_)),
+        "{err}"
+    );
+    // The timelike segment alone has the proper time 1e19 m.
+    let tau = proper_time_kernel(&path[..2], &metric).unwrap();
+    assert!((tau / 1.0e19 - 1.0).abs() < 1e-4, "{tau}");
+}
+
+#[test]
+fn test_proper_time_refuses_inputs_and_totals_that_are_not_finite() {
+    let refused = |path: &[Vec<f64>], metric: &CausalTensor<f64>| {
+        let err = proper_time_kernel(path, metric).unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)),
+            "{err}"
+        );
+    };
+    // A path of one point has no segment that would show the value.
+    refused(&[vec![0.0, f64::INFINITY]], &minkowski_2d());
+    let metric = CausalTensor::from_vec(vec![-1.0, 0.0, 0.0, f64::NAN], &[2, 2]);
+    refused(&[vec![0.0, 0.0]], &metric);
+    // An increment that overflows.
+    refused(&[vec![0.0, 0.0], vec![1e200, 0.0]], &minkowski_2d());
+}
+
+#[test]
+fn test_vector_kernels_refuse_components_that_are_not_finite() {
+    let unit = [
+        vector(1.0, 0.0, 0.0, 0.0),
+        vector(0.0, 1.0, 0.0, 0.0),
+        vector(0.0, 0.0, 1.0, 0.0),
+    ];
+    // The last value is finite, and its square is not.
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e200] {
+        let bad = vector(0.0, value, 0.0, 0.0);
+        let err = spacetime_interval_kernel(&bad, &Metric::Minkowski(4)).unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)),
+            "{value}: {err}"
+        );
+        for slot in 0..3 {
+            let mut abc = [unit[0].clone(), unit[1].clone(), unit[2].clone()];
+            abc[slot] = vector(value, value, value, 0.0);
+            // Two such vectors take a product beyond the range for the finite value too.
+            abc[(slot + 1) % 3] = vector(value, -value, value, 0.0);
+            let err = chronometric_volume_kernel(&abc[0], &abc[1], &abc[2]).unwrap_err();
+            assert!(
+                matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)),
+                "slot {slot} = {value}: {err}"
+            );
+        }
+    }
+}
+
+/// In the light-cone coordinates `ds² = 2 du dv` a ray along `u` is null. The last digit of `v` goes up
+/// and down along the path, and the sign of `ds²` with it.
+#[test]
+fn test_proper_time_of_a_light_ray_in_light_cone_coordinates() {
+    let metric = CausalTensor::from_vec(vec![0.0, 1.0, 1.0, 0.0], &[2, 2]);
+    let v = 1.0e9f64;
+    for path in [
+        [vec![0.0, v], vec![1.0, v.next_up()], vec![2.0, v]],
+        [vec![v, 0.0], vec![v.next_up(), 1.0], vec![v, 2.0]],
+    ] {
+        let tau = proper_time_kernel(&path, &metric).unwrap();
+        assert!(tau < 1e-3, "{tau}");
+    }
+}

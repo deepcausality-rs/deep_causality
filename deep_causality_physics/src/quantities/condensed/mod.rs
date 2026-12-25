@@ -4,6 +4,7 @@
  */
 
 use crate::PhysicsError;
+use crate::quantities::finite::require_finite_quantity;
 use alloc::vec;
 use deep_causality_algebra::DivisionAlgebra;
 use deep_causality_multivector::{CausalMultiVector, Metric};
@@ -34,11 +35,7 @@ impl<R: deep_causality_algebra::RealField> QuantumMetric<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "QuantumMetric must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "QuantumMetric")?;
         // Metric components can be negative (off-diagonal), so no invariant check here.
         Ok(Self(val))
     }
@@ -73,11 +70,7 @@ impl<R: deep_causality_algebra::RealField> BerryCurvature<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "BerryCurvature must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "BerryCurvature")?;
         Ok(Self(val))
     }
     pub fn value(&self) -> R {
@@ -109,11 +102,7 @@ impl<R: deep_causality_algebra::RealField> BandDrudeWeight<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "BandDrudeWeight must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "BandDrudeWeight")?;
         Ok(Self(val))
     }
     pub fn value(&self) -> R {
@@ -144,11 +133,7 @@ impl<R: deep_causality_algebra::RealField> OrbitalAngularMomentum<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "OrbitalAngularMomentum must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "OrbitalAngularMomentum")?;
         Ok(Self(val))
     }
     pub fn value(&self) -> R {
@@ -179,11 +164,7 @@ impl<R: deep_causality_algebra::RealField> Conductance<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "Conductance must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "Conductance")?;
         if val < R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Negative Conductance".into(),
@@ -224,11 +205,7 @@ impl<R: deep_causality_algebra::RealField> Mobility<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "Mobility must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "Mobility")?;
         if val < R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Negative Mobility".into(),
@@ -269,11 +246,7 @@ impl<R: deep_causality_algebra::RealField> TwistAngle<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "TwistAngle must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "TwistAngle")?;
         Ok(Self(val))
     }
     pub fn value(&self) -> R {
@@ -406,11 +379,7 @@ impl<R: deep_causality_algebra::RealField> Concentration<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if any value is NaN, infinite or negative.
     pub fn new(tensor: CausalTensor<R>) -> Result<Self, PhysicsError> {
         for &val in tensor.as_slice() {
-            if !val.is_finite() {
-                return Err(PhysicsError::PhysicalInvariantBroken(
-                    "Concentration must be finite".into(),
-                ));
-            }
+            require_finite_quantity(val, "Concentration")?;
             if val < R::zero() {
                 return Err(PhysicsError::PhysicalInvariantBroken(
                     "Negative Concentration detected".into(),

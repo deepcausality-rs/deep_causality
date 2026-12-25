@@ -4,6 +4,7 @@
  */
 
 use crate::error::PhysicsError;
+use crate::quantities::finite::require_finite_quantity;
 
 /// Amount of Substance (Moles).
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
@@ -20,11 +21,7 @@ impl<R: deep_causality_algebra::RealField> AmountOfSubstance<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "AmountOfSubstance must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "AmountOfSubstance")?;
         if val < R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Negative AmountOfSubstance".into(),
@@ -65,11 +62,7 @@ impl<R: deep_causality_algebra::RealField> HalfLife<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN, infinite, zero or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "HalfLife must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "HalfLife")?;
         if val <= R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "HalfLife must be positive (zero implies infinite decay rate)".into(),
@@ -108,11 +101,7 @@ impl<R: deep_causality_algebra::RealField> Activity<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "Activity must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "Activity")?;
         if val < R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Negative Activity".into(),
@@ -151,11 +140,7 @@ impl<R: deep_causality_algebra::RealField> EnergyDensity<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "EnergyDensity must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "EnergyDensity")?;
         if val < R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Negative EnergyDensity".into(),

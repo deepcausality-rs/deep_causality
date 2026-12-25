@@ -212,14 +212,33 @@ mod tests {
                 .map(|i| integral(i as f64 / 20.0, (i + 1) as f64 / 20.0, a, c))
                 .collect();
             let total: f64 = bins.iter().sum();
-            let chi_squared: f64 = counts
+            // Neighboring bins are merged up to an expected count of 5 or more; the bins left over at
+            // z = 1 join the last one.
+            let mut merged = vec![(0.0, 0.0)];
+            for (&count, bin) in counts.iter().zip(&bins) {
+                let (observed, expected) = merged.last_mut().unwrap();
+                *observed += count as f64;
+                *expected += n as f64 * bin / total;
+                if *expected >= 5.0 {
+                    merged.push((0.0, 0.0));
+                }
+            }
+            let (observed, expected) = merged.pop().unwrap();
+            let last = merged.last_mut().unwrap();
+            *last = (last.0 + observed, last.1 + expected);
+
+            let chi_squared: f64 = merged
                 .iter()
-                .zip(&bins)
-                .map(|(&count, bin)| (count as f64, n as f64 * bin / total))
-                .filter(|&(_, expected)| expected > 1e-3)
-                .map(|(count, expected)| (count - expected).powi(2) / expected.max(5.0))
+                .map(|(observed, expected)| (observed - expected).powi(2) / expected)
                 .sum();
-            assert!(chi_squared < 43.8, "a = {a}, c = {c}: {chi_squared}");
+            // Wilson and Hilferty: the quantile of probability 0.999 for k degrees of freedom.
+            let k = (merged.len() - 1) as f64;
+            let spread = 2.0 / (9.0 * k);
+            let limit = k * (1.0 - spread + 3.0902 * spread.sqrt()).powi(3);
+            assert!(
+                chi_squared < limit,
+                "a = {a}, c = {c}: {chi_squared} for {k} degrees of freedom"
+            );
         }
     }
 

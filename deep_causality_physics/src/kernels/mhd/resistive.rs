@@ -8,6 +8,7 @@ use crate::AlfvenSpeed;
 use crate::Diffusivity;
 #[cfg(feature = "topology")]
 use crate::kernels::em::fields::require_codifferential;
+use crate::kernels::finite::require_finite;
 use crate::{PhysicsError, Speed};
 #[cfg(feature = "topology")]
 use core::fmt::Debug;
@@ -59,11 +60,7 @@ where
     // Rate = - eta * Laplacian
     let rate = laplacian * (-eta);
 
-    if rate.as_slice().iter().any(|v: &R| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite resistive diffusion rate".into(),
-        ));
-    }
+    require_finite(rate.as_slice(), "Non-finite resistive diffusion rate")?;
 
     Ok(rate)
 }
@@ -74,7 +71,9 @@ where
 /// The scaling holds for a Lundquist number $S \gg 1$; the kernel does not check it.
 ///
 /// # Errors
-/// `Singularity` for a Lundquist number that is not positive.
+/// * `Singularity` - A Lundquist number that is not positive, or NaN.
+/// * `NumericalInstability` - An infinite Lundquist number.
+/// * The error of `Speed::new` for an inflow speed that is not finite.
 ///
 /// # References
 /// * Parker, E. N., "Sweet's Mechanism for Merging Magnetic Fields in Conducting Fluids," Journal
@@ -94,6 +93,9 @@ where
             "Lundquist number must be positive for reconnection".into(),
         ));
     }
+
+    // An infinite Lundquist number would give an inflow speed of zero.
+    require_finite(&[lundquist], "Non-finite Lundquist number")?;
 
     let vin = va / lundquist.sqrt();
     Speed::new(vin)

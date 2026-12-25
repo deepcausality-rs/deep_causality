@@ -803,3 +803,28 @@ fn test_plume_names_the_condition_it_refuses() {
         assert!(text.contains(message), "{message}: {text}");
     }
 }
+
+#[test]
+fn test_plume_kernels_refuse_non_finite_states() {
+    let p = |v: f64| Pressure::new_unchecked(v);
+    for err in [
+        srp_terminal_shock_mach_kernel(p(f64::NAN), p(1.0e5), 1.4).unwrap_err(),
+        srp_terminal_shock_mach_kernel(p(1.0e6), p(f64::NAN), 1.4).unwrap_err(),
+        srp_jet_edge_mach_kernel(3.0, p(f64::INFINITY), p(1.0e5), 1.4).unwrap_err(),
+        srp_jet_edge_mach_kernel(3.0, p(1.0e5), p(f64::NAN), 1.4).unwrap_err(),
+        // R_s·T₀ is infinite, and √(γ/∞) = 0 would give a mass flow of zero.
+        choked_mass_flow_kernel(
+            Area::new(1.0e-3).unwrap(),
+            p(1.0e6),
+            Temperature::new_unchecked(f64::INFINITY),
+            1.4,
+            287.0,
+        )
+        .unwrap_err(),
+    ] {
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("finite")),
+            "{err:?}"
+        );
+    }
+}

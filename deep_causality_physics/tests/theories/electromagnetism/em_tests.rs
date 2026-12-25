@@ -335,3 +335,66 @@ fn test_fields_of_a_permuted_field_strength_are_read_in_logical_order() {
     assert_eq!(permuted.electric_field().unwrap(), vector(west(), E));
     assert_eq!(permuted.magnetic_field().unwrap(), vector(west(), B));
 }
+
+#[test]
+fn test_fields_too_short_for_the_spatial_components_are_refused() {
+    // `unchecked` accepts a component count that does not belong to the metric.
+    let short = || CausalMultiVector::unchecked(vec![0.0, 0.0, 1.0, 2.0], west());
+    for (e, b) in [(short(), vector(west(), B)), (vector(west(), E), short())] {
+        let error = EM::from_fields(vertices(1), e, b).map(|_| ()).unwrap_err();
+        assert!(is_dimension_mismatch(&error), "{error:?}");
+    }
+    let error = field(E, B).lorentz_force(&short()).unwrap_err();
+    assert!(is_dimension_mismatch(&error), "{error:?}");
+}
+
+#[test]
+fn test_observables_that_overflow_are_refused() {
+    let strong = field([1e200, 0.0, 0.0], [0.0, 2e200, 0.0]);
+    let parallel = field([1e200, 0.0, 0.0], [1e200, 0.0, 0.0]);
+    for result in [
+        strong.energy_density(),
+        strong.lagrangian_density(),
+        strong.field_invariant(),
+        strong.intensity(),
+        strong.poynting_vector().map(|_| 0.0),
+        parallel.dual_invariant(),
+        // E x B = 1e200 is finite, its square is not.
+        field([1e200, 0.0, 0.0], [0.0, 1.0, 0.0]).intensity(),
+    ] {
+        let error = result.unwrap_err();
+        assert!(is_numerical_instability(&error), "{error:?}");
+    }
+}
+
+#[test]
+fn test_lorentz_force_refuses_a_non_finite_current() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        let error = field(E, B)
+            .lorentz_force(&vector(west(), [bad, 0.0, 0.0]))
+            .unwrap_err();
+        assert!(is_numerical_instability(&error), "{error:?}");
+    }
+}
+
+#[test]
+fn test_a_non_finite_field_strength_is_refused() {
+    // F_01 = E_x and F_12 = -B_z.
+    let with = |index: usize, value: f64| {
+        let mut strength = vec![0.0; 16];
+        strength[index] = value;
+        let strength = CausalTensor::from_vec(strength, &[1, 4, 4, 1]);
+        let em: EM<f64> = GaugeField::new(
+            vertices(1),
+            west(),
+            CausalTensor::zeros(&[1, 4, 1]),
+            strength,
+        )
+        .unwrap();
+        em
+    };
+    let error = with(1, f64::NAN).electric_field().unwrap_err();
+    assert!(is_numerical_instability(&error), "{error:?}");
+    let error = with(6, f64::INFINITY).magnetic_field().unwrap_err();
+    assert!(is_numerical_instability(&error), "{error:?}");
+}

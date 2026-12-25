@@ -61,6 +61,9 @@ impl<R: RealField + FromPrimitive> LundString<R> {
     ) -> Result<Option<Vec<StringHadron<R>>>, PhysicsError> {
         let min_mass_squared = params.min_invariant_mass() * params.min_invariant_mass();
         let mut hadrons = Vec::new();
+        // A hadron of transverse mass m_T that takes the fraction z leaves the squared mass
+        // (1 - z)(W² - m_T² / z) <= (W - m_T)². No meson is lighter than the π⁰, so a string of
+        // mass W yields at most W / m_π⁰ hadrons.
         loop {
             // The new pair breaks the string. Its antiquark joins the quark end with the
             // transverse momentum kt, its quark joins the antiquark end with -kt.
@@ -83,14 +86,13 @@ impl<R: RealField + FromPrimitive> LundString<R> {
             let mt_squared = sides[near].mt_squared();
             let b_mt_squared = to_f64(params.lund_b() * mt_squared);
             let z = real_from_f64::<R>(sample_z(rng, to_f64(params.lund_a()), b_mt_squared)?);
-            let along = z * self.ends[near].w;
-            let against = mt_squared / along;
-            let rest = [self.ends[near].w - along, self.ends[far].w - against];
+            let taken = lightcone_momenta(z, self.ends[near].w, mt_squared);
+            let rest = [self.ends[near].w - taken[0], self.ends[far].w - taken[1]];
             if rest[0] * rest[1] - sides[far].pt_squared() <= min_mass_squared {
                 return Ok(self.decay(hadrons, sides, params.lund_b(), rng));
             }
 
-            hadrons.push((sides[near], axial_momentum(near, along, against)));
+            hadrons.push((sides[near], axial_momentum(near, taken)));
             self.ends[near] = StringEnd {
                 flavor,
                 pt: kicks[far],
@@ -129,17 +131,23 @@ impl<R: RealField + FromPrimitive> LundString<R> {
             let direction = if crossed { other } else { side };
             let fraction =
                 half(w_squared + mt_squared[side] - mt_squared[other] + sqrt_lambda) / w_squared;
-            let along = fraction * self.ends[direction].w;
-            let against = mt_squared[side] / along;
-            hadrons.push((meson, axial_momentum(direction, along, against)));
+            let taken = lightcone_momenta(fraction, self.ends[direction].w, mt_squared[side]);
+            hadrons.push((meson, axial_momentum(direction, taken)));
         }
         Some(hadrons)
     }
 }
 
+/// Lightcone momenta along and against the direction of an end for a hadron that takes the
+/// `fraction` of the momentum `w` of that end. Their product is `mt_squared`.
+fn lightcone_momenta<R: RealField>(fraction: R, w: R, mt_squared: R) -> [R; 2] {
+    let along = fraction * w;
+    [along, mt_squared / along]
+}
+
 /// p_z of a hadron from its lightcone momenta along and against the direction of an end: +z for
 /// the quark end 0, -z for the antiquark end 1.
-fn axial_momentum<R: RealField>(end: usize, along: R, against: R) -> R {
+fn axial_momentum<R: RealField>(end: usize, [along, against]: [R; 2]) -> R {
     if end == 0 {
         half(along - against)
     } else {

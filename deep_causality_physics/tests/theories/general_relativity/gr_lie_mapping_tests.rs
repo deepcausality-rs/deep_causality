@@ -222,3 +222,15 @@ fn test_mapping_reads_permuted_tensors_by_index() {
     let contracted = contract_riemann_to_lie(&swapped).unwrap();
     assert_eq!(contracted.get(&[1, 2, 0]), lie.get(&[2, 1, 0]));
 }
+
+/// A batch of one point keeps its batch axis; a single point has none.
+#[test]
+fn test_expand_keeps_the_axis_of_a_batch_of_one_point() {
+    let data: Vec<f64> = (1..=96).map(f64::from).collect();
+    let batch = expand_lie_to_riemann(&CausalTensor::from_vec(data.clone(), &[1, 4, 4, 6]));
+    let single = expand_lie_to_riemann(&CausalTensor::from_vec(data, &[4, 4, 6]));
+    let (batch, single) = (batch.unwrap(), single.unwrap());
+    assert_eq!(batch.shape(), &[1, 4, 4, 4, 4]);
+    assert_eq!(single.shape(), &[4, 4, 4, 4]);
+    assert_eq!(batch.as_slice(), single.as_slice());
+}

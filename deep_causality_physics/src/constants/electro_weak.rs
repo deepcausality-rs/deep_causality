@@ -21,14 +21,13 @@
 /// ```
 pub const ALPHA_EM: f64 = 1.0 / 137.035999177;
 
-/// Running fine structure constant at Z pole: α(M_Z) ≈ 1/128
+/// Fine structure constant at the Z pole in the MS-bar scheme: α̂⁽⁵⁾(M_Z) ≈ 1/128
 ///
-/// Due to vacuum polarization, α runs with energy scale Q:
 /// ```text
-/// α(Q) = α(0) / (1 - Δα(Q))
-/// α(M_Z) = 1/127.930
+/// α̂⁽⁵⁾(M_Z) = 1/127.930
 /// ```
-/// The value is α̂⁽⁵⁾(M_Z) in the MS-bar scheme.
+/// The on-shell running coupling `α(0) / (1 - Δα(M_Z))` is another quantity with another value. A
+/// `Δα` of the on-shell scheme does not convert between this constant and [`ALPHA_EM`].
 pub const ALPHA_EM_MZ: f64 = 1.0 / 127.930;
 
 /// Electromagnetic coupling constant e = √(4πα) ≈ 0.303 (low-energy)
@@ -38,7 +37,7 @@ pub const ALPHA_EM_MZ: f64 = 1.0 / 127.930;
 /// ```
 pub const EM_COUPLING: f64 = 0.3028221;
 
-/// Running EM coupling at Z pole e(M_Z) = √(4π α(M_Z)) ≈ 0.313
+/// EM coupling at the Z pole in the MS-bar scheme: ê(M_Z) = √(4π α̂⁽⁵⁾(M_Z)) ≈ 0.313
 ///
 /// This coupling should be used for precision electroweak calculations
 /// to obtain correct W and Z boson masses from M_W = g v / 2.

@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use crate::kernels::finite::{require_finite, require_finite_complex};
 use crate::{
     BandDrudeWeight, Energy, Length, PhysicsError, QuantumEigenvector, QuantumMetric,
     QuantumVelocity,
@@ -45,7 +46,8 @@ use deep_causality_tensor::CausalTensor;
 /// *   `DimensionMismatch` - If input tensor shapes are inconsistent or `band_n` is out of bounds.
 /// *   `PhysicalInvariantBroken` - If `regularization` is negative or not finite.
 /// *   `Singularity` - If another band is degenerate with band $n$ and `regularization` is zero.
-/// *   `NumericalInstability` - If an eigenvalue or the result is not finite.
+/// *   `NumericalInstability` - If an entry of the arguments, a regularized gap or the result is not
+///     finite.
 ///
 /// # References
 /// * Kang, M., et al., "Measurements of the quantum geometric tensor in solids," Nature Physics 21,
@@ -57,6 +59,33 @@ pub fn quantum_geometric_tensor_kernel<R>(
     velocity_j: &QuantumVelocity<R>,
     band_n: usize,
     regularization: R,
+) -> Result<Complex<R>, PhysicsError>
+where
+    R: RealField,
+{
+    sum_over_states(
+        eigenvalues,
+        eigenvectors,
+        [velocity_i, velocity_j],
+        band_n,
+        regularization,
+        |_| R::one(),
+    )
+}
+
+/// The sum over the bands $m \neq n$ of
+/// $w(E_m - E_n) \langle n | v_i | m \rangle \langle m | v_j | n \rangle / ((E_n - E_m)^2 + \epsilon)$ with the
+/// weight $w$.
+///
+/// # Errors
+/// As [`quantum_geometric_tensor_kernel`].
+fn sum_over_states<R>(
+    eigenvalues: &CausalTensor<R>,
+    eigenvectors: &QuantumEigenvector<R>,
+    [velocity_i, velocity_j]: [&QuantumVelocity<R>; 2],
+    band_n: usize,
+    regularization: R,
+    weight: impl Fn(R) -> R,
 ) -> Result<Complex<R>, PhysicsError>
 where
     R: RealField,
@@ -88,10 +117,15 @@ where
     }
 
     // An infinite gap would drop the band from the sum.
-    if energies.iter().any(|e| !e.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite eigenvalue in the quantum geometric tensor".into(),
-        ));
+    require_finite(
+        energies,
+        "Non-finite eigenvalue in the quantum geometric tensor",
+    )?;
+    for entries in [ev_data, vi_data, vj_data] {
+        require_finite_complex(
+            entries,
+            "Non-finite eigenvector or velocity in the quantum geometric tensor",
+        )?;
     }
 
     if velocity_i.inner().shape() != shape || velocity_j.inner().shape() != shape {
@@ -134,9 +168,19 @@ where
         }
 
         let diff = e_n - e_m;
-        // Regularized denominator: (E_n - E_m)^2 + epsilon
-        let denom = diff * diff + regularization;
-        if denom == R::zero() {
+        // The square root of the regularized denominator (E_n - E_m)^2 + epsilon. Each matrix element
+        // is divided by it: the square of a gap given in Joules lies below the range of `f32`.
+        let gap = if regularization == R::zero() {
+            diff.abs()
+        } else {
+            (diff * diff + regularization).sqrt()
+        };
+        // An infinite gap would drop the band from the sum.
+        require_finite(
+            &[gap],
+            "Non-finite band gap in the quantum geometric tensor",
+        )?;
+        if gap == R::zero() {
             return Err(PhysicsError::Singularity(format!(
                 "Bands {band_n} and {m} are degenerate and the regularization is zero"
             )));
@@ -147,31 +191,33 @@ where
         // <m | v_j | n>
         let term2 = inner_prod(m, vj_data, band_n);
 
-        let numerator = term1 * term2;
-        q_sum += numerator / denom;
+        q_sum += (term1 / gap) * (term2 / gap) * weight(e_m - e_n);
     }
 
-    if !q_sum.re.is_finite() || !q_sum.im.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite quantum geometric tensor".into(),
-        ));
-    }
+    require_finite_complex(&[q_sum], "Non-finite quantum geometric tensor")?;
 
     Ok(q_sum)
 }
 
-/// Calculates the Quasi-QGT $q_{ij}^n(\mathbf{k})$.
+/// Calculates the Quasi-QGT $q_{ij}^n(\mathbf{k})$, whose parts are experimentally accessible.
 ///
-/// Wraps `quantum_geometric_tensor_kernel`. In the context of this library, the "Quasi-QGT"
-/// refers to the same geometric object as the QGT, but its real and imaginary parts directly
-/// correspond to experimentally accessible quantities (see Kang et al., arXiv:2412.17809).
-/// This makes the Quasi-QGT a crucial bridge between theoretical QGT and experimental probes.
+/// $$ q_{ij}^n = \langle \partial_i n | H - E_n | \partial_j n \rangle = \sum_{m \neq n} \frac{\langle n | v_i | m \rangle \langle m | v_j | n \rangle}{E_m - E_n} $$
 ///
-/// *   $\text{Re}(q_{ij})$ maps to the band Drude weight (BDW).
-/// *   $\text{Im}(q_{ij})$ maps to the intrinsic orbital angular momentum (OAM).
+/// It differs from the quantum geometric tensor by one power of the gap: with two bands,
+/// $q_{ij} = (E_m - E_n) Q_{ij}$. For `regularization` $\epsilon > 0$ the factor $1 / (E_m - E_n)$ is
+/// $(E_m - E_n) / ((E_m - E_n)^2 + \epsilon)$.
+///
+/// *   $\text{Re}(q_{ij})$ is the interband contribution to the band Drude weight (BDW).
+/// *   $\text{Im}(q_{ij})$ is the intrinsic orbital angular momentum (OAM).
+///
+/// The arguments are those of [`quantum_geometric_tensor_kernel`].
 ///
 /// # Errors
 /// As [`quantum_geometric_tensor_kernel`].
+///
+/// # References
+/// * Kang, M., et al., "Measurements of the quantum geometric tensor in solids," Nature Physics 21,
+///   110-117 (2025), arXiv:2412.17809, Eqs. 4-6.
 pub fn quasi_qgt_kernel<R>(
     eigenvalues: &CausalTensor<R>,
     eigenvectors: &QuantumEigenvector<R>,
@@ -183,13 +229,13 @@ pub fn quasi_qgt_kernel<R>(
 where
     R: RealField,
 {
-    quantum_geometric_tensor_kernel(
+    sum_over_states(
         eigenvalues,
         eigenvectors,
-        velocity_i,
-        velocity_j,
+        [velocity_i, velocity_j],
         band_n,
         regularization,
+        |gap| gap,
     )
 }
 
@@ -230,11 +276,7 @@ pub fn effective_band_drude_weight_kernel<R>(
 where
     R: RealField,
 {
-    if !curvature_ii.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Band curvature is not finite".into(),
-        ));
-    }
+    require_finite(&[curvature_ii], "Band curvature is not finite")?;
 
     let a = lattice_const.value();
     if a <= R::zero() {
@@ -256,11 +298,7 @@ where
     let scale_factor = a * a;
     let physical_weight = energy_weight * scale_factor;
 
-    if !physical_weight.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Resulting Drude Weight is not finite".into(),
-        ));
-    }
+    require_finite(&[physical_weight], "Resulting Drude Weight is not finite")?;
 
     BandDrudeWeight::new(physical_weight)
 }

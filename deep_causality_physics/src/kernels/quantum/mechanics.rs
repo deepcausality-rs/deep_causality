@@ -5,6 +5,7 @@
 
 use crate::PhysicsError;
 use crate::kernels::em::fields::require_codifferential;
+use crate::kernels::finite::require_finite;
 use core::fmt::Debug;
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
@@ -38,23 +39,14 @@ where
     }
     let laplacian = psi_manifold.laplacian(0);
 
-    if !mass.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Mass is not finite in Klein-Gordon".into(),
-        ));
-    }
-    if laplacian.as_slice().iter().any(|v: &R| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Laplacian contains non-finite entries".into(),
-        ));
-    }
+    require_finite(&[mass], "Mass is not finite in Klein-Gordon")?;
+    require_finite(
+        laplacian.as_slice(),
+        "Laplacian contains non-finite entries",
+    )?;
 
     let m2 = mass * mass;
-    if !m2.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "m^2 overflowed in Klein-Gordon".into(),
-        ));
-    }
+    require_finite(&[m2], "m^2 overflowed in Klein-Gordon")?;
     let psi_data = psi_manifold.data();
 
     let vertex_count = laplacian.len();
@@ -64,26 +56,17 @@ where
         ));
     }
     let psi_vertex_data = &psi_data.as_slice()[..vertex_count];
-    if psi_vertex_data.iter().any(|v: &R| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "psi data contains non-finite entries".into(),
-        ));
-    }
+    require_finite(psi_vertex_data, "psi data contains non-finite entries")?;
     let psi_vertex_tensor =
         CausalTensor::new(psi_vertex_data.to_vec(), laplacian.shape().to_vec())?;
     let m2_psi = psi_vertex_tensor * m2;
-    if m2_psi.as_slice().iter().any(|v| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "m^2 * psi produced non-finite entries".into(),
-        ));
-    }
+    require_finite(m2_psi.as_slice(), "m^2 * psi produced non-finite entries")?;
 
     let result = laplacian + m2_psi;
-    if result.as_slice().iter().any(|v: &R| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Klein-Gordon result contains non-finite entries".into(),
-        ));
-    }
+    require_finite(
+        result.as_slice(),
+        "Klein-Gordon result contains non-finite entries",
+    )?;
 
     Ok(result)
 }

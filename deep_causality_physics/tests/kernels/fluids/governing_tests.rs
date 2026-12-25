@@ -430,3 +430,26 @@ fn test_pressure_gradient_force_refuses_a_non_finite_gradient() {
         );
     }
 }
+
+#[test]
+fn test_pressure_gradient_force_refuses_an_invalid_density() {
+    for bad in [f64::NAN, f64::INFINITY, -1.0, 0.0] {
+        let err = pressure_gradient_force_kernel(&Density::new_unchecked(bad), &[1.0, 2.0, 3.0])
+            .unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("density")),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
+fn test_kinetic_energy_density_refuses_an_overflowing_result() {
+    let rho = Density::<f32>::new(1.0).unwrap();
+    let u = Velocity3::<f32>::new([1.0e20, 0.0, 0.0]).unwrap();
+    let err = kinetic_energy_density_kernel(&rho, &u).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("finite")),
+        "{err:?}"
+    );
+}

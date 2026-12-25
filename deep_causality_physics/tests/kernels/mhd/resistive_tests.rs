@@ -301,3 +301,14 @@ fn test_resistive_diffusion_needs_the_boundary_operator_of_the_tetrahedra() {
         PhysicsErrorEnum::CalculationError(m) if m.contains("need 3 boundary operators, have 2")
     ));
 }
+
+#[test]
+fn test_reconnection_rate_refuses_an_infinite_lundquist_number() {
+    let va = AlfvenSpeed::<f64>::new(100.0).unwrap();
+    assert!(matches!(
+        magnetic_reconnection_rate_kernel(va, f64::INFINITY)
+            .unwrap_err()
+            .0,
+        PhysicsErrorEnum::NumericalInstability { .. }
+    ));
+}

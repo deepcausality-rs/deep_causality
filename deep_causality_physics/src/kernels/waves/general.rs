@@ -14,6 +14,7 @@
 //!   (Doppler effect, Eqs. 17.18–17.20).
 //! * Halliday, D., Resnick, R., & Walker, J., "Fundamentals of Physics," 8th ed., Wiley (2007)
 //!   (wave speed).
+use crate::kernels::fluids::dimensionless::ensure_nonzero;
 use crate::{Frequency, Length, PhysicsError, Speed};
 use deep_causality_algebra::RealField;
 
@@ -47,7 +48,8 @@ where
 /// observer, both relative to the medium.
 ///
 /// # Errors
-/// `MetricSingularity` if $v - v_s \le \sqrt{\epsilon} v$, $\epsilon$ the machine epsilon of `R`.
+/// * `MetricSingularity` if $v - v_s \le \sqrt{\epsilon} v$, $\epsilon$ the machine epsilon of `R`.
+/// * `PhysicalInvariantBroken` if $v - v_s$ or the observed frequency is not finite.
 pub fn doppler_effect_kernel<R>(
     freq_source: &Frequency<R>,
     wave_speed: &Speed<R>,
@@ -75,6 +77,7 @@ where
         ));
     }
 
+    let denominator = ensure_nonzero(denominator, "doppler_effect_kernel: v - v_s")?;
     let f_obs = freq_source.value() * ((v + vo) / denominator);
 
     Frequency::new(f_obs)

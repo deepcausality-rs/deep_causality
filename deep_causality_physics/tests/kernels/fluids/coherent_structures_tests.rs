@@ -360,3 +360,17 @@ fn test_delta_and_swirling_strength_refuse_an_overflowing_discriminant() {
         );
     }
 }
+
+#[test]
+fn test_q_and_lambda2_refuse_an_overflowing_square() {
+    let g = VelocityGradient::<f32>::new([[0.0, -1e20, 0.0], [1e20, 0.0, 0.0], [0.0; 3]]).unwrap();
+    for err in [
+        q_criterion_kernel(&g).unwrap_err(),
+        lambda2_kernel(&g).unwrap_err(),
+    ] {
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("finite")),
+            "{err:?}"
+        );
+    }
+}

@@ -207,3 +207,14 @@ fn test_lens_maker_for_a_biconcave_lens() {
     let power = lens_maker_kernel(IndexOfRefraction::new(1.55).unwrap(), -0.22, 0.22).unwrap();
     assert!((1.0 / power.value() + 0.20_f64).abs() < 0.005, "{power:?}");
 }
+
+#[test]
+fn test_snells_law_reports_an_overflow_and_not_total_reflection() {
+    // MAX / 0.5 overflows, and its product with the sine of the angle is infinite.
+    for theta in [0.3, -0.3] {
+        assert!(matches!(
+            refract(f64::MAX, 0.5, theta).unwrap_err(),
+            PhysicsErrorEnum::NumericalInstability { .. }
+        ));
+    }
+}

@@ -37,6 +37,7 @@
 
 use crate::PhysicsError;
 use crate::VelocityGradient;
+use crate::kernels::fluids::dimensionless::ensure_finite;
 use crate::kernels::fluids::kinematics::velocity_gradient_invariants_kernel;
 use alloc::format;
 use deep_causality_algebra::RealField;
@@ -48,6 +49,8 @@ use deep_causality_num::FromPrimitive;
 /// Positive `Q` indicates regions where rotation dominates strain (vortex
 /// cores). Reduces algebraically to `-0.5·tr(G²)` for any velocity gradient,
 /// independent of compressibility.
+///
+/// Errors when the result is not finite.
 pub fn q_criterion_kernel<R>(grad_u: &VelocityGradient<R>) -> Result<R, PhysicsError>
 where
     R: RealField + FromPrimitive,
@@ -55,7 +58,7 @@ where
     let half = R::from_f64(0.5)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5) failed".into()))?;
     let g = grad_u.value();
-    Ok(-half * trace_of_square_3x3(g))
+    ensure_finite(-half * trace_of_square_3x3(g), "q_criterion_kernel")
 }
 
 /// Δ-criterion (Chong, Perry & Cantwell 1990; generalized form): the
@@ -77,7 +80,7 @@ where
 /// `10⁶ s⁻¹` and underflows to zero below about `10⁻⁶ s⁻¹`.
 ///
 /// # Errors
-/// `NumericalInstability` if `Δ` is not finite.
+/// `NumericalInstability` if a velocity-gradient invariant or `Δ` is not finite.
 pub fn delta_criterion_kernel<R>(grad_u: &VelocityGradient<R>) -> Result<R, PhysicsError>
 where
     R: RealField + FromPrimitive,
@@ -107,6 +110,8 @@ where
 ///
 /// `λ₂ < 0` identifies a vortex core. Implemented via the closed-form Smith
 /// (1961) algorithm for 3×3 symmetric eigenvalues.
+///
+/// Errors when the result is not finite.
 pub fn lambda2_kernel<R>(grad_u: &VelocityGradient<R>) -> Result<R, PhysicsError>
 where
     R: RealField + FromPrimitive,
@@ -128,7 +133,7 @@ where
     let m = sym_3x3_add(&mat3_mul(&s, &s), &mat3_mul(&o, &o));
     let eigs = symmetric_3x3_eigenvalues(&m)?;
     // Middle eigenvalue (sorted descending → index 1).
-    Ok(eigs[1])
+    ensure_finite(eigs[1], "lambda2_kernel")
 }
 
 /// Swirling strength `λ_ci` (Zhou et al. 1999): the imaginary part of the
@@ -144,7 +149,7 @@ where
 /// above about `10⁶ s⁻¹` and underflows to zero below about `10⁻⁶ s⁻¹`, where the result is zero.
 ///
 /// # Errors
-/// `NumericalInstability` if the discriminant is not finite.
+/// `NumericalInstability` if a velocity-gradient invariant or the discriminant is not finite.
 pub fn swirling_strength_kernel<R>(grad_u: &VelocityGradient<R>) -> Result<R, PhysicsError>
 where
     R: RealField + FromPrimitive,

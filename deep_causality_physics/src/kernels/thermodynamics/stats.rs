@@ -6,7 +6,9 @@
 use crate::BOLTZMANN_CONSTANT;
 #[cfg(feature = "topology")]
 use crate::kernels::em::fields::require_codifferential;
+use crate::kernels::fluids::dimensionless::{ensure_finite, ensure_nonzero};
 use crate::{AmountOfSubstance, Energy, PhysicsError, Pressure, Probability, Temperature, Volume};
+use alloc::format;
 #[cfg(feature = "topology")]
 use core::fmt::Debug;
 use core::iter::Sum;
@@ -31,7 +33,8 @@ use deep_causality_topology::SimplicialManifold;
 /// * `Ok(CausalTensor<R>)` - Rate of change $\frac{du}{dt}$, one entry per vertex.
 ///
 /// # Errors
-/// * [`PhysicsError::PhysicalInvariantBroken`] if the diffusivity is negative or not finite.
+/// * [`PhysicsError::PhysicalInvariantBroken`] if the diffusivity is negative or not finite, or
+///   the rate of change is not finite.
 /// * [`PhysicsError::CalculationError`] if a complex with edges carries no metric or no boundary
 ///   operator.
 ///
@@ -64,6 +67,11 @@ where
 
     let diff_tensor = laplacian * (-diffusivity);
 
+    if !diff_tensor.as_slice().iter().all(|rate| rate.is_finite()) {
+        return Err(PhysicsError::PhysicalInvariantBroken(
+            "heat_diffusion_kernel: result is not finite".into(),
+        ));
+    }
     Ok(diff_tensor)
 }
 
@@ -79,7 +87,9 @@ where
 /// * `Ok(R)` - Calculated gas constant $R$ (J/(mol·K)).
 ///
 /// # Errors
-/// [`PhysicsError::Singularity`] if the amount or the temperature is zero.
+/// * [`PhysicsError::Singularity`] if the amount or the temperature is zero.
+/// * [`PhysicsError::PhysicalInvariantBroken`] if $nT$ is zero or not finite, or the result is not
+///   finite.
 ///
 /// # References
 /// * Moran, M. J., & Shapiro, H. N., "Fundamentals of Engineering Thermodynamics," 4th ed., Wiley
@@ -104,8 +114,8 @@ where
         ));
     }
 
-    let r = (p * v) / (n * t);
-    Ok(r)
+    let n_t = ensure_nonzero(n * t, "ideal_gas_law_kernel: n · T")?;
+    ensure_finite((p * v) / n_t, "ideal_gas_law_kernel")
 }
 
 /// Calculates Carnot Efficiency: $\eta = 1 - \frac{T_C}{T_H}$.
@@ -119,7 +129,7 @@ where
 ///
 /// # Errors
 /// * [`PhysicsError::ZeroKelvinViolation`] if $T_H \le 0$ or $T_C < 0$.
-/// * [`PhysicsError::PhysicalInvariantBroken`] if $T_C \ge T_H$.
+/// * [`PhysicsError::PhysicalInvariantBroken`] if $T_C \ge T_H$ or a temperature is not finite.
 ///
 /// # References
 /// * Fermi, E., "Thermodynamics," Dover (1956).
@@ -130,8 +140,8 @@ pub fn carnot_efficiency_kernel<R>(
 where
     R: RealField + MaybeParallel,
 {
-    let th = temp_hot.value();
-    let tc = temp_cold.value();
+    let th = ensure_finite(temp_hot.value(), "carnot_efficiency_kernel: T_H")?;
+    let tc = ensure_finite(temp_cold.value(), "carnot_efficiency_kernel: T_C")?;
 
     if th <= R::zero() || tc < R::zero() {
         return Err(PhysicsError::ZeroKelvinViolation());
@@ -147,6 +157,27 @@ where
     Ok(eff)
 }
 
+/// $\beta = 1/k_BT$, or an error if the temperature is zero or not finite, or $\beta$ overflows.
+fn inverse_temperature<R>(temp: Temperature<R>, ctx: &str) -> Result<R, PhysicsError>
+where
+    R: RealField + FromPrimitive,
+{
+    let t = ensure_finite(temp.value(), ctx)?;
+    if t == R::zero() {
+        return Err(PhysicsError::ZeroKelvinViolation());
+    }
+    let k = R::from_f64(BOLTZMANN_CONSTANT).ok_or_else(|| {
+        PhysicsError::NumericalInstability("R::from_f64(BOLTZMANN_CONSTANT) failed".into())
+    })?;
+    let beta = R::one() / (k * t);
+    if !beta.is_finite() {
+        return Err(PhysicsError::NumericalInstability(format!(
+            "{ctx}: 1/(k_B·T) is not finite"
+        )));
+    }
+    Ok(beta)
+}
+
 /// Calculates the unnormalized Boltzmann factor: $e^{-E/k_BT}$.
 ///
 /// The energy is measured from the ground state, so $E \ge 0$ and the factor lies in $[0, 1]$.
@@ -160,6 +191,8 @@ where
 ///
 /// # Errors
 /// * [`PhysicsError::ZeroKelvinViolation`] if the temperature is zero.
+/// * [`PhysicsError::PhysicalInvariantBroken`] if the energy or the temperature is not finite.
+/// * [`PhysicsError::NumericalInstability`] if $1/k_BT$ overflows.
 /// * The error of [`Probability::new`] if a negative energy gives a factor above one.
 ///
 /// # References
@@ -172,17 +205,8 @@ pub fn boltzmann_factor_kernel<R>(
 where
     R: RealField + MaybeParallel + FromPrimitive,
 {
-    if temp.value() == R::zero() {
-        return Err(PhysicsError::ZeroKelvinViolation());
-    }
-
-    let e = energy.value();
-    let t = temp.value();
-    let k = R::from_f64(BOLTZMANN_CONSTANT).ok_or_else(|| {
-        PhysicsError::NumericalInstability("R::from_f64(BOLTZMANN_CONSTANT) failed".into())
-    })?;
-
-    let beta = R::one() / (k * t);
+    let beta = inverse_temperature(temp, "boltzmann_factor_kernel: temperature")?;
+    let e = ensure_finite(energy.value(), "boltzmann_factor_kernel: energy")?;
     let factor = (-beta * e).exp();
 
     Probability::<R>::new(factor)
@@ -216,7 +240,8 @@ where
 /// * `Ok(R)` - Heat capacity (J/K).
 ///
 /// # Errors
-/// [`PhysicsError::PhysicalInvariantBroken`] if the temperature change is zero.
+/// [`PhysicsError::PhysicalInvariantBroken`] if the temperature change is zero, or if it or the
+/// result is not finite.
 ///
 /// # References
 /// * Landau, L. D., & Lifshitz, E. M., "Statistical Physics, Part 1," 3rd ed., Pergamon (1980).
@@ -234,9 +259,9 @@ where
     }
 
     let de = diff_energy.value();
-    let dt = diff_temp.value();
+    let dt = ensure_nonzero(diff_temp.value(), "heat_capacity_kernel: dT")?;
 
-    Ok(de / dt)
+    ensure_finite(de / dt, "heat_capacity_kernel")
 }
 
 /// Calculates Partition Function: $Z = \sum e^{-E_i / k_B T}$.
@@ -250,6 +275,7 @@ where
 ///
 /// # Errors
 /// * [`PhysicsError::ZeroKelvinViolation`] if the temperature is zero.
+/// * [`PhysicsError::PhysicalInvariantBroken`] if an energy or the temperature is not finite.
 /// * [`PhysicsError::NumericalInstability`] if $1/k_BT$ overflows, or $Z$ is not a
 ///   finite positive number: an empty list of energies, or a sum that overflows or underflows the
 ///   scalar type.
@@ -263,19 +289,10 @@ pub fn partition_function_kernel<R>(
 where
     R: RealField + MaybeParallel + FromPrimitive + Sum,
 {
-    let t = temp.value();
-    let k = R::from_f64(BOLTZMANN_CONSTANT).ok_or_else(|| {
-        PhysicsError::NumericalInstability("R::from_f64(BOLTZMANN_CONSTANT) failed".into())
-    })?;
-
-    if t == R::zero() {
-        return Err(PhysicsError::ZeroKelvinViolation());
-    }
-
-    let beta = R::one() / (k * t);
-    if !beta.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Invalid beta in partition function".into(),
+    let beta = inverse_temperature(temp, "partition_function_kernel: temperature")?;
+    if !energies.as_slice().iter().all(|e| e.is_finite()) {
+        return Err(PhysicsError::PhysicalInvariantBroken(
+            "partition_function_kernel: energies must be finite".into(),
         ));
     }
     let z: R = energies.as_slice().iter().map(|&e| (-beta * e).exp()).sum();

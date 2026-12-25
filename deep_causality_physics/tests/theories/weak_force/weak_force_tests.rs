@@ -752,3 +752,35 @@ fn test_weak_isospin_edge_case_singlet() {
     // Y = 2*(Q - I₃) = 0
     assert_eq!(s.hypercharge, 0.0);
 }
+
+#[test]
+fn test_weak_isospin_refuses_a_negative_isospin_within_rounding_of_zero() {
+    let error = WeakIsospin::new(-1e-11, 0.0, 0.0).unwrap_err();
+    assert!(matches!(error.0, PhysicsErrorEnum::DimensionMismatch(_)));
+}
+
+#[test]
+fn test_weak_isospin_refuses_a_hypercharge_that_overflows() {
+    for charge in [f64::MAX, -f64::MAX] {
+        let error = WeakIsospin::new(0.5, 0.5, charge).unwrap_err();
+        assert!(matches!(error.0, PhysicsErrorEnum::NumericalInstability(_)));
+    }
+}
+
+#[test]
+fn test_weak_observables_refuse_a_non_finite_result() {
+    let bad = WeakIsospin {
+        isospin: 0.5,
+        i3: 0.5,
+        hypercharge: f64::NAN,
+    };
+    let coupling = WeakField::<f64>::neutral_current_propagator(1.0, &bad);
+    // The fifth power of the mass overflows.
+    let width = WeakField::<f64>::weak_decay_width(1e70);
+    for result in [coupling, width] {
+        assert!(matches!(
+            result.unwrap_err().0,
+            PhysicsErrorEnum::NumericalInstability(_)
+        ));
+    }
+}

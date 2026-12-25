@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 use crate::constants::real_from_f64;
+use crate::kernels::finite::require_finite;
 use crate::{
     ChemicalPotentialGradient, Concentration, Energy, Mobility, OrderParameter, PhysicsError,
     VectorPotential,
@@ -104,11 +105,7 @@ where
     };
 
     let total = potential_term + kinetic_norm_sq;
-    if !total.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite Ginzburg-Landau free energy".into(),
-        ));
-    }
+    require_finite(&[total], "Non-finite Ginzburg-Landau free energy")?;
     Energy::new(total)
 }
 
@@ -140,7 +137,7 @@ where
 ///
 /// # Errors
 /// *   `DimensionMismatch` - If the concentration and the gradient have different shapes.
-/// *   `NumericalInstability` - If the flux is not finite.
+/// *   `NumericalInstability` - If an argument or the flux is not finite.
 ///
 /// # References
 /// * Elliott, C. M., and Garcke, H., "On the Cahn-Hilliard Equation with Degenerate Mobility," SIAM
@@ -163,6 +160,11 @@ where
             c_tensor.shape(),
             grad_mu.shape()
         )));
+    }
+
+    // The clamp below would turn an infinite concentration or mobility into a flux of zero.
+    for field in [c_tensor.as_slice(), grad_mu.as_slice(), &[m0]] {
+        require_finite(field, "Non-finite input in the Cahn-Hilliard flux")?;
     }
 
     // 1. Calculate degenerate mobility field M(c)
@@ -195,11 +197,7 @@ where
             -m_clamped * g_val
         })
         .collect();
-    if flux_data.iter().any(|v| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite Cahn-Hilliard flux".into(),
-        ));
-    }
+    require_finite(&flux_data, "Non-finite Cahn-Hilliard flux")?;
 
     CausalTensor::new(flux_data, grad_mu.shape().to_vec()).map_err(PhysicsError::from)
 }

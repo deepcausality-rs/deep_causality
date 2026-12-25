@@ -113,3 +113,21 @@ fn rejects_non_finite_vectors() {
         }
     }
 }
+
+/// `|u|²`, `b(u, w)` and the projection overflow in turn. An infinite `|u|²` alone would leave the
+/// velocity as it was, off the surface.
+#[test]
+fn rejects_products_that_overflow() {
+    let big = f64::MAX;
+    for (u, w) in [
+        ([1e160, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]),
+        ([1e10, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1e300]),
+        ([0.1, 0.1, -0.1, 0.1], [big; 4]),
+    ] {
+        let err = ks_project_velocity(u, w).unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)),
+            "{u:?}: {err}"
+        );
+    }
+}

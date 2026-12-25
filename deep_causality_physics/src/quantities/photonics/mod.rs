@@ -4,6 +4,7 @@
  */
 
 use crate::PhysicsError;
+use crate::quantities::finite::require_finite_quantity;
 use deep_causality_algebra::RealField;
 use deep_causality_num_complex::Complex;
 use deep_causality_tensor::CausalTensor;
@@ -24,11 +25,7 @@ impl<R: deep_causality_algebra::RealField> FocalLength<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "FocalLength must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "FocalLength")?;
         Ok(Self(val))
     }
     pub fn value(&self) -> R {
@@ -58,11 +55,7 @@ impl<R: deep_causality_algebra::RealField> OpticalPower<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "OpticalPower must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "OpticalPower")?;
         Ok(Self(val))
     }
     pub fn value(&self) -> R {
@@ -92,11 +85,7 @@ impl<R: deep_causality_algebra::RealField> Wavelength<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN, infinite, zero or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "Wavelength must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "Wavelength")?;
         if val <= R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Wavelength must be positive".into(),
@@ -136,11 +125,7 @@ impl<R: deep_causality_algebra::RealField> NumericalAperture<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN, infinite, zero or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "Numerical Aperture must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "Numerical Aperture")?;
         if val <= R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Numerical Aperture must be positive".into(),
@@ -180,11 +165,7 @@ impl<R: deep_causality_algebra::RealField> BeamWaist<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN, infinite, zero or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "Beam Waist must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "Beam Waist")?;
         if val <= R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Beam Waist must be positive".into(),
@@ -224,11 +205,7 @@ impl<R: deep_causality_algebra::RealField> RayHeight<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "RayHeight must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "RayHeight")?;
         Ok(Self(val))
     }
     pub fn value(&self) -> R {
@@ -258,11 +235,7 @@ impl<R: deep_causality_algebra::RealField> RayAngle<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "RayAngle must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "RayAngle")?;
         Ok(Self(val))
     }
     pub fn value(&self) -> R {
@@ -376,10 +349,8 @@ impl<R: deep_causality_algebra::RealField> ComplexBeamParameter<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if a part of `val` is NaN or infinite, or
     /// if the imaginary part is zero or negative.
     pub fn new(val: Complex<R>) -> Result<Self, PhysicsError> {
-        if !val.re.is_finite() || !val.im.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "ComplexBeamParameter must be finite".into(),
-            ));
+        for part in [val.re, val.im] {
+            require_finite_quantity(part, "ComplexBeamParameter")?;
         }
         if val.im <= R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -415,11 +386,7 @@ impl<R: RealField> IndexOfRefraction<R> {
     /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
     /// NaN, infinite or zero.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "Index of Refraction must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "Index of Refraction")?;
         if val == R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Index of Refraction cannot be zero".into(),

@@ -97,7 +97,9 @@ where
         let h = position[0] * velocity[1] - position[1] * velocity[0];
         // r = a(1 − e·cos E) and r·v = √(μa)·e·sin E give both parts of the epoch anomaly.
         let e_cos = one - r / semi_major_axis;
-        let e_sin = rv / (gm * semi_major_axis).sqrt();
+        // The roots are taken one by one, because μa and a/μ can leave the range of the scalar type.
+        let (sqrt_gm, sqrt_a) = (gm.sqrt(), semi_major_axis.sqrt());
+        let e_sin = rv / sqrt_gm / sqrt_a;
         let eccentricity = (e_cos * e_cos + e_sin * e_sin).sqrt();
         if eccentricity >= one || h == R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -107,7 +109,7 @@ where
         // √(μ/a³) without forming a³, which overflows `f32` from a ≈ 7e12 m.
         let mean_motion = (gm / semi_major_axis).sqrt() / semi_major_axis;
         // h² = μ·a·(1 − e²), so b = a·√(1 − e²) = h·√(a/μ) without forming 1 − e².
-        let signed_semi_minor_axis = h * (semi_major_axis / gm).sqrt();
+        let signed_semi_minor_axis = h / sqrt_gm * sqrt_a;
         let ea0 = e_sin.atan2(e_cos);
         // The periapsis direction is the epoch direction turned back by the epoch true anomaly.
         let nu0 = (signed_semi_minor_axis * ea0.sin())

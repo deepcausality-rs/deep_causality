@@ -263,3 +263,44 @@ fn test_single_slit_at_the_first_secondary_maximum() {
     .unwrap();
     assert!((ratio - 0.044).abs() < 0.0015, "{ratio}");
 }
+
+#[test]
+fn test_diffraction_kernels_refuse_infinite_arguments() {
+    let slit = |i0: f64, width: f64, wavelength: f64| {
+        single_slit_irradiance_kernel(
+            i0,
+            Length::new_unchecked(width),
+            RayAngle::new(0.1).unwrap(),
+            Wavelength::new_unchecked(wavelength),
+        )
+        .map(|_| ())
+        .unwrap_err()
+        .0
+    };
+    let grating = |pitch: f64, wavelength: f64| {
+        grating_equation_kernel(
+            Length::new_unchecked(pitch),
+            1,
+            RayAngle::new(0.1).unwrap(),
+            Wavelength::new_unchecked(wavelength),
+        )
+        .map(|_| ())
+        .unwrap_err()
+        .0
+    };
+    const INF: f64 = f64::INFINITY;
+    for error in [
+        slit(-INF, 1.0, 1.0),
+        slit(1.0, INF, 1.0),
+        slit(1.0, 1.0, INF),
+        grating(INF, 1.0),
+        grating(1.0, INF),
+        // The path difference in units of the pitch overflows.
+        grating(0.1, f64::MAX),
+    ] {
+        assert!(
+            matches!(error, PhysicsErrorEnum::NumericalInstability { .. }),
+            "{error:?}"
+        );
+    }
+}

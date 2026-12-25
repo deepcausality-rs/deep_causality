@@ -327,6 +327,26 @@ fn test_momentum_constraint_connection_terms_in_spherical_coordinates() {
     }
 }
 
+/// The Painlevé–Gullstrand slice of a black hole on skewed axes. The metric and `K_ij` do not commute
+/// as matrices there, so `K_ij K^ij` depends on which indices are raised.
+#[test]
+fn test_hamiltonian_constraint_of_a_black_hole_on_skewed_axes() {
+    let rate = 0.2;
+    let n = [2.0 / 7.0, 3.0 / 7.0, 6.0 / 7.0];
+    let k: Matrix = core::array::from_fn(|i| {
+        core::array::from_fn(|j| rate * (f64::from(i == j) - 1.5 * n[i] * n[j]))
+    });
+    let identity: Matrix = core::array::from_fn(|i| core::array::from_fn(|j| f64::from(i == j)));
+    let axes = [[1.0, 0.5, 0.0], [0.0, 2.0, -0.3], [0.4, 0.0, 1.5]];
+    let state = slice(
+        tensor(&pull_back(&identity, &axes)),
+        tensor(&pull_back(&k, &axes)),
+        0.0,
+    );
+    assert!((state.mean_curvature().unwrap().as_slice()[0] - 1.5 * rate).abs() < 1e-14);
+    assert!(state.hamiltonian_constraint(None).unwrap().as_slice()[0].abs() < 1e-14);
+}
+
 /// The determinant of a metric scales with the unit of length and says nothing about its rank.
 #[test]
 fn test_mean_curvature_of_a_metric_in_small_units() {
@@ -437,4 +457,123 @@ fn test_a_degenerate_f32_metric_is_refused() {
             "metric {i}"
         );
     }
+}
+
+/// A Friedmann universe on spherical axes at `r` in `f32`: `K_ij = -H γ_ij`, so `K = -3H` and
+/// `K² - K_ij K^ij = 6H²`. From the size of the Earth to 1 AU the determinant `r⁴` of the metric is
+/// between 1.6e27 and 5e44, across the largest `f32` of 3.4e38. The last metric has a small unit, where
+/// the determinant underflows.
+#[test]
+fn test_constraints_in_f32_on_spherical_axes() {
+    let rate = 0.3f32;
+    let spherical = |r: f32| [1.0, r * r, r * r];
+    for diagonal in [
+        spherical(6.4e6),
+        spherical(4.2e9),
+        spherical(1.5e11),
+        [1e-20, 1e-20, 1e-20],
+    ] {
+        let gamma: Vec<f32> = (0..9)
+            .map(|n| if n % 4 == 0 { diagonal[n / 4] } else { 0.0 })
+            .collect();
+        let k: Vec<f32> = gamma.iter().map(|g| -rate * g).collect();
+        let state = AdmState::with_christoffel(
+            CausalTensor::from_vec(gamma, &[3, 3]),
+            CausalTensor::from_vec(k, &[3, 3]),
+            CausalTensor::ones(&[1]),
+            CausalTensor::zeros(&[3]),
+            0.0,
+            CausalTensor::ones(&[3, 3, 3]),
+        );
+        let mean = state.mean_curvature().unwrap().as_slice()[0];
+        assert!(
+            (mean / (-3.0 * rate) - 1.0).abs() < 1e-6,
+            "{diagonal:?}: {mean}"
+        );
+        let h = state.hamiltonian_constraint(None).unwrap().as_slice()[0];
+        assert!(
+            (h / (6.0 * rate * rate) - 1.0).abs() < 1e-5,
+            "{diagonal:?}: {h}"
+        );
+        // T^j_i = 2H δ^j_i, and Γ^j_jk T^k_i = Γ^k_ji T^j_k for these symbols.
+        let m = state.momentum_constraint(None).unwrap();
+        assert!(m.as_slice().iter().all(|m_i| m_i.abs() < 1e-5), "{m:?}");
+    }
+}
+
+/// `K_ij = δ_i^a δ_j^b` has the trace `γ^ab`, so nine slices give the inverse metric. Its product with
+/// the metric is the identity.
+#[test]
+fn test_mean_curvature_reads_every_entry_of_the_inverse() {
+    let inverse: Matrix = core::array::from_fn(|a| {
+        core::array::from_fn(|b| {
+            let mut k = [[0.0; 3]; 3];
+            k[a][b] = 1.0;
+            let state = slice(tensor(&OBLIQUE), tensor(&k), 0.0);
+            state.mean_curvature().unwrap().as_slice()[0]
+        })
+    });
+    for (i, j) in (0..9).map(|n| (n / 3, n % 3)) {
+        let product: f64 = (0..3).map(|n| inverse[i][n] * OBLIQUE[n][j]).sum();
+        let identity = f64::from(i == j);
+        assert!((product - identity).abs() < 1e-14, "({i}, {j}): {product}");
+    }
+}
+
+#[test]
+fn test_constraints_refuse_inputs_and_results_that_are_not_finite() {
+    // The last value is finite, and its square is not.
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e200] {
+        let one = |shape: &[usize]| {
+            let mut data = vec![0.0; shape.iter().product()];
+            data[1] = value;
+            CausalTensor::from_vec(data, shape)
+        };
+        let state = |k: CausalTensor<f64>, ricci: f64, christoffel: CausalTensor<f64>| {
+            AdmState::with_christoffel(
+                tensor(&OBLIQUE),
+                k,
+                CausalTensor::ones(&[1]),
+                CausalTensor::zeros(&[3]),
+                ricci,
+                christoffel,
+            )
+        };
+        let flat = CausalTensor::zeros(&[3, 3, 3]);
+        let bent = state(one(&[3, 3]), 0.0, one(&[3, 3, 3]));
+        assert_numerical_instability(bent.hamiltonian_constraint(None));
+        assert_numerical_instability(bent.momentum_constraint(None));
+        if !value.is_finite() {
+            assert_numerical_instability(bent.mean_curvature());
+            let still = CausalTensor::zeros(&[3, 3]);
+            let curved = state(still.clone(), value, flat.clone());
+            assert_numerical_instability(curved.hamiltonian_constraint(None));
+            let symbols = state(still.clone(), 0.0, one(&[3, 3, 3]));
+            assert_numerical_instability(symbols.momentum_constraint(None));
+            let matter = state(still, 0.0, flat);
+            assert_numerical_instability(matter.momentum_constraint(Some(&one(&[3]))));
+            let density = CausalTensor::from_vec(vec![value], &[1]);
+            assert_numerical_instability(matter.hamiltonian_constraint(Some(&density)));
+        }
+    }
+}
+
+/// The metric is regular, and its inverse 1e40 is beyond `f32`.
+#[test]
+fn test_an_inverse_metric_that_overflows_is_refused() {
+    let gamma = CausalTensor::from_vec(
+        vec![1e-40f32, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        &[3, 3],
+    );
+    let state = AdmState::new(
+        gamma.clone(),
+        CausalTensor::zeros(&[3, 3]),
+        CausalTensor::ones(&[1]),
+        CausalTensor::zeros(&[3]),
+        0.0,
+    );
+    assert!(matches!(
+        state.mean_curvature().unwrap_err().0,
+        PhysicsErrorEnum::NumericalInstability(_)
+    ));
 }

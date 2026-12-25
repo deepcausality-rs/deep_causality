@@ -810,3 +810,13 @@ fn test_covariant_derivative_without_a_gluon_field_is_the_gradient() {
     let d = covariant_derivative_kernel(&psi, &gradient, &[0.0; 32], 1.3).unwrap();
     assert_eq!(d, gradient);
 }
+
+#[test]
+fn test_confinement_potential_reports_a_non_finite_distance_as_such() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(matches!(
+            confinement_potential_kernel(bad, 0.18, None).unwrap_err().0,
+            PhysicsErrorEnum::NumericalInstability { .. }
+        ));
+    }
+}

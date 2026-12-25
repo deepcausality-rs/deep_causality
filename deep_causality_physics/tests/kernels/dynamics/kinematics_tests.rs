@@ -5,8 +5,9 @@
 
 use deep_causality_multivector::{CausalMultiVector, Metric};
 use deep_causality_physics::{
-    Frequency, Mass, MomentOfInertia, PhysicalVector, angular_momentum_kernel,
-    kinetic_energy_kernel, rotational_kinetic_energy_kernel, torque_kernel,
+    Frequency, Mass, MomentOfInertia, PhysicalVector, PhysicsError, PhysicsErrorEnum,
+    angular_momentum_kernel, kinetic_energy_kernel, rotational_kinetic_energy_kernel,
+    torque_kernel,
 };
 
 // =============================================================================
@@ -279,4 +280,54 @@ fn test_angular_momentum_of_the_meteor() {
     };
     let l = angular_momentum_kernel(&vector(2.5e4, 2.5e4), &vector(0.0, 15.0 * -2.0e3)).unwrap();
     assert!((l.inner().data()[3] + 7.50e8).abs() < 1.0, "{l:?}");
+}
+
+fn is_unstable<T>(result: Result<T, PhysicsError>) -> bool {
+    matches!(
+        result.map(|_| ()).unwrap_err().0,
+        PhysicsErrorEnum::NumericalInstability { .. }
+    )
+}
+
+#[test]
+fn test_kinetic_energy_refuses_squares_whose_sum_overflows() {
+    // v^2 = (1.2^2 - 1.3^2) 1e308 is finite and negative, the sum of its unsigned terms is not.
+    let mut data = vec![0.0; 16];
+    (data[1], data[2]) = (1.2e154, 1.3e154);
+    let velocity = CausalMultiVector::new(data, Metric::Minkowski(4)).unwrap();
+    assert!(is_unstable(kinetic_energy_kernel(
+        Mass::new(1.0).unwrap(),
+        &velocity
+    )));
+}
+
+#[test]
+fn test_products_refuse_a_non_finite_factor_of_a_zero_vector() {
+    let vector = |x: f64| {
+        CausalMultiVector::new(
+            vec![0.0, x, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            Metric::Euclidean(3),
+        )
+        .unwrap()
+    };
+    for bad in [f64::NAN, f64::INFINITY] {
+        for (a, b) in [(bad, 0.0), (0.0, bad)] {
+            assert!(is_unstable(torque_kernel(&vector(a), &vector(b))));
+            assert!(is_unstable(angular_momentum_kernel(&vector(a), &vector(b))));
+        }
+    }
+}
+
+#[test]
+fn test_products_refuse_an_overflow() {
+    let vector = |x: f64, y: f64| {
+        CausalMultiVector::new(
+            vec![0.0, x, y, 0.0, 0.0, 0.0, 0.0, 0.0],
+            Metric::Euclidean(3),
+        )
+        .unwrap()
+    };
+    let (a, b) = (vector(1e200, 0.0), vector(0.0, 1e200));
+    assert!(is_unstable(torque_kernel(&a, &b)));
+    assert!(is_unstable(angular_momentum_kernel(&a, &b)));
 }

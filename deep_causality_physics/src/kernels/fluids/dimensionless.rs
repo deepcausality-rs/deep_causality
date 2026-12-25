@@ -32,7 +32,7 @@ use alloc::format;
 use deep_causality_algebra::RealField;
 
 #[inline]
-fn ensure_nonzero<R: RealField>(val: R, ctx: &str) -> Result<R, PhysicsError> {
+pub(crate) fn ensure_nonzero<R: RealField>(val: R, ctx: &str) -> Result<R, PhysicsError> {
     if val == R::zero() {
         Err(PhysicsError::PhysicalInvariantBroken(format!(
             "{}: divisor is zero",
@@ -50,7 +50,7 @@ fn ensure_nonzero<R: RealField>(val: R, ctx: &str) -> Result<R, PhysicsError> {
 
 /// `val`, or an error if it is NaN or infinite.
 #[inline]
-fn ensure_finite<R: RealField>(val: R, ctx: &str) -> Result<R, PhysicsError> {
+pub(crate) fn ensure_finite<R: RealField>(val: R, ctx: &str) -> Result<R, PhysicsError> {
     if val.is_finite() {
         Ok(val)
     } else {
@@ -179,9 +179,10 @@ pub fn richardson_number_kernel<R>(
 where
     R: RealField,
 {
-    let u_val = ensure_nonzero(u.value(), "richardson_number_kernel")?;
+    let u_val = u.value();
+    let u_sq = ensure_nonzero(u_val * u_val, "richardson_number_kernel: u²")?;
     ensure_finite(
-        gravity * expansion_coefficient * delta_temperature * length.value() / (u_val * u_val),
+        gravity * expansion_coefficient * delta_temperature * length.value() / u_sq,
         "richardson_number_kernel",
     )
 }
@@ -200,11 +201,13 @@ pub fn rayleigh_number_kernel<R>(
 where
     R: RealField,
 {
-    let v = ensure_nonzero(nu.value(), "rayleigh_number_kernel: nu")?;
-    let alpha = ensure_nonzero(thermal_diffusivity, "rayleigh_number_kernel: alpha")?;
+    let nu_alpha = ensure_nonzero(
+        nu.value() * thermal_diffusivity,
+        "rayleigh_number_kernel: ν · α",
+    )?;
     let l = length.value();
     ensure_finite(
-        gravity * expansion_coefficient * delta_temperature * l * l * l / (v * alpha),
+        gravity * expansion_coefficient * delta_temperature * l * l * l / nu_alpha,
         "rayleigh_number_kernel",
     )
 }
@@ -220,10 +223,11 @@ pub fn grashof_number_kernel<R>(
 where
     R: RealField,
 {
-    let v = ensure_nonzero(nu.value(), "grashof_number_kernel")?;
+    let v = nu.value();
+    let nu_sq = ensure_nonzero(v * v, "grashof_number_kernel: ν²")?;
     let l = length.value();
     ensure_finite(
-        gravity * expansion_coefficient * delta_temperature * l * l * l / (v * v),
+        gravity * expansion_coefficient * delta_temperature * l * l * l / nu_sq,
         "grashof_number_kernel",
     )
 }

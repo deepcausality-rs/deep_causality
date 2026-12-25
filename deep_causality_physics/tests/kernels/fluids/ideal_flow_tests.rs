@@ -253,3 +253,18 @@ fn test_circulation_contracts_every_component_and_refuses_a_non_finite_edge() {
         "{err:?}"
     );
 }
+
+#[test]
+fn test_bernoulli_head_refuses_an_infinite_density() {
+    let err = bernoulli_total_head_kernel(
+        &Pressure::new(1.0e5).unwrap(),
+        &Density::new_unchecked(f64::INFINITY),
+        &Speed::new(1.0).unwrap(),
+        &Length::new(1.0).unwrap(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("ρ · g")),
+        "{err:?}"
+    );
+}

@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use crate::kernels::finite::{require_finite, require_finite_complex};
 use crate::{JonesVector, PhysicsError, Ratio, RayAngle, StokesVector};
 use alloc::vec;
 use deep_causality_algebra::{DivisionAlgebra, RealField};
@@ -76,14 +77,7 @@ where
     let res11 = rs * t01 + rc * t11;
 
     let rotated_data = vec![res00, res01, res10, res11];
-    if rotated_data
-        .iter()
-        .any(|z| !z.re.is_finite() || !z.im.is_finite())
-    {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite rotated Jones matrix".into(),
-        ));
-    }
+    require_finite_complex(&rotated_data, "Non-finite rotated Jones matrix")?;
     let rotated = CausalTensor::new(rotated_data, vec![2, 2])?;
 
     Ok(rotated)
@@ -140,11 +134,7 @@ where
     let s2 = two * cross.re;
     let s3 = -two * cross.im;
 
-    if [s0, s1, s2, s3].iter().any(|v| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite Stokes parameter".into(),
-        ));
-    }
+    require_finite(&[s0, s1, s2, s3], "Non-finite Stokes parameter")?;
 
     let stokes_data = vec![s0, s1, s2, s3];
     let stokes_tensor = CausalTensor::new(stokes_data, vec![4])?;
@@ -196,12 +186,16 @@ where
         ));
     }
 
-    let pol_mag = (s1 * s1 + s2 * s2 + s3 * s3).sqrt();
-    let dop = pol_mag / s0;
+    // The squares of the ratios stay in range where those of the intensities overflow.
+    let dop = [s1, s2, s3]
+        .map(|s| s / s0)
+        .iter()
+        .fold(R::zero(), |sum, &f| sum + f * f)
+        .sqrt();
 
     let one = R::one();
     // `StokesVector::new` bounds S1^2 + S2^2 + S3^2 by S0^2 up to rounding. The square root halves
-    // a relative excess; the sum, the root and the quotient above add their own rounding.
+    // a relative excess; the quotients, the sum and the root above add their own rounding.
     let sixteen = R::from_f64(16.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(16.0) failed".into()))?;
     if dop > one + sixteen * R::epsilon() {

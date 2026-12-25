@@ -174,3 +174,18 @@ fn test_doppler_effect_openstax_example_17_8() {
     .unwrap();
     assert!((f_obs.value() - 167.0).abs() < 0.5, "{}", f_obs.value());
 }
+
+#[test]
+fn test_doppler_refuses_an_infinite_divisor() {
+    let err = doppler_effect_kernel(
+        &Frequency::new(440.0).unwrap(),
+        &Speed::new(343.0).unwrap(),
+        &Speed::new(0.0).unwrap(),
+        &Speed::new_unchecked(f64::NEG_INFINITY),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("not finite")),
+        "{err:?}"
+    );
+}

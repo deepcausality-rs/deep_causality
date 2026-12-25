@@ -7,12 +7,11 @@
 // GrOps Implementation for GR (GaugeField<Lorentz, f64, f64>)
 // =============================================================================
 
-use crate::kernels::relativity::gravity::row_major;
 use crate::theories::general_relativity::gr_lie_mapping::expand_lie_to_riemann;
 use crate::theories::general_relativity::gr_utils;
+use crate::utils::row_major::row_major;
 use crate::{
-    GR, GeodesicState, GrOps, PhysicsError, einstein_tensor_kernel, geodesic_deviation_kernel,
-    geodesic_integrator_kernel, parallel_transport_kernel, proper_time_kernel,
+    GR, GrOps, PhysicsError, einstein_tensor_kernel, geodesic_deviation_kernel, proper_time_kernel,
 };
 use deep_causality_algebra::Field;
 use deep_causality_metric::{EastCoastMetric, LorentzianMetric};
@@ -37,6 +36,11 @@ where
         let ct = CurvatureTensor::<S>::new(riemann, metric_sig, CurvatureSymmetry::Riemann, dim);
 
         let ricci_data = ct.ricci_tensor();
+        if !ricci_data.iter().all(|&x| Float::is_finite(x)) {
+            return Err(PhysicsError::NumericalInstability(
+                "Ricci tensor is not finite".into(),
+            ));
+        }
         Ok(CausalTensor::from_vec(ricci_data, &[dim, dim]))
     }
 
@@ -67,7 +71,13 @@ where
         let ct = CurvatureTensor::<S>::new(riemann, metric_sig, CurvatureSymmetry::Riemann, dim);
 
         // Use topology method with the precomputed inverse metric
-        Ok(ct.kretschmann_scalar_with_metric(&inv_g))
+        let k = ct.kretschmann_scalar_with_metric(&inv_g);
+        if !Float::is_finite(k) {
+            return Err(PhysicsError::NumericalInstability(
+                "Kretschmann scalar is not finite".into(),
+            ));
+        }
+        Ok(k)
     }
 
     fn geodesic_deviation(&self, velocity: &[S], separation: &[S]) -> Result<Vec<S>, PhysicsError> {
@@ -75,32 +85,8 @@ where
         geodesic_deviation_kernel(&riemann, velocity, separation)
     }
 
-    fn solve_geodesic(
-        &self,
-        initial_position: &[S],
-        initial_velocity: &[S],
-        proper_time_step: S,
-        num_steps: usize,
-    ) -> Result<Vec<GeodesicState<S>>, PhysicsError> {
-        geodesic_integrator_kernel(
-            initial_position,
-            initial_velocity,
-            self.connection(),
-            proper_time_step,
-            num_steps,
-        )
-    }
-
     fn proper_time(&self, path: &[Vec<S>]) -> Result<S, PhysicsError> {
         proper_time_kernel(path, &metric_4x4(self.metric_tensor())?)
-    }
-
-    fn parallel_transport(
-        &self,
-        initial_vector: &[S],
-        path: &[Vec<S>],
-    ) -> Result<Vec<S>, PhysicsError> {
-        parallel_transport_kernel(initial_vector, path, self.connection())
     }
 
     fn metric_tensor(&self) -> &CausalTensor<S> {
@@ -173,10 +159,15 @@ where
 
         // Every derivative of a uniform field vanishes, and with it the divergence.
         let eight_pi = lift::<S>(8.0 * std::f64::consts::PI);
-        let constraint = momentum
+        let constraint: Vec<S> = momentum
             .into_iter()
             .map(|j_i| S::zero() - eight_pi * j_i)
             .collect();
+        if !constraint.iter().all(|&m| Float::is_finite(m)) {
+            return Err(PhysicsError::NumericalInstability(
+                "Momentum constraint is not finite".into(),
+            ));
+        }
         Ok(CausalTensor::from_vec(constraint, &output_shape))
     }
 }
@@ -210,14 +201,19 @@ fn single_point_riemann<S>(
 where
     S: Field + Float + Copy,
 {
-    let riemann = expand_lie_to_riemann(field_strength)?;
-    if riemann.shape() != [4, 4, 4, 4] {
+    let riemann = expand_lie_to_riemann(field_strength)?.into_vec();
+    if riemann.len() != 256 {
         return Err(PhysicsError::DimensionMismatch(format!(
             "Curvature contractions need a field with a single point, got field strength shape {:?}",
             field_strength.shape()
         )));
     }
-    Ok(riemann)
+    if !riemann.iter().all(|x| x.is_finite()) {
+        return Err(PhysicsError::NumericalInstability(
+            "Field strength must be finite".into(),
+        ));
+    }
+    Ok(CausalTensor::from_vec(riemann, &[4, 4, 4, 4]))
 }
 
 /// The scalar curvature `R = g^μν R_μν`, with the inverse of the given metric.
@@ -226,8 +222,14 @@ where
     S: Field + Float + Copy + FromPrimitive + Into<f64>,
 {
     let inverse = gr_utils::invert_4x4(metric)?;
-    Ok(inverse
+    let scalar = inverse
         .iter()
         .zip(ricci.as_slice())
-        .fold(S::zero(), |sum, (&g, &r)| sum + g * r))
+        .fold(S::zero(), |sum, (&g, &r)| sum + g * r);
+    if !scalar.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "Ricci scalar is not finite".into(),
+        ));
+    }
+    Ok(scalar)
 }

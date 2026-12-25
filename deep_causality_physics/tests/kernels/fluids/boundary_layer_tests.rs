@@ -351,3 +351,64 @@ fn test_wall_ratios_refuse_an_overflowing_result() {
         );
     }
 }
+
+#[test]
+fn test_wall_kernels_refuse_an_infinite_divisor() {
+    // A division by infinity gives zero, which would pass for a result.
+    let tau = WallShearStress::<f64>::new(1.0).unwrap();
+    let one = Speed::<f64>::new(1.0).unwrap();
+    let nu = KinematicViscosity::<f64>::new(1.5e-5).unwrap();
+    let y = Length::<f64>::new(1.0e-3).unwrap();
+    let rho = Density::new_unchecked(f64::INFINITY);
+    let fast = Speed::new_unchecked(f64::INFINITY);
+    for (err, message) in [
+        (friction_velocity_kernel(&tau, &rho).unwrap_err(), "density"),
+        (
+            viscous_length_scale_kernel(&nu, &fast).unwrap_err(),
+            "friction velocity",
+        ),
+        (
+            y_plus_kernel(&y, &one, &KinematicViscosity::new_unchecked(f64::INFINITY)).unwrap_err(),
+            "kinematic viscosity",
+        ),
+        (
+            skin_friction_coefficient_kernel(&tau, &rho, &one).unwrap_err(),
+            "ρ · u_∞²",
+        ),
+    ] {
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains(message)),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
+fn test_skin_friction_refuses_an_overflowing_dynamic_pressure() {
+    // ρ·u² = 1e40 is above the range of f32.
+    let tau = WallShearStress::<f32>::new(1.0e30).unwrap();
+    let rho = Density::<f32>::new(1.0).unwrap();
+    let u = Speed::<f32>::new(1.0e20).unwrap();
+    let err = skin_friction_coefficient_kernel(&tau, &rho, &u).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("ρ · u_∞²")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn test_wall_kernels_resolve_air_in_f32() {
+    // y⁺ = 1e-3·0.5/1.5e-5 = 100/3, and C_f = 2·0.3/(1.2·10²) = 0.005.
+    let y = Length::<f32>::new(1.0e-3).unwrap();
+    let u_tau = Speed::<f32>::new(0.5).unwrap();
+    let nu = KinematicViscosity::<f32>::new(1.5e-5).unwrap();
+    let y_plus = y_plus_kernel(&y, &u_tau, &nu).unwrap();
+    assert!((y_plus - 100.0 / 3.0).abs() < 1e-5 * y_plus, "{y_plus}");
+    let c_f = skin_friction_coefficient_kernel(
+        &WallShearStress::new(0.3_f32).unwrap(),
+        &Density::new(1.2_f32).unwrap(),
+        &Speed::new(10.0_f32).unwrap(),
+    )
+    .unwrap();
+    assert!((c_f - 0.005).abs() < 1e-6 * 0.005, "{c_f}");
+}

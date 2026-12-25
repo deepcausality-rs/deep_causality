@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use crate::kernels::finite::require_finite;
 use crate::{PhysicsError, StiffnessTensor, Strain, Stress, StressTensor, Temperature};
 use alloc::{format, vec};
 use deep_causality_algebra::RealField;
@@ -51,11 +52,7 @@ where
     );
 
     let res = CausalTensor::ein_sum(&op)?;
-    if res.as_slice().iter().any(|v| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite stress in Hooke's Law".into(),
-        ));
-    }
+    require_finite(res.as_slice(), "Non-finite stress in Hooke's Law")?;
     Ok(StressTensor::new(res))
 }
 
@@ -129,11 +126,7 @@ where
 
     // 4. Sigma_vm = sqrt(3 * J2)
     let vm = (three * j2).sqrt();
-    if !vm.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite von Mises stress".into(),
-        ));
-    }
+    require_finite(&[vm], "Non-finite von Mises stress")?;
     Stress::new(vm)
 }
 
@@ -160,11 +153,7 @@ where
 {
     // epsilon_ij = alpha * dT * delta_ij
     let val = coeff * delta_temp.value();
-    if !val.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite thermal strain".into(),
-        ));
-    }
+    require_finite(&[val], "Non-finite thermal strain")?;
     let identity = CausalTensor::<R>::identity(&[3, 3])?;
     let strain = identity * val;
     Ok(strain)

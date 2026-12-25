@@ -339,3 +339,65 @@ fn test_master_equation_rejects_a_non_finite_result() {
         ));
     }
 }
+
+#[test]
+fn test_master_equation_rejects_non_finite_input() {
+    use deep_causality_physics::{Probability, generalized_master_equation_kernel};
+    let zero = CausalTensor::new(vec![0.0], vec![1, 1]).unwrap();
+    for bad in [f64::NAN, f64::INFINITY] {
+        let bad_state = [Probability::new_unchecked(bad)];
+        let bad_operator = CausalTensor::new(vec![bad], vec![1, 1]).unwrap();
+        let state = probabilities(&[0.5]);
+        for result in [
+            // Without an operator the result does not depend on the state.
+            generalized_master_equation_kernel(&bad_state, &[], None, &[]),
+            generalized_master_equation_kernel(&bad_state, &[], Some(&zero), &[]),
+            generalized_master_equation_kernel(
+                &state,
+                &[bad_state.to_vec()],
+                None,
+                std::slice::from_ref(&zero),
+            ),
+            generalized_master_equation_kernel(
+                &state,
+                &[probabilities(&[0.0])],
+                None,
+                std::slice::from_ref(&bad_operator),
+            ),
+        ] {
+            assert!(matches!(
+                result.unwrap_err().0,
+                PhysicsErrorEnum::NumericalInstability { .. }
+            ));
+        }
+    }
+}
+
+#[test]
+fn test_kalman_filter_rejects_non_finite_values() {
+    let scalar = |x: f64| CausalTensor::new(vec![x], vec![1, 1]).unwrap();
+    let update = |a: [f64; 5]| {
+        let [x, p, z, h, r] = a.map(scalar);
+        kalman_filter_linear_kernel(&x, &p, &z, &h, &r, &scalar(0.0))
+    };
+    let good = [10.0, 1.0, 12.0, 1.0, 1.0];
+    assert!(update(good).is_ok());
+    for bad in [f64::NAN, f64::INFINITY] {
+        for i in 0..good.len() {
+            let mut args = good;
+            args[i] = bad;
+            assert!(
+                matches!(
+                    update(args).unwrap_err().0,
+                    PhysicsErrorEnum::NumericalInstability { .. }
+                ),
+                "argument {i} = {bad}"
+            );
+        }
+    }
+    // The innovation -1e308 - 1e308 overflows.
+    assert!(matches!(
+        update([1e308, 1.0, -1e308, 1.0, 1.0]).unwrap_err().0,
+        PhysicsErrorEnum::NumericalInstability { .. }
+    ));
+}

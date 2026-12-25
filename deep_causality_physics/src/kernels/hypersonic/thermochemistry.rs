@@ -28,6 +28,11 @@ use deep_causality_num::FromPrimitive;
 /// (the new `T_ve`), not a rate — unconditionally stable under stiffness and
 /// exact on the linear relaxation, with `T_ve → T_tr` as `τ_vt → 0`.
 ///
+/// # Range
+/// Millikan & White fitted the correlation to data from 300 K to 8000 K. The kernel accepts any
+/// positive `T_tr` and extrapolates outside that range. It does not add Park's collision-limited
+/// time, so above about 8000 K `τ_vt` is too short and `T_ve` approaches `T_tr` too fast.
+///
 /// # Arguments
 /// * `t_ve` — current vibrational temperature `T_ve`.
 /// * `t_tr` — target translational temperature `T_tr`.
@@ -44,7 +49,7 @@ use deep_causality_num::FromPrimitive;
 ///
 /// # References
 /// * Millikan & White, "Systematics of Vibrational Relaxation," J. Chem. Phys.
-///   39, 3209 (1963). The correlation covers 300 K to 8000 K.
+///   39, 3209 (1963).
 /// * Gnoffo, Gupta & Shinn, "Conservation Equations and Physical Models for Hypersonic Air
 ///   Flows in Thermal and Chemical Nonequilibrium," NASA TP-2867 (1989), eq. 55.
 /// * Park, "Nonequilibrium Hypersonic Aerothermodynamics," Wiley (1990).
@@ -137,7 +142,7 @@ where
 /// * `activation_temp` — `θ_d = E_a / k_B` (K).
 ///
 /// # Errors
-/// * [`PhysicsError::Singularity`] unless the temperature is positive.
+/// * [`PhysicsError::Singularity`] unless the temperature is finite and positive.
 /// * [`PhysicsError::PhysicalInvariantBroken`] if the prefactor or the activation temperature
 ///   is negative, or a coefficient or the rate is not finite.
 ///
@@ -155,9 +160,9 @@ where
     R: RealField,
 {
     let t = temperature.value();
-    if t <= R::zero() {
+    if !t.is_finite() || t <= R::zero() {
         return Err(PhysicsError::Singularity(
-            "Temperature must be positive for an Arrhenius rate".into(),
+            "Temperature must be positive and finite for an Arrhenius rate".into(),
         ));
     }
     if prefactor < R::zero() || activation_temp < R::zero() {

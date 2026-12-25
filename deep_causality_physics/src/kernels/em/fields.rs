@@ -9,6 +9,7 @@ use deep_causality_multivector::{CausalMultiVector, MultiVector};
 // Kernels
 
 use crate::PhysicsError;
+use crate::kernels::finite::require_finite;
 #[cfg(feature = "topology")]
 use core::fmt::Debug;
 use deep_causality_algebra::RealField;
@@ -53,11 +54,7 @@ where
             "Maxwell gradient produced empty or invalid 2-form".into(),
         ));
     }
-    if f_tensor.as_slice().iter().any(|v: &R| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite field in Maxwell gradient".into(),
-        ));
-    }
+    require_finite(f_tensor.as_slice(), "Non-finite field in Maxwell gradient")?;
     Ok(f_tensor)
 }
 
@@ -92,11 +89,10 @@ where
     require_codifferential(potential_manifold, 1, "Lorenz gauge")?;
 
     let divergence = potential_manifold.codifferential(1);
-    if divergence.as_slice().iter().any(|v: &R| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite divergence in Lorenz gauge".into(),
-        ));
-    }
+    require_finite(
+        divergence.as_slice(),
+        "Non-finite divergence in Lorenz gauge",
+    )?;
     Ok(divergence)
 }
 
@@ -138,7 +134,7 @@ where
 }
 
 /// Refuses a multivector too short to hold the spatial components at indices 2, 3 and 4.
-fn require_spatial_components<R>(
+pub(crate) fn require_spatial_components<R>(
     mv: &CausalMultiVector<R>,
     context: &str,
 ) -> Result<(), PhysicsError>
@@ -168,7 +164,7 @@ where
 /// * `Result<CausalMultiVector<R>, PhysicsError>` - Poynting vector $S = E \times B$.
 ///
 /// # Errors
-/// * `DimensionMismatch` - The metrics differ, or have fewer than five components.
+/// * `DimensionMismatch` - The metrics differ, or a field has fewer than five components.
 /// * `NumericalInstability` - A non-finite input or result.
 ///
 /// # References
@@ -188,19 +184,14 @@ where
         )));
     }
     require_spatial_components(e, "Poynting Vector")?;
-    if e.data().iter().any(|v| !v.is_finite()) || b.data().iter().any(|v| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite input in Poynting Vector".into(),
-        ));
+    require_spatial_components(b, "Poynting Vector")?;
+    for mv in [e, b] {
+        require_finite(mv.data(), "Non-finite input in Poynting Vector")?;
     }
 
     let s = e.euclidean_cross_product_3d(b);
 
-    if s.data().iter().any(|v| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite result in Poynting Vector".into(),
-        ));
-    }
+    require_finite(s.data(), "Non-finite result in Poynting Vector")?;
 
     Ok(s)
 }
@@ -237,22 +228,14 @@ where
         )));
     }
 
-    if potential.data().iter().any(|v| !v.is_finite())
-        || field.data().iter().any(|v| !v.is_finite())
-    {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite input in Magnetic Helicity".into(),
-        ));
+    for mv in [potential, field] {
+        require_finite(mv.data(), "Non-finite input in Magnetic Helicity")?;
     }
 
     let h_scalar_mv = potential.inner_product(field);
     // Extract Grade 0 (Scalar)
     let h_val = h_scalar_mv.data()[0];
-    if !h_val.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite result in Magnetic Helicity".into(),
-        ));
-    }
+    require_finite(&[h_val], "Non-finite result in Magnetic Helicity")?;
     Ok(h_val)
 }
 
@@ -301,47 +284,23 @@ where
     let start = skeletons[0].simplices().len();
     let a_1form = &potential_manifold.data().as_slice()[start..start + edges];
 
-    if !mass.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite mass in Proca".into(),
-        ));
-    }
+    require_finite(&[mass], "Non-finite mass in Proca")?;
 
     // 1. Compute delta F (codifferential of 2-form)
     let delta_f = field_manifold.codifferential(2);
-    if delta_f.as_slice().iter().any(|v: &R| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "delta(F) has non-finite entries".into(),
-        ));
-    }
+    require_finite(delta_f.as_slice(), "delta(F) has non-finite entries")?;
 
     // 2. Compute m^2 A
     let m2 = mass * mass;
-    if !m2.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "m^2 overflowed in Proca".into(),
-        ));
-    }
-    if a_1form.iter().any(|v: &R| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "A(1-form) has non-finite entries".into(),
-        ));
-    }
+    require_finite(&[m2], "m^2 overflowed in Proca")?;
+    require_finite(a_1form, "A(1-form) has non-finite entries")?;
     let m2_a = CausalTensor::new(a_1form.to_vec(), delta_f.shape().to_vec())? * m2;
-    if m2_a.as_slice().iter().any(|v| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "m^2 A has non-finite entries".into(),
-        ));
-    }
+    require_finite(m2_a.as_slice(), "m^2 A has non-finite entries")?;
 
     // 3. Sum: J = delta F + m^2 A
     let j = delta_f + m2_a;
 
-    if j.as_slice().iter().any(|v: &R| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Proca current J has non-finite entries".into(),
-        ));
-    }
+    require_finite(j.as_slice(), "Proca current J has non-finite entries")?;
 
     Ok(j)
 }
@@ -358,7 +317,7 @@ where
 /// * `Result<R, PhysicsError>` - Energy density scalar $u$.
 ///
 /// # Errors
-/// * `DimensionMismatch` - The metrics differ, or have fewer than five components.
+/// * `DimensionMismatch` - The metrics differ, or a field has fewer than five components.
 /// * `NumericalInstability` - A non-finite input, squared magnitude or result.
 ///
 /// # References
@@ -378,31 +337,25 @@ where
         )));
     }
     require_spatial_components(e, "Energy Density")?;
+    require_spatial_components(b, "Energy Density")?;
 
-    if e.data().iter().any(|v| !v.is_finite()) || b.data().iter().any(|v| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite input in Energy Density".into(),
-        ));
+    for mv in [e, b] {
+        require_finite(mv.data(), "Non-finite input in Energy Density")?;
     }
 
     let e_squared = e.euclidean_squared_magnitude_3d();
     let b_squared = b.euclidean_squared_magnitude_3d();
 
-    if !e_squared.is_finite() || !b_squared.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite squared magnitude in Energy Density".into(),
-        ));
-    }
+    require_finite(
+        &[e_squared, b_squared],
+        "Non-finite squared magnitude in Energy Density",
+    )?;
 
     let half = R::from_f64(0.5)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5) failed".into()))?;
     let u = half * (e_squared + b_squared);
 
-    if !u.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite result in Energy Density".into(),
-        ));
-    }
+    require_finite(&[u], "Non-finite result in Energy Density")?;
 
     Ok(u)
 }
@@ -419,7 +372,7 @@ where
 /// * `Result<R, PhysicsError>` - Lagrangian density scalar $\mathcal{L}$.
 ///
 /// # Errors
-/// * `DimensionMismatch` - The metrics differ, or have fewer than five components.
+/// * `DimensionMismatch` - The metrics differ, or a field has fewer than five components.
 /// * `NumericalInstability` - A non-finite input, squared magnitude or result.
 ///
 /// # References
@@ -440,31 +393,25 @@ where
         )));
     }
     require_spatial_components(e, "Lagrangian Density")?;
+    require_spatial_components(b, "Lagrangian Density")?;
 
-    if e.data().iter().any(|v| !v.is_finite()) || b.data().iter().any(|v| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite input in Lagrangian Density".into(),
-        ));
+    for mv in [e, b] {
+        require_finite(mv.data(), "Non-finite input in Lagrangian Density")?;
     }
 
     let e_squared = e.euclidean_squared_magnitude_3d();
     let b_squared = b.euclidean_squared_magnitude_3d();
 
-    if !e_squared.is_finite() || !b_squared.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite squared magnitude in Lagrangian Density".into(),
-        ));
-    }
+    require_finite(
+        &[e_squared, b_squared],
+        "Non-finite squared magnitude in Lagrangian Density",
+    )?;
 
     let half = R::from_f64(0.5)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5) failed".into()))?;
     let lagrangian = half * (e_squared - b_squared);
 
-    if !lagrangian.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite result in Lagrangian Density".into(),
-        ));
-    }
+    require_finite(&[lagrangian], "Non-finite result in Lagrangian Density")?;
 
     Ok(lagrangian)
 }

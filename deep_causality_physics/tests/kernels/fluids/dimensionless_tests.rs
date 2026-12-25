@@ -799,3 +799,25 @@ fn test_every_kernel_refuses_a_non_finite_divisor_and_a_non_finite_numerator() {
         );
     }
 }
+
+#[test]
+fn test_composite_divisors_are_refused_when_they_overflow() {
+    // u², ν·α and ν² are 1e40, above the range of f32. A division by the infinite product gives zero.
+    let (l, u) = (
+        Length::new(1.0_f32).unwrap(),
+        Speed::new(1.0e20_f32).unwrap(),
+    );
+    let v = KinematicViscosity::new(1.0e20_f32).unwrap();
+    for (what, result) in [
+        ("Ri", richardson_number_kernel(1.0, 1.0, 1.0, &l, &u)),
+        ("Ra", rayleigh_number_kernel(1.0, 1.0, 1.0, &l, &v, 1.0e20)),
+        ("Gr", grashof_number_kernel(1.0, 1.0, 1.0, &l, &v)),
+    ] {
+        let err = result.unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m)
+                if m.contains("divisor is not finite")),
+            "{what}: {err:?}"
+        );
+    }
+}

@@ -21,7 +21,7 @@ use deep_causality_num::FromPrimitive;
 ///    \exp\!\Big(-\frac{E_{ion}}{k_B T}\Big) \equiv K(T) $$
 ///
 /// With `n_e = n_i = α n_tot` and `n_n = (1-α) n_tot`, this gives
-/// `α²/(1-α) = K/n_tot`, solved as `α = 2/(1 + √(1 + 4/x))`, `x = K/n_tot`.
+/// `α²/(1-α) = K/n_tot`, solved as `α = 2s/(s + √(s² + 4))`, `s = √(K/n_tot)`.
 /// Saha is the *full* ionization equilibrium — pathway-independent — so it
 /// already accounts for electron-impact-produced electrons, not only the
 /// associative channel.
@@ -99,14 +99,12 @@ where
     let e_ion_j = ionization_energy_ev * e_charge;
     // `h²` and `m_e·k_B` lie below the smallest f32, so each factor is divided by `h` first.
     let thermal_db = (two_pi * (me_ / h) * (kb / h) * t).powf(three_halves);
-    let k_saha = partition_ratio * thermal_db * (-(e_ion_j / (kb * t))).exp();
-
-    let x = k_saha / total_number_density;
-    if x == R::zero() {
-        return IonizationFraction::new(R::zero());
-    }
-    // The positive root of α² + xα − x = 0, in the form without cancellation at large x.
-    IonizationFraction::new(two / (R::one() + (R::one() + four / x).sqrt()))
+    // s = √x with x = K/n_tot. The square root is taken inside the exponential, so `s` stays in the
+    // range of f32 where `x` does not.
+    let s = (partition_ratio * thermal_db / total_number_density).sqrt()
+        * (-(e_ion_j / (two * kb * t))).exp();
+    // The positive root of α² + s²α − s² = 0, in the form without cancellation.
+    IonizationFraction::new(two * s / (s + (s * s + four).sqrt()))
 }
 
 /// Tier-A Park-2T ionization surrogate: the **relaxation target** `α_eq(T, n)`

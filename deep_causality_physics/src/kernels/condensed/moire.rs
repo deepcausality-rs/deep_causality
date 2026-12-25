@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
+use crate::kernels::finite::{require_finite, require_finite_complex};
 use crate::{Displacement, Energy, Momentum, PhysicsError, Ratio, Speed, Stiffness, TwistAngle};
 use alloc::{format, vec, vec::Vec};
 #[cfg(feature = "topology")]
@@ -59,7 +60,8 @@ use deep_causality_topology::SimplicialManifold;
 ///
 /// # Errors
 /// *   `CalculationError` - If `shell_cutoff` is not 1.
-/// *   `NumericalInstability` - If an entry of the matrix is not finite.
+/// *   `NumericalInstability` - If a component of `k_point`, including those the model does not read,
+///     or an entry of the matrix is not finite.
 ///
 /// # References
 /// * Bistritzer, R., and MacDonald, A. H., "Moire bands in twisted double-layer graphene,"
@@ -104,6 +106,10 @@ where
 
     // Extract input momentum components (assuming Euclidean 3D metric layout: [scalar, x, y, z])
     let k_vec = k_point.inner().data();
+    require_finite(
+        k_vec,
+        "Non-finite wavevector in the Bistritzer-MacDonald Hamiltonian",
+    )?;
     let kx = k_vec.get(1).copied().unwrap_or(zero);
     let ky = k_vec.get(2).copied().unwrap_or(zero);
 
@@ -198,11 +204,10 @@ where
         set_block(&mut data, 0, blk_idx, t_dag);
     }
 
-    if data.iter().any(|z| !z.re.is_finite() || !z.im.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite entry in the Bistritzer-MacDonald Hamiltonian".into(),
-        ));
-    }
+    require_finite_complex(
+        &data,
+        "Non-finite entry in the Bistritzer-MacDonald Hamiltonian",
+    )?;
 
     CausalTensor::new(data, vec![8, 8]).map_err(PhysicsError::from)
 }
@@ -225,11 +230,7 @@ fn finite_stress<R>(sigma: CausalTensor<R>) -> Result<CausalTensor<R>, PhysicsEr
 where
     R: RealField,
 {
-    if sigma.as_slice().iter().any(|v| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite Föppl-von Kármán stress".into(),
-        ));
-    }
+    require_finite(sigma.as_slice(), "Non-finite Föppl-von Kármán stress")?;
     Ok(sigma)
 }
 

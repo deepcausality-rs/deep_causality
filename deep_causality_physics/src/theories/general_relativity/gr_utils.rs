@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 use crate::PhysicsError;
-use crate::kernels::relativity::gravity::row_major;
+use crate::utils::row_major::row_major;
 use deep_causality_algebra::Field;
 use deep_causality_linear::{determinant_3x3, determinant_4x4, inverse_4x4};
 use deep_causality_tensor::CausalTensor;
@@ -55,17 +55,38 @@ where
 ///
 /// # Errors
 /// [`PhysicsError::DimensionMismatch`] as [`metric_block`];
-/// [`PhysicsError::NumericalInstability`] if the metric is singular or not finite.
+/// [`PhysicsError::NumericalInstability`] if the metric is singular or not finite, or its inverse
+/// overflows.
 pub(crate) fn invert_4x4<T>(t: &CausalTensor<T>) -> Result<[T; 16], PhysicsError>
 where
     T: Field + Copy + PartialEq + Into<f64>,
 {
-    let block = metric_block(t)?;
-    let entries = block.map(|row| row.map(Into::into));
-    check_regular(determinant_4x4(&entries), &entries, unit_of_rounding::<T>())?;
+    let (scaled, pivots) = scaled_rows(&metric_block(t)?, determinant_4x4)?;
+    let inverse = inverse_4x4(&scaled)?;
+    unscaled_inverse(&inverse, &pivots).map(|inv| core::array::from_fn(|i| inv[i / 4][i % 4]))
+}
 
-    let inv = inverse_4x4(&block)?;
-    Ok(core::array::from_fn(|i| inv[i / 4][i % 4]))
+/// The inverse of a spatial metric.
+///
+/// # Errors
+/// [`PhysicsError::NumericalInstability`] if the metric is singular or not finite, or its inverse
+/// overflows.
+pub(crate) fn invert_spatial_metric<T>(m: &[[T; 3]; 3]) -> Result<[[T; 3]; 3], PhysicsError>
+where
+    T: Field + Copy + Into<f64>,
+{
+    let (g, pivots) = scaled_rows(m, determinant_3x3)?;
+    let det = determinant_3x3(&g);
+    // The transposed cofactors; the cyclic indices carry the sign. `inverse_3x3` of
+    // `deep_causality_linear` needs `PartialEq`, which the scalar of `AdmOps` does not have.
+    let inverse = core::array::from_fn(|i| {
+        core::array::from_fn(|j| {
+            let (r, s) = ((j + 1) % 3, (j + 2) % 3);
+            let (p, q) = ((i + 1) % 3, (i + 2) % 3);
+            (g[r][p] * g[s][q] - g[r][q] * g[s][p]) / det
+        })
+    });
+    unscaled_inverse(&inverse, &pivots)
 }
 
 /// Refuses a spatial metric that is singular or not finite.
@@ -76,25 +97,67 @@ pub(crate) fn check_spatial_metric<T>(m: &[[T; 3]; 3]) -> Result<(), PhysicsErro
 where
     T: Field + Copy + Into<f64>,
 {
-    let entries = m.map(|row| row.map(Into::into));
-    check_regular(determinant_3x3(&entries), &entries, unit_of_rounding::<T>())
+    scaled_rows(m, determinant_3x3).map(|_| ())
 }
 
-/// Refuses a matrix whose determinant is negligible against its entries, or not finite.
-fn check_regular<const N: usize>(
-    determinant: f64,
-    entries: &[[f64; N]; N],
-    rounding: f64,
-) -> Result<(), PhysicsError> {
-    let scale: f64 = entries
-        .iter()
-        .map(|row| row.iter().fold(0.0f64, |max, x| max.max(x.abs())))
-        .product();
-    if determinant.is_finite() && determinant.abs() > SINGULAR_RATIO.max(8.0 * rounding) * scale {
-        Ok(())
+/// A matrix of scaled rows and the pivots its rows were divided by.
+type ScaledRows<T, const N: usize> = ([[T; N]; N], [T; N]);
+
+/// Divides each row of a metric by its pivot, the entry of largest magnitude. The determinant of the
+/// result is at most `N!`, while the determinant of a metric in metres overflows `f32` from about
+/// `r = 4e9 m`.
+///
+/// # Errors
+/// [`PhysicsError::NumericalInstability`] if the metric is singular or not finite.
+fn scaled_rows<T, const N: usize>(
+    m: &[[T; N]; N],
+    determinant: impl Fn(&[[f64; N]; N]) -> f64,
+) -> Result<ScaledRows<T, N>, PhysicsError>
+where
+    T: Field + Copy + Into<f64>,
+{
+    let magnitude = |x: T| -> f64 { x.into().abs() };
+    let pivots = m.map(|row| {
+        row.into_iter().fold(row[0], |max, x| {
+            if magnitude(x) > magnitude(max) {
+                x
+            } else {
+                max
+            }
+        })
+    });
+    let entries: [[f64; N]; N] =
+        core::array::from_fn(|i| m[i].map(|x| x.into() / pivots[i].into()));
+    // A zero row or an entry that is not finite makes the ratio NaN, which fails the comparison.
+    let ratio = determinant(&entries).abs();
+    if ratio > SINGULAR_RATIO.max(8.0 * unit_of_rounding::<T>()) {
+        let scaled = core::array::from_fn(|i| m[i].map(|x| x / pivots[i]));
+        Ok((scaled, pivots))
     } else {
         Err(PhysicsError::NumericalInstability(
             "Metric determinant is near zero (singular) or not finite".into(),
+        ))
+    }
+}
+
+/// The inverse of a matrix, from the inverse of its scaled rows and the pivots.
+///
+/// # Errors
+/// [`PhysicsError::NumericalInstability`] if an entry is not finite.
+fn unscaled_inverse<T, const N: usize>(
+    inverse: &[[T; N]; N],
+    pivots: &[T; N],
+) -> Result<[[T; N]; N], PhysicsError>
+where
+    T: Field + Copy + Into<f64>,
+{
+    let result: [[T; N]; N] =
+        core::array::from_fn(|i| core::array::from_fn(|j| inverse[i][j] / pivots[j]));
+    if result.iter().flatten().all(|&x| x.into().is_finite()) {
+        Ok(result)
+    } else {
+        Err(PhysicsError::NumericalInstability(
+            "Inverse metric is not finite".into(),
         ))
     }
 }

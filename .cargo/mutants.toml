@@ -816,6 +816,9 @@ exclude_re = [
 #     wilson_loop_kernel: the sign of an eigenvalue inside a cosine. solve_kepler: `< upper` and
 #     `> lower` at the bracket ends, and the early exit, whose later test accepts the same root.
 #     unit_of_rounding: a factor of two in the noise level of a determinant.
+#     solve_w_mass: the convergence tolerance raised to the rounding of the iterate. For 401 top masses
+#     within 10 GeV of the measured one the `f32` iteration reaches its fixed point exactly, so the
+#     raised tolerance only saves steps.
 #   uncertain          replace DistributionEnum<T>::draws -> bool with true. It differs only for a
 #     point distribution inside a graph, which no public constructor builds.
 

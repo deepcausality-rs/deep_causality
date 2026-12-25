@@ -34,7 +34,8 @@ where
     /// # Errors
     /// * [`PhysicsError::DimensionMismatch`] if a tensor does not have the number of elements of one
     ///   point.
-    /// * [`PhysicsError::NumericalInstability`] if the spatial metric is singular or not finite.
+    /// * [`PhysicsError::NumericalInstability`] if the spatial metric is singular, or an input or the
+    ///   result is not finite.
     ///
     /// # References
     /// * Gourgoulhon, E., "3+1 Formalism and Bases of Numerical Relativity," arXiv:gr-qc/0703035 (2007),
@@ -81,7 +82,8 @@ where
     /// * [`PhysicsError::CalculationError`] without spatial Christoffel symbols.
     /// * [`PhysicsError::DimensionMismatch`] if a tensor does not have the number of elements of one
     ///   point; `matter_momentum` has three.
-    /// * [`PhysicsError::NumericalInstability`] if the spatial metric is singular or not finite.
+    /// * [`PhysicsError::NumericalInstability`] if the spatial metric is singular, or an input or the
+    ///   result is not finite.
     ///
     /// # References
     /// * Gourgoulhon, E., "3+1 Formalism and Bases of Numerical Relativity," arXiv:gr-qc/0703035 (2007),

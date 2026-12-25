@@ -393,7 +393,7 @@ fn test_schwarzschild_christoffel_error_paths() {
 
 #[test]
 fn test_metrics_refuse_arguments_that_are_not_finite() {
-    for bad in [f64::NAN, f64::INFINITY] {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         for result in [
             schwarzschild_metric_at(bad, 10.0),
             schwarzschild_metric_at(1.0, bad),
@@ -441,5 +441,22 @@ fn test_kerr_metric_refuses_the_horizon_in_every_unit() {
             PhysicsErrorEnum::NumericalInstability(_)
         ));
         assert!(at(1.8 * (1.0 + 1e-9)).is_ok(), "unit {unit}");
+    }
+}
+
+/// The arguments are finite and a component is not.
+#[test]
+fn test_metrics_refuse_components_that_overflow() {
+    for result in [
+        schwarzschild_metric_at(1.0, 1e200),
+        schwarzschild_christoffel_at(0.0, 1e-310),
+        kerr_metric_at(-1e200, 0.0, 1e-130, 1.0),
+        flrw_metric_at(1e200, 0.0, 1.0, 1.0),
+        flrw_metric_at(1.0, -1.0, 1e200, 1.0),
+    ] {
+        assert!(matches!(
+            result.unwrap_err().0,
+            PhysicsErrorEnum::NumericalInstability(_)
+        ));
     }
 }

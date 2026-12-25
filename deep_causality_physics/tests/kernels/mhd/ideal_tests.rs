@@ -817,3 +817,27 @@ fn test_ideal_induction_refuses_two_manifolds_over_different_complexes() {
         assert!(x.abs() < 1e-12, "face {i}: expected zero, got {x}");
     }
 }
+
+#[test]
+fn test_ideal_induction_refuses_non_finite_values() {
+    let (tets, coords) = two_tets();
+    let manifold = |v: f64, b: f64| {
+        geo_manifold(
+            geo_complex(&tets, &coords),
+            &coords,
+            [v, 0.0, 0.0],
+            [0.0, b, 0.0],
+        )
+    };
+    // Two finite fields whose product overflows, and a non-finite form on either side.
+    for (v, b) in [(1e200, 1e200), (f64::NAN, 1.0), (1.0, f64::INFINITY)] {
+        let m = manifold(v, b);
+        assert!(
+            matches!(
+                ideal_induction_kernel(&m, &m).unwrap_err().0,
+                PhysicsErrorEnum::NumericalInstability { .. }
+            ),
+            "v = {v}, B = {b}"
+        );
+    }
+}

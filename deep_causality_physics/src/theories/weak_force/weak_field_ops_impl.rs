@@ -5,6 +5,7 @@
 
 use crate::constants::{FERMI_CONSTANT, HIGGS_VEV, SIN2_THETA_W, W_MASS, Z_MASS};
 use crate::error::PhysicsError;
+use crate::kernels::finite::require_finite;
 use crate::theories::WeakField;
 use crate::{WeakFieldOps, WeakIsospin};
 use deep_causality_algebra::RealField;
@@ -98,6 +99,8 @@ where
         let g_v = lift::<S>(fermion.vector_coupling());
         let g_a = lift::<S>(fermion.axial_coupling());
         let coupling = g_v * g_v + g_a * g_a;
+        // The fields of `WeakIsospin` are public and carry no guarantee.
+        require_finite(&[coupling], "Non-finite Z coupling in propagator")?;
         Ok(coupling / denominator)
     }
 
@@ -114,7 +117,9 @@ where
         let pi_3 = pi * pi * pi; // powi(3) often just multiply
 
         let mass_5 = mass.powf(lift::<S>(5.0));
-        Ok(g_f * g_f * mass_5 / (factor * pi_3))
+        let width = g_f * g_f * mass_5 / (factor * pi_3);
+        require_finite(&[width], "Non-finite weak decay width")?;
+        Ok(width)
     }
 
     fn muon_lifetime() -> S {

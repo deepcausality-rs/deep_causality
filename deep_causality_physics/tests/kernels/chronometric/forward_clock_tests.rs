@@ -193,7 +193,7 @@ fn rejects_bad_inputs() {
 #[test]
 fn rejects_non_finite_inputs() {
     for slot in 0..3 {
-        for bad in [f64::NAN, f64::INFINITY] {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let mut x = [7.0e6, 7.5e3, EARTH_GM];
             x[slot] = bad;
             let err = relativistic_clock_drift_rate_kernel(x[0], x[1], x[2]).unwrap_err();
@@ -203,4 +203,35 @@ fn rejects_non_finite_inputs() {
             );
         }
     }
+}
+
+#[test]
+fn rejects_a_rate_that_overflows() {
+    let refused = |result: Result<f64, deep_causality_physics::PhysicsError>| {
+        assert!(matches!(
+            result.unwrap_err().0,
+            PhysicsErrorEnum::NumericalInstability(_)
+        ));
+    };
+    refused(relativistic_clock_drift_rate_kernel(
+        7.0e6,
+        f64::MAX,
+        EARTH_GM,
+    ));
+    refused(relativistic_clock_drift_rate_kernel(1e-300, 0.0, EARTH_GM));
+    // Either clock of an offset.
+    refused(relativistic_clock_offset_kernel(
+        7.0e6,
+        f64::MAX,
+        7.0e6,
+        0.0,
+        EARTH_GM,
+    ));
+    refused(relativistic_clock_offset_kernel(
+        7.0e6,
+        0.0,
+        7.0e6,
+        f64::MAX,
+        EARTH_GM,
+    ));
 }

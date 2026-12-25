@@ -4,7 +4,7 @@
  */
 
 use deep_causality_multivector::{CausalMultiVector, Metric};
-use deep_causality_physics::{MaxwellSolver, PhysicsErrorEnum};
+use deep_causality_physics::{MaxwellSolver, PhysicsError, PhysicsErrorEnum};
 
 // ============================================================================
 // Field Calculation Tests
@@ -302,4 +302,47 @@ fn test_potential_divergence_refuses_a_nan_component_of_any_grade() {
             .0,
         PhysicsErrorEnum::NumericalInstability { .. }
     ));
+}
+
+fn is_unstable<T>(result: Result<T, PhysicsError>) -> bool {
+    matches!(
+        result.map(|_| ()).unwrap_err().0,
+        PhysicsErrorEnum::NumericalInstability { .. }
+    )
+}
+
+#[test]
+fn test_potential_divergence_refuses_residues_whose_products_overflow() {
+    // The bivector residue 1e284 is within rounding of 1e300. The scalar product of e1 and e2 is
+    // zero, the product of e1 with the residue overflows.
+    let metric = Metric::Euclidean(3);
+    let d = CausalMultiVector::new(vec![0.0, 1e300, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], metric);
+    let a = CausalMultiVector::new(vec![0.0, 0.0, 1e300, 1e284, 0.0, 0.0, 0.0, 0.0], metric);
+    assert!(is_unstable(
+        MaxwellSolver::calculate_potential_divergence::<f64>(&d.unwrap(), &a.unwrap())
+    ));
+}
+
+#[test]
+fn test_solver_refuses_a_non_finite_factor_of_a_zero_field() {
+    let vector = |x: f64| {
+        CausalMultiVector::new(
+            vec![0.0, x, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            Metric::Euclidean(3),
+        )
+        .unwrap()
+    };
+    for bad in [f64::NAN, f64::INFINITY] {
+        for (a, b) in [(bad, 0.0), (0.0, bad)] {
+            let (a, b) = (vector(a), vector(b));
+            assert!(is_unstable(MaxwellSolver::calculate_field_tensor(&a, &b)));
+            assert!(is_unstable(MaxwellSolver::calculate_current_density(
+                &a, &b
+            )));
+            assert!(is_unstable(MaxwellSolver::calculate_poynting_flux(&a, &b)));
+            assert!(is_unstable(MaxwellSolver::calculate_potential_divergence(
+                &a, &b
+            )));
+        }
+    }
 }

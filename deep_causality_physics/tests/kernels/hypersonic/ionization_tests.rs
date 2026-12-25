@@ -206,3 +206,30 @@ fn test_electron_density_of_an_empty_gas_is_zero() {
     let alpha = IonizationFraction::<f64>::new(0.01).unwrap();
     assert_eq!(electron_density_kernel(alpha, 0.0).unwrap().value(), 0.0);
 }
+
+#[test]
+fn test_saha_fraction_of_a_weakly_ionized_gas() {
+    // The equation of the test above, solved in 50-digit decimal arithmetic. x = K/n is 2.2e-11,
+    // 6.6e-39 and 5.0e-53 in the three rows, so in f32 only the first x is a normal number.
+    for (t, n, want) in [
+        (3_000.0, 1.0e22, 4.695_991_686_623_017e-6),
+        (1_100.0, 1.0e22, 8.130_271_232_594_136e-20),
+        (800.0, 1.0e20, 7.104_709_200_691_205e-27),
+    ] {
+        let alpha =
+            park2t_ionization_surrogate_kernel(Temperature::<f64>::new(t).unwrap(), n).unwrap();
+        assert!(
+            (alpha.value() - want).abs() < 1e-13 * want,
+            "T = {t}: {alpha:?} vs {want:e}"
+        );
+        let alpha = park2t_ionization_surrogate_kernel(
+            Temperature::<f32>::new(t as f32).unwrap(),
+            n as f32,
+        )
+        .unwrap();
+        assert!(
+            (alpha.value() as f64 - want).abs() < 5e-5 * want,
+            "f32, T = {t}: {alpha:?} vs {want:e}"
+        );
+    }
+}

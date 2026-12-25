@@ -3,8 +3,8 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use crate::kernels::relativity::gravity::row_major;
-use crate::theories::general_relativity::gr_utils::check_spatial_metric;
+use crate::theories::general_relativity::gr_utils::invert_spatial_metric;
+use crate::utils::row_major::row_major;
 use crate::{AdmOps, PhysicsError};
 use deep_causality_algebra::Field;
 use deep_causality_num::{FromPrimitive, lift};
@@ -128,37 +128,9 @@ where
     /// Computes the inverse of the 3x3 spatial metric.
     fn inverse_spatial_metric(&self) -> Result<[[S; 3]; 3], PhysicsError> {
         let g = elements(&self.spatial_metric, 9, "Spatial metric")?;
-        check_spatial_metric(&core::array::from_fn(|i| {
+        invert_spatial_metric(&core::array::from_fn(|i| {
             core::array::from_fn(|j| g[i * 3 + j])
-        }))?;
-
-        let g00 = g[0];
-        let g01 = g[1];
-        let g02 = g[2];
-        let g10 = g[3];
-        let g11 = g[4];
-        let g12 = g[5];
-        let g20 = g[6];
-        let g21 = g[7];
-        let g22 = g[8];
-
-        let det = g00 * (g11 * g22 - g12 * g21) - g01 * (g10 * g22 - g12 * g20)
-            + g02 * (g10 * g21 - g11 * g20);
-
-        let one = lift::<S>(1.0);
-        let inv_det = one / det;
-
-        let i00 = inv_det * (g11 * g22 - g12 * g21);
-        let i01 = inv_det * (g02 * g21 - g01 * g22);
-        let i02 = inv_det * (g01 * g12 - g02 * g11);
-        let i10 = inv_det * (g12 * g20 - g10 * g22);
-        let i11 = inv_det * (g00 * g22 - g02 * g20);
-        let i12 = inv_det * (g10 * g02 - g00 * g12);
-        let i20 = inv_det * (g10 * g21 - g11 * g20);
-        let i21 = inv_det * (g20 * g01 - g00 * g21);
-        let i22 = inv_det * (g00 * g11 - g01 * g10);
-
-        Ok([[i00, i01, i02], [i10, i11, i12], [i20, i21, i22]])
+        }))
     }
 
     /// The elements of K_ij in row-major order.
@@ -184,6 +156,21 @@ fn elements<S: Clone>(
     }
 }
 
+/// The result of an operation as a tensor, refusing a component that is not finite. Every input enters
+/// the result as a term or a factor, so an input that is not finite is refused here as well.
+fn finite_tensor<S: Copy + Into<f64>>(
+    data: Vec<S>,
+    shape: &[usize],
+) -> Result<CausalTensor<S>, PhysicsError> {
+    if data.iter().all(|&x| x.into().is_finite()) {
+        Ok(CausalTensor::from_vec(data, shape))
+    } else {
+        Err(PhysicsError::NumericalInstability(
+            "ADM result is not finite".into(),
+        ))
+    }
+}
+
 impl<S> AdmOps<S> for AdmState<S>
 where
     S: Field + Clone + Copy + FromPrimitive + Into<f64>,
@@ -196,35 +183,20 @@ where
         let inv_gamma = self.inverse_spatial_metric()?;
         let k_tensor = self.extrinsic_curvature_elements()?;
 
+        // K_ij K^ij = (γ^ia K_ij)(γ^jb K_ab). The product of two inverse metrics, which underflows
+        // `f32` from about r = 3e9 m, is not formed.
         let mut k_mixed_trace = S::zero();
         let mut k_sq_contracted = S::zero();
-
-        let mut k_upper = [[S::zero(); 3]; 3];
-
-        for i in 0..3 {
+        for a in 0..3 {
             for j in 0..3 {
-                let mut sum = S::zero();
-                for a in 0..3 {
-                    for b in 0..3 {
-                        let k_ab = k_tensor[a * 3 + b];
-                        sum = sum + inv_gamma[i][a] * inv_gamma[j][b] * k_ab;
-                    }
+                k_mixed_trace = k_mixed_trace + inv_gamma[a][j] * k_tensor[a * 3 + j];
+                let mut left = S::zero();
+                let mut right = S::zero();
+                for n in 0..3 {
+                    left = left + inv_gamma[n][a] * k_tensor[n * 3 + j];
+                    right = right + inv_gamma[j][n] * k_tensor[a * 3 + n];
                 }
-                k_upper[i][j] = sum;
-            }
-        }
-
-        for i in 0..3 {
-            for j in 0..3 {
-                let k_ij = k_tensor[i * 3 + j];
-                k_mixed_trace = k_mixed_trace + inv_gamma[i][j] * k_ij;
-            }
-        }
-
-        for i in 0..3 {
-            for j in 0..3 {
-                let k_ij = k_tensor[i * 3 + j];
-                k_sq_contracted = k_sq_contracted + k_ij * k_upper[i][j];
+                k_sq_contracted = k_sq_contracted + left * right;
             }
         }
 
@@ -237,7 +209,7 @@ where
         let pi_16 = lift::<S>(16.0 * std::f64::consts::PI);
         let h = r + (k_mixed_trace * k_mixed_trace) - k_sq_contracted - pi_16 * rho;
 
-        Ok(CausalTensor::from_vec(vec![h], &[1]))
+        finite_tensor(vec![h], &[1])
     }
 
     fn momentum_constraint(
@@ -319,7 +291,7 @@ where
             *m_i = conn_term - pi_8 * momentum[i];
         }
 
-        Ok(CausalTensor::from_vec(m.to_vec(), &[3]))
+        finite_tensor(m.to_vec(), &[3])
     }
 
     fn mean_curvature(&self) -> Result<CausalTensor<S>, PhysicsError> {
@@ -334,6 +306,6 @@ where
             }
         }
 
-        Ok(CausalTensor::from_vec(vec![k], &[1]))
+        finite_tensor(vec![k], &[1])
     }
 }

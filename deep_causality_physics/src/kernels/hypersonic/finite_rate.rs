@@ -29,6 +29,8 @@ use crate::constants::{
     rp1232_o2_diss_exponent, rp1232_o2_diss_prefactor, rp1232_o2_recomb_exponent,
     rp1232_o2_recomb_prefactor,
 };
+use crate::kernels::fluids::dimensionless::ensure_finite;
+use crate::kernels::fluids::turbulence::require_positive;
 use crate::kernels::hypersonic::thermochemistry::arrhenius_rate_kernel;
 use crate::{
     DissociationFraction, ElectronDensity, ElectronTemperature, EquilibriumConstant, PhysicsError,
@@ -172,11 +174,12 @@ where
 /// Equilibrium dissociation fraction of a diatomic pool `A₂ ⇌ 2A` at fixed
 /// nuclei density: solve `[A]²/[A₂] = K` with `[A₂] = (n_nuclei − [A])/2` for
 /// the atom share `x = [A]/n_nuclei`. Closed form:
-/// `x = 2/(1 + √(1 + 8·n_nuclei/K))`. `k_eq` and `nuclei_density` must be
+/// `x = 2√K/(√K + √(K + 8·n_nuclei))`. `k_eq` and `nuclei_density` must be
 /// in one consistent concentration basis.
 ///
 /// # Errors
-/// [`PhysicsError::Singularity`] unless the nuclei density is finite and positive.
+/// * [`PhysicsError::Singularity`] unless the nuclei density is finite and positive.
+/// * [`PhysicsError::PhysicalInvariantBroken`] if `K + 8·n_nuclei` is not finite.
 ///
 /// # References
 /// * Vincenti & Kruger, "Introduction to Physical Gas Dynamics," Wiley (1965), Ch. V (equilibrium
@@ -194,13 +197,15 @@ where
         ));
     }
     let k = k_eq.value();
-    if k == R::zero() {
-        return DissociationFraction::new(R::zero());
-    }
     let two = lift::<R>(2.0, "2.0")?;
     let eight = lift::<R>(8.0, "8.0")?;
     // The positive root of 2n·x² + K·x − K = 0, in the form without cancellation at large K.
-    DissociationFraction::new(two / (R::one() + (R::one() + eight * nuclei_density / k).sqrt()))
+    let sqrt_k = k.sqrt();
+    let radicand = ensure_finite(
+        k + eight * nuclei_density,
+        "dissociation_equilibrium_fraction_kernel: K + 8n",
+    )?;
+    DissociationFraction::new(two * sqrt_k / (sqrt_k + radicand.sqrt()))
 }
 
 /// The network's closed-form fixed point: the electron concentration where
@@ -223,6 +228,7 @@ where
 /// # Errors
 /// * [`PhysicsError::PhysicalInvariantBroken`] if a production term is negative or not finite.
 /// * [`PhysicsError::Singularity`] unless the loss coefficient is finite and positive.
+/// * [`PhysicsError::PhysicalInvariantBroken`] if `2β` or the result is not finite.
 ///
 /// # References
 /// * Gupta, Yos, Thompson & Lee, NASA RP-1232 (1990), eqs. 2b–2d: the net production rate
@@ -254,8 +260,11 @@ where
     let two = lift::<R>(2.0, "2.0")?;
     let four = lift::<R>(4.0, "4.0")?;
     let disc = linear_coefficient * linear_coefficient + four * loss_coefficient * production;
-    let x = (linear_coefficient + disc.sqrt()) / (two * loss_coefficient);
-    ElectronDensity::new(x)
+    let two_beta = require_positive(
+        two * loss_coefficient,
+        "finite_rate_ionization_fixed_point_kernel: 2β",
+    )?;
+    ElectronDensity::new((linear_coefficient + disc.sqrt()) / two_beta)
 }
 
 /// Associative ionization `N + O → NO⁺ + e⁻` forward rate, rated at the
@@ -323,7 +332,8 @@ where
 /// * Park, "Nonequilibrium Hypersonic Aerothermodynamics," Wiley (1990).
 ///
 /// # Errors
-/// [`PhysicsError::PhysicalInvariantBroken`] unless `q` lies in `[0, 1]`.
+/// [`PhysicsError::PhysicalInvariantBroken`] unless `q` lies in `[0, 1]` and both temperatures are
+/// finite.
 pub fn park_controlling_temperature_kernel<R>(
     t_translational: Temperature<R>,
     t_vibrational: Temperature<R>,
@@ -340,7 +350,13 @@ where
             "The controlling-temperature exponent q must lie in [0, 1]".into(),
         ));
     }
-    let t = t_translational.value();
-    let tv = t_vibrational.value();
+    let t = ensure_finite(
+        t_translational.value(),
+        "park_controlling_temperature_kernel: T_tr",
+    )?;
+    let tv = ensure_finite(
+        t_vibrational.value(),
+        "park_controlling_temperature_kernel: T_v",
+    )?;
     Temperature::new(t.powf(q) * tv.powf(R::one() - q))
 }

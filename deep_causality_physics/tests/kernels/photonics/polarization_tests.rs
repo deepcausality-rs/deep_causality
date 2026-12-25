@@ -290,7 +290,7 @@ fn test_dop_of_a_partially_polarized_beam() {
     // sqrt(2^2 + 3^2 + 6^2) = 7.
     let s = CausalTensor::new(vec![14.0, 2.0, -3.0, 6.0], vec![4]).unwrap();
     let dop = degree_of_polarization_kernel(&StokesVector::<f64>::new(s).unwrap());
-    assert_eq!(dop.unwrap().value(), 0.5);
+    assert!((dop.unwrap().value() - 0.5).abs() < 1e-15);
 }
 
 #[test]
@@ -355,4 +355,15 @@ fn test_jones_rotation_refuses_an_overflowing_real_part() {
         jones_rotation_kernel(&m, angle).unwrap_err().0,
         PhysicsErrorEnum::NumericalInstability { .. }
     ));
+}
+
+#[test]
+fn test_dop_does_not_depend_on_the_unit_of_intensity() {
+    // (0, 3, 4) / 10, at intensities whose squares lie outside the range of f32.
+    for scale in [1.0e20_f32, 1.0, 1.0e-30] {
+        let s = [10.0, 0.0, 3.0, 4.0].map(|x| x * scale).to_vec();
+        let s = StokesVector::new(CausalTensor::new(s, vec![4]).unwrap()).unwrap();
+        let dop = degree_of_polarization_kernel(&s).unwrap().value();
+        assert!((dop - 0.5).abs() < 1e-6, "scale {scale}: {dop}");
+    }
 }

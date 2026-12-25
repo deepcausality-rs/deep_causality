@@ -441,10 +441,18 @@ fn pentatope_manifold(
     let hodge = full.hodge_star_operators().unwrap().clone();
     let complex = SimplicialComplex::new(skeletons, boundary, coboundary, hodge);
 
-    let mut data = vec![0.0_f64; total];
-    for i in 0..n2 {
-        data[n0 + n1 + i] = 1.0 + (i as f64) * 0.37;
-    }
+    let faces = (0..n2).map(|i| 1.0 + (i as f64) * 0.37);
+    let mut data = vec![0.0_f64; n0 + n1];
+    data.extend(faces);
+    data.resize(total, 0.0);
+    with_unit_edges(complex, data)
+}
+
+fn with_unit_edges(
+    complex: SimplicialComplex<f64>,
+    data: Vec<f64>,
+) -> Manifold<SimplicialComplex<f64>, f64> {
+    let (n1, total) = (complex.skeletons()[1].simplices().len(), data.len());
     let regge = ReggeGeometry::new(CausalTensor::new(vec![1.0; n1], vec![n1]).unwrap());
     Manifold::with_metric(
         complex,
@@ -565,4 +573,45 @@ fn test_relativistic_current_on_a_spatial_slice() {
     let j = relativistic_current_kernel(&manifold, &EastCoastMetric::minkowski_4d()).unwrap();
     assert_eq!(j, manifold.codifferential(2));
     assert!(j.as_slice().iter().any(|v| v.abs() > 1.0));
+}
+
+#[test]
+fn test_energy_momentum_tensor_refuses_a_non_finite_input() {
+    let tensor = |d: [f64; 4]| CausalTensor::new(d.to_vec(), vec![2, 2]).unwrap();
+    let (em, metric) = ([0.0, 1.0, -1.0, 0.0], [-1.0, 0.0, 0.0, 1.0]);
+    for bad in [f64::NAN, f64::INFINITY] {
+        for (f, g) in [([0.0, bad, -1.0, 0.0], metric), (em, [-1.0, 0.0, 0.0, bad])] {
+            assert!(matches!(
+                energy_momentum_tensor_em_kernel(&tensor(f), &tensor(g))
+                    .unwrap_err()
+                    .0,
+                PhysicsErrorEnum::NumericalInstability { .. }
+            ));
+        }
+    }
+}
+
+#[test]
+fn test_relativistic_current_refuses_non_finite_values() {
+    let full = pentatope_manifold(true, true);
+    let faces = full.complex().skeletons()[2].simplices().len();
+    let start = full.complex().skeletons()[0].simplices().len()
+        + full.complex().skeletons()[1].simplices().len();
+    let current = |face: usize, value: f64| {
+        let mut data = full.data().as_slice().to_vec();
+        data[start + face] = value;
+        let manifold = with_unit_edges(full.complex().clone(), data);
+        relativistic_current_kernel(&manifold, &EastCoastMetric::minkowski_4d())
+    };
+    for face in 0..faces {
+        for bad in [f64::NAN, f64::INFINITY] {
+            assert!(
+                matches!(
+                    current(face, bad).unwrap_err().0,
+                    PhysicsErrorEnum::NumericalInstability { .. }
+                ),
+                "face {face} = {bad}"
+            );
+        }
+    }
 }

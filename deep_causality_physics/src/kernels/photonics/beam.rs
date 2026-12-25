@@ -5,6 +5,7 @@
 
 use crate::Length;
 use crate::PhysicsError;
+use crate::kernels::finite::require_finite_complex;
 use crate::{AbcdMatrix, ComplexBeamParameter, Wavelength};
 use deep_causality_algebra::{DivisionAlgebra, RealField};
 use deep_causality_num_complex::Complex;
@@ -65,11 +66,7 @@ where
 
     let q_out = num / den;
 
-    if !q_out.re.is_finite() || !q_out.im.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite Gaussian q-parameter".into(),
-        ));
-    }
+    require_finite_complex(&[q_out], "Non-finite Gaussian q-parameter")?;
 
     if q_out.im <= R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(

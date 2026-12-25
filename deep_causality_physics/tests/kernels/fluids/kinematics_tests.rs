@@ -4,7 +4,7 @@
  */
 
 use deep_causality_physics::{
-    Velocity3, VelocityGradient, VorticityVector, enstrophy_density_kernel,
+    PhysicsErrorEnum, Velocity3, VelocityGradient, VorticityVector, enstrophy_density_kernel,
     helicity_density_kernel, rotation_rate_tensor_kernel, strain_rate_tensor_kernel,
     velocity_gradient_invariants_kernel, vorticity_from_gradient_kernel,
 };
@@ -335,5 +335,37 @@ fn test_vorticity_is_minus_the_permutation_of_the_rotation_tensor() {
     assert_eq!(
         vorticity_from_gradient_kernel(&g).value(),
         &[o[2][1] - o[1][2], o[0][2] - o[2][0], o[1][0] - o[0][1]]
+    );
+}
+
+#[test]
+fn test_kinematic_kernels_refuse_a_non_finite_result() {
+    let g = VelocityGradient::new_unchecked([[0.0, f64::NAN, 0.0], [0.0; 3], [0.0; 3]]);
+    let omega = VorticityVector::<f32>::new([1.0e20, 0.0, 0.0]).unwrap();
+    for err in [
+        strain_rate_tensor_kernel(&g).unwrap_err(),
+        rotation_rate_tensor_kernel(&g).unwrap_err(),
+        enstrophy_density_kernel(&omega).unwrap_err(),
+    ] {
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("finite")),
+            "{err:?}"
+        );
+    }
+    let err = velocity_gradient_invariants_kernel(&g).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::NumericalInstability(m) if m.contains("finite")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn test_invariants_refuse_an_overflow_in_one_of_them() {
+    // diag(a, −a, 0) has P = 0, Q = −a² and R = 0. At a = 1e20 only Q is above the range of f32.
+    let g = VelocityGradient::<f32>::new([[1e20, 0.0, 0.0], [0.0, -1e20, 0.0], [0.0; 3]]).unwrap();
+    let err = velocity_gradient_invariants_kernel(&g).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::NumericalInstability(m) if m.contains("finite")),
+        "{err:?}"
     );
 }

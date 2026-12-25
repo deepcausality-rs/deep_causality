@@ -23,7 +23,7 @@
 //! | 4         | (1, 3)                   | J₂ (rotation)|
 //! | 5         | (2, 3)                   | J₁ (rotation)|
 use crate::PhysicsError;
-use crate::kernels::relativity::gravity::row_major;
+use crate::utils::row_major::row_major;
 use deep_causality_algebra::Field;
 use deep_causality_num::Float;
 use deep_causality_tensor::CausalTensor;
@@ -95,9 +95,9 @@ where
 {
     let dim = 4usize;
     let lie_dim = 6usize;
-    let num_points = match *lie_fs.shape() {
-        [4, 4, 6] => 1,
-        [n, 4, 4, 6] => n,
+    let output_shape = match *lie_fs.shape() {
+        [4, 4, 6] => vec![dim; 4],
+        [n, 4, 4, 6] => vec![n, dim, dim, dim, dim],
         _ => {
             return Err(PhysicsError::DimensionMismatch(format!(
                 "Expected shape [4, 4, 6] or [N, 4, 4, 6], got {:?}",
@@ -107,7 +107,7 @@ where
     };
     let lie_data = row_major(lie_fs);
 
-    let mut riemann = Vec::with_capacity(num_points * dim * dim * dim * dim);
+    let mut riemann = Vec::with_capacity(output_shape.iter().product());
     // One row of six Lie components for each (point, ρ, σ).
     for row in lie_data.chunks(lie_dim) {
         for mu in 0..dim {
@@ -122,13 +122,6 @@ where
             }
         }
     }
-
-    // Return shape based on number of points
-    let output_shape = if num_points == 1 {
-        vec![dim, dim, dim, dim]
-    } else {
-        vec![num_points, dim, dim, dim, dim]
-    };
 
     Ok(CausalTensor::from_vec(riemann, &output_shape))
 }

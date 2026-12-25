@@ -11,6 +11,9 @@
 //! is used for the Bernoulli head. 2D differential updates `dψ`, `dφ` are
 //! returned per call; integrating along a path is the caller's concern.
 //!
+//! A kernel that returns a plain value has no error channel: non-finite input or an overflow gives a
+//! non-finite result.
+//!
 //! # References
 //! * Batchelor, G. K., "An Introduction to Fluid Dynamics," Cambridge University Press (1967)
 //!   (stream function, velocity potential, circulation).
@@ -19,6 +22,7 @@
 //!   (circulation, Kutta–Joukowski theorem).
 
 use crate::PhysicsError;
+use crate::kernels::fluids::turbulence::require_positive;
 use crate::{Density, G};
 use crate::{Length, Speed};
 use crate::{Pressure, Velocity3};
@@ -43,8 +47,8 @@ where
 
 /// Bernoulli total head `H = p / (ρ · g) + u² / (2 · g) + h` (m).
 ///
-/// Errors on `ρ = 0` (division by zero) or when [`Length::new`] rejects a
-/// negative head.
+/// Errors unless `ρ · g` is finite and positive, or when [`Length::new`] rejects a
+/// negative or non-finite head.
 pub fn bernoulli_total_head_kernel<R>(
     p: &Pressure<R>,
     rho: &Density<R>,
@@ -54,17 +58,12 @@ pub fn bernoulli_total_head_kernel<R>(
 where
     R: RealField + FromPrimitive,
 {
-    let r = rho.value();
-    if r == R::zero() {
-        return Err(PhysicsError::PhysicalInvariantBroken(
-            "bernoulli_total_head_kernel: density is zero".into(),
-        ));
-    }
     let g = R::from_f64(G)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(G) failed".into()))?;
+    let rho_g = require_positive(rho.value() * g, "bernoulli_total_head_kernel: ρ · g")?;
     let two = R::one() + R::one();
     let v = u.value();
-    let head = p.value() / (r * g) + (v * v) / (two * g) + h.value();
+    let head = p.value() / rho_g + (v * v) / (two * g) + h.value();
     Length::new(head)
 }
 

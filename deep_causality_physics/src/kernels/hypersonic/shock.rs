@@ -80,7 +80,7 @@ where
 ///
 /// # Errors
 /// * [`PhysicsError::Singularity`] unless `c_p` is finite and positive.
-/// * [`PhysicsError::PhysicalInvariantBroken`] unless the speed is finite.
+/// * [`PhysicsError::PhysicalInvariantBroken`] unless the speed is finite and non-negative.
 /// * [`PhysicsError::ZeroKelvinViolation`] if the kinetic term exceeds `T_post`.
 ///
 /// # References
@@ -99,9 +99,9 @@ where
             "Specific heat c_p must be positive and finite".into(),
         ));
     }
-    if !speed.is_finite() {
+    if !speed.is_finite() || speed < R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(
-            "Speed must be finite".into(),
+            "Speed must be finite and non-negative".into(),
         ));
     }
     let half = R::from_f64(0.5)

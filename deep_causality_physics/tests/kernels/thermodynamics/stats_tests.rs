@@ -461,3 +461,105 @@ fn test_heat_diffusion_refuses_a_triangle_without_a_metric() {
         "{err:?}"
     );
 }
+
+#[test]
+fn test_partition_function_refuses_a_non_finite_energy() {
+    // exp(−β·∞) = 0, so the sum over [∞, 0] would be 1.
+    let t = Temperature::<f64>::new(300.0).unwrap();
+    for bad in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        let energies = CausalTensor::new(vec![bad, 0.0], vec![2]).unwrap();
+        let err = partition_function_kernel(&energies, t).unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("energies must be finite")),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
+fn test_thermodynamic_kernels_refuse_non_finite_inputs() {
+    let t = Temperature::<f64>::new(300.0).unwrap();
+    let e = Energy::<f64>::new(1.0e-21).unwrap();
+    let p = Pressure::<f64>::new(1.0e5).unwrap();
+    let v = Volume::<f64>::new(1.0).unwrap();
+    let n = AmountOfSubstance::<f64>::new(1.0).unwrap();
+    let levels = CausalTensor::new(vec![0.0, 1.0e-21], vec![2]).unwrap();
+    for bad in [f64::INFINITY, f64::NAN] {
+        let bad_t = Temperature::new_unchecked(bad);
+        for (what, err) in [
+            (
+                "Boltzmann, E",
+                boltzmann_factor_kernel(Energy::new_unchecked(bad), t).unwrap_err(),
+            ),
+            (
+                "Boltzmann, T",
+                boltzmann_factor_kernel(e, bad_t).unwrap_err(),
+            ),
+            (
+                "partition, T",
+                partition_function_kernel(&levels, bad_t).unwrap_err(),
+            ),
+            (
+                "Carnot, T_H",
+                carnot_efficiency_kernel(bad_t, t).unwrap_err(),
+            ),
+            (
+                "Carnot, T_C",
+                carnot_efficiency_kernel(t, bad_t).unwrap_err(),
+            ),
+            (
+                "heat capacity, dT",
+                heat_capacity_kernel(e, bad_t).unwrap_err(),
+            ),
+            (
+                "heat capacity, dE",
+                heat_capacity_kernel(Energy::new_unchecked(bad), t).unwrap_err(),
+            ),
+            (
+                "gas constant, T",
+                ideal_gas_law_kernel(p, v, n, bad_t).unwrap_err(),
+            ),
+            (
+                "gas constant, p",
+                ideal_gas_law_kernel(Pressure::new_unchecked(bad), v, n, t).unwrap_err(),
+            ),
+        ] {
+            assert!(
+                matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m)
+                    if m.contains("not finite")),
+                "{what}: {err:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_boltzmann_factor_refuses_an_overflowing_inverse_temperature() {
+    // k_B·T = 1.4e-39 J at 1e-16 K, so 1/(k_B·T) is above the range of f32.
+    let t = Temperature::<f32>::new(1.0e-16).unwrap();
+    let err = boltzmann_factor_kernel(Energy::new(1.0e-30_f32).unwrap(), t).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::NumericalInstability(m) if m.contains("not finite")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn test_heat_diffusion_refuses_a_non_finite_field() {
+    let manifold = create_temp_manifold();
+    let mut field = vec![300.0; manifold.data().len()];
+    field[0] = f64::NAN;
+    let shape = vec![field.len()];
+    let manifold = Manifold::with_metric(
+        manifold.complex().clone(),
+        CausalTensor::new(field, shape).unwrap(),
+        manifold.metric().cloned(),
+        0,
+    )
+    .unwrap();
+    let err = heat_diffusion_kernel(&manifold, 0.5).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("not finite")),
+        "{err:?}"
+    );
+}

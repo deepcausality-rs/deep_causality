@@ -1147,3 +1147,22 @@ fn test_classical_em_kernels_refuse_a_multivector_without_three_spatial_slots() 
         );
     }
 }
+
+#[test]
+fn test_classical_em_kernels_refuse_one_operand_without_three_spatial_slots() {
+    let full = spatial::<f64>([1.0, 2.0, 3.0]);
+    // `unchecked` accepts a component count that does not belong to the metric.
+    let short = CausalMultiVector::unchecked(vec![0.0, 1.0, 2.0, 0.0], Metric::Euclidean(3));
+    for (e, b) in [(&short, &full), (&full, &short)] {
+        for err in [
+            poynting_vector_kernel(e, b).unwrap_err(),
+            energy_density_kernel(e, b).unwrap_err(),
+            lagrangian_density_kernel(e, b).unwrap_err(),
+        ] {
+            assert!(
+                matches!(err.0, PhysicsErrorEnum::DimensionMismatch { .. }),
+                "{err:?}"
+            );
+        }
+    }
+}

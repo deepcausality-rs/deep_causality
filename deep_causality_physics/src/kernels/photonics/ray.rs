@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use crate::kernels::finite::require_finite;
 use crate::{AbcdMatrix, OpticalPower, RayAngle, RayHeight};
 use alloc::vec;
 
@@ -58,11 +59,10 @@ where
     let y_out = output_vec.data()[0];
     let theta_out = output_vec.data()[1];
 
-    if !y_out.is_finite() || !theta_out.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite ray after the ABCD transfer".into(),
-        ));
-    }
+    require_finite(
+        &[y_out, theta_out],
+        "Non-finite ray after the ABCD transfer",
+    )?;
 
     Ok((RayHeight::new(y_out)?, RayAngle::new(theta_out)?))
 }
@@ -95,8 +95,8 @@ where
 /// # Errors
 /// *   `PhysicalInvariantBroken` - If total internal reflection occurs ($\sin \theta_2 > 1$), or
 ///     the incidence exceeds $\pi / 2$ in magnitude.
-/// *   `NumericalInstability` - If the sine of the angle of refraction is not a number, because the
-///     ratio of the indices overflows at normal incidence.
+/// *   `NumericalInstability` - If the sine of the angle of refraction is not finite, because the
+///     ratio of the indices overflows.
 ///
 /// # References
 /// * Ling, S. J., Sanny, J., and Moebs, W., "University Physics," Vol. 3, OpenStax (2016), Eq. 1.4.
@@ -117,11 +117,10 @@ where
     // sin(theta2) = (n1 / n2) * sin(theta1)
     let sin_theta2 = (n1_val / n2_val) * theta1_val.sin();
 
-    if sin_theta2.is_nan() {
-        return Err(PhysicsError::NumericalInstability(
-            "The sine of the angle of refraction is not a number".into(),
-        ));
-    }
+    require_finite(
+        &[sin_theta2],
+        "The sine of the angle of refraction is not finite",
+    )?;
 
     if sin_theta2.abs() > R::one() {
         return Err(PhysicsError::PhysicalInvariantBroken(
@@ -175,10 +174,6 @@ where
     }
 
     let power = (n_val - R::one()) * ((R::one() / r1) - (R::one() / r2));
-    if !power.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite optical power".into(),
-        ));
-    }
+    require_finite(&[power], "Non-finite optical power")?;
     OpticalPower::new(power)
 }

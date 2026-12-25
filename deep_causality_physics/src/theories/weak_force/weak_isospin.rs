@@ -7,6 +7,7 @@
 // Weak Isospin Structure (Matter Field Helper)
 // =============================================================================
 
+use crate::kernels::finite::require_finite;
 use crate::{PhysicsError, SIN2_THETA_W};
 
 /// Weak isospin representation for a fermion doublet.
@@ -26,14 +27,18 @@ impl WeakIsospin {
     /// of e. The hypercharge follows from `Q = I₃ + Y/2`.
     ///
     /// # Errors
-    /// * [`PhysicsError::NumericalInstability`] if an argument is not finite.
+    /// * [`PhysicsError::NumericalInstability`] if an argument or the hypercharge is not finite.
     /// * [`PhysicsError::DimensionMismatch`] unless `I` is a non-negative multiple of 1/2 and `I₃` is
     ///   one of `-I, -I + 1, ..., I`.
     pub fn new(isospin: f64, i3: f64, charge: f64) -> Result<Self, PhysicsError> {
-        if !(isospin.is_finite() && i3.is_finite() && charge.is_finite()) {
-            return Err(PhysicsError::NumericalInstability(
-                "Weak isospin quantum numbers must be finite".into(),
-            ));
+        require_finite(
+            &[isospin, i3, charge],
+            "Weak isospin quantum numbers must be finite",
+        )?;
+        if isospin < 0.0 {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "I = {isospin} must not be negative"
+            )));
         }
         if i3.abs() > isospin + 1e-10 {
             return Err(PhysicsError::DimensionMismatch(format!(
@@ -48,6 +53,7 @@ impl WeakIsospin {
             )));
         }
         let hypercharge = 2.0 * (charge - i3);
+        require_finite(&[hypercharge], "The weak hypercharge is not finite")?;
         Ok(Self {
             isospin,
             i3,
@@ -100,6 +106,9 @@ impl WeakIsospin {
     }
 
     /// Vector coupling to the Z boson, `g_V = I₃ - 2 Q sin²θ_W`.
+    ///
+    /// The angle is the MS-bar [`SIN2_THETA_W`]. Couplings at the Z pole are defined with the
+    /// effective angle, which differs from it by radiative corrections.
     pub fn vector_coupling(&self) -> f64 {
         let q = self.electric_charge();
         self.i3 - 2.0 * q * SIN2_THETA_W

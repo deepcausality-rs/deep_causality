@@ -471,3 +471,53 @@ fn finite_rate_kernels_refuse_non_finite_inputs() {
         "{err:?}"
     );
 }
+
+#[test]
+fn dissociation_fraction_of_a_bound_gas_resolves_in_f32() {
+    // K = 1e-14 m⁻³ and n = 1e25 m⁻³: x = √(K/2n) = √5·1e-20, while 8n/K = 8e39 is above the range
+    // of f32.
+    let want = 5.0_f64.sqrt() * 1e-20;
+    let x = dissociation_equilibrium_fraction_kernel(
+        EquilibriumConstant::new(1.0e-14_f32).unwrap(),
+        1.0e25,
+    )
+    .unwrap()
+    .value();
+    assert!((x as f64 - want).abs() < 4e-7 * want, "{x:e} vs {want:e}");
+    // Without dissociation, K = 0 gives x = 0.
+    let zero = EquilibriumConstant::new(0.0_f32).unwrap();
+    let x = dissociation_equilibrium_fraction_kernel(zero, 1.0e25).unwrap();
+    assert_eq!(x.value(), 0.0);
+}
+
+#[test]
+fn finite_rate_kernels_refuse_an_infinite_intermediate() {
+    let t = Temperature::new(1_000.0_f32).unwrap();
+    let hot = Temperature::new_unchecked(f32::INFINITY);
+    let k = EquilibriumConstant::new(1.0_f32).unwrap();
+    for (err, message) in [
+        // 8n and 2β are above the range of f32.
+        (
+            dissociation_equilibrium_fraction_kernel(k, 1.0e38).unwrap_err(),
+            "K + 8n",
+        ),
+        (
+            finite_rate_ionization_fixed_point_kernel(1.0e-9_f32, 0.0, 3.0e38).unwrap_err(),
+            "2β",
+        ),
+        // ∞⁰ = 1, so the exponent alone would drop the infinite temperature.
+        (
+            park_controlling_temperature_kernel(hot, t, 0.0).unwrap_err(),
+            "T_tr",
+        ),
+        (
+            park_controlling_temperature_kernel(t, hot, 1.0).unwrap_err(),
+            "T_v",
+        ),
+    ] {
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains(message)),
+            "{err:?}"
+        );
+    }
+}

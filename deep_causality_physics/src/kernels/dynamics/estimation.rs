@@ -5,6 +5,7 @@
 
 use crate::PhysicsError;
 use crate::Probability;
+use crate::kernels::finite::require_finite;
 use alloc::{format, vec, vec::Vec};
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
@@ -31,7 +32,8 @@ use deep_causality_tensor::{CausalTensor, EinSumOp, Tensor};
 /// # Errors
 /// * [`PhysicsError::DimensionMismatch`] if `history` and `memory_kernel` differ in length, a history
 ///   entry does not have the length `n` of `state`, or an operator is not of shape `[n, n]`.
-/// * [`PhysicsError::NumericalInstability`] if a component of the result is not finite.
+/// * [`PhysicsError::NumericalInstability`] if a component of the state, the history, an operator or the
+///   result is not finite.
 ///
 /// # References
 /// * Zwanzig, R., "Ensemble Method in the Theory of Irreversibility," Journal of Chemical Physics
@@ -59,6 +61,7 @@ where
     // Convert state to tensor for operations (Column vector [n, 1] for matmul)
     let state_vec: Vec<R> = state.iter().map(|p| p.value()).collect();
     let n = state_vec.len();
+    require_finite(&state_vec, "Non-finite state in the master equation")?;
     for operator in markov_operator.into_iter().chain(memory_kernel) {
         if operator.shape() != [n, n] {
             return Err(PhysicsError::DimensionMismatch(format!(
@@ -66,6 +69,10 @@ where
                 operator.shape()
             )));
         }
+        require_finite(
+            operator.as_slice(),
+            "Non-finite operator in the master equation",
+        )?;
     }
     let state_tensor = CausalTensor::new(state_vec, vec![n, 1]).map_err(PhysicsError::from)?;
 
@@ -90,6 +97,7 @@ where
                 n
             )));
         }
+        require_finite(&hist_vec, "Non-finite history in the master equation")?;
         let hist_tensor = CausalTensor::new(hist_vec, vec![n, 1]).map_err(PhysicsError::from)?;
 
         // K * P_hist
@@ -104,11 +112,7 @@ where
     let result_data = p_new_tensor.data();
     let mut result_probs = Vec::with_capacity(n);
     for &val in result_data {
-        if !val.is_finite() {
-            return Err(PhysicsError::NumericalInstability(
-                "Master equation produced a non-finite probability".into(),
-            ));
-        }
+        require_finite(&[val], "Master equation produced a non-finite probability")?;
         let clamped = val.clamp(R::zero(), R::one());
         result_probs.push(Probability::new_unchecked(clamped));
     }
@@ -137,6 +141,12 @@ where
 /// # Returns
 /// * Tuple of (Updated State, Updated Covariance).
 ///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if the shapes of the arguments do not fit together.
+/// * [`PhysicsError::NumericalInstability`] if an argument other than `_process_noise`, or the
+///   result, is not finite.
+/// * The tensor error of a failed product or of a singular innovation covariance.
+///
 /// # References
 /// * Kalman, R. E., "A New Approach to Linear Filtering and Prediction Problems," Journal of Basic
 ///   Engineering 82(1), 35-45 (1960).
@@ -156,6 +166,16 @@ where
     // instantiated with satisfies it.
     R: RealField + Default + core::iter::Sum + FromPrimitive,
 {
+    for tensor in [
+        x_pred,
+        p_pred,
+        measurement,
+        measurement_matrix,
+        measurement_noise,
+    ] {
+        require_finite(tensor.as_slice(), "Non-finite input in the Kalman update")?;
+    }
+
     // H * x
     let hx = measurement_matrix
         .matmul(x_pred)
@@ -252,6 +272,10 @@ where
     let krkt = kr.matmul(&kt).map_err(PhysicsError::from)?;
 
     let p_new: CausalTensor<R> = joseph_main.add(&krkt);
+
+    for tensor in [&x_new, &p_new] {
+        require_finite(tensor.as_slice(), "Non-finite result in the Kalman update")?;
+    }
 
     Ok((x_new, p_new))
 }

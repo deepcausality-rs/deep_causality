@@ -5,9 +5,11 @@
 
 //! Tests for gr_ops_impl.rs - GR gauge field operations and trait methods
 
+use deep_causality_algebra::RealField;
 use deep_causality_metric::{EastCoastMetric, LorentzianMetric};
+use deep_causality_num::FromPrimitive;
 use deep_causality_physics::theories::GR;
-use deep_causality_physics::theories::general_relativity::GrOps;
+use deep_causality_physics::theories::general_relativity::{GrOps, lie_index_to_pair};
 use deep_causality_physics::{PhysicsError, PhysicsErrorEnum, SPEED_OF_LIGHT};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
@@ -23,7 +25,10 @@ const MINKOWSKI: [[f64; 4]; 4] = [
 
 /// A field on `points` separate vertices. The connection and the curvature may have any shape with
 /// the right number of elements.
-fn field_on(points: usize, connection: CausalTensor<f64>, riemann: CausalTensor<f64>) -> GR<f64> {
+fn field_on<S>(points: usize, connection: CausalTensor<S>, riemann: CausalTensor<S>) -> GR<S>
+where
+    S: RealField + FromPrimitive + Default + std::fmt::Debug,
+{
     let mut builder = SimplicialComplexBuilder::new(0);
     for vertex in 0..points {
         builder.add_simplex(Simplex::new(vec![vertex])).unwrap();
@@ -148,7 +153,7 @@ fn test_kretschmann_scalar_of_schwarzschild_in_coordinates() {
 /// geodesics accelerate by `D²ξ = k (u (u·ξ) - ξ (u·u))`: apart along a timelike `u` if `k > 0`.
 #[test]
 fn test_einstein_tensor_and_geodesic_deviation_of_constant_curvature() {
-    let k = 0.25;
+    let k = 0.25_f64;
     let diagonal = [
         [-0.8, 0.0, 0.0, 0.0],
         [0.0, 1.25, 0.0, 0.0],
@@ -245,7 +250,133 @@ fn test_kretschmann_curvature_radius_refuses_a_negative_scalar() {
 #[test]
 fn test_kretschmann_curvature_radius_refuses_nan() {
     let gravity = single_component_field(1, 2, 5, f64::NAN);
-    assert_calculation_error(gravity.kretschmann_curvature_radius());
+    assert_numerical_instability(gravity.kretschmann_curvature_radius());
+}
+
+/// The curvature component is finite and its square is not. An infinite `K` would give the radius 0.
+#[test]
+fn test_kretschmann_scalar_that_overflows_is_refused() {
+    let gravity = single_component_field(1, 2, 5, 1e200);
+    assert_numerical_instability(gravity.kretschmann_scalar());
+    assert_numerical_instability(gravity.kretschmann_curvature_radius());
+}
+
+/// An implementation of [`GrOps`] that states its Kretschmann scalar and nothing else.
+struct StatedKretschmann(f64);
+
+impl GrOps<f64> for StatedKretschmann {
+    fn kretschmann_scalar(&self) -> Result<f64, PhysicsError> {
+        Ok(self.0)
+    }
+    fn ricci_tensor(&self) -> Result<CausalTensor<f64>, PhysicsError> {
+        unimplemented!()
+    }
+    fn ricci_scalar(&self) -> Result<f64, PhysicsError> {
+        unimplemented!()
+    }
+    fn einstein_tensor(&self) -> Result<CausalTensor<f64>, PhysicsError> {
+        unimplemented!()
+    }
+    fn geodesic_deviation(&self, _: &[f64], _: &[f64]) -> Result<Vec<f64>, PhysicsError> {
+        unimplemented!()
+    }
+    fn proper_time(&self, _: &[Vec<f64>]) -> Result<f64, PhysicsError> {
+        unimplemented!()
+    }
+    fn metric_tensor(&self) -> &CausalTensor<f64> {
+        unimplemented!()
+    }
+    fn compute_riemann_from_christoffel(
+        &self,
+        _: &LatticeComplex<4, f64>,
+        _: &[f64; 4],
+    ) -> Result<CausalTensor<f64>, PhysicsError> {
+        unimplemented!()
+    }
+    fn momentum_constraint_field(
+        &self,
+        _: &CausalTensor<f64>,
+        _: Option<&CausalTensor<f64>>,
+    ) -> Result<CausalTensor<f64>, PhysicsError> {
+        unimplemented!()
+    }
+}
+
+/// The provided method checks the scalar of any implementation of the trait.
+#[test]
+fn test_curvature_radius_of_a_stated_scalar() {
+    let radius = StatedKretschmann(16.0).kretschmann_curvature_radius();
+    assert!((radius.unwrap() - 0.5).abs() < 1e-15);
+    for k in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN, -1.0] {
+        assert_calculation_error(StatedKretschmann(k).kretschmann_curvature_radius());
+    }
+}
+
+#[test]
+fn test_curvature_operations_refuse_a_field_strength_that_is_not_finite() {
+    let (u, xi) = ([1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]);
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let gravity = single_component_field(0, 0, 0, value);
+        assert_numerical_instability(gravity.ricci_tensor());
+        assert_numerical_instability(gravity.ricci_scalar());
+        assert_numerical_instability(gravity.einstein_tensor());
+        assert_numerical_instability(gravity.kretschmann_scalar());
+        assert_numerical_instability(gravity.geodesic_deviation(&u, &xi));
+        assert_numerical_instability(gravity.geodesic_deviation_si(&u, &xi));
+    }
+}
+
+/// The inputs are finite and the results are not.
+#[test]
+fn test_curvature_results_that_overflow_are_refused() {
+    // R_01 = R^ρ_0ρ1 is the sum of two components of 1.5e308.
+    let mut riemann = vec![0.0; 96];
+    riemann[(2 * 4) * 6 + 3] = -1.5e308; // R^2_012 = -R^2_021
+    riemann[(3 * 4) * 6 + 4] = -1.5e308; // R^3_013 = -R^3_031
+    let riemann = CausalTensor::from_vec(riemann, &[1, 4, 4, 6]);
+    let gravity = field_on(1, padded(&[MINKOWSKI]), riemann);
+    assert_numerical_instability(gravity.ricci_tensor());
+
+    // R_11 = 1e200 with g^11 = 1e200.
+    let mut metric = MINKOWSKI;
+    metric[1][1] = 1e-200;
+    let mut riemann = vec![0.0; 96];
+    riemann[(2 * 4 + 1) * 6 + 3] = -1e200; // R^2_112 = -R^2_121
+    let riemann = CausalTensor::from_vec(riemann, &[1, 4, 4, 6]);
+    let gravity = field_on(1, padded(&[metric]), riemann);
+    assert!(gravity.ricci_tensor().is_ok());
+    assert_numerical_instability(gravity.ricci_scalar());
+
+    // R^1_010 = -1e300 gives an acceleration that is finite until it is multiplied by c².
+    let gravity = single_component_field(1, 0, 0, 1e300);
+    let (u, xi) = ([1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]);
+    assert!(gravity.geodesic_deviation(&u, &xi).is_ok());
+    assert_numerical_instability(gravity.geodesic_deviation_si(&u, &xi));
+}
+
+/// A space of constant curvature `k`, `R^ρ_σμν = k (δ^ρ_μ g_σν - δ^ρ_ν g_σμ)`, has `R = 12 k`. The
+/// axes are spherical at 1 AU, where the determinant 5e44 of the metric overflows `f32`.
+#[test]
+fn test_ricci_scalar_in_f32_at_the_distance_of_the_sun() {
+    let (k, r) = (0.25f32, 1.5e11f32);
+    let g = [-1.0, 1.0, r * r, r * r];
+    let mut connection = vec![0.0; 24];
+    let mut riemann = vec![0.0; 96];
+    for (i, &g_ii) in g.iter().enumerate() {
+        connection[i * 6 + i] = g_ii;
+    }
+    for lie in 0..6 {
+        let (mu, nu) = lie_index_to_pair(lie).unwrap();
+        riemann[(mu * 4 + nu) * 6 + lie] = k * g[nu];
+        riemann[(nu * 4 + mu) * 6 + lie] = -k * g[mu];
+    }
+    let gravity: GR<f32> = field_on(
+        1,
+        CausalTensor::from_vec(connection, &[1, 4, 6]),
+        CausalTensor::from_vec(riemann, &[1, 4, 4, 6]),
+    );
+    let scalar = gravity.ricci_scalar().unwrap();
+    assert!((scalar / (12.0 * k) - 1.0).abs() < 1e-6, "{scalar}");
 }
 
 /// The scalars do not depend on the unit of length. In coordinates counted in units of 10⁵ the
@@ -270,7 +401,7 @@ fn test_curvature_scalars_refuse_a_singular_metric() {
 
 #[test]
 fn test_curvature_scalars_refuse_a_metric_that_is_not_finite() {
-    for value in [f64::NAN, f64::INFINITY] {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let mut metric = MINKOWSKI;
         metric[1][1] = value;
         let gravity = flat_field(&[metric]);
@@ -357,16 +488,6 @@ fn test_proper_time_of_a_moving_clock() {
 fn test_proper_time_refuses_several_points() {
     let gravity = flat_field(&[MINKOWSKI, MINKOWSKI]);
     assert_dimension_mismatch(gravity.proper_time(&[vec![0.0; 4], vec![1.0, 0.0, 0.0, 0.0]]));
-}
-
-/// The connection slot holds the metric, which is not a set of Christoffel symbols.
-#[test]
-fn test_geodesics_refuse_the_metric_as_christoffel_symbols() {
-    let gravity = flat_field(&[MINKOWSKI]);
-    let u = [1.0, 0.0, 0.0, 0.0];
-    assert_dimension_mismatch(gravity.solve_geodesic(&[0.0; 4], &u, 0.1, 5));
-    let path = [vec![0.0; 4], vec![0.1, 0.0, 0.0, 0.0]];
-    assert_dimension_mismatch(gravity.parallel_transport(&u, &path));
 }
 
 /// The solar mass parameter GM = 1.32712440018e20 m³/s² gives a radius of 2953.25 m. The tolerance
@@ -547,7 +668,7 @@ fn test_momentum_constraint_refuses_fields_that_vary() {
 #[test]
 fn test_momentum_constraint_refuses_a_curvature_that_is_not_finite() {
     let gravity = flat_field(&[MINKOWSKI]);
-    for value in [f64::NAN, f64::INFINITY] {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let mut k = SHEAR.to_vec();
         k[4] = value;
         let k = CausalTensor::from_vec(k, &[3, 3]);
@@ -604,5 +725,16 @@ fn test_momentum_constraint_accepts_rounding_between_points() {
         k[17] *= 1.0 + 4.0 * f64::EPSILON;
         let k = CausalTensor::from_vec(k, &[2, 3, 3]);
         assert!(gravity.momentum_constraint_field(&k, None).is_ok());
+    }
+}
+
+#[test]
+fn test_momentum_constraint_refuses_a_matter_momentum_out_of_range() {
+    let gravity = flat_field(&[MINKOWSKI]);
+    let k = CausalTensor::from_vec(SHEAR.to_vec(), &[3, 3]);
+    // 8π times the last value overflows.
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e308] {
+        let j = CausalTensor::from_vec(vec![0.0, value, 0.0], &[3]);
+        assert_numerical_instability(gravity.momentum_constraint_field(&k, Some(&j)));
     }
 }

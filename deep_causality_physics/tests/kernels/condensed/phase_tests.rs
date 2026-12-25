@@ -52,7 +52,7 @@ fn test_ginzburg_landau_with_vector_potential() {
         deep_causality_multivector::CausalMultiVectorWitness::fmap(grad, |x| Complex::new(x, 0.0));
 
     // Vector potential A (real)
-    let a_field = CausalMultiVector::new(vec![0.1, 0.2, 0.3, 0.4], Metric::Euclidean(2)).unwrap();
+    let a_field = CausalMultiVector::new(vec![0.0, 0.1, 0.2, 0.0], Metric::Euclidean(2)).unwrap();
     let vector_potential = VectorPotential::new(a_field);
 
     let res = ginzburg_landau_free_energy_kernel::<f64>(
@@ -62,8 +62,8 @@ fn test_ginzburg_landau_with_vector_potential() {
         &grad_complex,
         Some(&vector_potential),
     );
-    // A uniform psi = 1 costs |A|^2 = 0.01 + 0.04 + 0.09 + 0.16 = 0.3 on top of 1 + 1/2.
-    assert!((res.unwrap().value() - 1.8).abs() < 1e-12);
+    // A uniform psi = 1 costs |A|^2 = 0.01 + 0.04 = 0.05 on top of 1 + 1/2.
+    assert!((res.unwrap().value() - 1.55).abs() < 1e-12);
 }
 
 #[test]
@@ -354,3 +354,28 @@ fn test_cahn_hilliard_flux_multi_element() {
 //     element-wise from `c_tensor`, whose shape was already required to equal
 //     `grad_mu.shape()` (line 132), so `m_data.len() == g_data.len()` always
 //     holds and this guard is unreachable.
+
+#[test]
+fn test_cahn_hilliard_flux_refuses_non_finite_input_where_the_mobility_vanishes() {
+    // At c = 1.5 the degenerate mobility is clamped to zero.
+    let flux = |c: f64, m: f64, g: f64| {
+        cahn_hilliard_flux_kernel(
+            &Concentration::new_unchecked(CausalTensor::new(vec![c], vec![1]).unwrap()),
+            Mobility::new_unchecked(m),
+            &ChemicalPotentialGradient::new(CausalTensor::new(vec![g], vec![1]).unwrap()),
+        )
+    };
+    assert_eq!(flux(1.5, 1.0, 1.0).unwrap().data()[0], 0.0);
+    for bad in [f64::NAN, f64::INFINITY] {
+        for result in [
+            flux(bad, 1.0, 1.0),
+            flux(1.5, bad, 1.0),
+            flux(1.5, 1.0, bad),
+        ] {
+            assert!(matches!(
+                result.unwrap_err().0,
+                PhysicsErrorEnum::NumericalInstability { .. }
+            ));
+        }
+    }
+}

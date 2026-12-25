@@ -4,16 +4,11 @@
  */
 
 use crate::error::PhysicsError;
+use crate::utils::row_major::row_major;
 use alloc::{format, vec, vec::Vec};
 use deep_causality_algebra::Field;
 use deep_causality_num::{Float, FromPrimitive, lift};
-use deep_causality_tensor::{CausalTensor, Tensor};
-
-/// The elements of `tensor` in row-major order of its shape. `CausalTensor::as_slice` returns storage
-/// order, which differs for a tensor that comes from `permute_axes`.
-pub(crate) fn row_major<T: Clone>(tensor: &CausalTensor<T>) -> Vec<T> {
-    tensor.clone().ravel().into_vec()
-}
+use deep_causality_tensor::CausalTensor;
 
 // Kernels
 
@@ -26,6 +21,10 @@ pub(crate) fn row_major<T: Clone>(tensor: &CausalTensor<T>) -> Vec<T> {
 ///
 /// # Returns
 /// * `Ok(CausalTensor<T>)` - Einstein tensor $G_{\mu\nu}$.
+///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if the tensors are not square matrices of the same size.
+/// * [`PhysicsError::NumericalInstability`] if a component of the result is not finite.
 ///
 /// # References
 /// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
@@ -73,6 +72,11 @@ where
 
     // R_uv - term2
     let result = ricci - term2;
+    if !result.as_slice().iter().all(|x| x.is_finite()) {
+        return Err(PhysicsError::NumericalInstability(
+            "Einstein tensor is not finite".into(),
+        ));
+    }
 
     Ok(result)
 }
@@ -88,6 +92,10 @@ where
 ///
 /// # Returns
 /// * `Ok(Vec<T>)` - Relative acceleration vector $A^\mu$.
+///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if the tensor is not `[4,4,4,4]` or a vector not of length 4.
+/// * [`PhysicsError::NumericalInstability`] if a component of the result is not finite.
 ///
 /// # References
 /// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
@@ -145,6 +153,11 @@ where
         }
         *res_mu = T::zero() - acc; // Negate
     }
+    if !result.iter().all(|x| x.is_finite()) {
+        return Err(PhysicsError::NumericalInstability(
+            "Geodesic deviation is not finite".into(),
+        ));
+    }
 
     Ok(result)
 }
@@ -162,6 +175,12 @@ where
 ///
 /// # Returns
 /// * `Ok(Vec<(Vec<T>, Vec<T>)>)` - List of (position, velocity) pairs along the geodesic.
+///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if the position, velocity and Christoffel symbols differ in
+///   dimension.
+/// * [`PhysicsError::NumericalInstability`] if an input is not finite, the step is zero, or the
+///   trajectory diverges.
 ///
 /// # References
 /// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
@@ -210,6 +229,16 @@ where
 
     let dt = proper_time_step;
     let christoffel_data = row_major(christoffel);
+    if !initial_position
+        .iter()
+        .chain(initial_velocity)
+        .chain(&christoffel_data)
+        .all(|x| x.is_finite())
+    {
+        return Err(PhysicsError::NumericalInstability(
+            "Position, velocity and Christoffel symbols must be finite".into(),
+        ));
+    }
 
     // Helper to compute acceleration: a^mu = -Gamma^mu_nu_rho * u^nu * u^rho
     let compute_acceleration = |u: &[T]| -> Vec<T> {

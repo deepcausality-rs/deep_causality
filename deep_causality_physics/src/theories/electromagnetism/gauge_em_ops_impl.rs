@@ -5,7 +5,9 @@
 
 use crate::GaugeEmOps;
 use crate::error::PhysicsError;
-use crate::kernels::relativity::gravity::row_major;
+use crate::kernels::em::fields::require_spatial_components;
+use crate::kernels::finite::require_finite;
+use crate::utils::row_major::row_major;
 use deep_causality_algebra::RealField;
 use deep_causality_metric::{LorentzianMetric, WestCoastMetric};
 use deep_causality_multivector::CausalMultiVector;
@@ -46,9 +48,14 @@ where
 
         let connection = CausalTensor::zeros(&[num_points, dim, 1]);
 
-        let e_vec = spatial_components(&electric_field);
-        let b_vec = spatial_components(&magnetic_field);
-        check_finite(&e_vec, &b_vec)?;
+        let e_vec = spatial_components(&electric_field)?;
+        let b_vec = spatial_components(&magnetic_field)?;
+        for field in [&e_vec, &b_vec] {
+            require_finite(
+                field,
+                "Electric and magnetic field components must be finite",
+            )?;
+        }
         let field_strength =
             GaugeFieldOps::<S>::field_strength_from_eb_vectors(&e_vec, &b_vec, num_points);
 
@@ -59,7 +66,12 @@ where
     fn from_components(ex: S, ey: S, ez: S, bx: S, by: S, bz: S) -> Result<Self, PhysicsError> {
         let e_vec = [ex, ey, ez];
         let b_vec = [bx, by, bz];
-        check_finite(&e_vec, &b_vec)?;
+        for field in [&e_vec, &b_vec] {
+            require_finite(
+                field,
+                "Electric and magnetic field components must be finite",
+            )?;
+        }
         let metric = WestCoastMetric::minkowski_4d().into_metric();
 
         // Create minimal manifold (1 point)
@@ -115,6 +127,7 @@ where
             let ex = data[1];
             let ey = data[2];
             let ez = data[3];
+            require_finite(&[ex, ey, ez], "Non-finite electric field")?;
 
             let mut v: Vec<S> = vec![S::zero(); 16];
             v[2] = ex;
@@ -138,6 +151,7 @@ where
             let bx = S::zero() - data[11];
             let by = data[7];
             let bz = S::zero() - data[6];
+            require_finite(&[bx, by, bz], "Non-finite magnetic field")?;
 
             let mut v: Vec<S> = vec![S::zero(); 16];
             v[2] = bx;
@@ -161,7 +175,7 @@ where
         let b_sq = squared_magnitude_3d(&b);
 
         let half: S = lift::<S>(0.5);
-        Ok(half * (e_sq + b_sq))
+        finite(half * (e_sq + b_sq), "Non-finite energy density")
     }
 
     fn lagrangian_density(&self) -> Result<S, PhysicsError> {
@@ -173,7 +187,7 @@ where
         let b_sq = squared_magnitude_3d(&b);
 
         let half: S = lift::<S>(0.5);
-        Ok(half * (e_sq - b_sq))
+        finite(half * (e_sq - b_sq), "Non-finite Lagrangian density")
     }
 
     fn poynting_vector(&self) -> Result<CausalMultiVector<S>, PhysicsError> {
@@ -196,6 +210,10 @@ where
                 b.metric()
             )));
         }
+        require_finite(
+            &spatial_components(current_density)?,
+            "Non-finite current density",
+        )?;
         cross_product_3d(current_density, &b)
     }
 
@@ -208,7 +226,7 @@ where
 
         // F_uv F^uv = 2(B² - E²)
         let two: S = lift::<S>(2.0);
-        Ok(two * (b_sq - e_sq))
+        finite(two * (b_sq - e_sq), "Non-finite field invariant")
     }
 
     fn dual_invariant(&self) -> Result<S, PhysicsError> {
@@ -217,7 +235,7 @@ where
 
         let e_dot_b = dot_product_3d(&e, &b);
         let four: S = lift::<S>(4.0);
-        Ok(-four * e_dot_b)
+        finite(-four * e_dot_b, "Non-finite dual invariant")
     }
 
     fn is_radiation_field(&self) -> Result<bool, PhysicsError> {
@@ -245,7 +263,7 @@ where
 
     fn intensity(&self) -> Result<S, PhysicsError> {
         let s = self.poynting_vector()?;
-        Ok(magnitude_3d(&s))
+        finite(magnitude_3d(&s), "Non-finite intensity")
     }
 
     fn computed_field_strength(&self) -> Result<CausalTensor<S>, PhysicsError> {
@@ -259,19 +277,18 @@ where
 // =============================================================================
 
 /// The x, y and z components of a field vector, which this module stores at data indices 2, 3 and 4.
-fn spatial_components<S: RealField>(mv: &CausalMultiVector<S>) -> [S; 3] {
-    [2, 3, 4].map(|i| mv.data().get(i).copied().unwrap_or_else(S::zero))
+///
+/// # Errors
+/// [`PhysicsError::DimensionMismatch`] if the multivector is too short to hold them.
+fn spatial_components<S: RealField>(mv: &CausalMultiVector<S>) -> Result<[S; 3], PhysicsError> {
+    require_spatial_components(mv, "Field vector")?;
+    Ok([2, 3, 4].map(|i| mv.data()[i]))
 }
 
-/// Refuses field vectors with a component that is not finite.
-fn check_finite<S: RealField>(e: &[S; 3], b: &[S; 3]) -> Result<(), PhysicsError> {
-    if e.iter().chain(b).all(|x| x.is_finite()) {
-        Ok(())
-    } else {
-        Err(PhysicsError::NumericalInstability(
-            "Electric and magnetic field components must be finite".into(),
-        ))
-    }
+/// Returns `value` if it is finite.
+fn finite<S: RealField>(value: S, message: &str) -> Result<S, PhysicsError> {
+    require_finite(&[value], message)?;
+    Ok(value)
 }
 
 /// Whether `value` vanishes relative to `scale`: `|value| ≤ τ·scale` with `τ = 1e-10`, or 16 units
@@ -358,6 +375,8 @@ where
     let cx = ay * bz - az * by;
     let cy = az * bx - ax * bz;
     let cz = ax * by - ay * bx;
+
+    require_finite(&[cx, cy, cz], "Non-finite cross product of field vectors")?;
 
     let mut result: Vec<S> = vec![S::zero(); 16];
     result[2] = cx;

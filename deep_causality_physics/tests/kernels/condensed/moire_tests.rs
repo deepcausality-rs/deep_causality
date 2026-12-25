@@ -137,20 +137,23 @@ fn test_bistritzer_macdonald_gives_the_published_dirac_velocity() {
 
 #[test]
 fn test_bistritzer_macdonald_refuses_a_non_finite_wavevector() {
-    let mut k = vec![0.0; 8];
-    k[2] = f64::NAN;
-    let err = bistritzer_macdonald_kernel(
-        TwistAngle::from_degrees(1.1),
-        Energy::new(1.76e-20).unwrap(),
-        Speed::new(1e6).unwrap(),
-        Momentum::new(CausalMultiVector::new(k, Metric::Euclidean(3)).unwrap()),
-        1,
-    )
-    .unwrap_err();
-    assert!(matches!(
-        err.0,
-        PhysicsErrorEnum::NumericalInstability { .. }
-    ));
+    // Slots 1 and 2 hold kx and ky; the model does not read the others.
+    for slot in 0..8 {
+        let mut k = vec![0.0; 8];
+        k[slot] = f64::NAN;
+        let err = bistritzer_macdonald_kernel(
+            TwistAngle::from_degrees(1.1),
+            Energy::new(1.76e-20).unwrap(),
+            Speed::new(1e6).unwrap(),
+            Momentum::new(CausalMultiVector::new(k, Metric::Euclidean(3)).unwrap()),
+            1,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::NumericalInstability { .. }),
+            "slot {slot}"
+        );
+    }
 }
 
 #[test]

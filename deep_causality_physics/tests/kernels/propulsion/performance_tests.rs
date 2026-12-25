@@ -157,3 +157,12 @@ fn test_mass_flow_names_the_specific_impulse_it_refuses() {
         );
     }
 }
+
+#[test]
+fn test_mass_flow_refuses_an_overflowing_exhaust_velocity() {
+    let err = propellant_mass_flow_kernel(Force::new(1.0e5_f32).unwrap(), 1.0e38).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("Isp · g0")),
+        "{err:?}"
+    );
+}

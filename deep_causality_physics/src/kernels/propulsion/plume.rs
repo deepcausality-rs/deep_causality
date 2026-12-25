@@ -40,6 +40,8 @@ use crate::constants::{
     CORDELL_MACH_ENVELOPE_LO, JARVINEN_ADAMS_TRANSITION_PRESSURE_RATIO_LO, real_from_f64,
     sibulkin_scaling_coefficient,
 };
+use crate::kernels::fluids::dimensionless::ensure_finite;
+use crate::kernels::fluids::turbulence::require_positive;
 use crate::{
     Length, PhysicsError, PlumeGeometry, Pressure, Temperature, area_mach_ratio_kernel,
     isentropic_pressure_ratio_kernel,
@@ -148,7 +150,8 @@ where
     let two: R = lift(2.0, "R::from_f64(2.0) failed")?;
     let exponent = (gamma + one) / (two * (gamma - one));
     let factor = (two / (gamma + one)).powf(exponent);
-    crate::MassFlowRate::new(a_star * p0 * (gamma / (r_specific * t0)).sqrt() * factor)
+    let r_t = require_positive(r_specific * t0, "choked_mass_flow_kernel: R_s · T₀")?;
+    crate::MassFlowRate::new(a_star * p0 * (gamma / r_t).sqrt() * factor)
 }
 
 /// Total pressure behind a normal shock relative to the upstream total
@@ -200,7 +203,10 @@ where
             "Stagnation pressures must be positive".into(),
         ));
     }
-    let target = pt_1 / pt_jet;
+    let target = ensure_finite(
+        pt_1 / pt_jet,
+        "srp_terminal_shock_mach_kernel: stagnation pressure ratio",
+    )?;
     if target >= R::one() {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Jet stagnation pressure must exceed the post-bow-shock stagnation pressure for a \
@@ -314,7 +320,10 @@ where
             "Backpressure too high: the jet does not expand supersonically at its edge".into(),
         ));
     }
-    Ok((two / (gamma_jet - one) * val).sqrt())
+    ensure_finite(
+        (two / (gamma_jet - one) * val).sqrt(),
+        "srp_jet_edge_mach_kernel",
+    )
 }
 
 /// The Cordell analytic plume-boundary geometry of a single **on-axis**

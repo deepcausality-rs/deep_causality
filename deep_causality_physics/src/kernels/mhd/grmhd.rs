@@ -8,6 +8,7 @@ use crate::LorentzianMetric;
 use crate::PhysicsError;
 #[cfg(feature = "topology")]
 use crate::kernels::em::fields::require_codifferential;
+use crate::kernels::finite::require_finite;
 use alloc::vec;
 use core::fmt::Debug;
 use core::iter::Sum;
@@ -62,6 +63,13 @@ use deep_causality_topology::SimplicialManifold;
 ///
 /// # Returns
 /// Current density 1-form J as a `CausalTensor<R>`, indexed by the 1-simplices.
+///
+/// # Errors
+/// * `DimensionMismatch` - The complex has no 2-simplices, or the spacetime metric fewer than four
+///   dimensions.
+/// * `CalculationError` - The manifold carries no metric, or its complex lacks a boundary or Hodge
+///   star operator.
+/// * `NumericalInstability` - A non-finite field or current.
 ///
 /// # References
 /// * Desbrun, M., Hirani, A. N., Leok, M., and Marsden, J. E., "Discrete Exterior Calculus,"
@@ -124,8 +132,12 @@ where
 
     let f_2form = &data[n0 + n1..n0 + n1 + n2];
 
+    require_finite(f_2form, "Non-finite field in the relativistic current")?;
+
     // 5. J = δF, a 1-form on the 1-simplices.
-    Ok(em_manifold.codifferential_of(f_2form, 2))
+    let current = em_manifold.codifferential_of(f_2form, 2);
+    require_finite(current.as_slice(), "Non-finite relativistic current")?;
+    Ok(current)
 }
 
 /// Calculates the electromagnetic stress-energy tensor $T^{\mu\nu}_{EM}$.
@@ -143,7 +155,7 @@ where
 ///
 /// # Errors
 /// * `DimensionMismatch` - A tensor that is not rank 2.
-/// * `NumericalInstability` - A non-finite result.
+/// * `NumericalInstability` - A non-finite input or result.
 /// * The tensor error of a failed product or of a singular metric.
 ///
 /// # References
@@ -160,6 +172,13 @@ where
         return Err(PhysicsError::DimensionMismatch(
             "Tensors must be Rank 2".into(),
         ));
+    }
+
+    for tensor in [em_tensor, metric] {
+        require_finite(
+            tensor.as_slice(),
+            "Non-finite input in the electromagnetic stress-energy tensor",
+        )?;
     }
 
     // 1. Compute covariant F_αβ = g_αμ * F^μν * g_νβ
@@ -191,11 +210,10 @@ where
     // 5. Result T = Term1 - Term2
     let stress_energy = term1 - term2;
 
-    if stress_energy.as_slice().iter().any(|v| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite electromagnetic stress-energy tensor".into(),
-        ));
-    }
+    require_finite(
+        stress_energy.as_slice(),
+        "Non-finite electromagnetic stress-energy tensor",
+    )?;
 
     Ok(stress_energy)
 }

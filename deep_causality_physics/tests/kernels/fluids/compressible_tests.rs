@@ -654,3 +654,34 @@ fn test_isentropic_relations_match_naca_report_1135() {
         assert!((a_ratio - area).abs() < area_tol, "A/A* at M = {mach}");
     }
 }
+
+#[test]
+fn test_entropy_production_refuses_a_non_finite_temperature() {
+    let tau = ViscousStress::<f64>::default();
+    let g = VelocityGradient::<f64>::default();
+    for bad in [f64::NAN, f64::INFINITY] {
+        let t = Temperature::new_unchecked(bad);
+        let err = entropy_production_rate_kernel(&t, &tau, &g, 1.0, &[1.0, 0.0, 0.0]).unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("temperature")),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
+fn test_isentropic_ratios_refuse_an_overflowing_result() {
+    // At γ = 1.4 and M = 1e15 the ratios are about 4e99, 2e29, 1e72 and 5e72. At M = 1e20, M²
+    // itself is above the range of f32.
+    for err in [
+        isentropic_pressure_ratio_kernel(1.0e15_f32, 1.4).unwrap_err(),
+        isentropic_density_ratio_kernel(1.0e15_f32, 1.4).unwrap_err(),
+        area_mach_ratio_kernel(1.0e15_f32, 1.4).unwrap_err(),
+        isentropic_temperature_ratio_kernel(1.0e20_f32, 1.4).unwrap_err(),
+    ] {
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("finite")),
+            "{err:?}"
+        );
+    }
+}

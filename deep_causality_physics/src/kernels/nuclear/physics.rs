@@ -4,6 +4,7 @@
  */
 
 use crate::constants::universal::speed_of_light;
+use crate::kernels::finite::require_finite;
 use crate::real_from_f64;
 use crate::{AmountOfSubstance, Energy, HalfLife, Mass, PhysicsError, Time};
 use deep_causality_algebra::RealField;
@@ -28,7 +29,7 @@ use deep_causality_num::FromPrimitive;
 ///
 /// # Errors
 /// * `Singularity` - If `half_life` is zero (infinite decay rate).
-/// * `NumericalInstability` - If the remaining amount is not finite.
+/// * `NumericalInstability` - If an argument or the remaining amount is not finite.
 ///
 /// # References
 /// * Ling, S. J., Sanny, J., and Moebs, W., "University Physics," Vol. 3, OpenStax (2016),
@@ -41,6 +42,11 @@ pub fn radioactive_decay_kernel<R>(
 where
     R: RealField + FromPrimitive,
 {
+    // An infinite time or half-life would give a finite amount.
+    require_finite(
+        &[n0.value(), half_life.value(), time.value()],
+        "Non-finite input in radioactive decay",
+    )?;
     let zero = R::zero();
     if half_life.value() == zero {
         return Err(PhysicsError::Singularity(
@@ -53,11 +59,10 @@ where
     let decay_ratio = time.value() / half_life.value();
     let remaining = n0.value() * two.powf(-decay_ratio);
 
-    if !remaining.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite remaining amount in radioactive decay".into(),
-        ));
-    }
+    require_finite(
+        &[remaining],
+        "Non-finite remaining amount in radioactive decay",
+    )?;
     AmountOfSubstance::new(remaining)
 }
 
@@ -81,10 +86,6 @@ where
 {
     let c = speed_of_light::<R>();
     let e = mass_defect.value() * c * c;
-    if !e.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite binding energy".into(),
-        ));
-    }
+    require_finite(&[e], "Non-finite binding energy")?;
     Energy::new(e)
 }

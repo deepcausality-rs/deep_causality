@@ -14,6 +14,9 @@
 //! as inputs by `log_law_velocity_kernel` so the caller can pick the value
 //! convention used by their reference data.
 //!
+//! A kernel that returns a plain value has no error channel: non-finite input or an overflow gives a
+//! non-finite result.
+//!
 //! # References
 //! * Schlichting, H., & Gersten, K., "Boundary-Layer Theory," 8th ed., Springer (2000).
 //! * White, F. M., "Viscous Fluid Flow," 3rd ed., McGraw-Hill (2006).
@@ -22,6 +25,8 @@
 
 use crate::Density;
 use crate::PhysicsError;
+use crate::kernels::fluids::dimensionless::ensure_finite;
+use crate::kernels::fluids::turbulence::require_positive;
 use crate::{KinematicViscosity, Viscosity, WallShearStress};
 use crate::{Length, Speed};
 use deep_causality_algebra::RealField;
@@ -52,7 +57,7 @@ where
 
 /// Friction velocity `u_τ = √(τ_w / ρ)` (m/s).
 ///
-/// Errors on `ρ = 0`.
+/// Errors unless `ρ` is finite and positive.
 pub fn friction_velocity_kernel<R>(
     tau_w: &WallShearStress<R>,
     rho: &Density<R>,
@@ -60,18 +65,13 @@ pub fn friction_velocity_kernel<R>(
 where
     R: RealField,
 {
-    let r = rho.value();
-    if r == R::zero() {
-        return Err(PhysicsError::PhysicalInvariantBroken(
-            "friction_velocity_kernel: density is zero".into(),
-        ));
-    }
+    let r = require_positive(rho.value(), "friction_velocity_kernel: density")?;
     Speed::new((tau_w.value() / r).sqrt())
 }
 
 /// Viscous length scale `δ_ν = ν / u_τ` (m).
 ///
-/// Errors on `u_τ = 0`.
+/// Errors unless `u_τ` is finite and positive.
 pub fn viscous_length_scale_kernel<R>(
     nu: &KinematicViscosity<R>,
     u_tau: &Speed<R>,
@@ -79,18 +79,16 @@ pub fn viscous_length_scale_kernel<R>(
 where
     R: RealField,
 {
-    let u = u_tau.value();
-    if u == R::zero() {
-        return Err(PhysicsError::PhysicalInvariantBroken(
-            "viscous_length_scale_kernel: friction velocity is zero".into(),
-        ));
-    }
+    let u = require_positive(
+        u_tau.value(),
+        "viscous_length_scale_kernel: friction velocity",
+    )?;
     Length::new(nu.value() / u)
 }
 
 /// Dimensionless wall distance `y⁺ = y · u_τ / ν`.
 ///
-/// Errors on `ν = 0` or when the result is not finite.
+/// Errors unless `ν` is finite and positive, or when `y · u_τ` or the result is not finite.
 pub fn y_plus_kernel<R>(
     y: &Length<R>,
     u_tau: &Speed<R>,
@@ -99,19 +97,8 @@ pub fn y_plus_kernel<R>(
 where
     R: RealField,
 {
-    let v = nu.value();
-    if v == R::zero() {
-        return Err(PhysicsError::PhysicalInvariantBroken(
-            "y_plus_kernel: kinematic viscosity is zero".into(),
-        ));
-    }
-    let y_plus = y.value() * u_tau.value() / v;
-    if !y_plus.is_finite() {
-        return Err(PhysicsError::PhysicalInvariantBroken(
-            "y_plus_kernel: result is not finite".into(),
-        ));
-    }
-    Ok(y_plus)
+    let v = require_positive(nu.value(), "y_plus_kernel: kinematic viscosity")?;
+    ensure_finite(y.value() * u_tau.value() / v, "y_plus_kernel")
 }
 
 /// Viscous sublayer velocity profile `u⁺ = y⁺` (valid for `y⁺ ≲ 5`).
@@ -127,7 +114,7 @@ where
 
 /// Logarithmic law of the wall `u⁺ = (1/κ) · ln(y⁺) + B`.
 ///
-/// Errors unless `κ` and `y⁺` are finite and positive and `B` is finite.
+/// Errors unless `κ` and `y⁺` are finite and positive and `B` and the result are finite.
 /// Standard values: `κ ≈ 0.41`, `B ≈ 5.0`. Valid for roughly `30 ≲ y⁺ ≲ 300`.
 pub fn log_law_velocity_kernel<R>(y_plus: R, kappa: R, b: R) -> Result<R, PhysicsError>
 where
@@ -148,12 +135,12 @@ where
             "log_law_velocity_kernel: b must be finite".into(),
         ));
     }
-    Ok(y_plus.ln() / kappa + b)
+    ensure_finite(y_plus.ln() / kappa + b, "log_law_velocity_kernel")
 }
 
 /// Skin-friction coefficient `C_f = τ_w / (0.5 · ρ · u_∞²)`.
 ///
-/// Errors on `ρ = 0` or `u_∞ = 0`, or when the result is not finite.
+/// Errors unless `ρ · u_∞²` is finite and positive, or when the result is not finite.
 pub fn skin_friction_coefficient_kernel<R>(
     tau_w: &WallShearStress<R>,
     rho: &Density<R>,
@@ -162,25 +149,15 @@ pub fn skin_friction_coefficient_kernel<R>(
 where
     R: RealField,
 {
-    let r = rho.value();
     let u = u_inf.value();
-    if r == R::zero() {
-        return Err(PhysicsError::PhysicalInvariantBroken(
-            "skin_friction_coefficient_kernel: density is zero".into(),
-        ));
-    }
-    if u == R::zero() {
-        return Err(PhysicsError::PhysicalInvariantBroken(
-            "skin_friction_coefficient_kernel: u_inf is zero".into(),
-        ));
-    }
+    let rho_u_sq = require_positive(
+        rho.value() * u * u,
+        "skin_friction_coefficient_kernel: ρ · u_∞²",
+    )?;
     // Two = 1 + 1 (avoids FromPrimitive bound).
     let two = R::one() + R::one();
-    let c_f = tau_w.value() * two / (r * u * u);
-    if !c_f.is_finite() {
-        return Err(PhysicsError::PhysicalInvariantBroken(
-            "skin_friction_coefficient_kernel: result is not finite".into(),
-        ));
-    }
-    Ok(c_f)
+    ensure_finite(
+        tau_w.value() * two / rho_u_sq,
+        "skin_friction_coefficient_kernel",
+    )
 }

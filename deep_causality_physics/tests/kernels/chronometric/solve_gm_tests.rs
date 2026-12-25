@@ -523,18 +523,26 @@ fn test_error_non_finite_inputs() {
     let body = CentralBody::<f64>::new(EARTH_GM, 6.378e6, 0.0);
     let a = build_coord(EARTH_GM, 2.0e7, 4e3, [2.0e7, 0.0, 0.0], [0.0; 3], &body);
     let b = build_coord(EARTH_GM, 4.0e7, 3e3, [4.0e7, 0.0, 0.0], [0.0; 3], &body);
-    for slot in 0..3 {
-        let mut bad = b;
-        match slot {
-            0 => bad.r_m = f64::NAN,
-            1 => bad.v_ms = f64::INFINITY,
-            _ => bad.clock_drift_rate = f64::NAN,
+    // The clocks at a finite distance and at infinity give a finite quotient.
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for slot in 0..6 {
+            let (mut bad, mut bad_body) = (b, body);
+            match slot {
+                0 => bad.r_m = value,
+                1 => bad.v_ms = value,
+                2 => bad.clock_drift_rate = value,
+                3 => bad.position[2] = value,
+                4 => bad_body.j2 = value,
+                _ => bad_body.equatorial_radius_m = value,
+            }
+            for (first, second) in [(&a, &bad), (&bad, &a)] {
+                let err = solve_gm_analytical_kernel(first, second, &bad_body).unwrap_err();
+                assert!(
+                    matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)),
+                    "slot {slot} = {value}: {err}"
+                );
+            }
         }
-        let err = solve_gm_analytical_kernel(&a, &bad, &body).unwrap_err();
-        assert!(
-            matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)),
-            "slot {slot}: {err}"
-        );
     }
 }
 

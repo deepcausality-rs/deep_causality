@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
+use crate::kernels::finite::require_finite;
 use crate::{AlfvenSpeed, MagneticPressure};
 use crate::{Density, PhysicalField, PhysicsError};
 #[cfg(feature = "topology")]
@@ -25,6 +26,12 @@ use deep_causality_topology::SimplicialManifold;
 /// # Returns
 /// *   `Result<AlfvenSpeed<R>, PhysicsError>` - Alfven speed $v_A$.
 ///
+/// # Errors
+/// *   `PhysicalInvariantBroken` - If the permeability is not positive, or the density is negative.
+/// *   `Singularity` - If the density is zero.
+/// *   `NumericalInstability` - If an argument is not finite.
+/// *   The error of `AlfvenSpeed::new` for a speed that is not finite.
+///
 /// # References
 /// * Richardson, A. S., "2019 NRL Plasma Formulary," Naval Research Laboratory (2019).
 pub fn alfven_speed_kernel<R>(
@@ -37,6 +44,14 @@ where
 {
     let b_mag = b_field.inner().squared_magnitude().sqrt();
     let rho = density.value();
+    require_finite(
+        b_field.inner().data(),
+        "Non-finite magnetic field in Alfven speed",
+    )?;
+    require_finite(
+        &[rho, permeability],
+        "Non-finite density or permeability in Alfven speed",
+    )?;
 
     if permeability <= R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(
@@ -57,6 +72,8 @@ where
     }
 
     let denom = (permeability * rho).sqrt();
+    // An infinite denominator would give a speed of zero.
+    require_finite(&[denom], "Non-finite denominator in Alfven speed")?;
     let va = b_mag / denom;
 
     AlfvenSpeed::new(va)
@@ -72,6 +89,11 @@ where
 /// # Returns
 /// *   `Result<MagneticPressure<R>, PhysicsError>` - Magnetic pressure $P_B$.
 ///
+/// # Errors
+/// *   `PhysicalInvariantBroken` - If the permeability is not positive.
+/// *   `NumericalInstability` - If an argument is not finite.
+/// *   The error of `MagneticPressure::new` for a pressure that is negative or not finite.
+///
 /// # References
 /// * Fitzpatrick, R., "Plasma Physics," CRC Press (2022), Eq. 8.12 of the online edition.
 pub fn magnetic_pressure_kernel<R>(
@@ -82,6 +104,14 @@ where
     R: RealField + FromPrimitive,
 {
     let b_sq = b_field.inner().squared_magnitude();
+    require_finite(
+        b_field.inner().data(),
+        "Non-finite magnetic field in magnetic pressure",
+    )?;
+    require_finite(
+        &[permeability],
+        "Non-finite permeability in magnetic pressure",
+    )?;
 
     if permeability <= R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(
@@ -91,7 +121,10 @@ where
 
     let two = R::from_f64(2.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0) failed".into()))?;
-    let pb = b_sq / (two * permeability);
+    let denom = two * permeability;
+    // An infinite denominator would give a pressure of zero.
+    require_finite(&[denom], "Non-finite denominator in magnetic pressure")?;
+    let pb = b_sq / denom;
     MagneticPressure::new(pb)
 }
 
@@ -202,6 +235,10 @@ where
     let v_slice = &v_manifold.data().as_slice()[n0..n0 + n1];
     let b_slice = &b_manifold.data().as_slice()[n0 + n1..n0 + n1 + n2];
 
+    for form in [v_slice, b_slice] {
+        require_finite(form, "Non-finite input in ideal induction")?;
+    }
+
     let v_form = CausalTensor::new(v_slice.to_vec(), vec![n1])?;
     let b_form = CausalTensor::new(b_slice.to_vec(), vec![n2])?;
 
@@ -226,6 +263,7 @@ where
 
     // ∂ₜB = −d(i_v B).
     let dt_b: Vec<R> = d_i_v_b.into_iter().map(|x| R::zero() - x).collect();
+    require_finite(&dt_b, "Non-finite rate in ideal induction")?;
     let len = dt_b.len();
     CausalTensor::new(dt_b, vec![len]).map_err(PhysicsError::from)
 }

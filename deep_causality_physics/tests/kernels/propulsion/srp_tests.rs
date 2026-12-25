@@ -278,3 +278,30 @@ fn test_unpowered_vehicle_has_a_zero_thrust_coefficient_below_the_transition() {
     assert_eq!(c_t, 0.0);
     assert_eq!(srp_flow_regime_margin_kernel(c_t, 1.5).unwrap(), -1.5);
 }
+
+#[test]
+fn test_srp_similarity_numbers_refuse_a_non_finite_divisor_or_result() {
+    let thrust = Force::<f64>::new(1.0e5).unwrap();
+    let area = Area::<f64>::new(1.0).unwrap();
+    let rho = Density::<f64>::new(1.0).unwrap();
+    let u = Speed::<f64>::new(1.0).unwrap();
+    for bad in [f64::NAN, f64::INFINITY] {
+        for err in [
+            srp_thrust_coefficient_kernel(thrust, Pressure::new_unchecked(bad), area).unwrap_err(),
+            srp_thrust_coefficient_kernel(
+                Force::new_unchecked(bad),
+                Pressure::new(1.0e4).unwrap(),
+                area,
+            )
+            .unwrap_err(),
+            momentum_flux_ratio_kernel(rho, u, rho, Speed::new_unchecked(bad)).unwrap_err(),
+            momentum_flux_ratio_kernel(rho, Speed::new_unchecked(bad), rho, u).unwrap_err(),
+        ] {
+            assert!(
+                matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m)
+                    if m.contains("finite")),
+                "{err:?}"
+            );
+        }
+    }
+}

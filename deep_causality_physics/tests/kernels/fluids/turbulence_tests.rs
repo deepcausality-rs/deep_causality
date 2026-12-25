@@ -178,14 +178,14 @@ fn test_kolmogorov_errors_on_zero_nu() {
 // =============================================================================
 
 #[test]
-fn test_taylor_identity_lambda_sq_eps_eq_15_nu_k() {
-    // λ² · ε == 15 · ν · k
+fn test_taylor_identity_lambda_sq_eps_eq_10_nu_k() {
+    // λ_g² · ε == 15 · ν · u'² == 10 · ν · k
     let nu = KinematicViscosity::<f64>::new(1.5e-5).unwrap();
     let k = 2.0_f64;
     let eps = 1.0e-2_f64;
     let lambda = taylor_microscale_kernel(k, eps, &nu).unwrap();
     let lhs = lambda.value() * lambda.value() * eps;
-    let rhs = 15.0 * nu.value() * k;
+    let rhs = 10.0 * nu.value() * k;
     assert!((lhs - rhs).abs() < TOL * rhs);
 }
 
@@ -354,7 +354,7 @@ fn test_taylor_identity_f32() {
     let eps = 1.0e-2_f32;
     let lambda = taylor_microscale_kernel(k, eps, &nu).unwrap();
     let lhs = lambda.value() * lambda.value() * eps;
-    let rhs = 15.0 * nu.value() * k;
+    let rhs = 10.0 * nu.value() * k;
     assert!((lhs - rhs).abs() < 1.0e-4 * rhs);
 }
 
@@ -446,4 +446,41 @@ fn test_eddy_viscosity_resolves_float106() {
     let s = StrainRateTensor::new([[r(1.0), zero, zero], [zero; 3], [zero; 3]]).unwrap();
     let nu_t = eddy_viscosity_boussinesq_kernel(&stress, &s, r(1.0)).unwrap();
     assert!((nu_t.value() - r(1.0)).abs() < r(1e-30), "{nu_t:?}");
+}
+
+#[test]
+fn test_turbulence_kernels_refuse_results_outside_the_scalar_range() {
+    // Squares of 1e20 overflow f32. ν³ = 1e-45 with ε = 1e10, and ν/ε and ν·ε at 1e-60, underflow.
+    let u = Velocity3::<f32>::new([1.0e20, 0.0, 0.0]).unwrap();
+    let nu = KinematicViscosity::<f32>::new(1.0).unwrap();
+    let small = KinematicViscosity::<f32>::new(1.0e-15).unwrap();
+    let tiny = KinematicViscosity::<f32>::new(1.0e-30).unwrap();
+    let fast = [[1.0e20, 0.0, 0.0], [0.0; 3], [0.0; 3]];
+    for (what, err) in [
+        ("k", turbulent_kinetic_energy_kernel(&u).unwrap_err()),
+        (
+            "epsilon",
+            dissipation_rate_kernel(&nu, &VelocityGradient::new(fast).unwrap()).unwrap_err(),
+        ),
+        ("eta", kolmogorov_length_kernel(&small, 1.0e10).unwrap_err()),
+        ("tau", kolmogorov_time_kernel(&tiny, 1.0e30).unwrap_err()),
+        (
+            "u_eta",
+            kolmogorov_velocity_kernel(&tiny, 1.0e-30).unwrap_err(),
+        ),
+        (
+            "nu_t",
+            eddy_viscosity_boussinesq_kernel(
+                &ReynoldsStress::default(),
+                &StrainRateTensor::new(fast).unwrap(),
+                1.0,
+            )
+            .unwrap_err(),
+        ),
+    ] {
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("finite")),
+            "{what}: {err:?}"
+        );
+    }
 }

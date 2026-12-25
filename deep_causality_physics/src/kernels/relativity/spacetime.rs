@@ -8,7 +8,7 @@ use alloc::{format, vec, vec::Vec};
 
 use crate::PhaseAngle;
 use crate::error::PhysicsError;
-use crate::kernels::relativity::gravity::row_major;
+use crate::utils::row_major::row_major;
 use deep_causality_algebra::{Field, RealField};
 use deep_causality_multivector::{CausalMultiVector, Metric, MultiVector};
 use deep_causality_num::{Float, FromPrimitive, lift};
@@ -25,7 +25,8 @@ use deep_causality_num::{Float, FromPrimitive, lift};
 /// * `Ok(R)` - Spacetime interval $s^2$.
 ///
 /// # Errors
-/// [`PhysicsError::MetricSingularity`] if `metric` is not the metric of `x`.
+/// * [`PhysicsError::MetricSingularity`] if `metric` is not the metric of `x`.
+/// * [`PhysicsError::NumericalInstability`] if a component of `x` or the interval is not finite.
 ///
 /// # References
 /// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
@@ -48,7 +49,13 @@ where
         )));
     }
 
-    Ok(x.squared_magnitude())
+    let interval = x.squared_magnitude();
+    if !(interval.is_finite() && x.data().iter().all(|v| v.is_finite())) {
+        return Err(PhysicsError::NumericalInstability(
+            "Spacetime interval is not finite".into(),
+        ));
+    }
+    Ok(interval)
 }
 
 /// Calculates Time Dilation Angle (Rapidity $\eta$).
@@ -174,7 +181,8 @@ where
 /// * `Result<SpacetimeVector, PhysicsError>` - Trivector result (wrapped).
 ///
 /// # Errors
-/// [`PhysicsError::MetricSingularity`] if the three metrics are not equal.
+/// * [`PhysicsError::MetricSingularity`] if the three metrics are not equal.
+/// * [`PhysicsError::NumericalInstability`] if a component of an input or of the result is not finite.
 ///
 /// # References
 /// * Doran, C., & Lasenby, A., "Geometric Algebra for Physicists," Cambridge University Press (2003),
@@ -198,6 +206,14 @@ where
     }
 
     let v = a.outer_product(b).outer_product(c);
+    if ![a, b, c, &v]
+        .iter()
+        .all(|m| m.data().iter().all(|x| x.is_finite()))
+    {
+        return Err(PhysicsError::NumericalInstability(
+            "Chronometric volume is not finite".into(),
+        ));
+    }
     Ok(SpacetimeVector(v))
 }
 
@@ -271,6 +287,11 @@ where
 ///
 /// # Returns
 /// * `Ok(Vec<T>)` - The parallel-transported vector at the end of the path.
+///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if the path has fewer than two points, or a shape differs from
+///   the above.
+/// * [`PhysicsError::NumericalInstability`] if the transported vector is not finite.
 ///
 /// # References
 /// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
@@ -377,7 +398,7 @@ where
 /// # Errors
 /// * [`PhysicsError::DimensionMismatch`] if the metric is not square or a point has another dimension.
 /// * [`PhysicsError::CausalityViolation`] if some segments are timelike and others spacelike.
-/// * [`PhysicsError::NumericalInstability`] if an increment is not finite.
+/// * [`PhysicsError::NumericalInstability`] if an input or the proper time is not finite.
 ///
 /// # References
 /// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
@@ -418,6 +439,16 @@ where
     }
 
     let metric_data = row_major(metric);
+    if !metric_data
+        .iter()
+        .chain(path.iter().flatten())
+        .all(|x| x.is_finite())
+    {
+        return Err(PhysicsError::NumericalInstability(
+            "Metric and path must be finite".into(),
+        ));
+    }
+    let rounding = lift::<T>(16.0) * T::epsilon();
     let mut total_tau = T::zero();
     // Sign of ds² on the first segment that is not null.
     let mut timelike_sign = None;
@@ -432,15 +463,19 @@ where
 
         // Compute ds^2 = g_mu_nu dx^mu dx^nu
         let mut ds_squared = T::zero();
-        let mut scale = T::zero();
+        // The part of ds² that rounding can account for.
+        let mut noise = T::zero();
         // The coordinates carry rounding relative to their own size, which a displacement inherits.
-        let size = |mu: usize| path[i + 1][mu].abs() + path[i][mu].abs();
+        let blur = |mu: usize| rounding * path[i + 1][mu].abs() + rounding * path[i][mu].abs();
         for mu in 0..dim {
             for nu in 0..dim {
                 let g = metric_data[mu * dim + nu];
                 let term = g * dx[mu] * dx[nu];
                 ds_squared += term;
-                scale += term.abs() + g.abs() * (dx[mu].abs() * size(nu) + size(mu) * dx[nu].abs());
+                // The small factor `rounding` goes in before the products, which can overflow without it.
+                noise += rounding * term.abs()
+                    + (g * dx[mu]).abs() * blur(nu)
+                    + (g * dx[nu]).abs() * blur(mu);
             }
         }
 
@@ -455,7 +490,7 @@ where
         }
 
         // A segment is null when its terms cancel to the rounding of the terms and of the coordinates.
-        if ds_squared.abs() > lift::<T>(16.0) * T::epsilon() * scale {
+        if ds_squared.abs() > noise {
             let sign = ds_squared > T::zero();
             if *timelike_sign.get_or_insert(sign) != sign {
                 return Err(PhysicsError::CausalityViolation(format!(
@@ -466,6 +501,11 @@ where
         }
 
         total_tau += dtau;
+    }
+    if !total_tau.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "Total proper time is not finite".into(),
+        ));
     }
 
     Ok(total_tau)

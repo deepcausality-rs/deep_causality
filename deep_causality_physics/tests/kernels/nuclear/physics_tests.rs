@@ -230,3 +230,20 @@ fn test_binding_energy_of_helium_4() {
     let energy = binding_energy_kernel(&Mass::new(0.029281 * u).unwrap()).unwrap();
     assert!((energy.value() / mev - 27.3).abs() < 0.05, "{energy:?}");
 }
+
+#[test]
+fn test_radioactive_decay_refuses_infinite_times() {
+    let decay = |n: f64, half_life: f64, t: f64| {
+        radioactive_decay_kernel(
+            &AmountOfSubstance::new_unchecked(n),
+            &HalfLife::new_unchecked(half_life),
+            &Time::new_unchecked(t),
+        )
+    };
+    for (half_life, t) in [(f64::INFINITY, 1.0), (1.0, f64::INFINITY)] {
+        assert!(matches!(
+            decay(1.0, half_life, t).unwrap_err().0,
+            PhysicsErrorEnum::NumericalInstability { .. }
+        ));
+    }
+}

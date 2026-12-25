@@ -17,10 +17,10 @@ use deep_causality_num::{Float, FromPrimitive, lift};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::LatticeComplex;
 
-/// Represents (Position, Velocity) state vector
-pub type GeodesicState<S> = (Vec<S>, Vec<S>);
-
 /// Operations for General Relativity — SO(3,1) Lorentz Gauge Theory.
+///
+/// The curvature operations return [`PhysicsError::NumericalInstability`] if the curvature or the result
+/// is not finite.
 ///
 /// # Mathematical Foundation
 ///
@@ -47,8 +47,7 @@ pub type GeodesicState<S> = (Vec<S>, Vec<S>);
 /// # References
 /// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
 ///   Eqs. (3.21) (Christoffel symbols), (3.67) (Riemann tensor), (3.90) and
-///   (3.92) (Ricci tensor and scalar), (3.95) (Einstein tensor), (3.113) (geodesic deviation) and
-///   (3.47) (geodesics).
+///   (3.92) (Ricci tensor and scalar), (3.95) (Einstein tensor) and (3.113) (geodesic deviation).
 /// * Gourgoulhon, E., "3+1 Formalism and Bases of Numerical Relativity," arXiv:gr-qc/0703035 (2007),
 ///   Eq. (4.66) (momentum constraint).
 pub trait GrOps<S>
@@ -112,16 +111,16 @@ where
     /// Takes the 4th root of 1/K to convert from `m⁻⁴` to `m`. The radius is infinite for `K = 0`.
     ///
     /// # Errors
-    /// [`PhysicsError::CalculationError`] if K is negative, as in parts of the Kerr spacetime, or NaN;
-    /// otherwise as [`Self::kretschmann_scalar`].
+    /// [`PhysicsError::CalculationError`] if K is negative, as in parts of the Kerr spacetime, or not
+    /// finite; otherwise as [`Self::kretschmann_scalar`].
     fn kretschmann_curvature_radius(&self) -> Result<S, PhysicsError> {
         let k = self.kretschmann_scalar()?;
         if k == S::zero() {
             return Ok(S::infinity());
         }
-        if k.is_nan() || k < S::zero() {
+        if !k.is_finite() || k < S::zero() {
             return Err(PhysicsError::CalculationError(
-                "Curvature radius requires a non-negative Kretschmann scalar".into(),
+                "Curvature radius requires a finite, non-negative Kretschmann scalar".into(),
             ));
         }
         // 1.0 / k.powf(0.25)
@@ -166,28 +165,15 @@ where
         let geometric = self.geodesic_deviation(velocity, separation)?;
         let c = lift::<S>(SPEED_OF_LIGHT);
         let c2 = c * c;
-        Ok(geometric.into_iter().map(|v| v * c2).collect())
+        let si: Vec<S> = geometric.into_iter().map(|v| v * c2).collect();
+        if si.iter().all(|a| a.is_finite()) {
+            Ok(si)
+        } else {
+            Err(PhysicsError::NumericalInstability(
+                "Geodesic deviation in SI units is not finite".into(),
+            ))
+        }
     }
-
-    /// Integrates the geodesic equation numerically.
-    ///
-    /// # Mathematical Definition
-    /// ```text
-    /// d²x^μ/dτ² + Γ^μ_νρ (dx^ν/dτ)(dx^ρ/dτ) = 0
-    /// ```
-    /// Uses `geodesic_integrator_kernel` (RK4).
-    ///
-    /// # Errors
-    /// The kernel needs Christoffel symbols of shape `[4, 4, 4]` and receives the connection slot,
-    /// which holds the metric in shape `[N, 4, 6]`. It returns [`PhysicsError::DimensionMismatch`] for
-    /// that shape; call the kernel with Christoffel symbols instead.
-    fn solve_geodesic(
-        &self,
-        initial_position: &[S],
-        initial_velocity: &[S],
-        proper_time_step: S,
-        num_steps: usize,
-    ) -> Result<Vec<GeodesicState<S>>, PhysicsError>;
 
     /// Computes proper time along a worldline in **geometric units**.
     ///
@@ -214,23 +200,6 @@ where
         let c = lift::<S>(SPEED_OF_LIGHT);
         Ok(geometric / c)
     }
-
-    /// Parallel transports a vector along a path.
-    ///
-    /// # Mathematical Definition
-    /// ```text
-    /// Dv^μ/dλ = dv^μ/dλ + Γ^μ_νρ (dx^ν/dλ) v^ρ = 0
-    /// ```
-    /// Uses `parallel_transport_kernel`.
-    ///
-    /// # Errors
-    /// [`PhysicsError::DimensionMismatch`] for the metric in the connection slot, as
-    /// [`Self::solve_geodesic`]; call the kernel with Christoffel symbols instead.
-    fn parallel_transport(
-        &self,
-        initial_vector: &[S],
-        path: &[Vec<S>],
-    ) -> Result<Vec<S>, PhysicsError>;
 
     // -------------------------------------------------------------------------
     // Metric Utilities
@@ -341,7 +310,8 @@ where
     ///
     /// * [`PhysicsError::DimensionMismatch`] if a shape differs from the above, or the metric is not
     ///   stored as `[N, 4, 6]`.
-    /// * [`PhysicsError::NumericalInstability`] if the spatial metric is singular or not finite.
+    /// * [`PhysicsError::NumericalInstability`] if the spatial metric is singular or not finite, or if
+    ///   a component of the constraint is not finite.
     /// * [`PhysicsError::CalculationError`] if the metric or the extrinsic curvature varies between
     ///   points.
     fn momentum_constraint_field(
