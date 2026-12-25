@@ -1,0 +1,44 @@
+deep_causality_discovery/src/types/config/data_parquet_config.rs
+  s_98a5bd66dd13a5::t_467317e15775ec 39
+deep_causality_discovery/src/types/config/brcd_loader_config.rs
+  s_98a5bd66dd13a5::t_467317e15775ec 70
+deep_causality_discovery/src/types/data_loader/cpdag_csv.rs
+  s_98a5bd66dd13a5::t_467317e15775ec 92
+deep_causality_discovery/src/types/data_loader/cpdag_cache.rs
+  s_98a5bd66dd13a5::t_467317e15775ec 30-31,39-40,100-119,123-131,137-138,147-148,160-163,166,179,181
+deep_causality_discovery/src/types/data_loader/csv.rs
+  s_98a5bd66dd13a5::t_7d1c976aab4ac2 53-56
+  s_98a5bd66dd13a5::t_467317e15775ec 74
+deep_causality_discovery/src/types/data_loader/cast.rs
+  s_98a5bd66dd13a5::t_467317e15775ec 17,22,26-27,33-40
+deep_causality_discovery/tests/types/data_loader/cpdag_cache_tests.rs
+  s_98a5bd66dd13a5::t_7d1c976aab4ac2 315-351
+deep_causality_discovery/tests/types/data_loader/cpdag_csv_tests.rs
+  s_98a5bd66dd13a5::t_7d1c976aab4ac2 114,127-128
+deep_causality_discovery/tests/types/data_loader/csv_data_loader_tests.rs
+  s_98a5bd66dd13a5::t_7d1c976aab4ac2 223-225,281-290
+deep_causality_discovery/src/types/data_loader/column_filter.rs
+  s_98a5bd66dd13a5::t_7d1c976aab4ac2 37-41
+deep_causality_discovery/tests/types/cdl/brcd_pipeline_tests.rs
+  s_98a5bd66dd13a5::t_e08f3ba0cf8559 158
+deep_causality_discovery/src/types/config/data_csv_config.rs
+  s_98a5bd66dd13a5::t_467317e15775ec 75-76
+deep_causality_discovery/tests/types/cdl/surd_configured_tests.rs
+  s_98a5bd66dd13a5::t_e04f72050b74b9 61,106-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1cd3d1b6088d30aa1ac1d2df684be717fc873c9d",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
