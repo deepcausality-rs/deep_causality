@@ -8,13 +8,13 @@ Residence time t_res = standoff/u2 = 2.022e-5 s  (Saha-equilibrium upper bound n
 Single-T surrogate (ionizes at T₂, over-predicts): α = 2.458e-3, n_e = 8.089e19 m^-3 (+0.9 dec vs RAM-C)
 
 Uncalibrated finite-rate network (RP-1232 Table II pairs; no Saha target):
-  lagged atom pool: x_N = 2.784e-1, x_O = 4.686e-1
+  lagged atom pool: x_N = 2.786e-1, x_O = 4.686e-1
   channel 1 + pool: n_e = 1.278e19 m^-3 (+0.11 dec vs RAM-C)
-  full network:     n_e = 1.643e19 m^-3 (+0.22 dec vs RAM-C)
+  full network:     n_e = 1.644e19 m^-3 (+0.22 dec vs RAM-C)
 
 Sheath-renewal A/B under recombination (peak over the transit-age profile):
-  renewal (kept):    n_e = 1.643e19 m^-3 (+0.22 dec vs RAM-C)
-  carried (marched): n_e = 6.598e17 m^-3 (-1.18 dec vs RAM-C)
+  renewal (kept):    n_e = 1.644e19 m^-3 (+0.22 dec vs RAM-C)
+  carried (marched): n_e = 6.605e17 m^-3 (-1.18 dec vs RAM-C)
 
 Exact Rankine–Hugoniot post-shock state (the transported energy, no reconstruction):
   T_inf -> T2 ............ 217.9 K -> 7509 K
@@ -39,7 +39,7 @@ Lower-bound station (RAM-C II 61 km: M = 23.9, T_inf = 255.9 K, q = 8000 Pa -> V
   [PASS] [tripwire] blackout onset (ω_p > comms band)
   [PASS] [tripwire] relaxation profile O(1) rank
   [PASS] [tripwire] network prediction inside the allowance: full network +0.22 dec vs the 9.932e18 m^-3 station-1 Ka-band anchor at 71.93 km, 0.93 km above the cited 71 km freestream (allowance +-0.70 dec, the chemistry-model spread)
-  [PASS] [tripwire] electron impact is a refinement, not the driver: channel 1 + pool 1.278e19 vs full network 1.643e19 m^-3 (the associative channel carries the prediction at RAM-C speeds)
+  [PASS] [tripwire] electron impact is a refinement, not the driver: channel 1 + pool 1.278e19 vs full network 1.644e19 m^-3 (the associative channel carries the prediction at RAM-C speeds)
   [PASS] [tripwire] carried mode self-limits at or below the renewal arm (no runaway): carried -1.18 dec vs the anchor, below the network's ±0.70-dec renewal band (reported, not re-admitted; the carried clock under-relaxes young sheath gas)
   [PASS] [reference] network n_e at the 61 km station meets the flight lower bound: 1.811e20 >= 9.932e18 m^-3 (station 1 overdense at Ka-band below 71.93 km; Grantham 1970, p. 18)
 

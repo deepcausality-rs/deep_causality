@@ -41,12 +41,10 @@ pub struct ReentryNavEngine<R: RealField + FromPrimitive> {
     /// corrected by the estimated `δψ` on each fix, this is what makes the ESKF's attitude-error state an
     /// error *about a nominal* rather than an estimate with nowhere to go: the reset in
     /// [`correct_position`](Self::correct_position) may zero the attitude block precisely because the
-    /// correction was injected here first. Its DCM `attitude.to_rotation_matrix()` rotates the body-frame
-    /// specific force into the nav frame the filter's `−[f]×` coupling reads; the identity quaternion
-    /// reproduces the Tier-A `C ≈ I` model exactly. A non-rotating vehicle (`ω̂ = 0`) stays at identity
-    /// under *predict*, but a fix still injects the small `δψ` the position↔attitude cross-covariance
-    /// carries, so the nominal drifts a hair off identity and the numbers move slightly (measured: the
-    /// corridor's reacquisition error `0.2802 → 0.2804 m`) — the applied correction, not a no-op.
+    /// correction was injected here first. The specific force is taken in the
+    /// nav frame, so the attitude does not enter the translational predict. A non-rotating vehicle
+    /// (`ω̂ = 0`) stays at identity under *predict*, and a fix injects the small `δψ` that the
+    /// position↔attitude cross-covariance carries.
     attitude: Quaternion<R>,
     /// Carried proper-time offset `τ − t` (s) — the relativistic clock correction, **not** the KS
     /// fictitious time `s`.
@@ -77,11 +75,14 @@ impl<R: RealField + FromPrimitive> ReentryNavEngine<R> {
     /// orbit geometry. `process_noise` is the ESKF `Q` continuous-time spectral density (see
     /// [`NavFilter::predict`]).
     ///
+    /// `aero_accel` is the non-gravitational specific force (m/s²) in the **navigation frame**, the
+    /// Cartesian frame of `position` and `velocity`. The velocity kick and the filter's `−[f]×` coupling
+    /// both take it as given. A caller holding a body-frame force rotates it with
+    /// [`attitude`](Self::attitude) first.
+    ///
     /// `angular_rate` is the **sensed body angular rate `ω̂`** (rad/s) — the gyro's measurement, true
-    /// rate plus bias. It integrates the nominal body→nav attitude; the resulting DCM `C(q)` rotates the
-    /// body-frame specific force `aero_accel` into the nav frame the filter's `−[f]×` coupling reads,
-    /// replacing the Tier-A `C ≈ I` assumption. For a non-rotating vehicle (`ω̂ = 0`, the point-mass
-    /// examples) *this* step keeps the attitude exactly at identity and `C(q)·f = f`; the nominal only
+    /// rate plus bias. It integrates the nominal body→nav attitude. For a non-rotating vehicle
+    /// (`ω̂ = 0`, the point-mass examples) *this* step keeps the attitude unchanged; the nominal only
     /// leaves identity when [`correct_position`](Self::correct_position) injects a fix's `δψ`.
     ///
     /// # Errors
@@ -119,12 +120,9 @@ impl<R: RealField + FromPrimitive> ReentryNavEngine<R> {
         let radius = norm(r1);
         let speed = norm(v1);
         let rate = relativistic_clock_drift_rate_kernel(radius, speed, self.gm)?;
-        // The accelerometer senses the non-gravitational (aero) specific force in the *body* frame;
-        // rotate it into the nav frame via the nominal DCM before the filter's error-dynamics use it.
-        let f_nav = mat3_vec(&attitude.to_rotation_matrix(), aero_accel);
         // The last fallible stage, and itself atomic (it validates before it mutates), so it goes first
         // among the commits: if it refuses, no field of the engine has been touched yet.
-        self.filter.predict(dt, f_nav, process_noise)?;
+        self.filter.predict(dt, aero_accel, process_noise)?;
         self.attitude = attitude;
         self.position = r1;
         self.velocity = v1;
@@ -247,10 +245,4 @@ impl<R: RealField + FromPrimitive> ReentryNavEngine<R> {
 /// The Euclidean norm of a 3-vector, in the scaled form.
 fn norm<R: RealField>(v: [R; 3]) -> R {
     vector_norm_l2(&v)
-}
-
-/// Rotate a 3-vector by a 3×3 matrix: `m · v`. Used to carry the body-frame specific force into the nav
-/// frame via the nominal attitude's DCM.
-fn mat3_vec<R: RealField>(m: &[[R; 3]; 3], v: [R; 3]) -> [R; 3] {
-    deep_causality_linear::mat3_vec(m, &v)
 }

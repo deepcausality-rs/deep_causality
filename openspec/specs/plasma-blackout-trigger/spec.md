@@ -6,8 +6,8 @@ TBD - created by archiving change add-park2t-blackout-tier-a. Update Purpose aft
 ### Requirement: State-derived recovery temperature
 
 The driving translational temperature `T_tr` SHALL be reconstructed from the flow state the incompressible QTT
-solver already produces — `T_tr(x) = T_post − ½|u(x)|²/c_p` — where `T_post` is the post-shock stagnation
-temperature obtained from the **configured** flight condition through a **Rankine–Hugoniot normal-shock jump**.
+solver already produces — `T_tr(x) = T_0 − ½|u(x)|²/c_p` — where `T_0 = T_∞·(1 + (γ−1)/2·M_∞²)` is the total
+temperature of the **configured** flight condition, which a normal shock conserves.
 The spatial structure of `T_tr` SHALL come from the computed velocity field; only the scalar flight condition
 (`M_∞`, `T_∞`) is config. `T_tr` SHALL NOT be a prescribed field or a hardcoded schedule. The reconstruction
 SHALL be documented as a recovery-temperature reconstruction (the Tier-A stand-in), not a true post-shock
@@ -18,10 +18,9 @@ thermodynamic path.
 - **THEN** the reconstructed `T_tr` field changes structurally (it tracks the computed stagnation pattern), not
   merely by a constant rescale
 
-#### Scenario: Rankine–Hugoniot jump sets the magnitude
+#### Scenario: The total temperature sets the magnitude
 - **WHEN** the recovery temperature is reconstructed at a flight Mach number of about 25
-- **THEN** the peak `T_post` lands in the ~10⁴ K band reported by RAM-C / Park (the mandatory shock jump), not
-  the much colder isentropic-recovery value
+- **THEN** `T_0` lands in the ~10⁴ K band reported by RAM-C / Park
 
 ### Requirement: Ionization and EOS coupling stages on the QTT rollout
 

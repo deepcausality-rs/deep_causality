@@ -21,8 +21,8 @@ The verification SHALL gate (exit non-zero on break) on the LER criteria from th
 stability at stiffness (`τ = Δt/1000` stays bounded/monotone where explicit Euler diverges); (ii) the
 closed-form relaxation kernel agrees with an **independently-derived** reference — a converged
 sub-stepped integration of `dx/dt = (x_eq − x)/τ`, compared within a documented tolerance, never an
-equality check against a re-transcription of `ler_step`'s own body; (iii) the Rankine–Hugoniot
-temperature magnitude lands peak `T_post` in the ~10⁴ K band at `M ≈ 25`, not the cold isentropic value;
+equality check against a re-transcription of `ler_step`'s own body; (iii) the total
+temperature `T_0` of the flight condition lands in the ~10⁴ K band at `M ≈ 25`;
 (iv) the ionization lag is real and `τ_ion` is grounded in the dominant rate, and the lag reproduces the
 qualitative electron-density **overshoot** signature (`n_e` rising above its local-equilibrium value on a
 rise-then-relax temperature history; Lin et al. 1962); (v) counterfactual path-dependence (two histories →

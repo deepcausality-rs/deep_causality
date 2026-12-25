@@ -61,17 +61,17 @@ knob: associative ionization `N + O -> NO+ + e-` with its dissociative-recombina
 thresholded electron-impact ionization at `T_e = T_ve`, and a lagged neutral atom pool whose
 N clock carries both direct dissociation and the low-activation Zeldovich exchange
 `N2 + O -> NO + N`. Each rate runs at its controlling temperature: ionization at the calibrated
-geometric mean, dissociation at Park's published `T_tr^0.7 T_ve^0.3`, electron channels at
-`T_e = T_ve`. The parcel age on the stagnation line is the knob-free transit-age profile
+geometric mean, dissociation at Park's published `T_tr^0.7 T_ve^0.3`, atom recombination
+at `T_tr`, electron channels at `T_e = T_ve`. The parcel age on the stagnation line is the knob-free transit-age profile
 `age(ξ) = t_res·ln(1/(1−ξ))` from the linear stagnation-line deceleration, and the gate reads
 the profile's peak, the quantity the flight reflectometers measured. Measured at 71 km: channel 1
-plus the pool `1.278e19` (+0.11 dec), full network `1.643e19` (+0.22 dec, ~1.65x) against the
+plus the pool `1.278e19` (+0.11 dec), full network `1.644e19` (+0.22 dec, ~1.65x) against the
 `9.93e18` anchor, inside the production-code context (DPLR, LAURA, and US3D land 2x to 3x on this
 peak).
 
 **Sheath-renewal A/B under recombination.** Both integration modes are measured over the same
-transit-age profile: the renewal arm peaks at `1.643e19` (+0.22 dec) and the carried arm at
-`6.598e17` (−1.18 dec). The example uses renewal. Its clock is evaluated at the network fixed
+transit-age profile: the renewal arm peaks at `1.644e19` (+0.22 dec) and the carried arm at
+`6.605e17` (−1.18 dec). The example uses renewal. Its clock is evaluated at the network fixed
 point, which equals the true Riccati relaxation rate `sqrt(production·β)` of the two-way balance
 near equilibrium, and it realizes the transit-age closure the anchor gate reads. The carried arm
 rates its clock at the young carried population and under-relaxes young parcels, but the

@@ -61,7 +61,7 @@ A measured table from the pinned configuration:
 | hot_day      | +20    | 0.90    | 1.20          | 11.1      | 56.2      | 50.44 +- 1.95         | 0.140 (max 0.210) |
 | cold_day     | -25    | 1.10    | 1.25          | 10.2      | 55.6      | 50.86 +- 4.36         | 0.128 (max 0.194) |
 | polar_winter | -40    | 1.20    | 1.40          | 9.8       | 55.3      | 58.20 +- 4.09         | 0.130 (max 0.209) |
-| thin_day     | -5     | 0.75    | 1.05          | 12.1      | 56.2      | 43.19 +- 1.76         | 0.143 (max 0.207) |
+| thin_day     | -5     | 0.75    | 1.05          | 12.1      | 56.2      | 43.19 +- 1.76         | 0.143 (max 0.206) |
 | dense_day    | +5     | 1.30    | 1.05          | 9.3       | 55.5      | 42.86 +- 3.43         | 0.133 (max 0.199) |
 
 Drift and terminal cells are mean plus or minus one sample standard deviation over the eight receiver-noise draws; the

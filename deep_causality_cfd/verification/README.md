@@ -368,7 +368,7 @@ immersed objects; DEC cross-reference `dec_cylinder_verification`.
 
 **Verifies.** *Internal consistency only.* The Lagging-Equilibrium Relaxation (LER) coupling hosted in
 the QTT march (`QttMarchRun::run_coupled`) over a Brinkman-penalized blunt forebody: a
-`RecoveryTemperatureStage` rebuilds `T_tr` from a mandatory Rankine–Hugoniot normal-shock jump plus
+`RecoveryTemperatureStage` rebuilds `T_tr` from the freestream total temperature minus
 `½|u|²/c_p`, an `IonizationStage` relaxes the carried ionization fraction toward the Park-2T Saha
 surrogate, and an `EosStage` closes the pressure. A `BlackoutTrigger` maps peak `n_e` to the plasma
 frequency and compares it to the configured comms band. The gates test the coupling machinery. **None of
@@ -379,13 +379,13 @@ them compares a marched quantity against RAM-C II or any other flight measuremen
 demands at least 100×). (ii) `ler_step` agrees with a 10⁶-substep forward-Euler integration of
 `dx/dt = (x_eq − x)/τ` to `1e-6` relative. That is the one `[reference]`-class gate here, because the
 integration is a separate derivation; the tolerance is sized from the reference's own
-truncation error, `a²/2N ≈ 4.5e-8`, not from the measurement. (iii) The RH jump lands `T_post` inside
+truncation error, `a²/2N ≈ 4.5e-8`, not from the measurement. (iii) The total temperature `T_0` lands inside
 `(1e4, 1e5) K`. (iv) The Arrhenius rate rises with `T` and the lagged `α` sits below `α_eq`. (v) Two
 temperature histories reaching the same target carry different `α`. (vi) Marched `n_e > 0`. Gates (i) and
 (iii)–(vi) are `[tripwire]`.
 
 **Measured (f64, 32², 40 steps, M = 25, γ = 1.4, n_tot = 1e22 m⁻³, ~4 s).** All six PASS. Peak
-`n_e = 1.000e22 m⁻³`, i.e. `α = 1` exactly: the Saha surrogate **saturates** at the frozen RH post-shock
+`n_e = 1.000e22 m⁻³`, i.e. `α = 1` exactly: the Saha surrogate **saturates** at the frozen-gas recovery
 temperature, so the harness measures a ceiling, not a prediction. Peak `ω_p = 5.641e12 rad/s` against
 the 9.4e9 rad/s comms band; blackout dwell 1.6e-1 s. Against the RAM-C II station-1 datum (9.93e18 m⁻³) that
 peak is **+3.0 decades high**. The over-prediction has three named parts: the incompressible carrier (`T_tr` is a
@@ -455,8 +455,8 @@ allowance, and prints as `[reference]`.
 `ρ₂/ρ₁ = 20.392`, `u₂/u₁ = 0.049`, `p₂/p₁ = 7.027e2`, post-shock `n_tot = 3.291e22 m⁻³`; relaxation-profile
 bond **2**. Park-2T controller: `α = 3.250e-6`, peak `n_e = 1.070e17 m⁻³`, **−1.97 decades** below the
 anchor, `ω_p = 1.845e10 rad/s`. Uncalibrated network: channel 1 plus the lagged atom pool `1.278e19`
-(+0.11 dec), full network `1.643e19` (+0.22 dec). Sheath-renewal A/B: renewal `1.643e19` (+0.22 dec,
-kept), carried `6.598e17` (−1.18 dec, self-limiting). At 61 km: `T₂ = 7547 K`, network `1.811e20 m⁻³`,
+(+0.11 dec), full network `1.644e19` (+0.22 dec). Sheath-renewal A/B: renewal `1.644e19` (+0.22 dec,
+kept), carried `6.605e17` (−1.18 dec, self-limiting). At 61 km: `T₂ = 7547 K`, network `1.811e20 m⁻³`,
 1.26 decades above the lower bound.
 
 The −1.97-decade controller offset is **reported, not re-admitted**. The controller uses the N₂–N₂

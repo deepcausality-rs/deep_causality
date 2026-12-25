@@ -12,7 +12,7 @@ use deep_causality_cfd::{EvidenceClass, Report, ler_step};
 use deep_causality_physics::{
     PARK_NO_IONIZATION_ACTIVATION_TEMP, PARK_NO_IONIZATION_EXPONENT, PARK_NO_IONIZATION_PREFACTOR,
     Temperature, arrhenius_rate_kernel, park2t_ionization_surrogate_kernel,
-    rankine_hugoniot_temperature_kernel,
+    total_temperature_isentropic_kernel,
 };
 
 /// (i) Unconditional stability at stiffness: `τ = Δt/1000` stays bounded/monotone where an explicit
@@ -69,14 +69,14 @@ fn gate_exponential_exactness() -> bool {
     rel < LER_REFERENCE_TOL
 }
 
-/// (iii) The mandatory Rankine–Hugoniot jump lands peak `T_post` in the ~10⁴ K band at `M ≈ 25`.
-fn gate_rh_temperature_band() -> bool {
+/// (iii) The total temperature `T_0` of the flight condition lands in the ~10⁴ K band at `M ≈ 25`.
+fn gate_total_temperature_band() -> bool {
     let t_inf = match Temperature::new(config::T_INF) {
         Ok(t) => t,
         Err(_) => return false,
     };
-    match rankine_hugoniot_temperature_kernel(t_inf, config::MACH, config::GAMMA) {
-        Ok(t_post) => t_post.value() > 1.0e4 && t_post.value() < 1.0e5,
+    match total_temperature_isentropic_kernel(&t_inf, config::MACH, config::GAMMA) {
+        Ok(t_total) => t_total.value() > 1.0e4 && t_total.value() < 1.0e5,
         Err(_) => false,
     }
 }
@@ -158,9 +158,9 @@ pub fn verify(report: &Report<FloatType>) -> bool {
             gate_exponential_exactness(),
         ),
         (
-            "(iii) RH jump peak T_post in ~10⁴ K band",
+            "(iii) total temperature T_0 in ~10⁴ K band",
             EvidenceClass::Tripwire,
-            gate_rh_temperature_band(),
+            gate_total_temperature_band(),
         ),
         (
             "(iv)  ionization lag real + rate grounded in T",
@@ -231,7 +231,7 @@ pub fn render(report: &Report<FloatType>) {
     println!(
         "  DISCLAIMER: Tier-A rides the INCOMPRESSIBLE rollout; T_tr is a recovery-temperature"
     );
-    println!("  reconstruction (Rankine–Hugoniot jump + ½|u|²/c_p), NOT a true post-shock path.");
+    println!("  reconstruction (total temperature − ½|u|²/c_p), NOT a true post-shock path.");
     println!(
         "  Two-temperature (T_ve=T_e) lumping over-predicts peak n_e ~2x (Farbar–Boyd–Martin 2013);"
     );

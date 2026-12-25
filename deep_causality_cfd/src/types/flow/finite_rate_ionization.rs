@@ -19,8 +19,9 @@
 //! ionization-chemistry note's coupling 2): ionization at the calibrated
 //! geometric mean `sqrt(T_tr*T_ve)`, dissociation at Park's classic
 //! `T_tr^0.7 * T_ve^0.3` (the published Park-lineage exponent for the Park
-//! rate set), electron channels at `T_e = T_ve`. The carried fraction relaxes toward the network's
-//! closed-form fixed point with the two-way clock
+//! rate set), atom recombination at `T_tr`, electron channels at
+//! `T_e = T_ve`. The carried fraction relaxes toward the network's closed-form
+//! fixed point with the two-way clock
 //! `tau = 1/(k_f[M] + beta*[e])`; integration is the shipped LER kernel, so
 //! there is no stiff ODE solver and no per-cell iteration.
 //!
@@ -32,14 +33,15 @@ use super::coupling::{CoupledField, PhysicsStage, StepContext};
 use crate::CfdScalar;
 use alloc::vec::Vec;
 use deep_causality_physics::{
-    AVOGADRO_CONSTANT, ElectronTemperature, PhysicsError, Temperature, air_n2_mole_fraction,
-    air_o2_mole_fraction, arrhenius_rate_kernel, dissociation_equilibrium_fraction_kernel,
-    electron_impact_ionization_n_rate_kernel, electron_impact_ionization_o_rate_kernel,
-    finite_rate_ionization_fixed_point_kernel, n2_dissociation_equilibrium_kernel,
+    AVOGADRO_CONSTANT, ElectronTemperature, EquilibriumConstant, PhysicsError, Temperature,
+    air_n2_mole_fraction, air_o2_mole_fraction, arrhenius_rate_kernel,
+    dissociation_equilibrium_fraction_kernel, electron_impact_ionization_n_rate_kernel,
+    electron_impact_ionization_o_rate_kernel, finite_rate_ionization_fixed_point_kernel,
     no_associative_ionization_rate_kernel, no_dissociative_recombination_rate_kernel,
-    o2_dissociation_equilibrium_kernel, park_controlling_temperature_kernel, park_dissociation_q,
-    rp1232_n2_diss_activation_temp, rp1232_n2_diss_exponent, rp1232_n2_diss_prefactor,
-    rp1232_o2_diss_activation_temp, rp1232_o2_diss_exponent, rp1232_o2_diss_prefactor,
+    park_controlling_temperature_kernel, park_dissociation_q, rp1232_n2_diss_activation_temp,
+    rp1232_n2_diss_exponent, rp1232_n2_diss_prefactor, rp1232_n2_recomb_exponent,
+    rp1232_n2_recomb_prefactor, rp1232_o2_diss_activation_temp, rp1232_o2_diss_exponent,
+    rp1232_o2_diss_prefactor, rp1232_o2_recomb_exponent, rp1232_o2_recomb_prefactor,
     zeldovich_exchange_rate_kernel,
 };
 
@@ -56,11 +58,13 @@ use deep_causality_physics::{
 /// * associative ionization `N + O -> NO+ + e-`: `sqrt(T_tr*T_ve)`;
 /// * its reverse, the dissociative recombination, and the electron-impact
 ///   ionization of N and O: `T_e`;
-/// * dissociation of N2 and O2, the Zeldovich exchange and the dissociation
-///   equilibrium constants: `T_tr^0.7 * T_ve^0.3`. The atom pools relax toward
-///   the equilibrium at this temperature, so it also sets their backward
-///   (atom recombination) rates. RP-1232 eqs. (6b) and (6c) take the backward
-///   rate of a dissociation at `T_tr`.
+/// * dissociation of N2 and O2 and the Zeldovich exchange: the controlling
+///   temperature `T_d = T_tr^0.7 * T_ve^0.3` (RP-1232 eq. 6b);
+/// * atom recombination: `T_tr` (eq. 6c).
+///
+/// Each atom pool relaxes toward the state where dissociation balances
+/// recombination, `[A]^2/[A2] = k_f(T_d)/k_b(T_tr)`. At `T_ve = T_tr` the ratio
+/// is the equilibrium constant.
 ///
 /// # Errors
 /// [`PhysicsError`] when a temperature or a density is invalid, a per-cell
@@ -232,16 +236,13 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for FiniteRateIonizationSt
             let t_diss = park_controlling_temperature_kernel(t_tr, t_ve, park_dissociation_q())?;
             let t_electron = ElectronTemperature::new(tve_val)?;
 
-            // ── The lagged atom pool: equilibrium targets at the dissociation
-            // controller; the O clock is direct dissociation, the N clock is
-            // direct dissociation plus the Zeldovich exchange through the
+            // ── The lagged atom pool: targets where the forward rate at the
+            // dissociation controller balances the backward rate at T_tr; the
+            // O clock is direct dissociation, the N clock is direct
+            // dissociation plus the Zeldovich exchange through the
             // already-relaxed O pool.
             let nuclei_n = two * x_n2 * conc;
             let nuclei_o = two * x_o2 * conc;
-            let k_eq_n2 = n2_dissociation_equilibrium_kernel(t_diss)?;
-            let k_eq_o2 = o2_dissociation_equilibrium_kernel(t_diss)?;
-            let x_n_eq = dissociation_equilibrium_fraction_kernel(k_eq_n2, nuclei_n)?.value();
-            let x_o_eq = dissociation_equilibrium_fraction_kernel(k_eq_o2, nuclei_o)?.value();
             let k_d_n2 = arrhenius_rate_kernel(
                 t_diss,
                 rp1232_n2_diss_prefactor::<R>(),
@@ -256,6 +257,25 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for FiniteRateIonizationSt
                 rp1232_o2_diss_activation_temp::<R>(),
             )?
             .value();
+            // Table II's three-body rate at T_tr, equal to k_f(T_tr)/K_eq(T_tr).
+            let k_b_n2 = arrhenius_rate_kernel(
+                t_tr,
+                rp1232_n2_recomb_prefactor::<R>(),
+                rp1232_n2_recomb_exponent::<R>(),
+                R::zero(),
+            )?
+            .value();
+            let k_b_o2 = arrhenius_rate_kernel(
+                t_tr,
+                rp1232_o2_recomb_prefactor::<R>(),
+                rp1232_o2_recomb_exponent::<R>(),
+                R::zero(),
+            )?
+            .value();
+            let balance_n2 = EquilibriumConstant::new(k_d_n2 / k_b_n2)?;
+            let balance_o2 = EquilibriumConstant::new(k_d_o2 / k_b_o2)?;
+            let x_n_eq = dissociation_equilibrium_fraction_kernel(balance_n2, nuclei_n)?.value();
+            let x_o_eq = dissociation_equilibrium_fraction_kernel(balance_o2, nuclei_o)?.value();
             let k_z = zeldovich_exchange_rate_kernel(t_diss)?.value();
             let tau_pool = |rate_sum: R| {
                 if rate_sum > R::zero() {

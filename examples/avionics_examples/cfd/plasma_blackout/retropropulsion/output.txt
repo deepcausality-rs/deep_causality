@@ -53,7 +53,7 @@
     leg re-seeded from step 100 in world 'measured_day': coupled field carried, marched fluid state re-seeded from the world seed
     regime -> continuum (GNSS-available), Kn=0.00015413843921263738, supersonic / thrust-unknown
     nav: aided (position fix folded)
-    ignition corridor committed at step 2145: Mach 1.9987804348378688, q 2903.0349950149075 Pa, nav aided, sigma 0.3816520325841674 m
+    ignition corridor committed at step 2145: Mach 1.9987804348378688, q 2903.0349950149075 Pa, nav aided, sigma 0.38171770233725755 m
     march paused at step 2146
     leg re-seeded from step 2146 in world 'measured_day': coupled field carried, marched fluid state re-seeded from the world seed
     regime -> continuum (GNSS-available), Kn=0.000014152129294753863, supersonic / burn

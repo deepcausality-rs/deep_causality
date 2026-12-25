@@ -241,7 +241,8 @@ impl<R: CfdScalar> CoupledField<R> {
     }
 
     /// The per-step aero force (the integrated Cartesian force a trajectory stage reads as its
-    /// perturbation kick), if a producing stage has set it.
+    /// perturbation kick), if a producing stage has set it. Components are in the navigation frame, the
+    /// frame of the truth state.
     pub fn aero_force(&self) -> Option<[R; 3]> {
         self.aero_force
     }
