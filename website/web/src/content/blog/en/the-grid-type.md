@@ -47,8 +47,8 @@ with T referring to time as the fourth dimension.
 /// A point used to index a GridArray up to four dimensions.
 #[derive(Debug, Clone, Copy)]
 pub struct PointIndex {
-    pub x: usize, // Height 
-    pub y: usize, // Width
+    pub x: usize, // Width
+    pub y: usize, // Height
     pub z: usize, // Depth
     pub t: usize, // Time
 }
@@ -68,8 +68,8 @@ a storage API was designed based to abstract over the implementation details whi
 sizes
 for best performance. The storage API is inspired by
 the [graph storage API in Petgraph](https://github.com/petgraph/petgraph/issues/563).
-Because not all four implementations can return the coordinates other than x (height),
-the storage trait contains a default implementation that returns None by default for all other coordinates unless
+Because not all four implementations can return dimensions other than the height,
+the storage trait contains a default implementation that returns None by default for all other dimensions unless
 the getter is overwritten by the implementing type.
 
 ```rust
@@ -114,8 +114,8 @@ impl<T, const W: usize, const H: usize> Storage<T> for [[T; W]; H]
 }
 ```
 
-Besides the set & get value, the 2D array implements the getter for x (height) and overwrites the getter for
-w (width) as to expose the underlying array boundaries. Note, because we deal with const generics, the compiler
+Besides the set & get value, the 2D array implements the getter for the height (y) and overwrites the getter for
+the width (x) as to expose the underlying array boundaries. Note, because we deal with const generics, the compiler
 will remove all runtime array bound checks therefore we have to ensure that, for example, an index is within the
 array bounds therefore each type must return all applicable bounds. The same pattern applies to the 3D and 4D type as
 well.

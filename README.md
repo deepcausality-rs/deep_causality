@@ -149,7 +149,7 @@ fn plug_in() -> Charge {
 Observed: 38.8 °C, 70.0 % charged after 30 minutes
 What if : 41.2 °C, 65.8 % charged after 30 minutes
 EffectLog (1 entries):
-[[1790749984339484] !!ValueAlternation!!: Value(33.48417318664552) replaced with Value(52.0)
+[1790749984339484] !!ValueAlternation!!: Value(33.48417318664552) replaced with Value(52.0)
 ```
 
 At 52 °C the charger switches to half current. The cell cools below 45 °C within five minutes and full current

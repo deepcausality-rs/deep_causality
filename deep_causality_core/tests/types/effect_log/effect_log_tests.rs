@@ -43,8 +43,14 @@ fn test_display() {
 
     assert_eq!(lines.len(), 3);
     assert_eq!(lines[0], "EffectLog (2 entries):");
-    assert!(lines[1].ends_with("] one"), "{display}");
-    assert!(lines[2].ends_with("] two"), "{display}");
+    for (line, message) in lines[1..].iter().zip(["one", "two"]) {
+        let (stamp, text) = line
+            .strip_prefix('[')
+            .and_then(|rest| rest.split_once("] "))
+            .expect("a line reads `[timestamp] message`");
+        assert!(stamp.bytes().all(|b| b.is_ascii_digit()), "{display}");
+        assert_eq!(text, message);
+    }
     assert!(display.ends_with('\n'));
 }
 

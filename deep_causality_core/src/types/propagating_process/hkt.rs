@@ -56,6 +56,10 @@ where
     }
 }
 
+/// The result carries the state of the function operand; the argument's state is dropped. `pure`
+/// starts from `S::default()`, and a command operand yields `none()`. So `apply(pure(id), v)` equals
+/// `v` only if `v` holds the default state and no command. Use
+/// [`CausalMonad`](crate::CausalMonad) to thread a state.
 impl<S, C> Applicative<Self> for PropagatingProcessWitness<S, C>
 where
     S: Clone + Default,

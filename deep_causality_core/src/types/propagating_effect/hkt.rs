@@ -15,7 +15,8 @@
 //! The law-bearing HKT instances below — `Functor::fmap`, `Applicative::apply`, `Monad::bind` — are
 //! **total** on the success channel and never fabricate an error: `fmap` maps the value leaf through
 //! the `RelayTo` tree via the total [`CausalEffect::map`] (a value maps, a `None` passes through, a
-//! command is preserved); `apply` yields a value iff both operands carry one, else `none()`; `bind`
+//! command is preserved); `apply` yields a value iff both operands carry one, else `none()`, so its
+//! identity law `apply(pure(id), v) = v` excludes a `v` that holds a command; `bind`
 //! runs the continuation on a value and short-circuits absence lawfully (`None >>= f = None`).
 //! Errors arise only from the `Err` channel (`Err` short-circuits, left zero). `fmap` and `apply`
 //! compute the same total function as the sibling witnesses
