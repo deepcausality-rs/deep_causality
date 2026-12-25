@@ -107,13 +107,11 @@ where
         Ok(CausalTensor::from_vec(data, current.shape()))
     }
 
-    /// Applies a gauge transformation to a field.
+    /// Maps `transform` over every entry of the connection and of the field strength.
     ///
-    /// # Physics
-    ///
-    /// For a gauge transformation g:
-    /// - Connection: A' = gAg⁻¹ + g(∂g⁻¹)
-    /// - Field strength: F' = gFg⁻¹ (covariant transformation)
+    /// Both tensors keep their shape. `transform` sees one entry at a time, so it can scale a
+    /// field or convert its scalar. The conjugation `gAg⁻¹` mixes Lie algebra components, and the
+    /// term `g(∂g⁻¹)` needs derivatives; this function computes neither.
     ///
     /// # Errors
     ///

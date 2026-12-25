@@ -548,7 +548,8 @@ where
     ///
     /// The cyclic sum R_abcd + R_bcad + R_cabd = 0.
     ///
-    /// Returns the maximum violation (should be ~0 for valid Riemann tensors).
+    /// Returns the maximum violation (should be ~0 for valid Riemann tensors), or NaN if a
+    /// component is NaN.
     pub fn check_bianchi_identity(&self) -> T {
         let mut max_violation = lift::<T>(0.0);
 
@@ -560,6 +561,9 @@ where
                         let sum =
                             self.get(d, a, b, c) + self.get(d, b, c, a) + self.get(d, c, a, b);
                         let abs_sum = <T as Float>::abs(sum);
+                        if abs_sum.is_nan() {
+                            return abs_sum;
+                        }
                         if abs_sum > max_violation {
                             max_violation = abs_sum;
                         }

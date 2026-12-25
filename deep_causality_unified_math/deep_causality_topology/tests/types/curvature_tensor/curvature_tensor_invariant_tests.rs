@@ -483,6 +483,24 @@ fn bianchi_violation_is_the_largest_cyclic_sum() {
     assert_eq!(t.check_bianchi_identity(), 3.0);
 }
 
+/// A tensor with an undefined component does not pass as one that satisfies the identity.
+#[test]
+fn bianchi_violation_of_an_undefined_component_is_nan() {
+    let t = CurvatureTensor::from_generator(
+        3,
+        Metric::Euclidean(3),
+        CurvatureSymmetry::None,
+        |d, a, b, c| {
+            if (d, a, b, c) == (1, 0, 1, 2) {
+                f64::NAN
+            } else {
+                0.0
+            }
+        },
+    );
+    assert!(t.check_bianchi_identity().is_nan());
+}
+
 /// The three cyclic terms enter with equal weight: `1 + 2 − 3 = 0`.
 #[test]
 fn bianchi_terms_cancel_when_they_sum_to_zero() {

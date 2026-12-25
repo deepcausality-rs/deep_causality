@@ -9,6 +9,6 @@ pub mod kagome;
 pub mod triangular;
 
 pub use heavy_hex::HeavyHexLattice;
-pub use honeycomb::HoneycombLattice;
+pub use honeycomb::{HoneycombCell, HoneycombLattice};
 pub use kagome::KagomeLattice;
 pub use triangular::TriangularLattice;
