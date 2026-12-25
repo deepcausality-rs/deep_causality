@@ -9,7 +9,9 @@
 //! `R_μν = R^ρ_μρν` is the Ricci tensor and a sphere has positive scalar curvature
 //! (Misner, Thorne & Wheeler, *Gravitation*, 1973, eq. 8.47).
 
+use deep_causality_algebra::Field;
 use deep_causality_metric::Metric;
+use deep_causality_num::{Float, FromPrimitive, lift};
 use deep_causality_tensor::{CausalTensor, Tensor};
 use deep_causality_topology::{CurvatureSymmetry, CurvatureTensor};
 
@@ -695,4 +697,65 @@ fn kretschmann_of_sphere_times_plane_in_a_skewed_basis() {
     );
     let k = t.kretschmann_scalar_with_metric(&inverse);
     assert!((k - 4.0).abs() < 1e-9, "got {k}");
+}
+
+/// `K` of the constant curvature 0.25 on spherical axes at the distance `r`, where the angular
+/// entries of the metric are of order `r²`. The value is `2n(n − 1) / 16 = 1.5` at every distance.
+fn kretschmann_on_spherical_axes<T>(r: f64) -> f64
+where
+    T: Field + Copy + Default + PartialOrd + Float + FromPrimitive + Into<f64>,
+{
+    kretschmann_of_constant_curvature::<T>(0.25, [-1.0, 1.0, r * r, 0.5 * r * r])
+}
+
+/// `K` of the constant curvature `k` for a diagonal metric. The value is `2n(n − 1) k² = 24 k²`.
+fn kretschmann_of_constant_curvature<T>(k: f64, metric: [f64; 4]) -> f64
+where
+    T: Field + Copy + Default + PartialOrd + Float + FromPrimitive + Into<f64>,
+{
+    let g = |i: usize, j: usize| if i == j { metric[i] } else { 0.0 };
+    let delta = |i: usize, j: usize| f64::from(u8::from(i == j));
+    let t = CurvatureTensor::<T>::from_generator(
+        4,
+        Metric::Euclidean(4),
+        CurvatureSymmetry::Riemann,
+        |a, b, m, n| lift(k * (delta(a, m) * g(b, n) - delta(a, n) * g(b, m))),
+    );
+    let inverse: Vec<T> = (0..16)
+        .map(|i| lift(if i % 5 == 0 { 1.0 / metric[i / 5] } else { 0.0 }))
+        .collect();
+    t.kretschmann_scalar_with_metric(&inverse).into()
+}
+
+#[test]
+fn kretschmann_on_spherical_axes_does_not_depend_on_distance() {
+    // 1.5e11 m is the distance from the Earth to the Sun.
+    for r in [1e-8, 1.0, 1e8, 1.5e11] {
+        let k = kretschmann_on_spherical_axes::<f32>(r);
+        assert!((k - 1.5).abs() < 1e-6, "f32, r = {r}: {k}");
+    }
+    for r in [1e-60, 1.0, 1e8, 1e60] {
+        let k = kretschmann_on_spherical_axes::<f64>(r);
+        assert!((k - 1.5).abs() < 1e-14, "f64, r = {r}: {k}");
+    }
+}
+
+#[test]
+fn kretschmann_in_f32_on_axes_of_very_different_scale() {
+    // The scales of two axes differ by a factor of about 1e28. A component of order 1e-36 times the
+    // smaller scale is zero in f32, although the rescaled component is of order 1e-17.
+    for metric in [
+        [5e37, 1e-19, 1.0, 1.0],
+        [1e-19, 5e37, 1.0, 1.0],
+        [1.0, 5e37, 1.0, 1e-19],
+    ] {
+        let k = kretschmann_of_constant_curvature::<f32>(1e-17, metric);
+        assert!((k / 24e-34 - 1.0).abs() < 1e-5, "{metric:?}: {k}");
+    }
+}
+
+#[test]
+fn kretschmann_with_metric_of_an_empty_tensor_is_zero() {
+    let t = CurvatureTensor::<f64>::flat(0);
+    assert_eq!(t.kretschmann_scalar_with_metric(&[]), 0.0);
 }
