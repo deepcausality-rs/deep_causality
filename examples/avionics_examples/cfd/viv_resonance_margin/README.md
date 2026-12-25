@@ -41,7 +41,7 @@ example's `FloatType` alias; `f64` appears only where the result table is writte
    developed tail, then dimensionalizes as `f = St * V / D`.
 4. The margin table writes to `viv_resonance_margin.csv` with named, unit-carrying columns.
 
-The measured run: St 0.1818 to 0.1909 across the sweep, shedding frequencies 68 to 115 Hz
+The measured run: St 0.1727 to 0.1909 across the sweep, shedding frequencies 65 to 115 Hz
 against the stated 150 Hz structural mode, worst margin 0.236.
 
 ## Gates

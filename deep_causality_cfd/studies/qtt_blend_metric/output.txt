@@ -6,14 +6,14 @@
 
   lambda | min|detJ|   floor      margin |  shock-field bond
   -------+-----------------------------+------------------
-   0.00 |    2.1213    2.12e-6     1.0e6 |    114
-   0.25 |    1.7809    2.12e-6     8.4e5 |    107
-   0.50 |    1.5757    2.12e-6     7.4e5 |     92
-   0.75 |    1.5057    2.12e-6     7.1e5 |     54
-   1.00 |    1.5708    2.12e-6     7.4e5 |      5
+   0.00 |    2.1213    2.36e-6     9.0e5 |    114
+   0.25 |    1.7809    2.36e-6     7.6e5 |    107
+   0.50 |    1.5757    2.36e-6     6.7e5 |     92
+   0.75 |    1.5057    2.36e-6     6.4e5 |     54
+   1.00 |    1.5708    2.36e-6     6.7e5 |      5
 
 --- reading ---
-  Validity: min|detJ| = 1.506, which is 7.1e5x the floor that
+  Validity: min|detJ| = 1.506, which is 6.4e5x the floor that
   BlendedMap::new accepts against — the position-blend of two compatibly-oriented charts
   does NOT fold anywhere on this sweep.
   Both numbers come from the shipped constructor's own scan, so the gate measures the map

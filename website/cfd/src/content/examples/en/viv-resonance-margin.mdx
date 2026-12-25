@@ -11,7 +11,7 @@ uses:
   - Strouhal extraction
 runtime: about two and a half minutes (README figure)
 results:
-  - extracted St in [0.1818, 0.1909], validated band [0.16, 0.21] for this grid
+  - extracted St in [0.1727, 0.1909], validated band [0.16, 0.21] for this grid
   - min |f_struct − f_shed| / f_struct = 0.236 against a 0.15 placard minimum
   - four sweeps returned a finite, oscillating wake
 limitation: Re 100 to 160. Nothing here claims turbulent shedding; a flight-Reynolds strut sits far above this range and waits on the staged turbulence work. The structural frequency and margin placard are stated demonstration values, not measured properties of a real member.
@@ -29,7 +29,7 @@ the 0.15 placard minimum.
 
 ```text
 airspeed [m/s]   Re      St      f_shed [Hz]   margin
-      0.75       100  0.1818        68.2     0.545
+      0.75       100  0.1727        64.8     0.568
       0.90       120  0.1818        81.8     0.455
       1.05       140  0.1909       100.2     0.332
       1.20       160  0.1909       114.5     0.236
@@ -42,7 +42,7 @@ the same size would take it below the placard (extrapolated, not run).
 A gate is a pass or fail check on a result. All three pass:
 
 ```text
-[PASS] strouhal band: extracted St in [0.1818, 0.1909], validated band [0.16, 0.21] for this grid
+[PASS] strouhal band: extracted St in [0.1727, 0.1909], validated band [0.16, 0.21] for this grid
 [PASS] resonance margin: min |f_struct - f_shed| / f_struct = 0.236, placard minimum 0.15
 [PASS] finite wake: 4 sweeps returned a finite, oscillating wake
 === All gates passed: vortex-shedding resonance margin. ===
@@ -58,7 +58,7 @@ concurrently under the `parallel` feature, bit-identical to the sequential run.
 
 The Strouhal gate uses a band validated for this grid. The unconfined laminar
 reference is about 0.164 at Re 100, rising to about 0.185 at Re 160 (Williamson, per
-the example README). Blockage and the coarse grid push St upward, to 0.1818 at
+the example README). Blockage and the coarse grid push St upward, to 0.1727 at
 Re 100, and the band is wider than the reference to record that shift.
 
 The finite-wake gate requires oscillation, not just finiteness. A wake that decays
