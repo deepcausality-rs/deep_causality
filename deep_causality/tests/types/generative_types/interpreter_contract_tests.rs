@@ -20,10 +20,10 @@ type TestState = CausalSystemState<i32, i32, TestContext>;
 type TestOperation = Operation<i32, i32, TestContext, TestNode>;
 
 /// What a state holds: the description of each causaloid, and for each context its name, its
-/// number of contextoids and the data of contextoid 7.
+/// number of contextoids and the data of contextoids 7 and 8.
 type Content = (
     BTreeMap<u64, String>,
-    BTreeMap<u64, (String, usize, Option<f64>)>,
+    BTreeMap<u64, (String, usize, [Option<f64>; 2])>,
 );
 
 fn content(state: &TestState) -> Content {
@@ -39,7 +39,7 @@ fn content(state: &TestState) -> Content {
             let row = (
                 c.name().to_string(),
                 c.number_of_nodes(),
-                c.get_data_by_id(7),
+                [7, 8].map(|contextoid| c.get_data_by_id(contextoid)),
             );
             (*id, row)
         })
@@ -71,7 +71,7 @@ fn populated_state() -> TestState {
 fn test_each_operation_changes_its_target_only() {
     let base = |name: &str, nodes, data| (100, (name.to_string(), nodes, data));
     let first = || (1, "first".to_string());
-    let full = || base("base", 1, Some(0.5));
+    let full = || base("base", 1, [Some(0.5), None]);
 
     let cases: Vec<(TestOperation, &str, &str, Content)> = vec![
         (
@@ -108,7 +108,7 @@ fn test_each_operation_changes_its_target_only() {
             "200",
             (
                 BTreeMap::from([first()]),
-                BTreeMap::from([full(), (200, ("second".to_string(), 0, None))]),
+                BTreeMap::from([full(), (200, ("second".to_string(), 0, [None, None]))]),
             ),
         ),
         (
@@ -121,7 +121,10 @@ fn test_each_operation_changes_its_target_only() {
             "200",
             (
                 BTreeMap::from([first()]),
-                BTreeMap::from([full(), (200, ("ExtraContext_200".to_string(), 0, None))]),
+                BTreeMap::from([
+                    full(),
+                    (200, ("ExtraContext_200".to_string(), 0, [None, None])),
+                ]),
             ),
         ),
         (
@@ -133,7 +136,7 @@ fn test_each_operation_changes_its_target_only() {
             "100",
             (
                 BTreeMap::from([first()]),
-                BTreeMap::from([base("renamed", 1, Some(0.5))]),
+                BTreeMap::from([base("renamed", 1, [Some(0.5), None])]),
             ),
         ),
         (
@@ -151,7 +154,7 @@ fn test_each_operation_changes_its_target_only() {
             "100",
             (
                 BTreeMap::from([first()]),
-                BTreeMap::from([base("base", 2, Some(0.5))]),
+                BTreeMap::from([base("base", 2, [Some(0.5), Some(0.25)])]),
             ),
         ),
         (
@@ -164,7 +167,7 @@ fn test_each_operation_changes_its_target_only() {
             "100",
             (
                 BTreeMap::from([first()]),
-                BTreeMap::from([base("base", 1, Some(0.75))]),
+                BTreeMap::from([base("base", 1, [Some(0.75), None])]),
             ),
         ),
         (
@@ -176,7 +179,7 @@ fn test_each_operation_changes_its_target_only() {
             "100",
             (
                 BTreeMap::from([first()]),
-                BTreeMap::from([base("base", 0, None)]),
+                BTreeMap::from([base("base", 0, [None, None])]),
             ),
         ),
     ];
