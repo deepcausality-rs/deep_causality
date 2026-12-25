@@ -28,7 +28,7 @@ use deep_causality_num::{Lift, const_scalar_from_float, const_scalar_from_int, l
 use deep_causality_num_complex::Complex;
 use deep_causality_rand::rng;
 use deep_causality_topology::{
-    CubicalComplex, FlowMethod, FlowParams, GaugeGroup, LatticeGaugeField, SU3, SmearingParams,
+    CubicalComplex, FlowMethod, FlowParams, LatticeGaugeField, SU3, SmearingParams,
 };
 use std::sync::Arc;
 
@@ -96,7 +96,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The Polyakov loop is the order parameter for confinement: it sits at zero in the confined
     // phase and moves away from zero in the deconfined phase.
     let polyakov = field.try_average_polyakov_loop(TIME_DIM)?;
-    print_polyakov(polyakov / SU3::matrix_dim().lift::<FloatType>());
+    print_polyakov(polyakov);
 
     // 4. APE smearing averages each link with its staples, which damps the UV noise and leaves
     //    the long-range physics standing.
@@ -119,8 +119,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The 2×2 Wilson loop averaged over every plane through the centre of the lattice, normalised
-/// by the number of planes and the dimension of the SU(3) matrices.
+/// The 2×2 Wilson loop averaged over every plane through the centre of the lattice. Each
+/// loop is the trace divided by the dimension of the SU(3) matrices.
 fn wilson_loop_average(
     field: &LatticeGaugeField<SU3, D, Complex<FloatType>, FloatType>,
 ) -> Result<FloatType, Box<dyn std::error::Error>> {
@@ -135,7 +135,7 @@ fn wilson_loop_average(
         }
     }
 
-    Ok(sum / (planes.lift::<FloatType>() * SU3::matrix_dim().lift::<FloatType>()))
+    Ok(sum / planes.lift::<FloatType>())
 }
 
 // -----------------------------------------------------------------------------------------
