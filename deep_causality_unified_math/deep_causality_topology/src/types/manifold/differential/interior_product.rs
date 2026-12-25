@@ -29,7 +29,9 @@
 //! The star clips the dual cells of the sources that lie on a wall, so the sum
 //! is divided by the sum of the wall clips, not by the number of sources; in the
 //! interior the two agree, and a constant field is contracted exactly up to the
-//! wall. Each transported value carries the orientation sign
+//! wall. The dry fractions of cut cells are not part of that divisor: next to an
+//! immersed body the star reduces the sources and the result is too small, for a
+//! constant field as well. Each transported value carries the orientation sign
 //! `ε(A, Aᶜ)` of the permutation sorting `(A asc, Aᶜ asc)` into `(0, …, D−1)`
 //! — this is what realizes `⋆dx² = −dx¹` in 2D and its higher-dimensional
 //! analogues with an unsigned diagonal star. The centered averaging makes the
