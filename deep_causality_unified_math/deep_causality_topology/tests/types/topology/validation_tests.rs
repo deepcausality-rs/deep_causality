@@ -12,13 +12,13 @@ use std::sync::Arc;
 fn test_topology_validation_invalid_grade() {
     let complex = Arc::new(create_triangle_complex());
     // Max dimension is 2
-    let grade = 5;
+    let grade = 3;
     let data = CausalTensor::new(vec![1.0], vec![1]).unwrap();
 
     let result = Topology::new(complex, grade, data, 0);
     assert!(result.is_err());
     let err = result.unwrap_err();
-    assert!(err.to_string().contains("grade 5 exceeds max dimension"));
+    assert!(err.to_string().contains("grade 3 exceeds max dimension"));
 }
 
 #[test]
@@ -45,25 +45,40 @@ fn test_topology_validation_cursor_oob() {
     // Grade 0 has 3 vertices
     let grade = 0;
     let data = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
-    // Cursor 10 is OOB
-    let cursor = 10;
+    // Three values, so the first illegal cursor is 3.
+    let cursor = 3;
 
     let result = Topology::new(complex, grade, data, cursor);
     assert!(result.is_err());
     let err = result.unwrap_err();
-    assert!(err.to_string().contains("cursor 10 is out of bounds"));
+    assert!(err.to_string().contains("cursor 3 is out of bounds"));
 }
 
 #[test]
 fn test_topology_validation_success() {
     let complex = Arc::new(create_triangle_complex());
     // Valid case
-    let grade = 0;
-    let data = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
-    let cursor = 0;
+    let grade = 2;
+    let data = CausalTensor::new(vec![7.0], vec![1]).unwrap();
 
-    let result = Topology::new(complex, grade, data, cursor);
-    assert!(result.is_ok());
+    let topology = Topology::new(complex, grade, data.clone(), 0).expect("the top grade");
+    assert_eq!(topology.grade(), 2);
+    assert_eq!(topology.data(), &data);
+}
+
+/// A skeleton without cells has no value for a cursor to miss, so any cursor is accepted there.
+#[test]
+fn test_topology_validation_empty_skeleton() {
+    use deep_causality_topology::{SimplicialComplex, Skeleton};
+    let complex: Arc<SimplicialComplex<f64>> = Arc::new(SimplicialComplex::new(
+        vec![Skeleton::new(0, Vec::new())],
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+    ));
+    let data = CausalTensor::<f64>::new(vec![], vec![0]).unwrap();
+    let topology = Topology::new(complex, 0, data, 0).expect("an empty field");
+    assert!(topology.data().is_empty());
 }
 
 #[test]

@@ -12,9 +12,11 @@ use std::borrow::Cow;
 /// Capability trait for metric types that can vend a discrete Hodge star operator.
 ///
 /// The Hodge ⋆ on a finite chain complex is the metric-dependent isomorphism between
-/// k-forms and (n−k)-forms whose entries are diagonal `dual / primal` cell-volume
-/// ratios. It is required by every Hodge-dependent differential operator on
-/// `Manifold<K, R>` (`hodge_star`, `codifferential`, `laplacian`).
+/// k-forms and (n−k)-forms: the mass matrix `M_k` of the inner product of k-forms. On a lattice
+/// it is the diagonal of the `dual / primal` cell-volume ratios. On a simplicial complex it is the
+/// mass matrix of the Whitney forms, which couples the simplices of a common top cell at the
+/// grades between the vertices and the top. It is required by every Hodge-dependent differential
+/// operator on `Manifold<K, R>` (`hodge_star`, `codifferential`, `laplacian`).
 ///
 /// # Why an associated `Complex` type
 ///
@@ -49,13 +51,9 @@ pub trait HasHodgeStar<R: RealField> {
     /// **Square: `n_k × n_k`, indexed by k-cells on both axes.** The discrete ⋆ maps primal
     /// k-cochains to *dual* `(n − k)`-cochains, and dual `(n − k)`-cells are in bijection with
     /// primal k-cells — so the dual cochain is indexed by the primal k-cells it came from, and the
-    /// matrix is square and diagonal, with entries the dual / primal cell-volume ratios.
-    ///
-    /// An earlier version of this comment said "rows correspond to (n − k)-cells", which describes
-    /// a degree-*changing* operator of shape `n_{n−k} × n_k`. No implementor returns that, and the
-    /// same paragraph's claim that the entries are diagonal contradicts it, since a non-square
-    /// matrix has no diagonal in that sense. The error is invisible on a cubical lattice, where
-    /// `n_k = n_{D−k}` by binomial symmetry, and wrong on a simplicial complex, where it is not.
+    /// matrix is square. It is symmetric. For a Euclidean metric it is positive definite on the
+    /// cells that carry mass; for a Lorentzian one it is indefinite in general, since a cell with
+    /// an odd number of timelike axes has a negative entry.
     ///
     /// A caller that wants a *primal* `(n − k)`-cochain needs `⋆` followed by a transport from the
     /// dual cells back onto the primal ones — see `Manifold::interior_product`, which performs
@@ -83,9 +81,10 @@ pub trait HasHodgeStar<R: RealField> {
     /// Defaults to `None`. The cubical geometry overrides it for its
     /// unit/uniform/per-axis representations; the spectral grade-0 Poisson
     /// fast path consumes it to build the lattice Laplacian eigenvalues
-    /// `λ_k = Σ_d (2 − 2·cos(2π·k_d/N_d)) / h_d²`. Per-edge geometries and
-    /// Lorentzian signatures return `None` (the Laplacian is not a
-    /// convolution there), which keeps those paths on CG.
+    /// `λ_k = Σ_d (2 − 2·cos(2π·k_d/N_d)) / h_d²`. Per-edge geometries,
+    /// Lorentzian signatures and geometries with cut cells return `None`
+    /// (the Laplacian is not a convolution there), which keeps those paths
+    /// on CG.
     fn uniform_axis_spacings(&self) -> Option<Vec<R>> {
         None
     }

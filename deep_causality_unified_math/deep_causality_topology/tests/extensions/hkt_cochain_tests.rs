@@ -20,6 +20,7 @@ fn test_cochain_fmap_degree_differs_from_len() {
     let mapped = CochainWitness::fmap(c, |v| v + 1);
     assert_eq!(mapped.degree(), 2, "degree is carried, not derived");
     assert_eq!(mapped.len(), 5, "value count is unchanged");
+    assert!(!mapped.is_empty());
     assert_eq!(mapped.values(), &[11, 21, 31, 41, 51]);
 }
 

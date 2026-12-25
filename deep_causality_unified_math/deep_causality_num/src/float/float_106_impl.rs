@@ -347,6 +347,9 @@ impl Float for Float106 {
     /// The cost is roughly three times the unfused form. That is what one rounding costs on a
     /// software scalar, and it is what `Float::mul_add` promises — the same promise `f32`, `f64`
     /// and `BFloat16` already keep.
+    ///
+    /// Where the product alone overflows and `b` can bring the sum back into range, the sum is
+    /// formed at a quarter of its size.
     fn mul_add(self, a: Self, b: Self) -> Self {
         // Guarded on the product, the way `Mul` is: a non-finite operand leaves `two_prod` with a
         // NaN error term beside a correct high word, and the high words alone give the IEEE
@@ -354,6 +357,12 @@ impl Float for Float106 {
         // an infinity: `b` can bring the sum back into range, or be the infinity of the other sign.
         let hi_prod = self.hi * a.hi;
         if !hi_prod.is_finite() {
+            // `b` is finite, so it can only offset a product below twice the largest value. The
+            // quarter is exact: an overflowing product has no factor below one.
+            let quarter = self * 0.25;
+            if b.hi.is_finite() && (quarter.hi * a.hi).is_finite() {
+                return quarter.mul_add(a, b * 0.25) * 4.0;
+            }
             return Self::from_raw(self.hi.mul_add(a.hi, b.hi), 0.0);
         }
 
@@ -760,9 +769,12 @@ impl Float for Float106 {
             };
         }
 
+        // The low word holds the sign of a non-canonical pair with a zero high word.
+        let is_above = self.hi > 0.0 || (self.hi == 0.0 && self.lo > 0.0);
+
         // `other` zero and `self` not: the angle is a right angle, signed by `self`.
         if other.is_zero() {
-            return if self.hi > 0.0 {
+            return if is_above {
                 Self::FRAC_PI_2
             } else {
                 -Self::FRAC_PI_2
@@ -788,7 +800,7 @@ impl Float for Float106 {
         // Adjust based on quadrant
         if other.hi >= 0.0 {
             atan_ratio
-        } else if self.hi >= 0.0 {
+        } else if is_above {
             atan_ratio + Self::PI
         } else {
             atan_ratio - Self::PI

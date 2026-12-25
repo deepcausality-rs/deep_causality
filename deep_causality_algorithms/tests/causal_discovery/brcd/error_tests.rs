@@ -16,6 +16,7 @@ fn all_variants() -> Vec<BrcdErrorEnum> {
         NotAcyclic,
         ClassTooLarge { bound: 1024 },
         SingularSystem,
+        Overflow,
         InvalidTransformDomain,
         YeojohnsonUnsupported,
         ZeroCardinality,

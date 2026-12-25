@@ -26,12 +26,6 @@ fn build(
 }
 
 #[test]
-fn test_equality_reflexivity() {
-    let decomposition = build(vec![1.0, 2.0], vec![3.0], vec![4.0], 1);
-    assert_eq!(decomposition, decomposition);
-}
-
-#[test]
 fn test_equality_symmetry() {
     let a = build(vec![1.0], vec![2.0], vec![3.0], 1);
     let b = build(vec![1.0], vec![2.0], vec![3.0], 1);

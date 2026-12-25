@@ -22,7 +22,9 @@
 //! of the contraction when the two fields are parallel, and independence of the mesh used.
 
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{Manifold, Simplex, SimplicialComplex, Skeleton, TopologyErrorEnum};
+use deep_causality_topology::{
+    Manifold, Simplex, SimplicialComplex, Skeleton, TopologyError, TopologyErrorEnum,
+};
 
 // =============================================================================
 // Fixtures
@@ -59,7 +61,9 @@ fn tet_complex(tets: &[[usize; 4]], coords: &[[f64; 3]]) -> SimplicialComplex<f6
     SimplicialComplex::with_geometry(skeletons, Vec::new(), Vec::new(), flat, 3)
 }
 
-fn manifold(complex: SimplicialComplex<f64>) -> Manifold<SimplicialComplex<f64>, f64> {
+fn try_manifold(
+    complex: SimplicialComplex<f64>,
+) -> Result<Manifold<SimplicialComplex<f64>, f64>, TopologyError> {
     let n: usize = complex
         .skeletons()
         .iter()
@@ -70,7 +74,10 @@ fn manifold(complex: SimplicialComplex<f64>) -> Manifold<SimplicialComplex<f64>,
         CausalTensor::new(vec![0.0; n], vec![n]).unwrap(),
         0,
     )
-    .unwrap()
+}
+
+fn manifold(complex: SimplicialComplex<f64>) -> Manifold<SimplicialComplex<f64>, f64> {
+    try_manifold(complex).unwrap()
 }
 
 /// A single regular tetrahedron of edge length 1.
@@ -220,6 +227,64 @@ fn test_constant_fields_on_a_six_tetrahedron_cube_match_the_closed_form() {
     assert_constant_field_case(&tets, &coords, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
     assert_constant_field_case(&tets, &coords, [0.7, 1.4, -0.3], [2.0, -0.5, 0.8]);
     assert_constant_field_case(&tets, &coords, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+}
+
+/// The Whitney spaces of a tetrahedron are the fields `V = a + b × x` and `B = c + s·x`. Their
+/// cochains are the midpoint circulation and the centroid flux, and an edge takes the mean over
+/// its tetrahedra of `(B × V)` at the barycentre dotted with the edge.
+#[test]
+fn test_varying_fields_take_the_mean_over_the_tetrahedra_of_an_edge() {
+    let v_at = |x: [f64; 3]| {
+        let r = cross3([0.4, -1.1, 0.7], x);
+        [0.3 + r[0], -0.8 + r[1], 1.5 + r[2]]
+    };
+    let b_at = |x: [f64; 3]| [1.2 - 0.9 * x[0], 0.5 - 0.9 * x[1], -0.6 - 0.9 * x[2]];
+    let centre = |cell: &[usize], coords: &[[f64; 3]]| -> [f64; 3] {
+        core::array::from_fn(|d| {
+            cell.iter().map(|&v| coords[v][d]).sum::<f64>() / cell.len() as f64
+        })
+    };
+    for (tets, coords) in [one_tet(), two_tets(), six_tet_cube()] {
+        let complex = tet_complex(&tets, &coords);
+        let cells = |k: usize| -> Vec<Vec<usize>> {
+            complex.skeletons()[k]
+                .simplices()
+                .iter()
+                .map(|c| c.vertices().clone())
+                .collect()
+        };
+        let (edges, faces) = (cells(1), cells(2));
+        let along = |e: &[usize]| sub3(coords[e[1]], coords[e[0]]);
+        let v_cochain = edges
+            .iter()
+            .map(|e| dot3(v_at(centre(e, &coords)), along(e)))
+            .collect();
+        let b_cochain = faces
+            .iter()
+            .map(|f| {
+                let area = cross3(along(f), sub3(coords[f[2]], coords[f[0]]));
+                0.5 * dot3(b_at(centre(f, &coords)), area)
+            })
+            .collect();
+        let got = manifold(complex)
+            .interior_product(&tensor(v_cochain), &tensor(b_cochain), 2)
+            .expect("a well-formed 3D complex with geometry");
+        for (e, value) in edges.iter().zip(got.as_slice()) {
+            let parts: Vec<f64> = tets
+                .iter()
+                .filter(|t| e.iter().all(|v| t.contains(v)))
+                .map(|t| {
+                    let x = centre(t, &coords);
+                    dot3(cross3(b_at(x), v_at(x)), along(e))
+                })
+                .collect();
+            let want = parts.iter().sum::<f64>() / parts.len() as f64;
+            assert!(
+                (value - want).abs() <= 1e-12,
+                "edge {e:?}: {value} vs {want}"
+            );
+        }
+    }
 }
 
 // =============================================================================
@@ -465,14 +530,8 @@ fn test_a_degenerate_tetrahedron_is_refused() {
 fn test_a_top_cell_that_is_not_a_tetrahedron_is_refused() {
     // `Skeleton::new` records the grade separately from the vertex lists and checks neither
     // against the other, so a caller assembling skeletons by hand can put a cell of any arity in
-    // the 3-skeleton — and `Manifold::new` accepts this one: a five-vertex entry beside a proper
-    // tetrahedron passes both the orientation check and the link condition.
-    //
-    // The Whitney basis is defined on four vertices, so such a cell cannot be interpolated on.
-    // Skipping it returned a 1-cochain missing that cell's contribution: on this mesh the second
-    // cell is the only one touching edge `(1, 4)`, and the skipped result was off the closed form
-    // `(B × V) · (p_b − p_a)` by `4.96` there while every other edge looked right. Refused
-    // instead, because a partial answer that carries no mark of being partial is worse than none.
+    // the 3-skeleton. The Whitney basis is defined on four vertices, and the link of a vertex of
+    // the five-vertex cell is not two-dimensional, so the manifold constructor refuses it.
     let (tets, coords) = two_tets();
     let proper = tet_complex(&tets, &coords);
 
@@ -494,17 +553,11 @@ fn test_a_top_cell_that_is_not_a_tetrahedron_is_refused() {
         SimplicialComplex::with_geometry(skeletons, Vec::new(), Vec::new(), flat, 3);
     let n1 = complex.skeletons()[1].simplices().len();
     let n2 = complex.skeletons()[2].simplices().len();
-    let m = manifold(complex);
-
-    let err = m
-        .interior_product(&tensor(vec![1.0; n1]), &tensor(vec![1.0; n2]), 2)
-        .unwrap_err();
+    let err = try_manifold(complex).expect_err("a five-vertex cell in the 3-skeleton");
     assert!(
-        matches!(err.0, TopologyErrorEnum::InvalidInput(_)),
+        matches!(err.0, TopologyErrorEnum::ManifoldError(_)),
         "got {err}"
     );
-    let msg = format!("{err}");
-    assert!(msg.contains("5 vertices"), "unexpected message: {msg}");
 
     // The control: the same mesh with both cells recorded properly is accepted.
     let ok = manifold(tet_complex(&tets, &coords));
@@ -512,4 +565,51 @@ fn test_a_top_cell_that_is_not_a_tetrahedron_is_refused() {
         ok.interior_product(&tensor(vec![1.0; n1]), &tensor(vec![1.0; n2]), 2)
             .is_ok()
     );
+}
+
+/// A complex whose skeletons or coordinates do not cover its tetrahedron is refused, and the
+/// error names what is missing.
+#[test]
+fn test_an_incomplete_complex_is_refused() {
+    let (tets, coords) = one_tet();
+    let proper = tet_complex(&tets, &coords);
+    let flat: Vec<f64> = coords.iter().flatten().copied().collect();
+    let refusal = |drop_edge: bool, drop_face: bool, coords: Vec<f64>, ambient: usize| {
+        let cells = |k: usize, drop: bool| {
+            let mut cells = proper.skeletons()[k].simplices().clone();
+            if drop {
+                cells.pop();
+            }
+            Skeleton::new(k, cells)
+        };
+        let skeletons = vec![
+            cells(0, false),
+            cells(1, drop_edge),
+            cells(2, drop_face),
+            cells(3, false),
+        ];
+        let (n1, n2) = (
+            skeletons[1].simplices().len(),
+            skeletons[2].simplices().len(),
+        );
+        try_manifold(SimplicialComplex::with_geometry(
+            skeletons,
+            Vec::new(),
+            Vec::new(),
+            coords,
+            ambient,
+        ))
+        .and_then(|m| m.interior_product(&tensor(vec![1.0; n1]), &tensor(vec![1.0; n2]), 2))
+        .expect_err("the complex is incomplete")
+        .to_string()
+    };
+    // A missing face leaves a hole in the link of its vertices, so the constructor refuses it.
+    for (drop_edge, drop_face) in [(true, true), (false, true), (true, false)] {
+        let message = refusal(drop_edge, drop_face, flat.clone(), 3);
+        assert!(message.contains("manifold properties"), "{message}");
+    }
+    let message = refusal(false, false, flat[..11].to_vec(), 3);
+    assert!(message.contains("vertex 3 has no coordinates"), "{message}");
+    let message = refusal(false, false, vec![0.0; 16], 4);
+    assert!(message.contains("coordinates in 4 dimensions"), "{message}");
 }

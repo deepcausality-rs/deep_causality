@@ -474,3 +474,26 @@ fn test_a_small_pivot_is_a_factor_of_the_determinant_and_not_a_rank_decision() {
         );
     }
 }
+
+/// A pivot whose reciprocal overflows. Rows and columns 2 and 4 hold `u·[[2, 1], [1, 1]]` with
+/// `u = 2^-1060`, whose determinant is `u²`; the rest is the diagonal `2^500, 2^500, 2^1000`. The
+/// determinant is `2^2000 · 2^-2120 = 2^-120`, and the order keeps every partial product of the
+/// pivots in range.
+#[test]
+fn test_determinant_with_a_pivot_whose_reciprocal_overflows() {
+    let (b, c) = (2f64.powi(500), 2f64.powi(1000));
+    let u = 2f64.powi(-1000) * 2f64.powi(-60);
+    #[rustfmt::skip]
+    let m = DenseMatrix::from_vec(
+        vec![
+            b,   0.0, 0.0,     0.0, 0.0,
+            0.0, b,   0.0,     0.0, 0.0,
+            0.0, 0.0, 2.0 * u, 0.0, u,
+            0.0, 0.0, 0.0,     c,   0.0,
+            0.0, 0.0, u,       0.0, u,
+        ],
+        5, 5,
+    )
+    .expect("twenty-five entries");
+    assert_eq!(determinant(&m).expect("square"), 2f64.powi(-120));
+}

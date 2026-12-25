@@ -10,7 +10,7 @@
 //! generators sweep the shapes a law has to hold across, and every case is derived from an explicit
 //! seed so a counterexample is reproducible from its report.
 
-use crate::{Chain, Graph, Manifold, Simplex, SimplicialComplex, Skeleton};
+use crate::{Chain, Graph, Manifold, ReggeGeometry, Simplex, SimplicialComplex, Skeleton};
 use deep_causality_linear::CsrMatrix;
 use deep_causality_tensor::CausalTensor;
 use std::sync::Arc;
@@ -116,7 +116,25 @@ pub struct Case<T> {
     pub value: T,
 }
 
-/// Manifolds over path complexes of several widths, **at every legal cursor**.
+/// The path complex on `n` vertices at the positions `0, 1, 4, 9, …`, and the metric of its edge
+/// lengths `1, 3, 5, …`.
+fn metric_path_complex(n: usize) -> (SimplicialComplex<f64>, ReggeGeometry<f64>) {
+    let path = path_complex::<f64>(n);
+    let positions: Vec<f64> = (0..n).map(|i| (i * i) as f64).collect();
+    let lengths: Vec<f64> = positions.windows(2).map(|p| p[1] - p[0]).collect();
+    let metric = ReggeGeometry::new(CausalTensor::from_vec(lengths, &[n - 1]));
+    let complex = SimplicialComplex::with_geometry(
+        path.skeletons,
+        path.boundary_operators,
+        path.coboundary_operators,
+        positions,
+        1,
+    );
+    (complex, metric)
+}
+
+/// Manifolds over path complexes of several widths, **at every legal cursor**, each without a
+/// metric and with one.
 ///
 /// Sweeping the cursor is the point: `bind` and `extend` both thread a focus, and a suite that only
 /// ever builds cursor 0 cannot see a focus that is dropped.
@@ -135,12 +153,24 @@ pub fn manifold_cases(seed: u64) -> Vec<Case<Manifold<SimplicialComplex<f64>, f6
                 label: format!("seed={seed} vertices={n} len={len} cursor={cursor}"),
                 value: m,
             });
+
+            let (complex, metric) = metric_path_complex(n);
+            let tensor = CausalTensor::from_vec(rng.scalars(len, 8.0), &[len]);
+            let m = Manifold::with_metric(complex, tensor, Some(metric), cursor)
+                .expect("generated metric manifold should be well formed");
+            out.push(Case {
+                label: format!("seed={seed} vertices={n} len={len} cursor={cursor} metric"),
+                value: m,
+            });
         }
     }
     out
 }
 
-/// Graphs at every legal cursor, with widths that are not all equal to each other.
+/// Path graphs `0 — 1 — … — n-1` at every legal cursor, with widths that are not all equal to each
+/// other.
+///
+/// The edges are there so that a law whose arrows read a neighbourhood can see one that is dropped.
 pub fn graph_cases(seed: u64) -> Vec<Case<Graph<f64>>> {
     let mut rng = LawRng::new(seed);
     let mut out = Vec::new();
@@ -149,7 +179,11 @@ pub fn graph_cases(seed: u64) -> Vec<Case<Graph<f64>>> {
         for cursor in 0..n {
             let vals = rng.scalars(n, 8.0);
             let tensor = CausalTensor::from_vec(vals, &[n]);
-            let g = Graph::new(n, tensor, cursor).expect("generated graph should be well formed");
+            let mut g =
+                Graph::new(n, tensor, cursor).expect("generated graph should be well formed");
+            for v in 1..n {
+                g.add_edge(v - 1, v).expect("consecutive vertices exist");
+            }
             out.push(Case {
                 label: format!("seed={seed} vertices={n} cursor={cursor}"),
                 value: g,

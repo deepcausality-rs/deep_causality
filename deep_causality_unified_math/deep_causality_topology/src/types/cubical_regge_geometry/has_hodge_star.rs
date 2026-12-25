@@ -231,7 +231,7 @@ where
             return Ok(CsrMatrix::new());
         }
         Ok(self.build_star_diagonal(complex, k, &|cell| {
-            registry.dual_fluid_fraction(complex, cell)
+            registry.dual_fluid_fraction(self, complex, cell)
         }))
     }
 }
@@ -263,7 +263,7 @@ where
         // codifferential) transparently. An empty registry reduces to the wall clip exactly.
         let build = || match &self.cut_registry {
             Some(registry) => self.build_star_diagonal(complex, k, &|cell| {
-                registry.dual_fluid_fraction(complex, cell)
+                registry.dual_fluid_fraction(self, complex, cell)
             }),
             None => self.build_star_diagonal(complex, k, &|cell| axis_boundary_clip(complex, cell)),
         };
@@ -280,8 +280,11 @@ where
         // The spectral Poisson eigenvalues assume a positive-definite
         // diagonal Hodge ⋆; Lorentzian sign factors break that, so only
         // the Euclidean signature qualifies. Per-edge geometries have no
-        // per-axis spacing and stay on CG.
-        if S::is_lorentzian() {
+        // per-axis spacing and stay on CG. So do geometries with a body: the
+        // dry fractions vary from cell to cell, and the spacings alone do not
+        // describe the star. A registry of fully wetted cells leaves it uniform.
+        let has_body = self.cut_registry.as_ref().is_some_and(|r| r.has_body());
+        if S::is_lorentzian() || has_body {
             return None;
         }
         self.axis_lengths().map(|lengths| lengths.to_vec())
@@ -322,7 +325,7 @@ pub(crate) fn axis_boundary_clip<const D: usize, R: RealField>(
 ///
 /// Returns `None` if any required edge is out of bounds on an open lattice; periodic
 /// axes wrap around per the lattice convention so every mask is valid for them.
-fn per_edge_corner_product<const D: usize, R>(
+pub(crate) fn per_edge_corner_product<const D: usize, R>(
     complex: &LatticeComplex<D, R>,
     lengths: &[R],
     position: &[usize; D],

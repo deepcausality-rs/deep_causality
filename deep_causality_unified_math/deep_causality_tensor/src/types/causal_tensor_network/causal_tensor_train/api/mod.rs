@@ -18,7 +18,8 @@ use crate::types::causal_tensor_network::cross_config::CrossConfig;
 use crate::types::causal_tensor_network::truncation::{RoundStrategy, Truncation};
 use crate::{CausalTensor, CausalTensorError, Tensor};
 use deep_causality_algebra::{ConjugateScalar, Real, Scalar};
-use deep_causality_num::{One, Zero};
+
+mod norm;
 
 /// The real magnitude type of a conjugate scalar.
 type Re<T> = <T as ConjugateScalar>::Real;
@@ -47,6 +48,65 @@ fn order_zero_product<T: ConjugateScalar>(
         (Identity::MultiplicativeOne, Identity::MultiplicativeOne) => a.clone(),
         _ => CausalTensorTrain::identity_train(Identity::AdditiveZero),
     }
+}
+
+/// Contracts one site of two trains into the carry of `⟨a|b⟩`: `L ← Σᵢ A[i]ᴴ L B[i]`.
+///
+/// `l` is the `r_a × r_b` carry of the sites to the left and is replaced by the one that includes
+/// this site. The `a` factors are conjugated; for a real scalar the conjugation is the identity.
+/// `m` and `nl` are scratch buffers, reused across the sites.
+#[inline]
+fn contract_site<T: ConjugateScalar>(
+    l: &mut Vec<T>,
+    a: &CausalTensor<T>,
+    b: &CausalTensor<T>,
+    m: &mut Vec<T>,
+    nl: &mut Vec<T>,
+) {
+    let (ra, n, ar) = dims(a);
+    let (rb, _, br) = dims(b);
+    let ad = a.as_slice();
+    let bd = b.as_slice();
+
+    // Step 1: M[bb, i, ga] = Σ_aa L[aa,bb] · conj(a[aa,i,ga]).
+    m.clear();
+    m.resize(rb * n * ar, T::zero());
+    for aa in 0..ra {
+        for bb in 0..rb {
+            let lval = l[aa * rb + bb];
+            if lval == T::zero() {
+                continue;
+            }
+            for i in 0..n {
+                let abase = aa * (n * ar) + i * ar;
+                let mbase = (bb * n + i) * ar;
+                for ga in 0..ar {
+                    m[mbase + ga] += lval * ad[abase + ga].conjugate();
+                }
+            }
+        }
+    }
+    // Step 2: L'[ga, gb] = Σ_{bb,i} M[bb,i,ga] · b[bb,i,gb].
+    nl.clear();
+    nl.resize(ar * br, T::zero());
+    for bb in 0..rb {
+        for i in 0..n {
+            let mbase = (bb * n + i) * ar;
+            let bbase = bb * (n * br) + i * br;
+            for ga in 0..ar {
+                let mval = m[mbase + ga];
+                if mval == T::zero() {
+                    continue;
+                }
+                let nlbase = ga * br;
+                for gb in 0..br {
+                    nl[nlbase + gb] += mval * bd[bbase + gb];
+                }
+            }
+        }
+    }
+    // Swap the new carry into `l`, keeping `nl`'s freed buffer for the next site.
+    core::mem::swap(l, nl);
 }
 
 /// In-place left-orthonormalize core `k` via QR, absorbing `R` into core `k+1`.
@@ -267,42 +327,17 @@ where
     }
 
     fn norm(&self) -> Result<T, CausalTensorError> {
+        // An order-0 identity is its own norm.
+        if self.cores().is_empty() {
+            return self.eval(&[]);
+        }
         // ‖x‖² = ⟨x|x⟩ is a non-negative real (its imaginary part is zero up to rounding). The
         // result is returned as `T` (real-valued for a complex train).
-        let sq = self.inner(self)?.real_part();
-        let eps = Re::<T>::epsilon();
-        if sq.is_finite() && sq > eps * eps {
-            return Ok(T::from_real(sq.sqrt()));
-        }
-        // The square is zero, negative by cancellation, or outside the range where it is accurate:
-        // take the norm of the train with every core scaled to unit maximum modulus, and multiply
-        // the scales back in.
-        let mut scale = Re::<T>::one();
-        let mut cores = Vec::with_capacity(self.order());
-        for core in self.cores() {
-            let max = core
-                .as_slice()
-                .iter()
-                .map(|x| x.modulus())
-                .fold(Re::<T>::zero(), |m, a| if a > m { a } else { m });
-            if max == Re::<T>::zero() {
-                return Ok(T::zero());
-            }
-            let data = core
-                .as_slice()
-                .iter()
-                .map(|&x| x / T::from_real(max))
-                .collect();
-            cores.push(CausalTensor::new(data, core.shape().to_vec())?);
-            scale *= max;
-        }
-        let unit = Self::from_cores_unchecked(cores, CanonicalForm::None);
-        let sq = unit.inner(&unit)?.real_part();
-        // Clamp a negative rounding residue of a cancelling train before the square root.
-        if sq <= Re::<T>::zero() {
-            return Ok(T::zero());
-        }
-        Ok(T::from_real(sq.sqrt() * scale))
+        let norm = match norm::plain_square(self) {
+            Some(square) => square.sqrt(),
+            None => norm::scaled_norm(self)?,
+        };
+        Ok(T::from_real(norm))
     }
 
     fn inner(&self, other: &Self) -> Result<T, CausalTensorError> {
@@ -313,64 +348,10 @@ where
         if self.cores().is_empty() {
             return Ok(self.eval(&[])? * other.eval(&[])?);
         }
-        let a = self.cores();
-        let b = other.cores();
         let mut l = vec![T::one()]; // [ra=1, rb=1]
-        let mut ra = 1usize;
-        let mut rb = 1usize;
-        // Scratch buffers reused across sites (cleared/resized in place) to avoid a per-site
-        // allocation; the arithmetic and its order are unchanged, so the result is bit-identical.
-        let mut m: Vec<T> = Vec::new();
-        let mut nl: Vec<T> = Vec::new();
-        for (ac, bc) in a.iter().zip(b.iter()) {
-            let (_, n, ar) = dims(ac);
-            let (_, _, br) = dims(bc);
-            let ad = ac.as_slice();
-            let bd = bc.as_slice();
-
-            // Hermitian inner product ⟨self|other⟩ = Σ conj(self)·other: the `self` (a) factors are
-            // conjugated. For a real scalar the conjugation is the identity.
-            // Step 1: M[bb, i, ga] = Σ_aa L[aa,bb] · conj(a[aa,i,ga]).
-            m.clear();
-            m.resize(rb * n * ar, T::zero());
-            for aa in 0..ra {
-                for bb in 0..rb {
-                    let lval = l[aa * rb + bb];
-                    if lval == T::zero() {
-                        continue;
-                    }
-                    for i in 0..n {
-                        let abase = aa * (n * ar) + i * ar;
-                        let mbase = (bb * n + i) * ar;
-                        for ga in 0..ar {
-                            m[mbase + ga] += lval * ad[abase + ga].conjugate();
-                        }
-                    }
-                }
-            }
-            // Step 2: L'[ga, gb] = Σ_{bb,i} M[bb,i,ga] · b[bb,i,gb].
-            nl.clear();
-            nl.resize(ar * br, T::zero());
-            for bb in 0..rb {
-                for i in 0..n {
-                    let mbase = (bb * n + i) * ar;
-                    let bbase = bb * (n * br) + i * br;
-                    for ga in 0..ar {
-                        let mval = m[mbase + ga];
-                        if mval == T::zero() {
-                            continue;
-                        }
-                        let nlbase = ga * br;
-                        for gb in 0..br {
-                            nl[nlbase + gb] += mval * bd[bbase + gb];
-                        }
-                    }
-                }
-            }
-            // Swap the new carry into `l`, keeping `nl`'s freed buffer for the next site.
-            core::mem::swap(&mut l, &mut nl);
-            ra = ar;
-            rb = br;
+        let (mut m, mut nl) = (Vec::new(), Vec::new());
+        for (a, b) in self.cores().iter().zip(other.cores()) {
+            contract_site(&mut l, a, b, &mut m, &mut nl);
         }
         Ok(l[0])
     }

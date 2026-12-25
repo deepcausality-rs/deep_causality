@@ -4,6 +4,8 @@
  */
 
 #[cfg(test)]
+mod curvature_tensor_invariant_tests;
+#[cfg(test)]
 mod curvature_tensor_law_tests;
 #[cfg(test)]
 mod curvature_tensor_scalar_tests;

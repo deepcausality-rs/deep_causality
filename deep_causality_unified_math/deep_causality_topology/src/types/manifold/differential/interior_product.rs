@@ -25,8 +25,13 @@
 //! complementary axes `Aᶜ`; the transport therefore averages, for each target
 //! `(D−k)`-cell `(q, Aᶜ)`, over the `2^D` source cells with offsets
 //! `δ_a ∈ {−1, 0}` along the source axes `a ∈ A` and `δ_b ∈ {0, +1}` along the
-//! target axes `b ∈ Aᶜ` (wrapped on periodic axes; dropped-and-renormalized on
-//! open boundaries). Each transported value carries the orientation sign
+//! target axes `b ∈ Aᶜ` (wrapped on periodic axes; dropped on open boundaries).
+//! The star clips the dual cells of the sources that lie on a wall, so the sum
+//! is divided by the sum of the wall clips, not by the number of sources; in the
+//! interior the two agree, and a constant field is contracted exactly up to the
+//! wall. The dry fractions of cut cells are not part of that divisor: next to an
+//! immersed body the star reduces the sources and the result is too small, for a
+//! constant field as well. Each transported value carries the orientation sign
 //! `ε(A, Aᶜ)` of the permutation sorting `(A asc, Aᶜ asc)` into `(0, …, D−1)`
 //! — this is what realizes `⋆dx² = −dx¹` in 2D and its higher-dimensional
 //! analogues with an unsigned diagonal star. The centered averaging makes the
@@ -39,6 +44,7 @@ use deep_causality_tensor::CausalTensor;
 use crate::errors::topology_error::TopologyError;
 use crate::traits::chain_complex::ChainComplex;
 use crate::traits::has_hodge_star::HasHodgeStar;
+use crate::types::cubical_regge_geometry::has_hodge_star::axis_boundary_clip;
 use crate::types::lattice_complex::{LatticeCell, LatticeComplex};
 use crate::types::manifold::Manifold;
 
@@ -141,8 +147,8 @@ where
 }
 
 /// Transport a dual cochain (indexed by primal `k_src`-cells) onto the primal
-/// cells of the complementary grade `D − k_src`, with centered averaging and
-/// the orientation sign `ε(A, Aᶜ)`. See the module-level doc.
+/// cells of the complementary grade `D − k_src`, with clip-weighted centered averaging
+/// and the orientation sign `ε(A, Aᶜ)`. See the module-level doc.
 fn dual_to_primal_complement<const D: usize, R>(
     complex: &LatticeComplex<D, R>,
     dual_vals: &[R],
@@ -176,7 +182,7 @@ where
         let negate = inversions % 2 == 1;
 
         let mut acc = R::zero();
-        let mut count = 0usize;
+        let mut weight = R::zero();
 
         // 2^D offset combinations: bit d set means "shift along axis d"
         // (−1 for source axes, +1 for target axes).
@@ -226,11 +232,11 @@ where
             let src = LatticeCell::new(pos, a_mask);
             if let Some(i) = complex.cell_index(&src) {
                 acc += dual_vals[i];
-                count += 1;
+                weight += axis_boundary_clip(complex, &src);
             }
         }
 
-        if count == 0 {
+        if weight == R::zero() {
             // Defensive: unreachable for any lattice with extent >= 2 on
             // every axis — the all-shifted offset combination always lands
             // on an existing source cell (documented coverage exemption
@@ -238,9 +244,7 @@ where
             // and therefore no interior-product inputs).
             return R::zero();
         }
-        let count_r =
-            <R as FromPrimitive>::from_usize(count).expect("cell count lifts into RealField");
-        let avg = acc / count_r;
+        let avg = acc / weight;
         if negate { R::zero() - avg } else { avg }
     };
 

@@ -8,8 +8,9 @@
 //! # Decision: this stays on the tensor surface
 //!
 //! `add-linear-algebra-crate` marked three duplicated operations in this crate for replacement by
-//! `deep_causality_linear`. Two — the vector 2-norm and the squared magnitude — were routed there.
-//! This one was not, and the reason is the split the linear crate is defined by: **arity, not
+//! `deep_causality_linear`. The vector 2-norm is routed there. The squared magnitude of a field
+//! divides each squared entry by the matrix dimension, which no function of that crate does.
+//! This operation is not routed there, and the reason is the split the linear crate is defined by: **arity, not
 //! density**. A two-index object is a matrix and belongs in `deep_causality_linear`; an N-index
 //! object stays in `deep_causality_tensor`.
 //!
@@ -38,6 +39,12 @@ pub trait BatchedMatMul<T>
 where
     T: Field + Ring + Copy + Default + PartialOrd,
 {
+    /// The product of each pair of matrices in the last two axes.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless both operands hold the same number of square matrices of the same size, also
+    /// when that number is zero.
     fn batched_matmul(&self, other: &Self) -> Self;
 }
 
@@ -58,6 +65,18 @@ where
         let d_cols = shape[rank - 1];
         let batch_dims = &shape[0..rank - 2];
         let batch_size: usize = batch_dims.iter().product();
+        let other_blocks = match other.shape() {
+            [batch @ .., rows, cols] => Some((batch.iter().product(), *rows, *cols)),
+            _ => None,
+        };
+        assert!(
+            d_rows == d_cols && other_blocks == Some((batch_size, d_rows, d_cols)),
+            "batched_matmul needs equally many square matrices of one size: {shape:?} and {:?}",
+            other.shape()
+        );
+        if batch_size == 0 {
+            return self.clone();
+        }
 
         // Reshape to [Batch, D, D]
         let a_flat = self

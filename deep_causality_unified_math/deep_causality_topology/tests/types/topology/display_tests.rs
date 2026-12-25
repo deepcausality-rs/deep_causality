@@ -15,11 +15,11 @@ fn test_topology_display() {
     let cursor = 1;
     let topology = Topology::new(complex, grade, data, cursor).unwrap();
 
-    let display_str = format!("{}", topology);
-
-    // Expected format check
-    assert!(display_str.contains("CausalTopology:"));
-    assert!(display_str.contains("Grade: 0"));
-    assert!(display_str.contains("Cursor: 1"));
-    assert!(display_str.contains("Data:"));
+    assert_eq!(
+        topology.to_string(),
+        format!(
+            "CausalTopology:\n  Grade: 0\n  Cursor: 1\n  Data: {}\n",
+            topology.data()
+        )
+    );
 }

@@ -211,8 +211,9 @@ where
     // caller with a fixed iteration budget stops converging on systems it used to solve. `‖b‖ = 0`
     // has no scale to be relative to, so the tolerance is taken as given.
     //
-    // The norm is taken at unit scale, so a right-hand side whose squares underflow is not read as
-    // the zero one.
+    // The norm is taken and kept at unit scale: `‖b‖ = b_norm / b_scale`. A right-hand side whose
+    // squares underflow is not read as the zero one, and a norm above the scalar's maximum does not
+    // become an infinite tolerance.
     let b_scale = unit_scale(b);
     let b_norm = b
         .iter()
@@ -220,13 +221,7 @@ where
             let y = x * b_scale;
             acc + y * y
         })
-        .sqrt()
-        / b_scale;
-    let abs_tol = if b_norm == R::zero() {
-        tolerance
-    } else {
-        tolerance * b_norm
-    };
+        .sqrt();
 
     let mut x = initial.to_vec();
     let ax = apply(&x);
@@ -246,7 +241,17 @@ where
     // iterates are the same bits wherever the unscaled products are in range.
     let scale = unit_scale(&r);
     apply_scale(&mut r, scale);
-    let scaled_tol = abs_tol * scale;
+    // `scale / b_scale` can leave the exponent range where the threshold does not. It does so only
+    // if both steps below move the tolerance in the same direction, and then neither step passes the
+    // threshold.
+    let one = R::one();
+    let scaled_tol = if b_norm == R::zero() {
+        tolerance * scale
+    } else if (scale >= one) == (b_scale <= one) {
+        tolerance * scale * (one / b_scale) * b_norm
+    } else {
+        tolerance * (scale / b_scale) * b_norm
+    };
     let mut z = precondition(&r);
     let mut p = z.clone();
     let mut rz = dot(&r, &z);

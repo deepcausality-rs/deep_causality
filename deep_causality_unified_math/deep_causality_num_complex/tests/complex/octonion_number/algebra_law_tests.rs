@@ -241,3 +241,46 @@ fn test_scalar_product_by_operator_and_by_assignment() {
     o *= -3.0;
     assert_eq!(o, expected);
 }
+
+/// `1/∞ = 0`, with the signs of the conjugate, for an infinite component in every position.
+#[test]
+fn test_inverse_of_an_infinite_octonion_is_zero() {
+    for i in 0..8 {
+        for infinite in [f64::INFINITY, f64::NEG_INFINITY] {
+            let mut c = X;
+            c[i] = infinite;
+            let inverse = components(oct(c).inverse());
+            for (j, (got, c)) in inverse.into_iter().zip(c).enumerate() {
+                assert_eq!(got, 0.0, "component {j}, infinite {i}");
+                let is_negative = c.is_sign_negative() != (j > 0);
+                assert_eq!(got.is_sign_negative(), is_negative, "component {j}");
+            }
+        }
+    }
+}
+
+/// `a(1 + e₁ + e₂ - e₃) / ((1 + e₁ + e₂ + e₃)/2) = a(1 - e₁ + e₂ - e₃)`, at an `a` whose partial sums
+/// overflow.
+#[test]
+fn test_quotient_with_overflowing_terms() {
+    let a = 1.75 * pow2(1023);
+    let q = oct([a, a, a, -a, 0.0, 0.0, 0.0, 0.0]) / oct([0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(q, oct([a, -a, a, -a, 0.0, 0.0, 0.0, 0.0]));
+}
+
+/// A real divisor divides every component on its own, also where the quotient of one component
+/// overflows and the others are smaller by more than the range of the type.
+#[test]
+fn test_quotient_keeps_the_components_beside_one_that_overflows() {
+    let c = 1.0 + pow2(-40);
+    for (large, small, divisor) in [(1000, -150, -200), (1020, -60, -10), (1000, -1000, -900)] {
+        for i in 0..8 {
+            let mut dividend = [c * pow2(small); 8];
+            dividend[i] = -pow2(large);
+            let mut want = [c * pow2(small - divisor); 8];
+            want[i] = f64::NEG_INFINITY;
+            let q = oct(dividend) / Octonion::from_real(pow2(divisor));
+            assert_eq!(q, oct(want), "2^{large}, 2^{small} by 2^{divisor}");
+        }
+    }
+}

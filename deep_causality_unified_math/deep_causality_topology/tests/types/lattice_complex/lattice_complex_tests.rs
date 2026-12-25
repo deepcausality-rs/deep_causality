@@ -5,6 +5,7 @@
 
 use deep_causality_linear::MatrixView;
 use deep_causality_topology::{CellularComplex, ChainComplex, LatticeCell, LatticeComplex};
+use std::borrow::Cow;
 
 #[test]
 fn test_lattice_construction() {
@@ -65,65 +66,80 @@ fn test_lattice_iterators() {
 
 #[test]
 fn test_boundary_periodic_wrapping() {
-    // 3x3 torus - boundary should wrap around edges
-    let lattice = LatticeComplex::<2, f64>::torus([3, 3]);
+    // The x-edge at the far end of a 3x4 torus runs from (2, 1) back to (0, 1).
+    let lattice = LatticeComplex::<2, f64>::torus([3, 4]);
 
-    // Create a cell at position [2, 0] with horizontal orientation (edge along dim 0)
-    let edge_cell = LatticeCell::new([2, 0], 0b01); // orientation bit 0 set
-
-    let boundary = lattice.boundary(&edge_cell);
-
-    // Boundary of an edge is two vertices
-    assert_eq!(boundary.len(), 2, "Edge boundary should have 2 vertices");
-
-    // Check coefficients sum to zero (for chain complex)
-    let coeff_sum: i8 = boundary.iter().map(|(_, c)| *c).sum();
-    assert_eq!(coeff_sum, 0, "Boundary coefficients should sum to zero");
+    assert_eq!(
+        lattice.boundary(&LatticeCell::edge([2, 1], 0)),
+        [
+            (LatticeCell::vertex([0, 1]), 1),
+            (LatticeCell::vertex([2, 1]), -1),
+        ]
+    );
+    // Each axis wraps at its own extent.
+    assert_eq!(
+        lattice.boundary(&LatticeCell::edge([2, 3], 1)),
+        [
+            (LatticeCell::vertex([2, 0]), 1),
+            (LatticeCell::vertex([2, 3]), -1),
+        ]
+    );
 }
 
 #[test]
 fn test_boundary_open_drops_out_of_bounds() {
-    // 3x3 open lattice - boundary cells outside should be dropped
-    let lattice = LatticeComplex::<2, f64>::open([3, 3]);
+    // An x-edge starting at the last column would end outside the open lattice; only its near
+    // end is a cell of the lattice.
+    let lattice = LatticeComplex::<2, f64>::open([3, 4]);
 
-    // Create a cell at position [2, 0] with horizontal orientation
-    let edge_cell = LatticeCell::new([2, 0], 0b01);
-
-    let boundary = lattice.boundary(&edge_cell);
-
-    // For open boundary, cells going beyond dim_len are dropped
-    // This tests the wrap_cell returning None path (Line 89)
-    assert!(
-        boundary.len() <= 2,
-        "Open boundary may have fewer cells if some are out of bounds"
+    assert_eq!(
+        lattice.boundary(&LatticeCell::edge([2, 1], 0)),
+        [(LatticeCell::vertex([2, 1]), -1)]
+    );
+    // One column earlier both ends exist.
+    assert_eq!(
+        lattice.boundary(&LatticeCell::edge([1, 1], 0)),
+        [
+            (LatticeCell::vertex([2, 1]), 1),
+            (LatticeCell::vertex([1, 1]), -1),
+        ]
     );
 }
 
 #[test]
 fn test_wrap_cell_periodic_modulo() {
-    // Test that wrap_cell correctly applies modulo for periodic dimensions
-    let lattice = LatticeComplex::<2, f64>::torus([5, 5]);
+    // A position beyond the extent is reduced modulo the extent, not merely reset to zero.
+    let lattice = LatticeComplex::<2, f64>::torus([5, 3]);
 
-    // Create a 1-cell that would be at position [5, 0] - should wrap to [0, 0]
-    let cell = LatticeCell::new([5, 0], 0b01);
-    let boundary = lattice.boundary(&cell);
-
-    // The wrapped boundary should still produce valid cells
-    assert!(!boundary.is_empty(), "Periodic boundary should wrap cells");
+    assert_eq!(
+        lattice.boundary(&LatticeCell::edge([7, 0], 0)),
+        [
+            (LatticeCell::vertex([3, 0]), 1),
+            (LatticeCell::vertex([2, 0]), -1),
+        ]
+    );
 }
 
 #[test]
 fn test_wrap_cell_mixed_boundaries() {
-    // Mixed: periodic in dim 0, open in dim 1
-    let lattice = LatticeComplex::<2, f64>::new([3, 3], [true, false]);
+    // Periodic in dim 0, open in dim 1.
+    let lattice = LatticeComplex::<2, f64>::new([3, 4], [true, false]);
 
-    // Cell at boundary in dim 1 (open)
-    let edge_cell = LatticeCell::new([0, 2], 0b10); // orientation bit 1 set
-
-    let boundary = lattice.boundary(&edge_cell);
-
-    // Some boundary cells may be dropped due to open boundary in dim 1
-    assert!(boundary.len() <= 2);
+    // The face at the last column wraps in x and keeps all four edges.
+    assert_eq!(
+        lattice.boundary(&LatticeCell::new([2, 1], 0b11)),
+        [
+            (LatticeCell::edge([0, 1], 1), 1),
+            (LatticeCell::edge([2, 1], 1), -1),
+            (LatticeCell::edge([2, 2], 0), -1),
+            (LatticeCell::edge([2, 1], 0), 1),
+        ]
+    );
+    // A y-edge starting at the last row loses its far end.
+    assert_eq!(
+        lattice.boundary(&LatticeCell::edge([0, 3], 1)),
+        [(LatticeCell::vertex([0, 3]), -1)]
+    );
 }
 
 // =============================================================================
@@ -339,10 +355,6 @@ fn test_iter_cells_all_dimensions() {
 }
 
 // =============================================================================
-// num_cells edge cases
-// =============================================================================
-
-// =============================================================================
 // Clone / PartialEq / coboundary_matrix cache tests
 // =============================================================================
 
@@ -371,23 +383,33 @@ fn test_lattice_complex_partial_eq_different_periodicity() {
 
 #[test]
 fn test_lattice_complex_coboundary_matrix_returns_transpose_of_next_boundary() {
-    let lat = LatticeComplex::<2, f64>::square_torus(3);
-    let bdry_1 = lat.boundary_matrix(1);
-    let cob_0 = lat.coboundary_matrix(0);
-    // δ_k has shape ((cols of ∂_{k+1}), (rows of ∂_{k+1}))
-    let (b_rows, b_cols) = bdry_1.shape();
-    let (c_rows, c_cols) = cob_0.shape();
-    assert_eq!(c_rows, b_cols);
-    assert_eq!(c_cols, b_rows);
+    let lat = LatticeComplex::<2, f64>::torus([3, 4]);
+    for k in 0..=2 {
+        let next_boundary = lat.boundary_matrix(k + 1).into_owned();
+        assert_eq!(
+            *lat.coboundary_matrix(k),
+            next_boundary.transpose(),
+            "δ_{k}"
+        );
+    }
 }
 
 #[test]
-fn test_lattice_complex_coboundary_matrix_cache_hit_returns_same_shape() {
-    // First call populates cache; second call exercises the hit branch (early return).
+fn test_lattice_complex_matrices_are_borrowed_from_the_cache() {
+    // Repeated calls return the same stored matrix.
     let lat = LatticeComplex::<2, f64>::square_torus(2);
-    let first = lat.coboundary_matrix(1);
-    let second = lat.coboundary_matrix(1);
-    assert_eq!(first.shape(), second.shape());
+    for k in 1..=2 {
+        let first = lat.boundary_matrix(k);
+        let second = lat.boundary_matrix(k);
+        assert!(matches!(first, Cow::Borrowed(_)));
+        assert!(std::ptr::eq(&*first, &*second), "∂_{k}");
+    }
+    for k in 0..=2 {
+        let first = lat.coboundary_matrix(k);
+        let second = lat.coboundary_matrix(k);
+        assert!(matches!(first, Cow::Borrowed(_)));
+        assert!(std::ptr::eq(&*first, &*second), "δ_{k}");
+    }
 }
 
 #[test]

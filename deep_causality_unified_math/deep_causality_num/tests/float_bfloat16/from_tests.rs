@@ -76,3 +76,11 @@ fn test_round_trip_through_f32_and_f64_is_the_identity() {
         assert_eq!(BFloat16::from(f64::from(x)).to_bits(), bits, "{bits:#06x}");
     }
 }
+
+/// Every `i8` is held exactly.
+#[test]
+fn test_from_i8_is_exact() {
+    for n in i8::MIN..=i8::MAX {
+        assert_eq!(f64::from(BFloat16::from(n)), f64::from(n));
+    }
+}

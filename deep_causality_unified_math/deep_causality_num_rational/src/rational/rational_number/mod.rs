@@ -100,7 +100,8 @@ impl<T> RationalScalar for T where T: EuclideanDomain + SignedInt + Div<Output =
 ///   fraction, `a/b = q + r/b`, and the two are carried separately. The consequence is that a sum
 ///   whose *integer* part is large no longer overflows on the numerator: `MAX/2 + MAX/2` is
 ///   exactly `MAX`, where forming `MAX + MAX` would not fit. It overflows when the least common
-///   denominator `lcm(b, d)` does not fit, or when `q₁ + q₂` does not. Two coprime denominators
+///   denominator `lcm(b, d)`, the sum `q₁ + q₂` or the numerator of the result does not fit:
+///   `100/3 + 100/3` is `200/3`, which `i8` cannot hold. Two coprime denominators
 ///   near `√T::MAX` will therefore still overflow, and no arrangement of the arithmetic can
 ///   prevent it: the answer itself is not representable.
 /// - **Multiplication and division.** Each numerator is cross-cancelled against the *other*

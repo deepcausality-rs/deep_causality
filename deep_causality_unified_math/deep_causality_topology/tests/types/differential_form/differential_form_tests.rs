@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use deep_causality_tensor::{CausalTensor, Tensor};
 use deep_causality_topology::DifferentialForm;
 
 #[test]
@@ -10,7 +11,7 @@ fn test_constant_form() {
     let form: DifferentialForm<f64> = DifferentialForm::constant(0, 4, 1.0);
     assert_eq!(form.degree(), 0);
     assert_eq!(form.dim(), 4);
-    assert_eq!(form.coefficients().as_slice()[0], 1.0);
+    assert_eq!(form.coefficients().as_slice(), &[1.0]);
     assert!(form.is_scalar());
     assert!(!form.is_covector());
 }
@@ -43,7 +44,11 @@ fn test_zero_form() {
     let form: DifferentialForm<f64> = DifferentialForm::zero(2, 3); // 3D 2-form
     // Dim 3, degree 2 -> C(3,2) = 3 components
     assert_eq!(form.num_components(), 3);
-    assert!(form.coefficients().as_slice().iter().all(|&x| x == 0.0));
+    assert_eq!(form.degree(), 2);
+    assert_eq!(form.dim(), 3);
+    assert_eq!(form.coefficients().as_slice(), &[0.0; 3]);
+    assert!(!form.is_scalar());
+    assert!(!form.is_covector());
 }
 
 #[test]
@@ -56,7 +61,7 @@ fn test_map() {
 #[test]
 fn test_from_tensor() {
     // Test the unconstrained constructor
-    let tensor = deep_causality_tensor::CausalTensor::from_vec(vec![1, 2, 3], &[3]);
+    let tensor = CausalTensor::from_vec(vec![1, 2, 3], &[3]);
     let form = DifferentialForm::from_tensor(1, 3, tensor);
     assert_eq!(form.coefficients().as_slice(), &[1, 2, 3]);
 }
@@ -74,11 +79,25 @@ fn test_from_generator() {
 }
 
 #[test]
-fn test_zero_form_high_degree() {
-    // k-form where k > dim should have 0 components via binomial
-    let form: DifferentialForm<f64> = DifferentialForm::zero(5, 3); // 5-form in 3D
-    // C(3, 5) = 0, but we use max(1) so it has 1 component
-    assert!(!form.coefficients().is_empty());
+fn the_stored_coefficients_are_the_independent_components() {
+    for dim in 0..5 {
+        for degree in 0..8 {
+            for form in [
+                DifferentialForm::<f64>::zero(degree, dim),
+                DifferentialForm::constant(degree, dim, 2.5),
+                DifferentialForm::from_generator(degree, dim, |i| i as f64),
+            ] {
+                let what = format!("degree {degree} in dimension {dim}");
+                assert_eq!(form.coefficients().len(), form.num_components(), "{what}");
+                assert_eq!(form.get(0).is_none(), degree > dim, "{what}");
+            }
+        }
+    }
+
+    // The space above the top degree holds the zero form only, and it is closed under addition.
+    let above: DifferentialForm<f64> = DifferentialForm::constant(4, 3, 2.5);
+    assert_eq!(above, DifferentialForm::zero(4, 3));
+    assert_eq!(above.add(&above), above);
 }
 
 // =============================================================================
@@ -94,19 +113,31 @@ fn test_is_top_form() {
     assert!(top.is_top_form(), "3-form in 3D is top form");
 }
 
+/// `C(n, k)` satisfies Pascal's rule and has the row sum `2ⁿ`, and every constructor that sizes
+/// itself stores that many coefficients.
 #[test]
-fn test_num_components_various() {
-    // 0-form in any dimension: C(n, 0) = 1
-    let scalar: DifferentialForm<f64> = DifferentialForm::constant(0, 4, 1.0);
-    assert_eq!(scalar.num_components(), 1);
-
-    // 1-form in n dimensions: C(n, 1) = n
-    let covector: DifferentialForm<f64> = DifferentialForm::constant(1, 5, 1.0);
-    assert_eq!(covector.num_components(), 5);
-
-    // 2-form in 4D: C(4, 2) = 6
-    let two_form: DifferentialForm<f64> = DifferentialForm::constant(2, 4, 1.0);
-    assert_eq!(two_form.num_components(), 6);
+fn test_num_components_is_the_binomial_coefficient() {
+    let count = |k: usize, n: usize| DifferentialForm::<f64>::constant(k, n, 1.0).num_components();
+    assert_eq!(count(2, 4), 6);
+    assert_eq!(count(3, 7), 35);
+    for n in 0..12 {
+        assert_eq!((0..=n).map(|k| count(k, n)).sum::<usize>(), 1 << n);
+        for k in 0..=n {
+            if k > 0 && n > 0 {
+                assert_eq!(count(k, n), count(k - 1, n - 1) + count(k, n - 1));
+            }
+            let expected = count(k, n);
+            let zero: DifferentialForm<f64> = DifferentialForm::zero(k, n);
+            let constant = DifferentialForm::constant(k, n, 2.5);
+            let generated = DifferentialForm::from_generator(k, n, |i| i);
+            assert_eq!(zero.coefficients().as_slice(), vec![0.0; expected]);
+            assert_eq!(constant.coefficients().as_slice(), vec![2.5; expected]);
+            assert_eq!(
+                generated.coefficients().as_slice(),
+                (0..expected).collect::<Vec<_>>()
+            );
+        }
+    }
 }
 
 #[test]
@@ -124,8 +155,6 @@ fn test_get_out_of_bounds() {
 
     assert_eq!(form.get(5), None, "Out of bounds should return None");
 }
-
-// Note: coefficients_mut test removed - CausalTensor doesn't expose as_slice_mut
 
 // =============================================================================
 // Operation edge cases
@@ -165,4 +194,65 @@ fn test_scale_zero() {
     let scaled = form.scale(0.0);
 
     assert!(scaled.coefficients().as_slice().iter().all(|&x| x == 0.0));
+}
+
+/// A smooth 2-form in two dimensions stored as an antisymmetric matrix.
+fn matrix_form(value: f64) -> DifferentialForm<f64> {
+    DifferentialForm::from_tensor(
+        2,
+        2,
+        CausalTensor::from_vec(vec![0.0, value, -value, 0.0], &[2, 2]),
+    )
+}
+
+/// The pointwise operations keep the coefficient layout, so `ω + ω = 2ω` compares equal as forms.
+#[test]
+fn test_operations_keep_the_coefficient_shape() {
+    let sum = matrix_form(1.5).add(&matrix_form(0.5));
+    assert_eq!(sum, matrix_form(2.0));
+    assert_eq!(matrix_form(1.5).scale(-2.0), matrix_form(-3.0));
+    assert_eq!(matrix_form(1.5).map(|x| x * 2.0), matrix_form(3.0));
+    let form = matrix_form(1.5);
+    assert_eq!(form.add(&form), form.scale(2.0));
+}
+
+#[test]
+#[should_panic(expected = "Form coefficient shapes must match")]
+fn test_add_mismatched_coefficient_count() {
+    let a = DifferentialForm::from_coefficients(1, 3, vec![1.0, 2.0, 3.0]);
+    let b = DifferentialForm::from_coefficients(1, 3, vec![1.0, 2.0]);
+    let _ = a.add(&b);
+}
+
+/// A discrete form over a grade without cells carries no coefficients.
+#[test]
+fn test_from_coefficients_without_values() {
+    let form = DifferentialForm::<f64>::from_coefficients(3, 2, vec![]);
+    assert!(form.coefficients().is_empty());
+    assert_eq!(form.degree(), 3);
+    assert_eq!(form.dim(), 2);
+    assert_eq!(form.get(0), None);
+}
+
+/// Permuting the axes of the coefficient matrix transposes the form's coefficients.
+#[test]
+fn test_permuted_coefficients_are_read_in_the_order_of_their_shape() {
+    let matrix = CausalTensor::from_vec(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3]);
+    let transposed = matrix.permute_axes(&[1, 0]).unwrap();
+    let form = DifferentialForm::from_tensor(2, 3, transposed);
+
+    assert_eq!(form.get(1), Some(&4.0));
+    let doubled = CausalTensor::from_vec(vec![2.0, 8.0, 4.0, 10.0, 6.0, 12.0], &[3, 2]);
+    assert_eq!(form.map(|x| x * 2.0).coefficients(), &doubled);
+    assert_eq!(form.scale(2.0).coefficients(), &doubled);
+    assert_eq!(form.add(&form).coefficients(), &doubled);
+}
+
+/// `C(64, 63) = C(64, 1) = 64`, while the products on the way up to 63 factors pass `C(64, 32)`
+/// and exceed 64 bits.
+#[test]
+fn test_num_components_uses_the_shorter_product() {
+    let form = DifferentialForm::constant(63, 64, 1.0);
+    assert_eq!(form.num_components(), 64);
+    assert_eq!(form.coefficients().len(), 64);
 }

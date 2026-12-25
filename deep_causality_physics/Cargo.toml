@@ -35,7 +35,6 @@ std = [
     "deep_causality_algebra/std",
     "deep_causality_stats/std",
     "deep_causality_num_complex/std",
-    "deep_causality_num_dual/std",
     "deep_causality_linear/std",
     "deep_causality_tensor/std",
     "deep_causality_par/std",
@@ -51,7 +50,6 @@ no-std = [
     "deep_causality_algebra/no-std",
     "deep_causality_stats/no-std",
     "deep_causality_num_complex/no-std",
-    "deep_causality_num_dual/no-std",
     "deep_causality_linear/no-std",
     "deep_causality_tensor/no-std",
     "deep_causality_par/no-std",
@@ -99,9 +97,6 @@ workspace = true
 [dependencies.deep_causality_num_complex]
 workspace = true
 
-[dependencies.deep_causality_num_dual]
-workspace = true
-
 [dependencies.deep_causality_rand]
 workspace = true
 optional = true
@@ -122,6 +117,9 @@ workspace = true
 [dev-dependencies.deep_causality_calculus]
 workspace = true
 features = ["std"]
+
+[dev-dependencies.deep_causality_num_dual]
+path = "../deep_causality_unified_math/deep_causality_num_dual"
 
 [lints]
 workspace = true

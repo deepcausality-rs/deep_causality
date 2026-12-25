@@ -8,7 +8,8 @@
 //! Calculates fundamental gauge invariant quantities like plaquettes (1x1 loops)
 //! and rectangles (1x2 loops) used in actions and observables.
 
-use crate::traits::cellular_complex::CellularComplex;
+use super::utils::rectangle_fits;
+use crate::types::gauge::link_variable::ops::require_unitary;
 use crate::{GaugeGroup, LatticeCell, LatticeGaugeField, LinkVariable, TopologyError};
 use deep_causality_algebra::{ComplexField, DivisionAlgebra, Field, RealField};
 use deep_causality_num::{FromPrimitive, ToPrimitive};
@@ -48,7 +49,9 @@ impl<
     ///
     /// # Errors
     ///
-    /// Returns error if directions are invalid (e.g. mu == nu).
+    /// Returns error if directions are invalid (e.g. mu == nu), if `site` is not a site of the
+    /// lattice, if the plaquette leaves the lattice across a non-periodic boundary, or if the gauge
+    /// group is not unitary: the loop takes `U†` for the inverse of a link.
     pub fn try_plaquette(
         &self,
         site: &[usize; D],
@@ -59,10 +62,18 @@ impl<
         M: Field + DivisionAlgebra<R>,
         R: RealField,
     {
+        require_unitary::<G>().map_err(TopologyError::from)?;
         if mu >= D || nu >= D || mu == nu {
             return Err(TopologyError::LatticeGaugeError(format!(
                 "Invalid plaquette directions: mu={}, nu={}, D={}",
                 mu, nu, D
+            )));
+        }
+
+        if !rectangle_fits(&self.lattice, site, (mu, 1), (nu, 1)) {
+            return Err(TopologyError::LatticeGaugeError(format!(
+                "The plaquette at {:?} in directions mu={}, nu={} leaves the lattice",
+                site, mu, nu
             )));
         }
 
@@ -124,7 +135,9 @@ impl<
     ///
     /// # Errors
     ///
-    /// Returns error if directions are invalid.
+    /// Returns error if directions are invalid, if `site` is not a site of the lattice, if the
+    /// rectangle leaves the lattice across a non-periodic boundary, or if the gauge group is not
+    /// unitary.
     pub fn try_rectangle(
         &self,
         site: &[usize; D],
@@ -135,10 +148,18 @@ impl<
         M: Field + DivisionAlgebra<R>,
         R: RealField,
     {
+        require_unitary::<G>().map_err(TopologyError::from)?;
         if mu >= D || nu >= D || mu == nu {
             return Err(TopologyError::LatticeGaugeError(format!(
                 "Invalid rectangle directions: mu={}, nu={}, D={}",
                 mu, nu, D
+            )));
+        }
+
+        if !rectangle_fits(&self.lattice, site, (mu, 1), (nu, 2)) {
+            return Err(TopologyError::LatticeGaugeError(format!(
+                "The rectangle at {:?} in directions mu={}, nu={} leaves the lattice",
+                site, mu, nu
             )));
         }
 
@@ -186,6 +207,7 @@ impl<
 
     /// Average plaquette value: (1/N_p) Σ_p Re[Tr(U_p)] / N.
     ///
+    /// The sum runs over the N_p plaquettes of the lattice; without any the average is 1.
     /// This is related to the action density.
     /// For identity configuration, returns 1.0.
     /// For random configuration, approaches 0.0.
@@ -210,17 +232,10 @@ impl<
         let mut sum = R::zero();
         let mut count = 0usize;
 
-        // Sum over all sites and all planes μ < ν
-        for site_cell in self.lattice.cells(0) {
-            let site = *site_cell.position();
-            for mu in 0..D {
-                for nu in (mu + 1)..D {
-                    let plaq = self.try_plaquette(&site, mu, nu)?;
-                    let tr = plaq.re_trace();
-                    sum += tr;
-                    count += 1;
-                }
-            }
+        // Sum over all plaquettes, μ < ν
+        for (site, mu, nu) in self.plaquettes() {
+            sum += self.try_plaquette(&site, mu, nu)?.re_trace();
+            count += 1;
         }
 
         if count == 0 {

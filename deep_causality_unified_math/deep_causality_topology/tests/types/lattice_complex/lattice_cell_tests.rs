@@ -155,12 +155,29 @@ fn test_lattice_cell_vertices_face() {
 }
 
 #[test]
-fn test_lattice_cell_vertices_cube() {
-    // A 3-cube has 8 vertices
-    let cube = LatticeCell::<3>::new([0, 0, 0], 0b111);
-    let vertices = cube.vertices();
+fn test_lattice_cell_vertices_are_in_the_documented_order() {
+    // Corner `i` is offset along the j-th active axis exactly when bit `j` of `i` is set, with the
+    // active axes taken in ascending order.
+    let face = LatticeCell::<3>::new([4, 5, 6], 0b101); // xz-plane
+    assert_eq!(
+        face.vertices(),
+        [[4, 5, 6], [5, 5, 6], [4, 5, 7], [5, 5, 7]]
+    );
 
-    assert_eq!(vertices.len(), 8);
+    let cube = LatticeCell::<3>::new([0, 0, 0], 0b111);
+    assert_eq!(
+        cube.vertices(),
+        [
+            [0, 0, 0],
+            [1, 0, 0],
+            [0, 1, 0],
+            [1, 1, 0],
+            [0, 0, 1],
+            [1, 0, 1],
+            [0, 1, 1],
+            [1, 1, 1],
+        ]
+    );
 }
 
 // ============================================================================
@@ -187,23 +204,48 @@ fn test_lattice_cell_boundary_vertex() {
 
 #[test]
 fn test_lattice_cell_boundary_edge() {
-    // An edge has 2 vertices as boundary
-    let edge = LatticeCell::<2>::edge([0, 0], 0); // x-direction
-    let boundary = Cell::boundary(&edge);
+    // ∂[p, p + e] = (p + e) - p.
+    let edge = LatticeCell::<2>::edge([3, 7], 1);
 
-    assert_eq!(boundary.len(), 2);
-    // Front and back vertices with opposite signs
-    let coeffs: Vec<i8> = boundary.iter().map(|(_, c)| *c).collect();
-    assert!(coeffs.contains(&1));
-    assert!(coeffs.contains(&-1));
+    assert_eq!(
+        Cell::boundary(&edge),
+        [
+            (LatticeCell::vertex([3, 8]), 1),
+            (LatticeCell::vertex([3, 7]), -1),
+        ]
+    );
 }
 
 #[test]
 fn test_lattice_cell_boundary_face() {
-    // A face has 4 edges as boundary
-    let face = LatticeCell::<2>::new([0, 0], 0b11); // xy-plane
-    let boundary = Cell::boundary(&face);
+    // The xz-face: far minus near along x, then near minus far along z.
+    let face = LatticeCell::<3>::new([1, 2, 3], 0b101);
 
-    // 2D face: 2 dimensions * 2 faces = 4 edges
-    assert_eq!(boundary.len(), 4);
+    assert_eq!(
+        Cell::boundary(&face),
+        [
+            (LatticeCell::edge([2, 2, 3], 2), 1),
+            (LatticeCell::edge([1, 2, 3], 2), -1),
+            (LatticeCell::edge([1, 2, 4], 0), -1),
+            (LatticeCell::edge([1, 2, 3], 0), 1),
+        ]
+    );
+}
+
+#[test]
+fn test_lattice_cell_boundary_of_boundary_vanishes() {
+    use std::collections::HashMap;
+
+    for orientation in 0u32..16 {
+        let cell = LatticeCell::<4>::new([1, 2, 3, 4], orientation);
+        assert_eq!(Cell::boundary(&cell).len(), 2 * cell.cell_dim());
+
+        let mut sum: HashMap<LatticeCell<4>, i32> = HashMap::new();
+        for (face, a) in Cell::boundary(&cell) {
+            for (edge, b) in Cell::boundary(&face) {
+                *sum.entry(edge).or_default() += a as i32 * b as i32;
+            }
+        }
+        assert!(sum.values().all(|&c| c == 0), "∂∂ of {cell:?}");
+    }
 }

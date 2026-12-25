@@ -94,7 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 1. The same ramp, sampled on three layouts.
     // ---------------------------------------------------------------------
     let honeycomb =
-        Arc::new(HoneycombLattice::new(HONEYCOMB_SIZE, [false, false]).as_cell_complex());
+        Arc::new(HoneycombLattice::new(HONEYCOMB_SIZE, [false, false]).as_cell_complex()?);
     let hex_sites = honeycomb.cells_vec(SITE_GRADE).len();
     let hex_field = CellField::new(honeycomb, ramp(&survey, hex_sites)?);
 

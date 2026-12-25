@@ -6,7 +6,7 @@
 //! The one rank helper, and the field it is a rank over.
 //!
 //! The cases here are chosen so that a test failing tells you *which* field was used, which is the
-//! property the retired thresholded-SVD path could not have.
+//! property a rank read off thresholded singular values does not have.
 
 use deep_causality_linear::CsrMatrix;
 use deep_causality_topology::{HomologyField, TopologyErrorEnum};
@@ -107,9 +107,9 @@ fn test_the_gf2_rank_reduces_coefficients_rather_than_reading_signs() {
 #[test]
 fn test_a_long_path_incidence_matrix_gets_its_exact_rank() {
     // ∂₁ of a path on 40 vertices: 40 rows, 39 columns, rank 39. The smallest singular value of a
-    // path incidence matrix falls off as `2 sin(π/2n)`, so the number the retired path counted
-    // approached its `1e-5` threshold as the complex grew. There is no threshold on this path to
-    // approach — the entries are integers and an integer is zero or it is not.
+    // path incidence matrix falls off as `2 sin(π/2n)`, so a rank read off
+    // singular values approaches any threshold as the complex grows. Here the entries are integers
+    // and an integer is zero or it is not.
     let n = 40usize;
     let mut t = Vec::new();
     for e in 0..(n - 1) {

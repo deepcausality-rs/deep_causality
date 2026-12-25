@@ -10,7 +10,7 @@
 //!
 //! The Lean model proves the laws for the canonical constant-curvature operator
 //! `R(u,v)w = K(g(v,w)·u − g(u,w)·v)`; these tests instantiate the SAME form on the concrete
-//! `CurvatureTensor` — components `R^d_abc = K(δ^d_a g_bc − δ^d_b g_ac)` with the Euclidean
+//! `CurvatureTensor` — components `R^d_cab = K(δ^d_a g_bc − δ^d_b g_ac)` with the Euclidean
 //! `g = δ` — and check the same statements through `contract` / `check_bianchi_identity`.
 //! Linearity is additionally checked on arbitrary (asymmetric) components, since it holds
 //! for every component array, not just lawful Riemann tensors.
@@ -21,7 +21,7 @@ use deep_causality_topology::{CurvatureSymmetry, CurvatureTensor};
 const DIM: usize = 3;
 const K: f64 = 2.0;
 
-/// Constant-curvature components `R^d_abc = K(δ^d_a δ_bc − δ^d_b δ_ac)` — the maximally
+/// Constant-curvature components `R^d_cab = K(δ^d_a δ_bc − δ^d_b δ_ac)` — the maximally
 /// symmetric space with Euclidean g (do Carmo Ch. 4, Lemma 3.4).
 fn constant_curvature() -> CurvatureTensor<f64> {
     let delta = |i: usize, j: usize| if i == j { 1.0 } else { 0.0 };
@@ -29,7 +29,7 @@ fn constant_curvature() -> CurvatureTensor<f64> {
         DIM,
         Metric::Euclidean(DIM),
         CurvatureSymmetry::Riemann,
-        |d, a, b, c| K * (delta(d, a) * delta(b, c) - delta(d, b) * delta(a, c)),
+        |d, c, a, b| K * (delta(d, a) * delta(b, c) - delta(d, b) * delta(a, c)),
     )
 }
 

@@ -44,20 +44,16 @@ fn r1_orients_when_the_parent_is_not_adjacent_to_the_far_end() {
 #[test]
 fn r1_does_not_orient_when_the_parent_is_adjacent_to_the_far_end() {
     // Shielding c and b removes the collider argument, so nothing compels the edge. Both
-    // orientations of a — b extend to a DAG with no new unshielded collider.
+    // orientations of a — b extend to a DAG with no new unshielded collider: c, a, b and c, b, a
+    // are both topological orders of the triangle.
     let mut g = graph(3);
     g.add_arc(2, 0).unwrap(); // c → a
     g.add_undirected(0, 1).unwrap(); // a — b
     g.add_undirected(2, 1).unwrap(); // c — b, the shield
     g.meek_complete();
-    assert!(
-        is_undirected(&g, 0, 1) || has_arc(&g, 1, 0) || has_arc(&g, 0, 1),
-        "the graph must remain well formed"
-    );
-    assert!(
-        !has_arc(&g, 0, 1) || has_arc(&g, 2, 1),
-        "a → b may only appear here through a further compelled orientation, not through R1"
-    );
+    assert!(is_undirected(&g, 0, 1), "nothing compels a — b");
+    assert!(is_undirected(&g, 2, 1), "nothing compels c — b");
+    assert_eq!(g.arcs(), vec![(2, 0)]);
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -7,11 +7,12 @@
 //!
 //! Every case is generated. `Manifold` derives `PartialEq`, so the laws are asserted against the
 //! whole structure rather than against the data tensor alone: a law that holds for the payload and
-//! drops the complex or the metric is not a law that holds. The focus is part of that structure
-//! everywhere except in `applicative_identity`, which says at the assertion why it compares the
-//! focus separately.
+//! drops the complex, the metric or the focus is not a law that holds. Every case with one value
+//! per cell is a function on the cells; `pure` builds the function that is constant on every
+//! complex, and the laws mix both.
 
 use deep_causality_haft::{Applicative, CoMonad, Functor, Monad, Pure};
+use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::utils_tests::{LawRng, approx_eq_slice, manifold_cases};
 use deep_causality_topology::{Manifold, ManifoldWitness, SimplicialComplex};
 
@@ -112,31 +113,131 @@ fn monad_associativity() {
     }
 }
 
+/// `apply(pure(id), v) == v` on the whole manifold: complex, metric, data and focus.
 #[test]
 fn applicative_identity() {
-    // apply(pure(id), v) == v. Asserted on the whole manifold, so an `apply` that rebuilt the
-    // complex or dropped the metric fails here rather than passing a payload-only comparison.
-    //
-    // The focus is the one field that does not round-trip, and the exclusion is pinned rather
-    // than ignored. `apply` reads the complex and the metric from the argument but always builds
-    // its result at cursor 0, where `bind` and `extend` thread the input's focus through. Taking
-    // the focus from `out` would make this test blind to that field entirely; asserting it equals
-    // 0 means a change to `apply`'s focus handling fails here and has to be argued for.
     for case in manifold_cases(SEED ^ 5) {
         let idf: fn(f64) -> f64 = |x| x;
         let out = <W as Applicative<W>>::apply(<W as Pure<W>>::pure(idf), case.value.clone());
-
         assert_eq!(
-            out.cursor(),
-            0,
-            "apply builds at cursor 0, unlike bind and extend, for {}",
+            out, case.value,
+            "apply(pure(id), v) != v for {}",
             case.label
         );
+    }
+}
 
-        let expected: M = Manifold::new(case.value.complex().clone(), case.value.data().clone(), 0)
-            .expect("a generated case rebuilt at cursor 0 is still well formed");
+type Function = fn(f64) -> f64;
+type Functions = Manifold<SimplicialComplex<f64>, Function>;
 
-        assert_eq!(out, expected, "apply(pure(id), v) != v for {}", case.label);
+/// Another manifold on the cells and with the metric of `m`, with values of its own and its focus elsewhere.
+fn on_the_same_cells<T>(
+    m: &M,
+    value_at: impl Fn(usize) -> T,
+) -> Manifold<SimplicialComplex<f64>, T> {
+    let len = m.data().len();
+    let data = CausalTensor::from_vec((0..len).map(value_at).collect(), &[len]);
+    Manifold::with_metric(
+        m.complex().clone(),
+        data,
+        m.metric().cloned(),
+        (m.cursor() + 1) % len,
+    )
+    .expect("one value per cell")
+}
+
+/// Functions that do not commute, so an exchanged order of composition shows.
+const FUNCTIONS: [Function; 4] = [|x| x + 3.0, |x| x * 2.0, |x| 1.0 - x, |x| x * x];
+
+/// The functions of a case: one per cell, and one constant everywhere.
+fn functions(m: &M, first: usize) -> [Functions; 2] {
+    [
+        on_the_same_cells(m, |i| FUNCTIONS[(first + i) % 4]),
+        <W as Pure<W>>::pure(FUNCTIONS[first % 4]),
+    ]
+}
+
+/// `apply(pure(∘) <*> u <*> v, w) == apply(u, apply(v, w))`, and `apply(u, pure(y))` equals
+/// `apply(pure(|f| f(y)), u)`, for functions and arguments that vary and that are constant.
+#[test]
+fn applicative_composition_and_interchange() {
+    for case in manifold_cases(SEED ^ 10) {
+        let m = on_the_same_cells(&case.value, |i| i as f64 - 1.5);
+        for u in functions(&m, 0) {
+            for v in functions(&m, 1) {
+                for w in [m.clone(), <W as Pure<W>>::pure(0.75)] {
+                    let after = <W as Functor<W>>::fmap(u.clone(), |f| {
+                        move |g: Function| move |x: f64| f(g(x))
+                    });
+                    let composed = <W as Applicative<W>>::apply(after, v.clone());
+                    assert_eq!(
+                        <W as Applicative<W>>::apply(composed, w.clone()),
+                        <W as Applicative<W>>::apply(
+                            u.clone(),
+                            <W as Applicative<W>>::apply(v.clone(), w)
+                        ),
+                        "composition for {}",
+                        case.label
+                    );
+                }
+            }
+            assert_eq!(
+                <W as Applicative<W>>::apply(u.clone(), <W as Pure<W>>::pure(0.75)),
+                <W as Applicative<W>>::apply(<W as Pure<W>>::pure(|f: Function| f(0.75)), u),
+                "interchange for {}",
+                case.label
+            );
+        }
+    }
+}
+
+/// `apply(u, v) == bind(u, |f| fmap(v, f))`: the applicative is the one of the monad.
+#[test]
+fn applicative_agrees_with_the_monad() {
+    for case in manifold_cases(SEED ^ 11) {
+        let m = on_the_same_cells(&case.value, |i| i as f64 - 1.5);
+        for u in functions(&m, 2) {
+            for v in [case.value.clone(), <W as Pure<W>>::pure(0.75)] {
+                assert_eq!(
+                    <W as Applicative<W>>::apply(u.clone(), v.clone()),
+                    <W as Monad<W>>::bind(u.clone(), |f| <W as Functor<W>>::fmap(v.clone(), f)),
+                    "{}",
+                    case.label
+                );
+            }
+        }
+    }
+}
+
+/// The monad laws for continuations that return a value per cell, on the whole manifold.
+#[test]
+fn monad_laws_hold_for_continuations_that_vary_over_the_cells() {
+    for case in manifold_cases(SEED ^ 12) {
+        let m = on_the_same_cells(&case.value, |i| i as f64 - 1.5);
+        let f = |x: f64| on_the_same_cells(&m, |i| x * (i + 2) as f64 + 1.0);
+        let g = |x: f64| on_the_same_cells(&m, |i| x * x - i as f64);
+        let constant = |x: f64| <W as Pure<W>>::pure(x - 4.0);
+
+        assert_eq!(
+            <W as Monad<W>>::bind(<W as Pure<W>>::pure(2.5), f),
+            f(2.5),
+            "left identity for {}",
+            case.label
+        );
+        assert_associative(&m, f, g, &case.label);
+        assert_associative(&m, f, constant, &case.label);
+        assert_associative(&m, constant, g, &case.label);
+    }
+}
+
+/// `bind(bind(m, f), g) == bind(m, |x| bind(f(x), g))` from `m` and from a constant manifold.
+fn assert_associative(m: &M, f: impl Fn(f64) -> M, g: impl Fn(f64) -> M, label: &str) {
+    for start in [m.clone(), <W as Pure<W>>::pure(2.5)] {
+        assert_eq!(
+            <W as Monad<W>>::bind(<W as Monad<W>>::bind(start.clone(), &f), &g),
+            <W as Monad<W>>::bind(start, |x| <W as Monad<W>>::bind(f(x), &g)),
+            "associativity for {label}"
+        );
     }
 }
 
@@ -202,5 +303,21 @@ fn comonad_associativity() {
             "extend(extend(w,g),f) != extend(w, |w'| f(extend(w',g))) for {}",
             case.label
         );
+    }
+}
+
+/// `bind` and `apply` read values from the second manifold and nothing else: the metric of the
+/// result is that of the first one.
+#[test]
+fn the_metric_of_the_first_manifold_wins() {
+    for case in manifold_cases(SEED ^ 13) {
+        let m = case.value;
+        let bare = Manifold::new(m.complex().clone(), m.data().clone(), 0).unwrap();
+        let bound = <W as Monad<W>>::bind(m.clone(), |_| bare.clone());
+        assert_eq!(bound, m, "bind for {}", case.label);
+
+        let first = |x: f64| move |_: f64| x;
+        let applied = <W as Applicative<W>>::apply(<W as Functor<W>>::fmap(m.clone(), first), bare);
+        assert_eq!(applied, m, "apply for {}", case.label);
     }
 }

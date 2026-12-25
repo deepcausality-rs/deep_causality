@@ -222,3 +222,50 @@ fn test_an_empty_grade_contributes_nothing() {
     assert_eq!(cloud.num_elements_at_grade(1), None);
     assert_eq!(cloud.euler_characteristic(), 2);
 }
+
+// ============================================================================
+// The provided methods, on a structure whose cell counts are free
+// ============================================================================
+
+/// `counts[k]` cells at grade `k`; grade 0 is the primary element.
+struct Counts(Vec<usize>);
+
+impl BaseTopology for Counts {
+    fn dimension(&self) -> usize {
+        self.0.len() - 1
+    }
+
+    fn len(&self) -> usize {
+        self.0[0]
+    }
+
+    fn num_elements_at_grade(&self, grade: usize) -> Option<usize> {
+        self.0.get(grade).copied()
+    }
+}
+
+#[test]
+fn test_a_structure_is_empty_exactly_when_it_has_no_primary_element() {
+    assert!(Counts(vec![0]).is_empty());
+    assert!(!Counts(vec![1]).is_empty());
+    assert!(!Counts(vec![2, 1]).is_empty());
+}
+
+#[test]
+fn test_euler_characteristic_of_the_simplex_boundaries_is_that_of_the_spheres() {
+    // The boundary of the (d+1)-simplex triangulates the d-sphere with C(d+2, k+1) k-faces, and
+    // the sphere reads 2 in even dimension and 0 in odd dimension.
+    for d in 1..=6usize {
+        let mut binomials = vec![1usize];
+        for k in 0..=d {
+            binomials.push(binomials[k] * (d + 2 - k) / (k + 1));
+        }
+        let sphere = Counts(binomials[1..].to_vec());
+        assert_eq!(sphere.dimension(), d);
+        assert_eq!(
+            sphere.euler_characteristic(),
+            if d % 2 == 0 { 2 } else { 0 },
+            "dimension {d}"
+        );
+    }
+}

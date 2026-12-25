@@ -24,7 +24,7 @@ use crate::CausalMultiField;
 use crate::MultiVector;
 use crate::types::multifield::ops::batched_matmul::BatchedMatMul;
 use deep_causality_algebra::{DivisibleByIntegers, Field, NormedScalar, RealField, Ring};
-use deep_causality_linear::vector_norm_sq;
+use deep_causality_linear::vector_norm_l2;
 use deep_causality_num::FromPrimitive;
 use deep_causality_tensor::CausalTensor;
 
@@ -61,34 +61,47 @@ impl<T> CausalMultiField<T>
 where
     T: Field + RealField + Copy + Default + PartialOrd + FromPrimitive,
 {
-    /// Normalizes the field: `result = self / ||self||`.
+    /// Normalizes the field: `result = self / ||self||`, with `||self||²` the
+    /// [`squared_magnitude`](Self::squared_magnitude).
     ///
-    /// Returns the field scaled to unit magnitude.
+    /// The result does not depend on the scale of a finite field. A zero field is returned
+    /// unchanged.
     pub fn normalize(&self) -> Self {
-        let mag_sq = self.squared_magnitude();
-        if mag_sq.is_zero() {
+        let l2 = vector_norm_l2(self.data.as_slice());
+        if l2.is_zero() {
             return self.clone();
         }
-        let mag = mag_sq.sqrt();
-        let inv_mag = T::one() / mag;
-        self.scale(inv_mag)
+        let root = self.matrix_dim_scalar().sqrt();
+        let factor = T::one() / (l2 / root);
+        // The norm of the entries, or the reciprocal of a tiny norm, can leave the range where the
+        // normalized field does not.
+        let rescaled = if l2.is_infinite() {
+            self.scale(T::epsilon())
+        } else if factor.is_infinite() {
+            self.scale(T::one() / T::epsilon())
+        } else {
+            return self.scale(factor);
+        };
+        let l2 = vector_norm_l2(rescaled.data.as_slice());
+        rescaled.scale(T::one() / (l2 / root))
     }
 
-    /// Computes the squared magnitude of the field: the squared 2-norm of its coefficients.
+    /// Computes the squared magnitude of the field: the sum of the squared coefficients of its
+    /// multivectors.
     ///
-    /// # Routed through `deep_causality_linear`
-    ///
-    /// The body was `Σ *val * *val` over the tensor's buffer. That is the squared modulus **only
-    /// because the impl is bounded on `RealField`** — for a complex scalar `Σ z·z` is not `Σ |z|²`,
-    /// and nothing in the expression says so. It was not wrong; it was correct for a reason that
-    /// lived in the bound rather than in the code, and a later widening would have made it
-    /// silently wrong.
-    ///
-    /// [`vector_norm_sq`](deep_causality_linear::vector_norm_sq) uses `modulus_squared`, which is
-    /// the operation that stays right when the scalar does not. The return type is unchanged:
-    /// `<T as Normed>::Real` is `T` for a real field, which is what this impl is bounded on.
+    /// The matrices of the basis blades are orthogonal, and each has the squared Frobenius norm
+    /// `D`, the matrix dimension. The sum over the stored entries is therefore `D` times the
+    /// squared magnitude. `D` divides each term, so the sum leaves the range only with the result.
     pub fn squared_magnitude(&self) -> T {
-        vector_norm_sq(self.data.as_slice())
+        let dim = self.matrix_dim_scalar();
+        self.data
+            .as_slice()
+            .iter()
+            .fold(T::zero(), |sum, &x| sum + x * (x / dim))
+    }
+
+    fn matrix_dim_scalar(&self) -> T {
+        T::from_usize(self.matrix_dim()).expect("the matrix dimension is a small power of two")
     }
 }
 
@@ -107,7 +120,7 @@ where
     pub fn reversion(&self) -> Self {
         let mvs = self.to_coefficients();
         let reversed: Vec<_> = mvs.iter().map(|mv| mv.reversion()).collect();
-        Self::from_coefficients(&reversed, self.shape, self.dx)
+        self.with_coefficients(&reversed)
     }
 
     /// Computes the multiplicative inverse of the field.
@@ -122,7 +135,7 @@ where
             .iter()
             .map(|mv| mv.inverse().expect("Failed to invert multivector"))
             .collect();
-        Self::from_coefficients(&inverted, self.shape, self.dx)
+        self.with_coefficients(&inverted)
     }
 }
 
@@ -139,8 +152,7 @@ where
     ///
     /// The Lie bracket measures the non-commutativity of the geometric product.
     pub fn commutator_lie(&self, rhs: &Self) -> Self {
-        assert_eq!(self.metric, rhs.metric, "Metric mismatch");
-        assert_eq!(self.shape, rhs.shape, "Shape mismatch");
+        self.assert_same_algebra(rhs);
 
         // AB - BA using batched matmul
         let ab = self.data.batched_matmul(&rhs.data);
@@ -170,8 +182,7 @@ where
     ///
     /// Equivalent to the Lie commutator scaled by 1/2.
     pub fn commutator_geometric(&self, rhs: &Self) -> Self {
-        assert_eq!(self.metric, rhs.metric, "Metric mismatch");
-        assert_eq!(self.shape, rhs.shape, "Shape mismatch");
+        self.assert_same_algebra(rhs);
 
         let ab = self.data.batched_matmul(&rhs.data);
         let ba = rhs.data.batched_matmul(&self.data);

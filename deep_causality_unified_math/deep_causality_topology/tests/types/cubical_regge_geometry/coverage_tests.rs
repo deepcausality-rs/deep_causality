@@ -4,70 +4,22 @@
  */
 
 //! Coverage tests for under-exercised arms of `CubicalReggeGeometry<D, R, S>`:
-//! the D = 4 single-edge gradient enumeration, the cut-cell star path, the
+//! the D = 1 gradient, the cut-cell star path, the
 //! `signature` zero-eigenvalue metric arm, `with_cut_cells` / `cut_registry`,
 //! the `PerEdge` open-axis `axis_length_at_position` branches, the graded
 //! `tanh` uniform / degenerate arms, the Euclidean `sign_factor`, and the
 //! `StarCache` Default / Clone (warm) / Debug surfaces.
 
+use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::utils_tests::{open_cube_3, unit_geometry};
 use deep_causality_topology::{
-    CellularComplex, ChainComplex, CubicalReggeGeometry, CutCellRegistry, Euclidean, HasHodgeStar,
-    LatticeComplex, Lorentzian, Primitive, SignatureMarker,
+    CellularComplex, ChainComplex, CubicalReggeGeometry, CutCell, CutCellRegistry, Euclidean,
+    HasHodgeStar, LatticeComplex, Lorentzian, Manifold, Primitive, SignatureMarker,
 };
 
 const TOL: f64 = 1e-10;
 
-// -- gradient.rs: D = 4 single-edge enumeration --------------------------------------
-
-#[test]
-fn single_edge_gradient_d4_enumerates_multiaxis_hinges() {
-    // Exercises the D = 4 arm of `hinge_gradient_at_edge`: hinges are 2-cells,
-    // so `target_hinge_grade = 2`, `other_axes_len = 1`, and the inner loop
-    // walks the `2^1 = 2` straddle offsets (`q[b] ∈ {p[b], p[b]-1}`) for every
-    // hinge orientation containing the edge axis. The open-lattice out-of-bounds
-    // rejection (`valid = false`) fires for boundary edges. We drive the whole
-    // edge set so both straddle branches and the rejection arm are hit, and
-    // assert every returned component is finite and the action carries deficit
-    // somewhere on the open boundary.
-    //
-    // NOTE: we deliberately do NOT assert `regge_gradient_at_edge(e) ==
-    // regge_gradient()[e]` here. For D = 3 the two are identical (a hinge is a
-    // single edge — see `single_edge_gradient_agrees_with_full_gradient_open_cube_3d`),
-    // but for D >= 4 the closed-form single-edge enumeration credits an edge from
-    // *every* hinge straddling it (`q[b] ∈ {p[b], p[b]-1}`), whereas the
-    // full-vector `hinge_gradient_sum` only credits the two edges at each hinge's
-    // base corner `q`. The two formulas therefore diverge on multi-axis (D >= 4)
-    // hinges. This divergence lives in the source (gradient.rs) and is outside
-    // the scope of these add-tests-only coverage tests; it is documented here so
-    // the D = 4 enumeration arm is still exercised without baking in an equality
-    // the source does not currently satisfy.
-    let lattice = LatticeComplex::<4, f64>::open([3, 3, 3, 3]);
-    let num_edges = lattice.num_cells(1);
-    let lens: Vec<f64> = (0..num_edges).map(|i| 1.0 + 0.01 * (i as f64)).collect();
-    let geom = CubicalReggeGeometry::<4, f64>::from_edge_lengths(lens);
-
-    let mut any_nonzero = false;
-    for e in 0..num_edges {
-        let single = geom.regge_gradient_at_edge(&lattice, e);
-        assert!(
-            single.is_finite(),
-            "edge {e}: single gradient must be finite"
-        );
-        if single.abs() > TOL {
-            any_nonzero = true;
-        }
-    }
-    assert!(
-        any_nonzero,
-        "an open 4D lattice must carry boundary-hinge deficit somewhere"
-    );
-
-    // The full reference vector is still well-formed and the correct length.
-    let full = geom.regge_gradient(&lattice);
-    assert_eq!(full.len(), num_edges);
-    assert!(full.iter().all(|g| g.is_finite()));
-}
+// -- gradient.rs: D = 1 -------------------------------------------------------------
 
 #[test]
 fn single_edge_gradient_d1_is_zero() {
@@ -109,13 +61,17 @@ fn per_edge_axis_length_open_uses_last_edge_at_far_boundary() {
     let lens: Vec<f64> = (0..num_edges).map(|i| 1.0 + (i as f64)).collect();
     let geom = CubicalReggeGeometry::<2, f64>::from_edge_lengths(lens);
 
-    // Far corner cell: position [2, 2] is at shape-1 on both axes.
-    let far = deep_causality_topology::LatticeCell::<2>::new([2, 2], 0);
-    let g = geom.metric_tensor_at(&lattice, &far);
-    // Diagonal entries are L_axis^2 from the fallback edges; both must be
-    // finite and positive (Euclidean).
-    assert!(g.as_slice()[0] > 0.0);
-    assert!(g.as_slice()[3] > 0.0);
+    // Axis-0 edges run (0,0), (1,0), (0,1), (1,1), (0,2), (1,2) with lengths 1..=6; axis-1 edges
+    // run (0,0), (1,0), (2,0), (0,1), (1,1), (2,1) with lengths 7..=12.
+    let squares = |x: usize, y: usize| {
+        let cell = deep_causality_topology::LatticeCell::<2>::new([x, y], 0);
+        let g = geom.metric_tensor_at(&lattice, &cell);
+        (g.as_slice()[0], g.as_slice()[3])
+    };
+    assert_eq!(squares(0, 0), (1.0, 49.0));
+    assert_eq!(squares(1, 1), (16.0, 121.0));
+    // At the far corner the edges arriving from (1, 2) and (2, 1) are the only ones.
+    assert_eq!(squares(2, 2), (36.0, 144.0));
 }
 
 // -- signature.rs: Euclidean sign_factor ---------------------------------------------
@@ -223,9 +179,78 @@ fn per_edge_cut_star_with_solid_clips_dual() {
     let m = geom.cut_hodge_star_matrix(&lattice, &registry, 1).unwrap();
     let n = lattice.num_cells(1);
     assert_eq!(m.shape(), (n, n));
-    for v in m.values() {
-        assert!(v.is_finite());
+
+    // The unit lattice has unit primal and dual volumes, so the diagonal is the wetted fraction.
+    let mut partly_wet = 0;
+    for (i, cell) in lattice.cells(1).enumerate() {
+        let fraction = registry.dual_fluid_fraction(&geom, &lattice, &cell);
+        assert!((m.values()[i] - fraction).abs() < TOL, "edge {i}");
+        if fraction > 0.0 && fraction < 0.25 {
+            partly_wet += 1;
+        }
     }
+    assert!(
+        partly_wet > 0,
+        "the cylinder must dry part of some dual face"
+    );
+
+    // Attaching the registry to the geometry serves the same star.
+    let attached = geom.with_cut_cells(registry);
+    let star = attached.hodge_star_matrix(&lattice, 1).unwrap();
+    assert_eq!(star.values(), m.values());
+}
+
+#[test]
+fn a_cut_body_has_no_uniform_axis_spacings() {
+    // The spectral Poisson solve reads the spacings in place of the star. A body changes the star
+    // of the cells it cuts, so only a geometry without cut cells may vend them.
+    let lattice = LatticeComplex::<3, f64>::open([4, 4, 4]);
+    let geom = CubicalReggeGeometry::<3, f64>::uniform(1.0);
+    let prim = Primitive::<3, f64>::cylinder(2, [2.0, 2.0, 0.0], 1.0);
+    let registry = CutCellRegistry::from_primitive(&lattice, &geom, &prim).unwrap();
+
+    let empty = geom.clone().with_cut_cells(CutCellRegistry::new());
+    assert_eq!(empty.uniform_axis_spacings(), Some(vec![1.0; 3]));
+    assert_eq!(
+        geom.clone()
+            .with_cut_cells(registry)
+            .uniform_axis_spacings(),
+        None
+    );
+
+    // Recorded cells that are fully wetted leave the star uniform.
+    let wet = (0..lattice.num_cells(3))
+        .map(|id| (id, CutCell::fluid(1.0)))
+        .collect();
+    let dense = geom.with_cut_cells(CutCellRegistry::from_map(wet));
+    assert_eq!(dense.uniform_axis_spacings(), Some(vec![1.0; 3]));
+}
+
+#[test]
+fn leray_projection_around_a_cut_body_is_divergence_free() {
+    let lattice = LatticeComplex::<2, f64>::open([9, 9]);
+    let base = CubicalReggeGeometry::<2, f64>::uniform(1.0);
+    let prim = Primitive::<2, f64>::ball([4.3, 4.1], 0.8);
+    let registry = CutCellRegistry::from_primitive(&lattice, &base, &prim).unwrap();
+    assert!(!registry.is_empty(), "the disk must intersect the lattice");
+
+    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+    let edges = lattice.num_cells(1);
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let manifold =
+        Manifold::from_cubical_with_metric(lattice, data, base.with_cut_cells(registry), 0);
+    let field: Vec<f64> = (0..edges)
+        .map(|i| ((i * 37) % 19) as f64 / 9.0 - 1.0)
+        .collect();
+    let field = CausalTensor::new(field, vec![edges]).unwrap();
+
+    let projection = manifold.leray_project(&field).unwrap();
+    let divergence = manifold.codifferential_of(projection.projected().as_slice(), 1);
+    let worst = divergence
+        .as_slice()
+        .iter()
+        .fold(0.0_f64, |m, d| m.max(d.abs()));
+    assert!(worst < 1e-8, "divergence {worst:e} remains");
 }
 
 // -- star_cache.rs: Default, Clone (warm), Debug -------------------------------------
@@ -244,6 +269,12 @@ fn star_cache_clone_carries_warm_slots_and_serves_borrowed() {
 
     // Clone the warm geometry (carries the warm StarCache).
     let cloned = geom.clone();
+    // The clone is pinned to the lattice the original was warmed on.
+    let other = LatticeComplex::<3, f64>::open([2, 3, 4]);
+    assert!(matches!(
+        cloned.hodge_star_matrix(&other, 1).unwrap(),
+        std::borrow::Cow::Owned(_)
+    ));
     let from_clone = cloned.hodge_star_matrix(&lattice, 1).unwrap().into_owned();
 
     assert_eq!(first.shape(), from_clone.shape());
@@ -264,10 +295,10 @@ fn star_cache_debug_reports_warmth() {
     let lattice = open_cube_3();
     let geom = CubicalReggeGeometry::<3, f64>::uniform(2.0);
     let cold = format!("{geom:?}");
-    assert!(cold.contains("StarCache"));
+    assert!(cold.contains("StarCache { warm: false }"), "{cold}");
     let _ = geom.hodge_star_matrix(&lattice, 0).unwrap();
     let warm = format!("{geom:?}");
-    assert!(warm.contains("StarCache"));
+    assert!(warm.contains("StarCache { warm: true }"), "{warm}");
 }
 
 #[test]
@@ -283,6 +314,12 @@ fn star_cache_fingerprint_mismatch_falls_back_to_owned() {
     let on_b = geom.hodge_star_matrix(&lattice_b, 1).unwrap();
     // The B star has the B edge count, proving the owned rebuild ran.
     assert_eq!(on_b.shape().0, lattice_b.num_cells(1));
+
+    // Same shape, other boundary: the wall clip differs, so the memo must not be served.
+    let torus = LatticeComplex::<2, f64>::square_torus(3);
+    let on_torus = geom.hodge_star_matrix(&torus, 0).unwrap();
+    assert!(matches!(on_torus, std::borrow::Cow::Owned(_)));
+    assert_eq!(on_torus.values().as_slice(), [4.0; 9]);
 }
 
 // -- metropolis.rs: panic on non-PerEdge geometry ------------------------------------
@@ -303,21 +340,17 @@ fn metropolis_update_panics_on_uniform_geometry() {
 #[test]
 fn graded_tanh_degenerate_short_axis_returns_unit_edges() {
     // A graded axis with only one vertex layer (shape[axis] = 1) makes
-    // `tanh_nodes` take the `v < 2` early return; every edge then falls to the
-    // uniform `R::one()` arm of the edge loop.
+    // the graded arm unreachable: the axis has no edges.
     let lattice = LatticeComplex::<2, f64>::open([1, 3]);
     let geom = CubicalReggeGeometry::<2, f64>::from_graded_tanh(&lattice, 0, 4.0, 2.0);
-    // Geometry is PerEdge and well-formed; every recorded length is finite.
-    let lens = geom.edge_lengths().expect("graded geometry is PerEdge");
-    assert!(lens.iter().all(|l| l.is_finite()));
-    assert!(lens.iter().all(|&l| l > 0.0));
+    // The lattice has the two edges along axis 1 and none along the graded axis.
+    assert_eq!(geom.edge_lengths(), Some([1.0, 1.0].as_slice()));
 }
 
 #[test]
 fn graded_tanh_zero_beta_is_uniform_spacing() {
-    // beta = 0 makes tanh(beta/2) = 0, so `tanh_nodes` flags `uniform` and the
-    // node parameter degenerates to the linear ramp xi. The wall-normal axis
-    // then has uniform spacing total_length / (v - 1).
+    // beta = 0 makes tanh(beta/2) = 0, and the wall-normal axis has uniform
+    // spacing total_length / (v - 1).
     let lattice = LatticeComplex::<2, f64>::open([4, 3]);
     let total_length = 6.0_f64;
     let geom = CubicalReggeGeometry::<2, f64>::from_graded_tanh(&lattice, 0, total_length, 0.0);
@@ -359,8 +392,8 @@ fn lorentzian_non_axis0_timelike_yields_custom_metric() {
     let lattice = open_cube_3();
     let cell = deep_causality_topology::LatticeCell::<3>::new([1, 1, 1], 0);
     let g = lor.metric_tensor_at(&lattice, &cell);
-    let d = g.as_slice();
-    assert!(d[0] > 0.0); // axis 0 spacelike
-    assert!(d[4] > 0.0); // axis 1 spacelike
-    assert!(d[8] < 0.0); // axis 2 timelike
+    assert_eq!(
+        g.as_slice(),
+        &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0]
+    );
 }

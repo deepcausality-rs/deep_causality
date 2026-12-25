@@ -13,7 +13,7 @@ impl<T> SimplicialComplex<T> {
     ///
     /// Use this constructor when the caller has the Hodge ⋆ operators in hand
     /// already (manual fixtures in test code, or scenarios where the operators
-    /// come from a non-lumped-mass source). The pre-supplied vector populates
+    /// come from another source). The pre-supplied vector populates
     /// the lazy cache directly; no geometric data is stored, so the accessor
     /// returns the pre-supplied vector unchanged on subsequent reads.
     ///
@@ -38,7 +38,7 @@ impl<T> SimplicialComplex<T> {
     /// population on first access.
     ///
     /// Hodge ⋆ operators are not built at construction. The first call to
-    /// [`SimplicialComplex::hodge_star_operators`] invokes the lumped-mass
+    /// [`SimplicialComplex::hodge_star_operators`] invokes the
     /// build and caches the result. The top-volume degeneracy rejection
     /// surfaces only at that access — TDA-only consumers that never read the
     /// Hodge ⋆ surface succeed on any input geometry.

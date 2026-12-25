@@ -72,7 +72,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cells: Vec<CausalMultiVector<FloatType>> = (0..CELLS)
         .map(|k| multivector(&[(E1, lift_usize(k)), (E2, ONE)], metric))
         .collect::<Result<_, _>>()?;
-    let field = CausalMultiField::from_coefficients(&cells, SHAPE, dx);
+    let field = CausalMultiField::from_coefficients(&cells, SHAPE, dx)?;
 
     // ---------------------------------------------------------------------
     // 1. What the carrier holds.

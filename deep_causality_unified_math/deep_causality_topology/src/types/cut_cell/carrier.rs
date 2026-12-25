@@ -72,6 +72,31 @@ impl<const D: usize, R: RealField> CutCell<D, R> {
         }
     }
 
+    /// The cell cut by this body and by `other`, which cuts the same box and does not overlap
+    /// this one: the dry measures add and the fragments are kept side by side.
+    pub(super) fn with_disjoint_body(mut self, other: Self) -> Self {
+        if other.class.is_fluid() || self.class.is_solid() {
+            return self;
+        }
+        if self.class.is_fluid() || other.class.is_solid() {
+            return other;
+        }
+        // Halving keeps the sum of two volumes in range and leaves its rounding unchanged.
+        let two = R::one() + R::one();
+        let both = |full: R, a: R, b: R| {
+            let wet = (a / two + b / two - full / two) * two;
+            if wet > R::zero() { wet } else { R::zero() }
+        };
+        self.fluid_volume = both(self.full_volume, self.fluid_volume, other.fluid_volume);
+        for (mine, theirs) in self.apertures.iter_mut().zip(other.apertures) {
+            for (a, b) in mine.iter_mut().zip(theirs) {
+                *a = both(R::one(), *a, b);
+            }
+        }
+        self.fragments.extend(other.fragments);
+        self
+    }
+
     /// The cell's classification.
     pub fn class(&self) -> CellClass {
         self.class

@@ -423,9 +423,10 @@ impl<const D: usize, R: RealField, S: SignatureMarker> CubicalReggeGeometry<D, R
 
     /// Resolve the edge length along `axis` at the given vertex position,
     /// dispatching on the geometry's edge-length representation. Mirrors the
-    /// dispatch in `cell_volume`. Shared by `metric_tensor_at` and the action
-    /// gradient (R6); `pub(super)` so sibling submodules can read it without
-    /// going through the public per-edge / per-axis accessors.
+    /// dispatch in `cell_volume`, except that a vertex at the far end of an open
+    /// axis takes the edge arriving there, and an axis without edges counts as
+    /// unit length. `pub(super)` so `metric_tensor_at` can read it without going
+    /// through the public per-edge / per-axis accessors.
     pub(super) fn axis_length_at_position(
         &self,
         complex: &crate::types::lattice_complex::LatticeComplex<D, R>,

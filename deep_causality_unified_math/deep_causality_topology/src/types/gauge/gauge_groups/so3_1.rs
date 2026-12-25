@@ -9,7 +9,7 @@
 //! When used as a gauge group, it provides the frame bundle for spacetime.
 
 use crate::traits::gauge_group::GaugeGroup;
-use deep_causality_metric::Metric;
+use deep_causality_metric::{EastCoastMetric, LorentzianMetric, Metric};
 
 /// Lorentz SO(3,1) gauge group marker.
 ///
@@ -41,17 +41,16 @@ pub struct SO3_1;
 impl GaugeGroup for SO3_1 {
     const LIE_ALGEBRA_DIM: usize = 6;
     const IS_ABELIAN: bool = false;
+    /// A boost is a symmetric matrix, not a unitary one.
+    const IS_UNITARY: bool = false;
 
     fn name() -> &'static str {
         "SO(3,1)"
     }
 
-    /// East Coast convention (-+++) for GR.
+    /// East Coast convention (-+++) for GR: index 0 is time and squares to -1.
     fn default_metric() -> Metric {
-        // East Coast: time is negative, space is positive
-        // Metric::Generic { p, q, r } where p=positive, q=negative, r=degenerate
-        // For East Coast (-+++): three +1 (space), one -1 (time)
-        Metric::Generic { p: 3, q: 1, r: 0 }
+        EastCoastMetric::minkowski_4d().into_metric()
     }
 
     /// SO(3,1) acts on 4D spacetime, so matrices are 4×4.
@@ -69,6 +68,7 @@ impl GaugeGroup for SO3_1 {
     /// ```text
     /// [Jᵢ, Jⱼ] = εᵢⱼₖ Jₖ      (rotations form SO(3))
     /// [Jᵢ, Kⱼ] = εᵢⱼₖ Kₖ      (boosts transform as vectors)
+    /// [Kᵢ, Jⱼ] = εᵢⱼₖ Kₖ      (antisymmetry of the bracket)
     /// [Kᵢ, Kⱼ] = -εᵢⱼₖ Jₖ     (boosts don't close on themselves)
     /// ```
     fn structure_constant(a: usize, b: usize, c: usize) -> f64 {
@@ -92,7 +92,8 @@ impl GaugeGroup for SO3_1 {
 
             // [Jᵢ, Kⱼ] = εᵢⱼₖ Kₖ (rotation-boost → boost)
             (true, false, false) if c >= 3 => epsilon(a, b - 3, c - 3),
-            (false, true, false) if c >= 3 => -epsilon(a - 3, b, c - 3), // antisymmetry
+            // [Kᵢ, Jⱼ] = -[Jⱼ, Kᵢ] = -εⱼᵢₖ Kₖ = εᵢⱼₖ Kₖ
+            (false, true, false) if c >= 3 => epsilon(a - 3, b, c - 3),
 
             // [Kᵢ, Kⱼ] = -εᵢⱼₖ Jₖ (boost-boost → rotation with minus sign)
             (false, false, true) if a >= 3 && b >= 3 => -epsilon(a - 3, b - 3, c),

@@ -40,31 +40,16 @@ impl Cell for TestCell {
 
 fn create_circle_complex() -> CellComplex<TestCell> {
     // A triangle is topologically a circle if we only include edges
-    vec![
+    CellComplex::from_cells(vec![
         TestCell::Vertex(0),
         TestCell::Vertex(1),
         TestCell::Vertex(2),
         TestCell::Edge(0, 1),
         TestCell::Edge(1, 2),
         TestCell::Edge(0, 2),
-    ]
-    .into_iter()
-    .collect::<Vec<_>>()
-    .into_iter() // Re-iterator? Just pass vec to from_cells
-    .collect::<Vec<_>>()
-    .pipe(CellComplex::from_cells)
+    ])
+    .expect("closed under the boundary")
 }
-
-// Helper trait to enable pipe syntax for cleaner setup (optional, but standard rust pattern)
-trait Pipe: Sized {
-    fn pipe<F, R>(self, f: F) -> R
-    where
-        F: FnOnce(Self) -> R,
-    {
-        f(self)
-    }
-}
-impl<T> Pipe for T {}
 
 #[test]
 fn test_homology_circle() {
@@ -91,7 +76,7 @@ fn test_homology_disk() {
         TestCell::Edge(0, 2),
         TestCell::Face(0, 1, 2),
     ];
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
 
     assert_eq!(ChainComplex::betti_number(&complex, 0), 1);
     assert_eq!(ChainComplex::betti_number(&complex, 1), 0);
@@ -108,7 +93,7 @@ fn test_homology_two_components() {
         TestCell::Vertex(3),
         TestCell::Edge(2, 3),
     ];
-    let complex = CellComplex::from_cells(cells);
+    let complex = CellComplex::from_cells(cells).expect("closed under the boundary");
 
     // b0 = 2 components
     assert_eq!(ChainComplex::betti_number(&complex, 0), 2);
@@ -127,37 +112,4 @@ fn test_boundary_matrix_invalid_k() {
     // k out of bounds is empty
     let b_inf = complex.compute_boundary_matrix(100);
     assert!(b_inf.values().is_empty());
-}
-
-#[test]
-fn test_rank_of_matrix_calculation() {
-    // This indirectly tests rank_of_matrix via betti numbers,
-    // but let's verify specific rank logic if accessible or via property.
-    // rank(∂1) for a triangle:
-    // M is 3 vertices x 3 edges.
-    // Rows sum to 0 (each col is +1, -1).
-    // Matrix:
-    //      e0(0-1) e1(1-2) e2(0-2)
-    // v0:  -1       0      -1
-    // v1:   1      -1       0
-    // v2:   0       1       1
-    //
-    // v0 = -(v1 + v2) -> linearly dependent rows.
-    // Rank is 2.
-
-    // We can't access rank_of_matrix directly (private method),
-    // but we can infer it:
-    // b0 = n0 - rank(∂1) - rank(∂0)
-    // 1  = 3  - rank(∂1) - 0
-    // rank(∂1) = 2.
-    // This confirms our calculation.
-    let complex = create_circle_complex();
-    // b0 logic check inside `betti_number(0)`:
-    // b0 = n_0 - rank_0 - rank_1  (Wait, formula for b_k = dim Ker d_k - dim Im d_{k+1})
-    // For k=0:
-    // d_0: C_0 -> 0 (rank 0) -> Ker d_0 = C_0 (dim 3)
-    // d_1: C_1 -> C_0 (rank 2) -> Im d_1 (dim 2)
-    // b_0 = 3 - 2 = 1. Correct.
-
-    assert_eq!(ChainComplex::betti_number(&complex, 0), 1);
 }

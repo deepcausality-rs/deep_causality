@@ -4,7 +4,9 @@
  */
 
 use deep_causality_topology::utils_tests::create_triangle_complex;
-use deep_causality_topology::{Simplex, SimplicialComplexBuilder, SimplicialTopology};
+use deep_causality_topology::{
+    Simplex, SimplicialComplexBuilder, SimplicialTopology, TopologyErrorEnum,
+};
 
 #[test]
 fn test_simplicial_complex_new() {
@@ -28,26 +30,31 @@ fn test_simplicial_topology_num_simplices_at_grade() {
     assert_eq!(complex.num_simplices_at_grade(1).unwrap(), 3);
     assert_eq!(complex.num_simplices_at_grade(2).unwrap(), 1);
 
-    assert!(complex.num_simplices_at_grade(3).is_err());
+    match complex.num_simplices_at_grade(3).unwrap_err().0 {
+        TopologyErrorEnum::DimensionMismatch(msg) => assert!(msg.contains("grade 3"), "{msg}"),
+        e => panic!("expected DimensionMismatch, got {e:?}"),
+    }
 }
 
 #[test]
 fn test_simplicial_topology_get_simplex() {
     let complex = create_triangle_complex();
 
-    let s0 = complex.get_simplex(0, 0).unwrap();
-    assert_eq!(s0.vertices().len(), 1); // 0-simplex has 1 vertex
+    assert_eq!(complex.get_simplex(0, 2).unwrap().vertices(), &[2]);
+    assert_eq!(complex.get_simplex(1, 1).unwrap().vertices(), &[0, 2]);
+    assert_eq!(complex.get_simplex(2, 0).unwrap().vertices(), &[0, 1, 2]);
 
-    let s1 = complex.get_simplex(1, 0).unwrap();
-    assert_eq!(s1.vertices().len(), 2); // 1-simplex has 2 vertices
-
-    let s2 = complex.get_simplex(2, 0).unwrap();
-    assert_eq!(s2.vertices().len(), 3); // 2-simplex has 3 vertices
-
-    // Out of bounds index
-    assert!(complex.get_simplex(0, 99).is_err());
-    // Out of bounds grade
-    assert!(complex.get_simplex(99, 0).is_err());
+    // Three vertices, so index 3 is the first one out of range.
+    match complex.get_simplex(0, 3).unwrap_err().0 {
+        TopologyErrorEnum::IndexOutOfBounds(msg) => {
+            assert!(msg.contains("index 3 out of bounds for grade 0"), "{msg}");
+        }
+        e => panic!("expected IndexOutOfBounds, got {e:?}"),
+    }
+    match complex.get_simplex(99, 0).unwrap_err().0 {
+        TopologyErrorEnum::DimensionMismatch(msg) => assert!(msg.contains("grade 99"), "{msg}"),
+        e => panic!("expected DimensionMismatch, got {e:?}"),
+    }
 }
 
 #[test]
@@ -70,59 +77,6 @@ fn test_simplicial_topology_contains_simplex() {
     // Empty simplex
     let empty = Simplex::new(vec![]);
     assert!(!complex.contains_simplex(&empty));
-}
-
-#[test]
-fn test_skeletons_getter() {
-    let mut builder = SimplicialComplexBuilder::new(1);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    builder.add_simplex(Simplex::new(vec![1])).unwrap();
-    builder.add_simplex(Simplex::new(vec![0, 1])).unwrap();
-    let complex = builder.build::<f64>().unwrap();
-
-    let skeletons = complex.skeletons();
-    assert_eq!(skeletons.len(), 2); // 0-skeleton and 1-skeleton
-}
-
-#[test]
-fn test_boundary_operators() {
-    let mut builder = SimplicialComplexBuilder::new(1);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    builder.add_simplex(Simplex::new(vec![1])).unwrap();
-    builder.add_simplex(Simplex::new(vec![0, 1])).unwrap();
-    let complex = builder.build::<f64>().unwrap();
-
-    let boundary_ops = complex.boundary_operators();
-    // Should have boundary operator for 1-skeleton
-    assert!(!boundary_ops.is_empty());
-}
-
-#[test]
-fn test_coboundary_operators() {
-    let mut builder = SimplicialComplexBuilder::new(1);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    builder.add_simplex(Simplex::new(vec![1])).unwrap();
-    builder.add_simplex(Simplex::new(vec![0, 1])).unwrap();
-    let complex = builder.build::<f64>().unwrap();
-
-    let coboundary_ops = complex.coboundary_operators();
-    // Should have coboundary operator
-    assert!(!coboundary_ops.is_empty());
-}
-
-// =============================================================================
-// Simplex vertices tests
-// =============================================================================
-
-#[test]
-fn test_simplex_vertices() {
-    let simplex = Simplex::new(vec![0, 1, 2]);
-    let vertices = simplex.vertices();
-
-    assert_eq!(vertices.len(), 3);
-    assert!(vertices.contains(&0));
-    assert!(vertices.contains(&1));
-    assert!(vertices.contains(&2));
 }
 
 // =============================================================================

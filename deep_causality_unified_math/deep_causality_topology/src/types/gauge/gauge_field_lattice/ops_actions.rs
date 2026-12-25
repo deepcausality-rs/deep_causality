@@ -8,6 +8,7 @@
 //! Implements Symanzik-improved actions including Lüscher-Weisz, Iwasaki, and DBW2.
 //! These actions reduce discretization errors from $O(a^2)$ to $O(a^4)$ or better.
 
+use super::utils::rectangle_fits;
 use crate::traits::cellular_complex::CellularComplex;
 use crate::{GaugeGroup, LatticeGaugeField, TopologyError};
 use deep_causality_algebra::Field;
@@ -34,13 +35,7 @@ where
     ///
     /// Returns error if numerical type conversion fails.
     pub fn try_symanzik() -> Result<Self, TopologyError> {
-        let c1 = R::from_f64(-1.0 / 12.0).ok_or_else(|| {
-            TopologyError::LatticeGaugeError("Failed to convert c1 coefficient to T".to_string())
-        })?;
-        let c0 = R::from_f64(1.0 + 8.0 / 12.0).ok_or_else(|| {
-            TopologyError::LatticeGaugeError("Failed to convert c0 coefficient to T".to_string())
-        })?; // c_0 = 1 - 8*c_1
-        Ok(Self { c0, c1 })
+        Self::try_normalized(-R::one() / Self::try_coefficient(12.0)?)
     }
 
     /// Iwasaki: c_1 = -0.331.
@@ -49,13 +44,7 @@ where
     ///
     /// Returns error if numerical type conversion fails.
     pub fn try_iwasaki() -> Result<Self, TopologyError> {
-        let c1 = R::from_f64(-0.331).ok_or_else(|| {
-            TopologyError::LatticeGaugeError("Failed to convert c1 coefficient to T".to_string())
-        })?;
-        let c0 = R::from_f64(1.0 + 8.0 * 0.331).ok_or_else(|| {
-            TopologyError::LatticeGaugeError("Failed to convert c0 coefficient to T".to_string())
-        })?;
-        Ok(Self { c0, c1 })
+        Self::try_normalized(Self::try_coefficient(-0.331)?)
     }
 
     /// DBW2: c_1 = -1.4088.
@@ -64,13 +53,21 @@ where
     ///
     /// Returns error if numerical type conversion fails.
     pub fn try_dbw2() -> Result<Self, TopologyError> {
-        let c1 = R::from_f64(-1.4088).ok_or_else(|| {
-            TopologyError::LatticeGaugeError("Failed to convert c1 coefficient to T".to_string())
-        })?;
-        let c0 = R::from_f64(1.0 + 8.0 * 1.4088).ok_or_else(|| {
-            TopologyError::LatticeGaugeError("Failed to convert c0 coefficient to T".to_string())
-        })?;
+        Self::try_normalized(Self::try_coefficient(-1.4088)?)
+    }
+
+    /// The coefficients with the given `c1` and `c0 = 1 - 8 c1`, evaluated in `R`.
+    fn try_normalized(c1: R) -> Result<Self, TopologyError> {
+        let c0 = R::one() - Self::try_coefficient(8.0)? * c1;
         Ok(Self { c0, c1 })
+    }
+
+    fn try_coefficient(value: f64) -> Result<R, TopologyError> {
+        R::from_f64(value).ok_or_else(|| {
+            TopologyError::LatticeGaugeError(format!(
+                "Failed to convert the action coefficient {value} to T"
+            ))
+        })
     }
 
     /// Custom coefficients.
@@ -130,28 +127,19 @@ impl<
         let mut plaq_sum = R::zero();
         let mut rect_sum = R::zero();
 
-        // Plaquettes (1×1) and Rectangles (1×2)
+        // Plaquettes (1×1)
+        for (site, mu, nu) in self.plaquettes() {
+            plaq_sum += one - self.try_plaquette(&site, mu, nu)?.re_trace() / n_t;
+        }
+
+        // Rectangles (1×2), in both orientations of every plane
         for site_cell in self.lattice.cells(0) {
             let site = *site_cell.position();
             for mu in 0..D {
-                for nu in (mu + 1)..D {
-                    // Plaquette contribution
-                    let plaq = self.try_plaquette(&site, mu, nu)?;
-                    let tr_plaq = plaq.re_trace();
-                    let s_plaq = one - tr_plaq / n_t;
-                    plaq_sum += s_plaq;
-
-                    // Rectangle (1×2) contribution - two orientations
-                    let rect1 = self.try_rectangle(&site, mu, nu)?;
-                    let tr_rect1 = rect1.re_trace();
-                    let s_rect1 = one - tr_rect1 / n_t;
-                    rect_sum += s_rect1;
-
-                    // Rectangle (2×1) = (1×2) with swapped directions
-                    let rect2 = self.try_rectangle(&site, nu, mu)?;
-                    let tr_rect2 = rect2.re_trace();
-                    let s_rect2 = one - tr_rect2 / n_t;
-                    rect_sum += s_rect2;
+                for nu in (0..D).filter(|nu| *nu != mu) {
+                    if rectangle_fits(&self.lattice, &site, (mu, 1), (nu, 2)) {
+                        rect_sum += one - self.try_rectangle(&site, mu, nu)?.re_trace() / n_t;
+                    }
                 }
             }
         }

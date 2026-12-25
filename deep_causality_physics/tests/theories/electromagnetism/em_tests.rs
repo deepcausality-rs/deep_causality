@@ -115,6 +115,46 @@ fn test_magnetic_field_extraction() {
     assert!((bz - 3.0f64).abs() < 1e-10, "B_z = {} should be 3.0", bz);
 }
 
+/// A field strength given as a tensor in the (+---) convention `F_ij = -ε_ijk B_k` yields its own
+/// electric and magnetic fields, and the same tensor as the constructor from components.
+#[test]
+fn test_fields_of_a_given_field_strength_tensor() {
+    use deep_causality_metric::WestCoastMetric;
+    use deep_causality_tensor::CausalTensor;
+    use deep_causality_topology::{GaugeField, Manifold, Simplex, SimplicialComplexBuilder};
+
+    let ([ex, ey, ez], [bx, by, bz]) = ([1.0, 2.0, 3.0], [5.0, 7.0, 11.0]);
+    #[rustfmt::skip]
+    let f = vec![
+        0.0,  ex,  ey,  ez,
+        -ex, 0.0, -bz,  by,
+        -ey,  bz, 0.0, -bx,
+        -ez, -by,  bx, 0.0,
+    ];
+
+    let mut builder = SimplicialComplexBuilder::new(0);
+    builder.add_simplex(Simplex::new(vec![0])).unwrap();
+    let base = Manifold::new(builder.build().unwrap(), CausalTensor::zeros(&[1]), 0).unwrap();
+    let field: EM<f64> = GaugeField::new(
+        base,
+        WestCoastMetric::minkowski_4d().into_metric(),
+        CausalTensor::zeros(&[1, 4, 1]),
+        CausalTensor::from_vec(f.clone(), &[1, 4, 4, 1]),
+    )
+    .unwrap();
+
+    assert_eq!(field.electric_field().unwrap().data()[2..5], [ex, ey, ez]);
+    assert_eq!(field.magnetic_field().unwrap().data()[2..5], [bx, by, bz]);
+    // S = E × B.
+    assert_eq!(
+        field.poynting_vector().unwrap().data()[2..5],
+        [1.0, 4.0, -3.0]
+    );
+
+    let built = EM::from_components(ex, ey, ez, bx, by, bz).unwrap();
+    assert_eq!(built.computed_field_strength().unwrap().as_slice(), f);
+}
+
 // ============================================================================
 // Lorentz Invariant Tests
 // ============================================================================
@@ -793,6 +833,17 @@ fn test_from_fields_multi_point_field_strength() {
         num_points * 16,
         "Field strength must contain num_points * 16 entries"
     );
+    // F_01 = E_x, F_13 = B_y and their transposes, at every point.
+    #[rustfmt::skip]
+    let expected = [
+         0.0, 1.0, 0.0, 0.0,
+        -1.0, 0.0, 0.0, 2.0,
+         0.0, 0.0, 0.0, 0.0,
+         0.0, -2.0, 0.0, 0.0,
+    ];
+    for point in fs.as_slice().chunks(16) {
+        assert_eq!(point, expected);
+    }
     assert!(field.is_abelian(), "EM field should be abelian");
 }
 

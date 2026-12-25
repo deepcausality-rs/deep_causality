@@ -15,8 +15,8 @@
 //! - **`PerAxis { lengths }`** — 2D `[a, b]` lattice: ⋆_0 = `a·b`, ⋆_1 alternates
 //!   `b/a` (axis-0 edges) and `a/b` (axis-1 edges), ⋆_2 = `1/(a·b)`. Verified
 //!   numerically against the closed-form expectation.
-//! - **`PerEdge`** — invocation panics with the R4.4-deferred message (verified
-//!   by `#[should_panic]`). Replaced by the real implementation in R4.4.
+//! - **`PerEdge`** — the diagonal entry is the dual extent along every inactive axis
+//!   over the primal edge lengths, with a different length on every edge.
 //!
 //! Sparsity / shape invariants verified throughout: matrix is square
 //! `num_cells(k) × num_cells(k)`, exactly `num_cells(k)` non-zero entries
@@ -31,7 +31,7 @@ use deep_causality_topology::utils_tests::{
     periodic_square_3, unit_geometry,
 };
 use deep_causality_topology::{
-    CellularComplex, ChainComplex, CubicalReggeGeometry, HasHodgeStar, LatticeComplex,
+    CellularComplex, ChainComplex, CubicalReggeGeometry, HasHodgeStar, LatticeCell, LatticeComplex,
 };
 
 const TOL: f64 = 1e-12;
@@ -358,7 +358,7 @@ fn per_edge_with_uniform_lengths_matches_uniform_on_periodic_lattice() {
     // exactly matching the Uniform tier's closed form. Tested on a periodic
     // lattice so that every corner mask is valid and the formula reduces cleanly
     // without boundary-handling complications.
-    let length = 1.0_f64;
+    let length = 1.75_f64;
     let lattice = periodic_cube_3();
     let per_edge = per_edge_uniform_per_axis::<3>(&lattice, [length; 3]);
     let uniform: CubicalReggeGeometry<3, f64> = CubicalReggeGeometry::uniform(length);
@@ -434,21 +434,113 @@ fn per_edge_2d_uniform_matches_closed_form_on_periodic_lattice() {
     }
 }
 
-#[test]
-fn per_edge_open_lattice_handles_boundary_without_panicking() {
-    // Smoke test: open lattice has boundary cells where some corner masks
-    // reference out-of-bounds edges. Verify the impl handles these gracefully
-    // (returns finite, non-NaN values for every interior diagonal entry).
-    let lattice = open_cube_3();
-    let geom = per_edge_uniform_per_axis::<3>(&lattice, [1.0, 1.0, 1.0]);
-    for k in 0..=3 {
-        let star = geom.hodge_star_matrix(&lattice, k).unwrap();
-        for v in star.values() {
+/// A different length on every edge: `1 + 0.37·((7·i) mod 11)`.
+fn uneven_lengths(count: usize) -> Vec<f64> {
+    (0..count)
+        .map(|i| 1.0 + 0.37 * ((i * 7) % 11) as f64)
+        .collect()
+}
+
+/// Checks the per-edge star against the geometry of the dual cell. Along each inactive axis the
+/// dual cell reaches half way along the edge ahead and half way along the edge behind, so its
+/// extent is the half-sum of the edges that exist there. Averaging products over all corners
+/// factorizes into the product of those extents.
+fn assert_per_edge_star_is_dual_over_primal<const D: usize>(
+    lattice: LatticeComplex<D, f64>,
+    timelike: Option<[bool; D]>,
+) {
+    let edges: Vec<LatticeCell<D>> = lattice.cells(1).collect();
+    let lengths = uneven_lengths(edges.len());
+    let length_at = |position: [usize; D], axis: usize| -> f64 {
+        edges
+            .iter()
+            .position(|e| *e == LatticeCell::edge(position, axis))
+            .map_or(0.0, |i| lengths[i])
+    };
+    let shape = *lattice.shape();
+    let periodic = *lattice.periodic();
+    let geom = CubicalReggeGeometry::<D, f64>::from_edge_lengths(lengths.clone());
+
+    for k in 0..=D {
+        let star = match timelike {
+            None => geom.hodge_star_matrix(&lattice, k).unwrap().into_owned(),
+            Some(axes) => geom
+                .clone()
+                .with_timelike_axes(axes)
+                .unwrap()
+                .hodge_star_matrix(&lattice, k)
+                .unwrap()
+                .into_owned(),
+        };
+        assert_diagonal(&star, lattice.num_cells(k));
+        for (i, cell) in lattice.cells(k).enumerate() {
+            let position = *cell.position();
+            let mut want = 1.0;
+            for axis in 0..D {
+                if cell.orientation() & (1 << axis) != 0 {
+                    want /= length_at(position, axis);
+                    if timelike.is_some_and(|axes| axes[axis]) {
+                        want = -want;
+                    }
+                    continue;
+                }
+                let mut behind = position;
+                let exists = position[axis] > 0 || periodic[axis];
+                behind[axis] = (position[axis] + shape[axis] - 1) % shape[axis];
+                let back = if exists { length_at(behind, axis) } else { 0.0 };
+                want *= (length_at(position, axis) + back) / 2.0;
+            }
             assert!(
-                v.is_finite() && !v.is_nan(),
-                "k = {k}: got non-finite entry {v}"
+                (star.values()[i] - want).abs() < TOL * want.abs().max(1.0),
+                "k = {k}, cell {cell:?}: {} vs {want}",
+                star.values()[i]
             );
-            assert!(*v > 0.0, "k = {k}: got non-positive entry {v}");
+        }
+    }
+}
+
+#[test]
+fn per_edge_star_is_dual_over_primal_on_open_periodic_and_mixed_lattices() {
+    assert_per_edge_star_is_dual_over_primal(LatticeComplex::<2, f64>::open([3, 4]), None);
+    assert_per_edge_star_is_dual_over_primal(LatticeComplex::<3, f64>::open([2, 3, 4]), None);
+    assert_per_edge_star_is_dual_over_primal(
+        LatticeComplex::<3, f64>::new([3, 4, 5], [true; 3]),
+        None,
+    );
+    assert_per_edge_star_is_dual_over_primal(
+        LatticeComplex::<3, f64>::new([3, 2, 4], [true, false, true]),
+        None,
+    );
+}
+
+#[test]
+fn lorentzian_per_edge_star_flips_the_sign_with_every_timelike_axis_of_the_cell() {
+    assert_per_edge_star_is_dual_over_primal(
+        LatticeComplex::<3, f64>::new([3, 2, 4], [true, false, true]),
+        Some([false, true, false]),
+    );
+}
+
+#[test]
+fn lorentzian_uniform_and_per_axis_stars_are_signed_euclidean_stars() {
+    let lattice = LatticeComplex::<3, f64>::open([2, 3, 4]);
+    let axes = [false, true, false];
+    for geom in [
+        CubicalReggeGeometry::<3, f64>::uniform(2.0),
+        per_axis_geometry::<3>([2.0, 3.0, 5.0]),
+    ] {
+        let lorentzian = geom.clone().with_timelike_axes(axes).unwrap();
+        for k in 0..=3 {
+            let e = geom.hodge_star_matrix(&lattice, k).unwrap();
+            let l = lorentzian.hodge_star_matrix(&lattice, k).unwrap();
+            for (i, cell) in lattice.cells(k).enumerate() {
+                let sign = if cell.orientation() & 0b010 != 0 {
+                    -1.0
+                } else {
+                    1.0
+                };
+                assert_eq!(l.values()[i], sign * e.values()[i], "k = {k}, {cell:?}");
+            }
         }
     }
 }

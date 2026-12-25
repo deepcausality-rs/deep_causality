@@ -5,10 +5,12 @@
 
 use crate::errors::topology_error::TopologyError;
 use crate::traits::cellular_complex::CellularComplex;
+use crate::traits::has_hodge_star::HasHodgeStar;
 use crate::types::hodge_decomposition::HodgeDecomposition;
 use crate::types::manifold::Manifold;
 use crate::types::topological_invariants::TopologicalInvariants;
 use deep_causality_algebra::RealField;
+use deep_causality_linear::CsrMatrix;
 
 impl<R: RealField> HodgeDecomposition<R> {
     /// Extracts the pure-topology invariants of this decomposition on the given
@@ -18,23 +20,26 @@ impl<R: RealField> HodgeDecomposition<R> {
     /// `K::betti_number(k)` for `k = 0..=3`. Grades beyond
     /// `manifold.complex().max_dim()` are zero-padded.
     ///
-    /// The three component L2 norms `(‖α‖, ‖β‖, ‖h‖)` are computed directly from
-    /// the decomposition components stored in `self`. They satisfy the Hodge
-    /// orthogonality identity `‖α‖² + ‖β‖² + ‖h‖² = ‖α + β + h‖²` to the
-    /// numerical tolerance of `Manifold::hodge_decompose` (see the H3 property
-    /// tests for verification of this identity at `1e-6` across precision
-    /// backends).
+    /// The three component norms `(‖α‖, ‖β‖, ‖h‖)` are those of the inner product that
+    /// `Manifold::hodge_decompose` works in, `‖x‖² = xᵀ Mₖ x` with the Hodge ⋆ matrix `Mₖ` of the
+    /// manifold's metric at the grade of the decomposition. This is the discrete `∫ |x|² dV`: it
+    /// is invariant under a relabelling of the mesh, its unit is the unit of the field times the
+    /// square root of the unit of volume, and in it the components are orthogonal, so
+    /// `‖α‖² + ‖β‖² + ‖h‖² = ‖α + β + h‖²` to the tolerance of the decomposition.
     ///
     /// # Errors
-    /// Currently returns no error variants; the `Result` return type is
-    /// reserved for future validation (e.g. dimension consistency between
-    /// `self` and `manifold`) without an API break.
+    ///
+    /// * [`TopologyError::InvalidInput`] when the manifold has no metric.
+    /// * [`TopologyError::DimensionMismatch`] when a component does not hold one coefficient per
+    ///   cell of the grade.
+    /// * The error of [`HasHodgeStar::hodge_star_matrix`] when the Hodge ⋆ is unavailable.
     pub fn topological_invariants<K>(
         &self,
         manifold: &Manifold<K, R>,
     ) -> Result<TopologicalInvariants<R>, TopologyError>
     where
         K: CellularComplex,
+        K::Metric: HasHodgeStar<R, Complex = K>,
     {
         let complex = manifold.complex();
         let mut betti = [0usize; 4];
@@ -42,19 +47,52 @@ impl<R: RealField> HodgeDecomposition<R> {
             *slot = complex.betti_number(k);
         }
 
-        let exact = l2_norm(self.exact().as_slice());
-        let co_exact = l2_norm(self.co_exact().as_slice());
-        let harmonic = l2_norm(self.harmonic().as_slice());
-
-        Ok(TopologicalInvariants::new(betti, exact, co_exact, harmonic))
+        let metric = manifold.metric().ok_or_else(|| {
+            TopologyError::InvalidInput(
+                "topological_invariants: the component norms need a metric".to_string(),
+            )
+        })?;
+        let mass = metric.hodge_star_matrix(complex, self.grade())?;
+        Ok(TopologicalInvariants::new(
+            betti,
+            mass_norm(&mass, self.exact().as_slice())?,
+            mass_norm(&mass, self.co_exact().as_slice())?,
+            mass_norm(&mass, self.harmonic().as_slice())?,
+        ))
     }
 }
 
-#[inline]
-fn l2_norm<R: RealField>(v: &[R]) -> R {
-    v.iter()
-        .copied()
-        .map(|x| x * x)
-        .fold(R::zero(), |a, b| a + b)
-        .sqrt()
+/// `√(xᵀ M x)` for a positive semidefinite `M`; infinite when an entry of `x` is.
+///
+/// The form is evaluated on `x / (largest · n)`, with `largest` the largest magnitude in `x` and
+/// `n` a power of two no smaller than its length. Its sums are then bounded by the largest entry
+/// of `M`, so neither the squares nor the sums overflow.
+fn mass_norm<R: RealField>(mass: &CsrMatrix<R>, x: &[R]) -> Result<R, TopologyError> {
+    if mass.shape() != (x.len(), x.len()) {
+        return Err(TopologyError::DimensionMismatch(format!(
+            "topological_invariants: a component has {} coefficients, the mass matrix is {:?}",
+            x.len(),
+            mass.shape()
+        )));
+    }
+    if let Some(nan) = x.iter().find(|v| v.is_nan()) {
+        return Ok(*nan);
+    }
+    let largest = x.iter().fold(R::zero(), |acc, v| {
+        let v = v.abs();
+        if v > acc { v } else { acc }
+    });
+    if largest.is_zero() || largest.is_infinite() {
+        return Ok(largest);
+    }
+
+    let two = R::one() + R::one();
+    let n = (0..x.len().next_power_of_two().ilog2()).fold(R::one(), |n, _| n * two);
+    let scaled: Vec<R> = x.iter().map(|&v| v / largest / n).collect();
+    let squared = mass
+        .vec_mult(&scaled)?
+        .into_iter()
+        .zip(scaled)
+        .fold(R::zero(), |acc, (row, v)| acc + v * row);
+    Ok(largest * (n * squared.sqrt()))
 }

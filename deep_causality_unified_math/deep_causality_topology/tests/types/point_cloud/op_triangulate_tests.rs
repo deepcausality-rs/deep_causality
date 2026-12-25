@@ -75,27 +75,16 @@ fn test_point_cloud_triangulate_tetrahedron() {
 }
 
 #[test]
-fn test_point_cloud_triangulate_empty_error() {
-    // Can't create empty PointCloud via new(), but if we could or if logic changes...
-    // Actually PointCloud::new checks for empty points.
-    // But let's verify if we bypass or simulate it?
-    // The closest we can get is a PointCloud that is valid but maybe triangulation fails?
-    // No, empty check is inside triangulate, but construction prevents empty.
-    // However, if we construct one manually (unsafe?) or if requirements relax...
-    // For now, let's trust the PointCloud::new validation covers the empty case.
-    // But we CAN verify behavior with radius 0.0 -> no edges.
-
+fn test_point_cloud_triangulate_at_radius_zero_has_no_edges() {
     let points = CausalTensor::new(vec![0.0, 0.0, 1.0, 1.0], vec![2, 2]).unwrap();
     let metadata = CausalTensor::new(vec![1.0, 2.0], vec![2]).unwrap();
     let pc = PointCloud::new(points, metadata, 0).unwrap();
 
-    // Radius 0.0 -> no edges
     let complex = pc.triangulate(0.0).unwrap();
-    assert_eq!(complex.skeletons()[0].simplices().len(), 2); // 2 vertices
-    assert_eq!(complex.skeletons()[1].simplices().len(), 0); // 0 edges
+    assert_eq!(complex.skeletons()[0].simplices().len(), 2);
+    assert_eq!(complex.skeletons()[1].simplices().len(), 0);
 
-    // Implementation detail: triangulate always initializes 0 and 1 skeletons.
-    // So max_simplex_dimension reports 1 (the capacity/structure), even if 1-skeleton is empty.
+    // The 0- and 1-skeletons are always present, so the dimension reads 1 without any edge.
     assert_eq!(complex.max_simplex_dimension(), 1);
 }
 
@@ -103,14 +92,8 @@ fn test_point_cloud_triangulate_empty_error() {
 fn test_point_cloud_triangulate_caps_top_grade_at_ambient_dim_for_coplanar_2d_corners() {
     // Four coplanar corners of a unit square in 2D ambient. All six pairwise
     // distances are ≤ √2, so with radius 1.5 every edge clique is included.
-    // Before the ambient-dimension cap, clique expansion would push the
-    // top grade to 3 (a flat "tetrahedron" spanning all 4 vertices), whose
-    // signed volume is zero and which collapses lumped-mass M_0 to zero —
-    // making `Manifold::codifferential` return all zeros on this complex.
-    //
-    // With the cap in place, `triangulate` stops at grade 2 (matching the
-    // ambient dimension), producing the geometrically meaningful
-    // {4 vertices, 6 edges, 4 triangles} decomposition.
+    // A 3-simplex on the four corners would be flat, so `triangulate` stops
+    // at grade 2, the ambient dimension: 4 vertices, 6 edges, 4 triangles.
     let points =
         CausalTensor::new(vec![0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0], vec![4, 2]).unwrap();
     let metadata = CausalTensor::new(vec![1.0, 1.0, 1.0, 1.0], vec![4]).unwrap();
@@ -127,21 +110,13 @@ fn test_point_cloud_triangulate_caps_top_grade_at_ambient_dim_for_coplanar_2d_co
     // is a 2-simplex.
     assert_eq!(complex.skeletons()[2].simplices().len(), 4);
 
-    // Hodge ⋆ at grade 0 must now have non-zero diagonal entries (lumped mass
-    // = sum of incident 2-simplex areas / 3). Each vertex touches at least one
-    // triangle, so the M_0 values vector must be non-empty and at least one
-    // value must be strictly positive.
+    // Every corner lies on three of the four triangles, each of area 1/2, so its lumped mass is
+    // 3 (1/2) / 3 = 1/2.
     let star_0 = &complex.hodge_star_operators().unwrap()[0];
-    assert!(
-        !star_0.values().is_empty(),
-        "M_0 must have entries after the ambient-dim cap"
-    );
-    let max_diag = star_0.values().iter().copied().fold(0.0_f64, f64::max);
-    assert!(
-        max_diag > 0.0,
-        "M_0 must have a positive diagonal after the ambient-dim cap; got max ⋆_0 = {}",
-        max_diag
-    );
+    for v in 0..4 {
+        let mass: f64 = star_0.get_value_at(v, v);
+        assert!((mass - 0.5).abs() < 1e-15, "vertex {v}: {mass}");
+    }
 }
 
 #[test]

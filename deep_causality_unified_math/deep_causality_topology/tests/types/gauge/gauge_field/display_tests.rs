@@ -36,9 +36,6 @@ fn test_gauge_field_display() {
     builder.add_simplex(Simplex::new(vec![0, 1])).unwrap();
     let complex = builder.build::<f64>().unwrap();
 
-    let _num_points = 2; // Vertices usually determine 'num_points' for gauge field
-
-    // If base.len() = 3
     let num_elements = 3;
     let conn_data = vec![0.0; num_elements * 4];
     let conn = CausalTensor::new(conn_data, vec![num_elements, 4, 1]).unwrap();
@@ -50,16 +47,13 @@ fn test_gauge_field_display() {
     let mf_data = vec![0.0; 3];
     let mf_tensor = CausalTensor::new(mf_data, vec![3]).unwrap();
 
-    // Try to create manifold.
-    // If 1-simplex isn't a valid manifold, we'll get error again.
-    // But it should be.
     let base = SimplicialManifold::<f64, f64>::new(complex, mf_tensor, 0).unwrap();
 
     let gf = GaugeField::<TestGroup, f64, f64>::new(base, metric, conn, fs).unwrap();
 
     let output = format!("{}", gf);
-    assert!(output.contains("GaugeField<TestGroup>"));
-    assert!(output.contains("metric=Minkowski(4)"));
-    assert!(output.contains("conn="));
-    assert!(output.contains("field_strength="));
+    assert_eq!(
+        output,
+        "GaugeField<TestGroup>(metric=Minkowski(4), conn=[3, 4, 1], field_strength=[3, 4, 4, 1])"
+    );
 }

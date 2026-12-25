@@ -83,7 +83,7 @@ pub(super) fn top_pos_to_cell_id<const D: usize, R: deep_causality_algebra::Real
     let mut stride = 1usize;
     for i in 0..D {
         let dim_max = top_axis_range(complex, i);
-        if dim_max == 0 || pos[i] >= dim_max {
+        if pos[i] >= dim_max {
             return None;
         }
         cell_id += pos[i] * stride;
@@ -104,14 +104,53 @@ pub(super) fn shift_coord<const D: usize, R: deep_causality_algebra::RealField>(
     if dim_max == 0 {
         return None;
     }
-    let raw = coord as i64 + delta;
+    // `i128` holds every coordinate and every sum with an offset.
+    let (raw, extent) = (coord as i128 + i128::from(delta), dim_max as i128);
     if complex.periodic()[axis] {
-        let m = dim_max as i64;
-        let wrapped = ((raw % m) + m) % m;
-        Some(wrapped as usize)
-    } else if raw < 0 || raw >= dim_max as i64 {
+        Some(raw.rem_euclid(extent) as usize)
+    } else if raw < 0 || raw >= extent {
         None
     } else {
         Some(raw as usize)
     }
+}
+
+/// The top cells at Chebyshev distance `1..=k` from `cell`, each listed once; empty when `cell`
+/// is out of range. Offsets ascend along each axis and `position[0]` varies fastest. On a periodic
+/// axis shorter than `2k + 1` cells several offsets reach the same coordinate, which counts once.
+pub(super) fn chebyshev_neighbors<const D: usize, R: deep_causality_algebra::RealField>(
+    complex: &LatticeComplex<D, R>,
+    cell: CellId,
+    k: usize,
+) -> Vec<CellId> {
+    let Some(pos) = cell_id_to_top_pos(complex, cell) else {
+        return Vec::new();
+    };
+    let mut ids: Vec<CellId> = vec![0];
+    let mut stride = 1usize;
+    for (axis, &p) in pos.iter().enumerate() {
+        let extent = top_axis_range(complex, axis);
+        let coords: Vec<usize> = if complex.periodic()[axis] {
+            let count = k.saturating_mul(2).saturating_add(1).min(extent);
+            let back = k % extent;
+            let start = if p >= back {
+                p - back
+            } else {
+                extent - (back - p)
+            };
+            let before_wrap = count.min(extent - start);
+            (start..start + before_wrap)
+                .chain(0..count - before_wrap)
+                .collect()
+        } else {
+            (p.saturating_sub(k)..=p.saturating_add(k).min(extent - 1)).collect()
+        };
+        ids = coords
+            .iter()
+            .flat_map(|&coord| ids.iter().map(move |&id| id + coord * stride))
+            .collect();
+        stride *= extent;
+    }
+    ids.retain(|&id| id != cell);
+    ids
 }

@@ -54,9 +54,9 @@ pub struct Edge {
 /// The classification of an edge by its (order-independent) pair of endpoint marks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EdgeKind {
-    /// `—` directed: one tail, one arrowhead (`u → v`).
+    /// `→` directed: one tail, one arrowhead (`u → v`).
     Directed,
-    /// `——` undirected: two tails (`u — v`).
+    /// `—` undirected: two tails (`u — v`).
     Undirected,
     /// `↔` bidirected: two arrowheads (`u ↔ v`).
     Bidirected,

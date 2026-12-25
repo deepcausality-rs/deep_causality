@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use crate::complex::scaling::{is_safe_square, max_abs};
+use crate::complex::scaling::{is_safe_square, max_abs, reciprocal_of_infinite};
 use crate::{Octonion, RealField};
 
 impl<T> Octonion<T>
@@ -39,10 +39,18 @@ where
         if is_safe_square(n_sqr) {
             return self._conjugate_impl() / n_sqr;
         }
-        // Dividing by the largest component keeps |o|² representable. For zero it is 0/0.
         let max = max_abs(self._components());
+        if max.is_infinite() {
+            let conj = self._conjugate_impl()._components();
+            return Self::_from_components(conj.map(reciprocal_of_infinite));
+        }
+        // Dividing by the largest component keeps |o|² representable. For zero it is 0/0.
         let unit = *self / max;
         unit._conjugate_impl() / unit._norm_sqr_impl() / max
+    }
+
+    pub(crate) fn _from_components([s, e1, e2, e3, e4, e5, e6, e7]: [T; 8]) -> Self {
+        Self::new(s, e1, e2, e3, e4, e5, e6, e7)
     }
 
     pub(crate) fn _components(&self) -> [T; 8] {

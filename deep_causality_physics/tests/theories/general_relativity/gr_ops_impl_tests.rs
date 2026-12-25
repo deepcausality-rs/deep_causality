@@ -10,7 +10,9 @@ use deep_causality_physics::theories::GR;
 use deep_causality_physics::theories::general_relativity::{GrOps, schwarzschild_metric_at};
 use deep_causality_physics::{NEWTONIAN_CONSTANT_OF_GRAVITATION, PhysicsErrorEnum, SPEED_OF_LIGHT};
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{GaugeField, Manifold, Simplex, SimplicialComplexBuilder};
+use deep_causality_topology::{
+    GaugeField, LatticeComplex, Manifold, Simplex, SimplicialComplexBuilder,
+};
 // ============================================================================
 // GR Gauge Field Integration Tests
 // ============================================================================
@@ -164,13 +166,101 @@ fn test_compute_riemann_from_christoffel() {
     let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, field_strength).unwrap();
 
     // Test that compute_riemann_from_christoffel returns the expected shape
-    let riemann = gr.compute_riemann_from_christoffel();
+    let riemann = gr
+        .compute_riemann_from_christoffel(&LatticeComplex::open([1; 4]), &[1.0; 4])
+        .expect("one point");
 
     // Should have shape [N, 4, 4, 6]
     assert_eq!(riemann.shape()[0], num_simplices);
     assert_eq!(riemann.shape()[1], 4);
     assert_eq!(riemann.shape()[2], 4);
     assert_eq!(riemann.shape()[3], 6);
+}
+
+/// A connection on a single point is uniform, so `R_μν = [A_μ, A_ν]` with the Lorentz bracket. A rotation and a
+/// boost about different axes give a boost about the third: `[J₁, K₂] = K₃`.
+#[test]
+fn test_compute_riemann_from_christoffel_uses_the_lorentz_bracket() {
+    let mut builder = SimplicialComplexBuilder::new(0);
+    builder.add_simplex(Simplex::new(vec![0])).unwrap();
+    let complex = builder.build().unwrap();
+    let base = Manifold::new(complex, CausalTensor::zeros(&[1]), 0).unwrap();
+
+    let mut connection = vec![0.0; 4 * 6];
+    connection[0] = 2.0; // A_0 = 2 J₁
+    connection[6 + 4] = 3.0; // A_1 = 3 K₂
+    let gr: GR<f64> = GaugeField::new(
+        base,
+        EastCoastMetric::minkowski_4d().into_metric(),
+        CausalTensor::from_vec(connection, &[1, 4, 6]),
+        CausalTensor::zeros(&[1, 4, 4, 6]),
+    )
+    .unwrap();
+
+    let riemann = gr
+        .compute_riemann_from_christoffel(&LatticeComplex::open([1; 4]), &[1.0; 4])
+        .expect("one point");
+    let component = |mu: usize, nu: usize| &riemann.as_slice()[(mu * 4 + nu) * 6..][..6];
+    assert_eq!(component(0, 1), [0.0, 0.0, 0.0, 0.0, 0.0, 6.0]);
+    assert_eq!(component(1, 0), [0.0, 0.0, 0.0, 0.0, 0.0, -6.0]);
+}
+
+/// The unit sphere in the frame `e¹ = dθ`, `e² = sin θ dφ` has the spin connection
+/// `ω = -cos θ dφ J₃` up to orientation and the curvature `dω = sin θ dθ∧dφ`, which is one per
+/// unit area. Coordinates are `(t, θ, φ, z)` and the differences are of second order.
+#[test]
+fn test_compute_riemann_from_christoffel_of_the_unit_sphere() {
+    let largest_error = |n: usize| {
+        let h = 1.0 / (n - 1) as f64;
+        let theta = |i: usize| 1.0 + h * i as f64;
+        let mut builder = SimplicialComplexBuilder::new(0);
+        for vertex in 0..n {
+            builder.add_simplex(Simplex::new(vec![vertex])).unwrap();
+        }
+        let base = Manifold::new(builder.build().unwrap(), CausalTensor::zeros(&[n]), 0).unwrap();
+        let mut connection = vec![0.0; n * 4 * 6];
+        for i in 0..n {
+            connection[(i * 4 + 2) * 6 + 2] = -theta(i).cos(); // ω_φ along J₃
+        }
+        let gr: GR<f64> = GaugeField::new(
+            base,
+            EastCoastMetric::minkowski_4d().into_metric(),
+            CausalTensor::from_vec(connection, &[n, 4, 6]),
+            CausalTensor::zeros(&[n, 4, 4, 6]),
+        )
+        .unwrap();
+        let riemann = gr
+            .compute_riemann_from_christoffel(
+                &LatticeComplex::open([1, n, 1, 1]),
+                &[1.0, h, 1.0, 1.0],
+            )
+            .unwrap();
+        (0..n)
+            .map(|i| (riemann.get(&[i, 1, 2, 2]).unwrap() / theta(i).sin() - 1.0).abs())
+            .fold(0.0, f64::max)
+    };
+    let (coarse, fine) = (largest_error(11), largest_error(21));
+    assert!(fine < 1e-3, "off by {fine}");
+    let order = (coarse / fine).log2();
+    assert!((order - 2.0).abs() < 0.2, "order {order}");
+}
+
+#[test]
+fn test_compute_riemann_from_christoffel_rejects_a_grid_of_another_size() {
+    let mut builder = SimplicialComplexBuilder::new(0);
+    builder.add_simplex(Simplex::new(vec![0])).unwrap();
+    let base = Manifold::new(builder.build().unwrap(), CausalTensor::zeros(&[1]), 0).unwrap();
+    let gr: GR<f64> = GaugeField::new(
+        base,
+        EastCoastMetric::minkowski_4d().into_metric(),
+        CausalTensor::zeros(&[1, 4, 6]),
+        CausalTensor::zeros(&[1, 4, 4, 6]),
+    )
+    .unwrap();
+    let error = gr
+        .compute_riemann_from_christoffel(&LatticeComplex::open([2, 1, 1, 1]), &[1.0; 4])
+        .unwrap_err();
+    assert!(matches!(error.0, PhysicsErrorEnum::TopologyError(_)));
 }
 
 // ============================================================================
@@ -684,6 +774,58 @@ fn test_schwarzschild_radius() {
 // Error Paths via Public API (tests gr_utils inversion internally)
 // ============================================================================
 
+/// The exterior Schwarzschild solution in its coordinate basis has `K = 48 M² / r⁶` at every
+/// latitude, although the metric and the Riemann components are far from their flat values.
+#[test]
+fn test_kretschmann_scalar_of_schwarzschild_in_coordinates() {
+    let (mass, r) = (1.0_f64, 10.0_f64);
+    let f = 1.0 - 2.0 * mass / r;
+    let tidal = mass / r.powi(3);
+    // Orthonormal R_abab for the pairs (t,r), (t,θ), (t,φ), (r,θ), (r,φ), (θ,φ), in
+    // the order of the Lorentz generators.
+    let pairs = [
+        (0, 1, -2.0 * tidal),
+        (0, 2, tidal),
+        (0, 3, tidal),
+        (1, 2, -tidal),
+        (1, 3, -tidal),
+        (2, 3, 2.0 * tidal),
+    ];
+    let expected = 48.0 * mass * mass / r.powi(6);
+
+    for theta in [0.4_f64, 1.0, core::f64::consts::FRAC_PI_2] {
+        let g = [-f, 1.0 / f, r * r, (r * theta.sin()).powi(2)];
+        let mut connection = vec![0.0; 24];
+        for (i, &g_ii) in g.iter().enumerate() {
+            connection[i * 6 + i] = g_ii;
+        }
+        let mut riemann = vec![0.0; 96];
+        for (lie, &(a, b, frame)) in pairs.iter().enumerate() {
+            let lowered = frame * (g[a] * g[b]).abs();
+            // R^a_bab = g^aa R_abab and R^b_aab = -g^bb R_abab.
+            riemann[(a * 4 + b) * 6 + lie] = lowered / g[a];
+            riemann[(b * 4 + a) * 6 + lie] = -lowered / g[b];
+        }
+
+        let mut builder = SimplicialComplexBuilder::new(0);
+        builder.add_simplex(Simplex::new(vec![0])).unwrap();
+        let base = Manifold::new(builder.build().unwrap(), CausalTensor::zeros(&[1]), 0).unwrap();
+        let gravity: GR<f64> = GaugeField::new(
+            base,
+            EastCoastMetric::minkowski_4d().into_metric(),
+            CausalTensor::from_vec(connection, &[1, 4, 6]),
+            CausalTensor::from_vec(riemann, &[1, 4, 4, 6]),
+        )
+        .unwrap();
+
+        let k = gravity.kretschmann_scalar().unwrap();
+        assert!(
+            (k / expected - 1.0).abs() < 1e-12,
+            "theta {theta}: K = {k:e}, expected {expected:e}"
+        );
+    }
+}
+
 #[test]
 fn test_kretschmann_with_singular_metric() {
     // kretschmann_scalar also calls invert_4x4
@@ -876,6 +1018,80 @@ fn test_einstein_tensor_flat() {
     assert_eq!(g.shape(), &[4, 4]);
     for v in g.as_slice() {
         assert!(v.abs() < 1e-12, "Einstein tensor must be zero for flat");
+    }
+}
+
+/// A space of constant curvature `k` has `R^ρ_σμν = k (δ^ρ_μ g_σν - δ^ρ_ν g_σμ)`, and so
+/// `R_μν = 3k g_μν`, `R = 12k` and `G_μν = -3k g_μν` in every coordinate basis. Neighbouring
+/// geodesics accelerate by `D²ξ = k (u (u·ξ) - ξ (u·u))`: apart along a timelike `u` if `k > 0`.
+#[test]
+fn test_einstein_tensor_and_geodesic_deviation_of_constant_curvature() {
+    let k = 0.25;
+    let diagonal = [
+        [-0.8, 0.0, 0.0, 0.0],
+        [0.0, 1.25, 0.0, 0.0],
+        [0.0, 0.0, 100.0, 0.0],
+        [0.0, 0.0, 0.0, 30.0],
+    ];
+    let skewed = [
+        [-0.5, 1.0, 0.0, 0.25],
+        [1.0, 2.0, 0.5, 0.0],
+        [0.0, 0.5, 3.0, -1.0],
+        [0.25, 0.0, -1.0, 4.0],
+    ];
+    let pairs = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
+
+    for g in [diagonal, skewed] {
+        let mut connection = vec![0.0; 24];
+        let mut riemann = vec![0.0; 96];
+        for rho in 0..4 {
+            connection[rho * 6..rho * 6 + 4].copy_from_slice(&g[rho]);
+            for sigma in 0..4 {
+                for (lie, &(mu, nu)) in pairs.iter().enumerate() {
+                    let mu_term = if rho == mu { g[sigma][nu] } else { 0.0 };
+                    let nu_term = if rho == nu { g[sigma][mu] } else { 0.0 };
+                    riemann[(rho * 4 + sigma) * 6 + lie] = k * (mu_term - nu_term);
+                }
+            }
+        }
+
+        let mut builder = SimplicialComplexBuilder::new(0);
+        builder.add_simplex(Simplex::new(vec![0])).unwrap();
+        let base = Manifold::new(builder.build().unwrap(), CausalTensor::zeros(&[1]), 0).unwrap();
+        let gravity: GR<f64> = GaugeField::new(
+            base,
+            EastCoastMetric::minkowski_4d().into_metric(),
+            CausalTensor::from_vec(connection, &[1, 4, 6]),
+            CausalTensor::from_vec(riemann, &[1, 4, 4, 6]),
+        )
+        .unwrap();
+
+        assert!((gravity.ricci_scalar().unwrap() - 12.0 * k).abs() < 1e-12);
+        let einstein = gravity.einstein_tensor().unwrap();
+        assert_eq!(einstein.shape(), &[4, 4]);
+        for (i, &got) in einstein.as_slice().iter().enumerate() {
+            let want = -3.0 * k * g[i / 4][i % 4];
+            assert!(
+                (got - want).abs() < 1e-11,
+                "G_{}{} = {got}, expected {want}",
+                i / 4,
+                i % 4
+            );
+        }
+
+        let (u, xi) = ([1.0, 0.25, 0.0, 0.5], [0.0, 1.0, -2.0, 0.5]);
+        let dot = |a: &[f64; 4], b: &[f64; 4]| -> f64 {
+            (0..16).map(|i| g[i / 4][i % 4] * a[i / 4] * b[i % 4]).sum()
+        };
+        let deviation = gravity.geodesic_deviation(&u, &xi).unwrap();
+        for (i, &got) in deviation.iter().enumerate() {
+            let want = k * (u[i] * dot(&u, &xi) - xi[i] * dot(&u, &u));
+            assert!(
+                (got - want).abs() < 1e-11,
+                "component {i}: {got}, expected {want}"
+            );
+        }
+        assert!(gravity.geodesic_deviation(&u[..3], &xi).is_err());
     }
 }
 

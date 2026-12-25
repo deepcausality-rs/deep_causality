@@ -5,7 +5,7 @@
 
 use deep_causality_haft::{CoMonad, Functor};
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{MixedGraph, MixedGraphWitness};
+use deep_causality_topology::{GraphTopology, MixedGraph, MixedGraphWitness};
 
 fn graph_i32(values: Vec<i32>) -> MixedGraph<i32> {
     let n = values.len();
@@ -52,31 +52,6 @@ fn extend_maps_neighborhood_aware_function() {
     assert_eq!(extended.data().as_slice(), &[0, 5, 5]);
     assert_eq!(extended.cursor(), 0);
     assert_eq!(extended.num_edges(), 2);
-}
-
-#[test]
-fn comonad_right_identity_extract_after_extend() {
-    // extract(extend(w, f)) == f(w)  — the focus is preserved by extend.
-    let mut g = graph_i32(vec![3, 4, 5]);
-    g.add_arc(1, 0).unwrap();
-    let f = |w: &MixedGraph<i32>| w.data().as_slice()[w.cursor()] + 100;
-    let extended = MixedGraphWitness::extend(&g, f);
-    // focus stays at 0; extract reads node 0's value = f(focus 0) = 3 + 100
-    assert_eq!(extended.cursor(), 0);
-    assert_eq!(MixedGraphWitness::extract(&extended), 103);
-}
-
-#[test]
-fn comonad_right_identity_holds_for_nonzero_focus() {
-    // extract(extend(w, f)) == f(w) must hold when the focus is not node 0.
-    // This is the property that the cursor-preserving `extend` guarantees.
-    let data = CausalTensor::new(vec![3, 4, 5], vec![3]).unwrap();
-    let g = MixedGraph::new(3, data, 2).unwrap();
-    let f = |w: &MixedGraph<i32>| w.data().as_slice()[w.cursor()] + 100;
-    let extended = MixedGraphWitness::extend(&g, f);
-    assert_eq!(extended.cursor(), 2);
-    // f(w) reads the focused node (2) => 5 + 100; extract must reproduce it.
-    assert_eq!(MixedGraphWitness::extract(&extended), 105);
 }
 
 #[test]
@@ -128,12 +103,73 @@ fn comonad_duplicate_focuses_each_position() {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The laws at every focus, with arrows that read the neighbourhood
+// ---------------------------------------------------------------------------------------------
+
+/// `0 → 1 — 2 ↔ 3`.
+fn focused(focus: usize) -> MixedGraph<i32> {
+    let data = CausalTensor::new(vec![2, 7, 11, 17], vec![4]).unwrap();
+    let mut g = MixedGraph::new(4, data, focus).unwrap();
+    g.add_arc(0, 1).unwrap();
+    g.add_undirected(1, 2).unwrap();
+    g.add_bidirected(2, 3).unwrap();
+    g
+}
+
+/// The focused payload and a position-weighted sum over the neighbours, so an arrow notices a
+/// dropped edge, a moved focus and a reordered payload.
+fn weigh(w: &MixedGraph<i32>) -> i32 {
+    let here = w.cursor();
+    let data = w.data().as_slice();
+    let around = w.get_neighbors(here).expect("the focus is a node");
+    3 * data[here]
+        + around
+            .iter()
+            .map(|&n| (n as i32 + 1) * data[n])
+            .sum::<i32>()
+}
+
+fn shift(w: &MixedGraph<i32>) -> i32 {
+    let here = w.cursor();
+    let data = w.data().as_slice();
+    let around = w.get_neighbors(here).expect("the focus is a node");
+    data[here] - 7 * around.iter().map(|&n| data[n]).sum::<i32>() + here as i32
+}
+
 #[test]
-fn comonad_left_identity_extend_extract_is_identity() {
-    // extend(w, extract) reproduces the original payload at every node.
-    let mut g = graph_i32(vec![2, 9, 4]);
-    g.add_undirected(0, 1).unwrap();
-    let rebuilt =
-        MixedGraphWitness::extend(&g, |w: &MixedGraph<i32>| MixedGraphWitness::extract(w));
-    assert_eq!(rebuilt.data().as_slice(), g.data().as_slice());
+fn comonad_laws_hold_at_every_focus() {
+    for focus in 0..4 {
+        let w = focused(focus);
+        assert_eq!(
+            MixedGraphWitness::extend(&w, MixedGraphWitness::extract),
+            w,
+            "extend(extract) = id at {focus}"
+        );
+        let extended = MixedGraphWitness::extend(&w, weigh);
+        assert_eq!(MixedGraphWitness::extract(&extended), weigh(&w));
+        assert_eq!(
+            MixedGraphWitness::extend(&extended, shift),
+            MixedGraphWitness::extend(&w, |v| shift(&MixedGraphWitness::extend(v, weigh))),
+            "associativity at {focus}"
+        );
+    }
+}
+
+#[test]
+fn functor_laws_hold_and_the_structure_is_untouched() {
+    for focus in 0..4 {
+        let w = focused(focus);
+        assert_eq!(
+            MixedGraphWitness::fmap(w.clone(), |x| x),
+            w,
+            "identity at {focus}"
+        );
+        let two_steps =
+            MixedGraphWitness::fmap(MixedGraphWitness::fmap(w.clone(), |x| x + 3), |x| x * 5);
+        let one_step = MixedGraphWitness::fmap(w.clone(), |x| (x + 3) * 5);
+        assert_eq!(two_steps, one_step, "composition at {focus}");
+        assert_eq!(one_step.data().as_slice(), &[25, 50, 70, 100]);
+        assert_eq!(one_step.cursor(), focus);
+    }
 }

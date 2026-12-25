@@ -11,7 +11,7 @@
 
 use deep_causality_topology::utils_tests::create_triangle_complex;
 use deep_causality_topology::{
-    CellularComplex, ChainComplex, Simplex, SimplicialComplex, SimplicialComplexBuilder,
+    CellularComplex, ChainComplex, Simplex, SimplicialComplex, SimplicialComplexBuilder, Skeleton,
 };
 use std::borrow::Cow;
 
@@ -82,7 +82,7 @@ fn test_boundary_matrix_k_zero_returns_empty_owned() {
     let m = c.boundary_matrix(0);
     // Owned, because there is no stored operator at this grade to borrow. Its shape is
     // `(0, num_cells(0))` rather than `(0, 0)`: there are no (−1)-cells to be rows, but the 0-cells
-    // are real and are its columns. The `(0, 0)` this asserted made `cols(∂₀) == rows(∂₁)` false.
+    // are real and are its columns, so `cols(∂₀) == rows(∂₁)`.
     assert!(matches!(m, Cow::Owned(_)));
     assert_eq!(m.shape(), (0, c.num_cells(0)));
     assert_eq!(m.shape().1, c.boundary_matrix(1).shape().0);
@@ -125,17 +125,33 @@ fn test_coboundary_matrix_present_is_borrowed() {
 }
 
 #[test]
-fn test_coboundary_matrix_missing_is_owned_empty() {
-    // create_triangle_complex passes an empty coboundary_operators vec, so all
-    // grades hit the `None` arm.
+fn test_coboundary_matrix_missing_is_the_transposed_boundary() {
+    // create_triangle_complex passes an empty coboundary_operators vec.
     let c = create_triangle_complex();
-    let m = c.coboundary_matrix(0);
-    assert!(matches!(m, Cow::Owned(_)));
-    assert_eq!(m.shape(), (0, 0));
+    for (k, shape) in [(0, (3, 3)), (1, (1, 3)), (2, (0, 1))] {
+        let m = c.coboundary_matrix(k);
+        assert!(matches!(m, Cow::Owned(_)));
+        assert_eq!(m.shape(), shape, "grade {k}");
+        assert_eq!(*m, c.boundary_matrix(k + 1).transpose(), "grade {k}");
+    }
 
     let m_oor = c.coboundary_matrix(42);
     assert!(matches!(m_oor, Cow::Owned(_)));
     assert_eq!(m_oor.shape(), (0, 0));
+}
+
+/// `δₖ` maps into the cochains one grade up, and no grade lies above `usize::MAX`.
+#[test]
+fn test_coboundary_matrix_of_the_largest_grade_has_no_rows() {
+    let cells = |ids: &[usize]| ids.iter().map(|&v| Simplex::new(vec![v])).collect();
+    let skeletons = vec![
+        Skeleton::new(usize::MAX - 1, cells(&[0, 1])),
+        Skeleton::new(usize::MAX, cells(&[0, 1, 2])),
+    ];
+    let c = SimplicialComplex::<f64>::new(skeletons, vec![], vec![], vec![]);
+    assert_eq!(c.boundary_matrix(usize::MAX).shape(), (2, 3));
+    assert_eq!(c.coboundary_matrix(usize::MAX - 1).shape(), (3, 2));
+    assert_eq!(c.coboundary_matrix(usize::MAX).shape(), (0, 3));
 }
 
 #[test]

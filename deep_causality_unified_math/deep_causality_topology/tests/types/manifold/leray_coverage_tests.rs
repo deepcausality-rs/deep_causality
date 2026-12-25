@@ -7,16 +7,15 @@
 //! pinned by the existing suites:
 //!
 //! * Weighted entry with **no** constraint rows delegates to the binary open
-//!   path (`leray.rs:415`).
+//!   path.
 //! * Weighted entry whose rows all filter away, but **with** reference
-//!   vertices, delegates to the open path (`leray.rs:506`).
+//!   vertices, delegates to the open path.
 //! * Weighted **open** gauge with reference vertices runs the reference
-//!   flood-fill BFS and a converging surviving row (`leray.rs:601-604`, the
-//!   warm-start φ seed and the converged solve).
+//!   flood-fill BFS and a converging surviving row (the warm-start φ seed and the converged solve).
 //! * Weighted solve **non-convergence** with a zero iteration budget surfaces
-//!   `HodgeDecompositionFailed` (`leray.rs:725,729`).
-//! * The binary **open** path rejects a missing metric (`leray.rs:786-791`)
-//!   and an out-of-range reference vertex (`leray.rs:860-862`).
+//!   `HodgeDecompositionFailed`.
+//! * The binary **open** path rejects a missing metric
+//!   and an out-of-range reference vertex.
 
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
@@ -81,7 +80,7 @@ fn west_edges_east_vertices(
 }
 
 // ---------------------------------------------------------------------------
-// leray.rs:415 — weighted entry with no constraint rows delegates to the
+// weighted entry with no constraint rows delegates to the
 // binary open path.
 // ---------------------------------------------------------------------------
 
@@ -110,7 +109,7 @@ fn weighted_open_with_no_rows_matches_binary_open() {
 }
 
 // ---------------------------------------------------------------------------
-// leray.rs:506 — weighted entry whose rows all filter away but WITH reference
+// weighted entry whose rows all filter away but WITH reference
 // vertices delegates to the open path (the `m == 0` branch carrying the
 // reference-vertex arguments through to `leray_project_open_guess`).
 // ---------------------------------------------------------------------------
@@ -143,7 +142,7 @@ fn weighted_open_with_only_empty_rows_and_reference_delegates() {
 }
 
 // ---------------------------------------------------------------------------
-// leray.rs:601-604,714 — weighted OPEN gauge with reference vertices: the
+// weighted OPEN gauge with reference vertices: the
 // reference flood-fill BFS runs, and the warm-start φ seed is masked onto the
 // active DOFs. A surviving interior row keeps the augmented KKT system, and the
 // projected field is divergence-free on the interior and satisfies the row.
@@ -196,7 +195,7 @@ fn weighted_open_gauge_with_reference_and_row_is_satisfied() {
 }
 
 // ---------------------------------------------------------------------------
-// leray.rs:625 — constrained gauge (no reference) with a structurally-null φ
+// constrained gauge (no reference) with a structurally-null φ
 // row: zeroing every edge incident to one vertex leaves that vertex with no
 // free incidence (`diag[i] == 0`), so it is marked inactive and its RHS row is
 // zeroed. A surviving interior weighted row keeps the augmented KKT system.
@@ -254,10 +253,13 @@ fn constrained_gauge_with_isolated_vertex_zeroes_its_rhs_row() {
     for &e in &incident {
         assert_eq!(u[e], 0.0, "masked edge stays zero");
     }
+    assert!((u[10] - 0.5 * u[15]).abs() < 1e-9, "the row holds");
+    let div = m.codifferential_of(u, 1);
+    assert!(div.as_slice().iter().all(|d| d.abs() < 1e-8));
 }
 
 // ---------------------------------------------------------------------------
-// leray.rs:725,729 — the weighted solve reports HodgeDecompositionFailed when
+// the weighted solve reports HodgeDecompositionFailed when
 // it cannot converge within the iteration budget (here a zero budget on a
 // non-trivial system).
 // ---------------------------------------------------------------------------
@@ -296,7 +298,7 @@ fn weighted_solve_nonconvergence_is_reported() {
 }
 
 // ---------------------------------------------------------------------------
-// leray.rs:786-791 — the binary open path rejects a manifold without a metric.
+// the binary open path rejects a manifold without a metric.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -320,7 +322,7 @@ fn open_path_without_metric_is_rejected() {
 }
 
 // ---------------------------------------------------------------------------
-// leray.rs:860-862 — the binary open path rejects an out-of-range reference
+// the binary open path rejects an out-of-range reference
 // vertex.
 // ---------------------------------------------------------------------------
 

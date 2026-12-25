@@ -82,8 +82,7 @@ fn two_scalars_draw_different_streams() {
 
 #[test]
 fn a_link_variable_is_random_at_every_scalar() {
-    // The trait exists for this: a gauge link whose matrix entries are drawn. Before this change
-    // only the `f64` row compiled.
+    // The trait exists for this: a gauge link whose matrix entries are drawn.
     let mut g = Xoshiro256::from_seed(SEED);
     let at_f32: LinkVariable<U1, Complex<f32>, f32> =
         LinkVariable::try_random(&mut g).expect("a random U(1) link at f32");

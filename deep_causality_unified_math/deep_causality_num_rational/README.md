@@ -96,7 +96,8 @@ which operations can fail.
 - **Addition and subtraction.** Each operand is split into an integer part and a proper fraction,
   `a/b = q + r/b`, and the two are carried separately, so a sum with a large integer part does
   not overflow on the numerator: `MAX/2 + MAX/2` is exactly `MAX`, where forming `MAX + MAX`
-  would not fit. It overflows when `lcm(b, d)` does not fit, or when `q₁ + q₂` does not. Two coprime denominators near
+  would not fit. It overflows when `lcm(b, d)`, `q₁ + q₂` or the numerator of
+  the result does not fit: `100/3 + 100/3` is `200/3`, which `i8` cannot hold. Two coprime denominators near
   `√T::MAX` still overflow, and so does any chain whose *intermediate* needs a numerator wider
   than `T`, even where the final answer would fit.
 - **Multiplication and division.** Each numerator is cross-cancelled against the other's

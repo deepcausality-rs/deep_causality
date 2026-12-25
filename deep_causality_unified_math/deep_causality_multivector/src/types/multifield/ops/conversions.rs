@@ -10,7 +10,7 @@
 //! - Factory methods: `zeros`, `ones`
 
 use crate::types::multifield::ops::gamma;
-use crate::{CausalMultiField, CausalMultiVector};
+use crate::{CausalMultiField, CausalMultiVector, CausalMultiVectorError};
 use alloc::vec::Vec;
 use deep_causality_algebra::{DivisibleByIntegers, Field};
 use deep_causality_metric::Metric;
@@ -26,23 +26,41 @@ where
     /// * `shape` - Grid dimensions [Nx, Ny, Nz]
     /// * `metric` - The metric signature of the algebra
     /// * `dx` - Grid spacing [dx, dy, dz]
-    pub fn zeros(shape: [usize; 3], metric: Metric, dx: [T; 3]) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a metric other than a Euclidean one of dimension 0 to 3.
+    pub fn zeros(
+        shape: [usize; 3],
+        metric: Metric,
+        dx: [T; 3],
+    ) -> Result<Self, CausalMultiVectorError> {
+        gamma::check_metric(&metric)?;
         let matrix_dim = Self::compute_matrix_dim(metric.dimension());
         let full_shape = [shape[0], shape[1], shape[2], matrix_dim, matrix_dim];
         let data = CausalTensor::<T>::zeros(&full_shape);
 
-        Self {
+        Ok(Self {
             data,
             metric,
             dx,
             shape,
-        }
+        })
     }
 
     /// Creates a field filled with identity matrices (scalar 1).
     ///
     /// Each cell contains the identity element of the algebra.
-    pub fn ones(shape: [usize; 3], metric: Metric, dx: [T; 3]) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a metric other than a Euclidean one of dimension 0 to 3.
+    pub fn ones(
+        shape: [usize; 3],
+        metric: Metric,
+        dx: [T; 3],
+    ) -> Result<Self, CausalMultiVectorError> {
+        gamma::check_metric(&metric)?;
         let matrix_dim = Self::compute_matrix_dim(metric.dimension());
         let full_shape = [shape[0], shape[1], shape[2], matrix_dim, matrix_dim];
 
@@ -56,12 +74,12 @@ where
             }
         });
 
-        Self {
+        Ok(Self {
             data,
             metric,
             dx,
             shape,
-        }
+        })
     }
 
     /// Creates a field from a collection of CausalMultiVectors.
@@ -70,24 +88,37 @@ where
     /// * `mvs` - Flat array of multivectors in row-major order
     /// * `shape` - Grid dimensions [Nx, Ny, Nz]
     /// * `dx` - Grid spacing [dx, dy, dz]
-    pub fn from_coefficients(mvs: &[CausalMultiVector<T>], shape: [usize; 3], dx: [T; 3]) -> Self
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `mvs` is empty, if its length is not the number of cells, if the metrics
+    /// of the multivectors differ, or if their metric is not a Euclidean one of dimension 0 to 3.
+    pub fn from_coefficients(
+        mvs: &[CausalMultiVector<T>],
+        shape: [usize; 3],
+        dx: [T; 3],
+    ) -> Result<Self, CausalMultiVectorError>
     where
         T: core::ops::Neg<Output = T>,
     {
         let expected_len = shape[0] * shape[1] * shape[2];
-        assert_eq!(
-            mvs.len(),
-            expected_len,
-            "Expected {} multivectors, got {}",
-            expected_len,
-            mvs.len()
-        );
-
-        if mvs.is_empty() {
-            panic!("Cannot create field from empty multivector list");
+        if mvs.len() != expected_len {
+            return Err(CausalMultiVectorError::data_length_mismatch(
+                expected_len,
+                mvs.len(),
+            ));
         }
-
-        let metric = mvs[0].metric();
+        let metric = mvs
+            .first()
+            .ok_or_else(CausalMultiVectorError::empty_multivector)?
+            .metric();
+        if let Some(other) = mvs.iter().find(|mv| mv.metric() != metric) {
+            return Err(CausalMultiVectorError::metric_mismatch(
+                metric,
+                other.metric(),
+            ));
+        }
+        gamma::check_metric(&metric)?;
         let matrix_dim = Self::compute_matrix_dim(metric.dimension());
         let num_blades = 1 << metric.dimension();
 
@@ -101,7 +132,7 @@ where
         let coeffs_tensor = CausalTensor::from_slice(&flat_data, &coeffs_shape);
 
         // Generate all basis matrices Γ_I [NumBlades, MatrixDim, MatrixDim]
-        let basis_tensor = gamma::get_basis_gammas::<T>(&metric);
+        let basis_tensor = gamma::basis_gammas::<T>(metric.dimension());
         let basis_flat = basis_tensor
             .reshape(&[num_blades, matrix_dim * matrix_dim])
             .expect("reshape failed");
@@ -114,27 +145,32 @@ where
         let full_shape = [shape[0], shape[1], shape[2], matrix_dim, matrix_dim];
         let data = matrices_flat.reshape(&full_shape).expect("reshape failed");
 
-        Self {
+        Ok(Self {
             data,
             metric,
             dx,
             shape,
-        }
+        })
     }
 
-    /// Downloads the field to a collection of CausalMultiVectors.
+    /// Downloads the field to a collection of `CausalMultiVector`s.
     ///
     /// Converts from Matrix Representation back to coefficient form using trace projection.
-    /// Downloads the field to a collection of `CausalMultiVector`s.
     ///
     /// Bounded on [`DivisibleByIntegers`] because the trace projection divides by
     /// `d = 2^ceil(dim/2)`. In a field of characteristic 2 that divisor is zero for every
     /// `dim >= 1`, so the scaling step below would divide by zero. `Field` alone does not exclude
     /// such a scalar — it is blanket-implemented and admits every finite field automatically.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the metric is not a Euclidean one of dimension 0 to 3 or if the tensor does not
+    /// hold one matrix per cell, which only happens for a field built from its carrier tuple.
     pub fn to_coefficients(&self) -> Vec<CausalMultiVector<T>>
     where
         T: core::ops::Neg<Output = T> + DivisibleByIntegers,
     {
+        self.assert_matrix_representation();
         let num_cells = self.num_cells();
         let num_blades = 1 << self.metric.dimension();
         let matrix_dim = Self::compute_matrix_dim(self.metric.dimension());
@@ -157,7 +193,7 @@ where
             .expect("reshape failed");
 
         // Generate inverse basis matrices (Γ_I)⁻¹
-        let basis_dual_tensor = gamma::get_dual_basis_gammas::<T>(&self.metric);
+        let basis_dual_tensor = gamma::dual_basis_gammas::<T>(self.metric.dimension());
         let basis_dual_flat = basis_dual_tensor
             .reshape(&[num_blades, matrix_dim * matrix_dim])
             .expect("reshape failed");
@@ -181,6 +217,19 @@ where
             .chunks(num_blades)
             .map(|chunk| CausalMultiVector::unchecked(chunk.to_vec(), self.metric))
             .collect()
+    }
+
+    /// The field on the same grid with one multivector of `mvs` per cell. A field without cells is
+    /// returned unchanged.
+    pub(crate) fn with_coefficients(&self, mvs: &[CausalMultiVector<T>]) -> Self
+    where
+        T: core::ops::Neg<Output = T>,
+    {
+        if self.num_cells() == 0 {
+            return self.clone();
+        }
+        Self::from_coefficients(mvs, self.shape, self.dx)
+            .expect("a field holds one multivector per cell, of a metric with matrices")
     }
 
     /// Computes the matrix dimension for a given algebra dimension.

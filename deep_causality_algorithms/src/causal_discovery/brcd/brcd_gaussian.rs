@@ -94,7 +94,10 @@ impl<T: RealField> RidgeFit<T> {
 ///
 /// # Errors
 /// [`BrcdErrorEnum::EmptyData`] if `x` is empty, [`BrcdErrorEnum::DimensionMismatch`]
-/// if `y.len() != x.len()`, the rows are ragged, or a row is empty.
+/// if `y.len() != x.len()`, the rows are ragged, or a row is empty,
+/// [`BrcdErrorEnum::SingularSystem`] if the design has no unique solution at `ridge`, and
+/// [`BrcdErrorEnum::Overflow`] if the normal equations, a coefficient or the residual variance leave
+/// the working scalar.
 pub fn fit_ridge<T: RealField + FromPrimitive>(
     x: &[Vec<T>],
     y: &[T],
@@ -131,8 +134,9 @@ fn ridge_error(error: deep_causality_stats::StatsError) -> BrcdError {
         deep_causality_stats::StatsErrorEnum::DimensionMismatch(_) => {
             BrcdError(BrcdErrorEnum::DimensionMismatch)
         }
-        // A vanishing pivot, a non-finite coefficient, or a non-finite observation the caller did
-        // not filter: all of them are the degenerate design `SingularSystem` already names.
+        deep_causality_stats::StatsErrorEnum::Overflow(_) => BrcdError(BrcdErrorEnum::Overflow),
+        // A vanishing pivot, or a non-finite observation the caller did not filter: both are the
+        // degenerate design `SingularSystem` already names.
         _ => BrcdError(BrcdErrorEnum::SingularSystem),
     }
 }
@@ -300,8 +304,9 @@ impl<T: RealField + FromPrimitive> Default for GaussianFamilyConfig<T> {
 ///   `log P = logsumexp(log(1−π) + logN₀, log π + logN₁)`.
 ///
 /// # Errors
-/// As [`fit_ridge`] / [`transform_and_jacobian`]; [`BrcdErrorEnum::DimensionMismatch`]
-/// if `f` or `parents` lengths disagree with `node`.
+/// As [`transform_and_jacobian`]; [`BrcdErrorEnum::DimensionMismatch`] if `f` or `parents`
+/// lengths disagree with `node`; [`BrcdErrorEnum::Overflow`] if a ridge fit leaves the working
+/// scalar. A regime whose design has no unique solution is scored with a constant mean.
 pub fn gaussian_family_logdensity<T: RealField + FromPrimitive>(
     node: &[T],
     parents: &[Vec<T>],
@@ -338,7 +343,7 @@ pub fn gaussian_family_logdensity<T: RealField + FromPrimitive>(
         // F absent → a single expert over all rows.
         (None, _) => {
             let all: Vec<usize> = (0..n).collect();
-            let (mean_model, var) = fit_expert(&all, &z, &parents_t, config.ridge);
+            let (mean_model, var) = fit_expert(&all, &z, &parents_t, config.ridge)?;
             let mu = predict_all(&mean_model, &parents_t, n);
             logpdf_rows(&z, &mu, var)
         }
@@ -350,7 +355,7 @@ pub fn gaussian_family_logdensity<T: RealField + FromPrimitive>(
                 if idxs.is_empty() {
                     continue;
                 }
-                let (mean_model, var) = fit_expert_guarded(&idxs, &z, &parents_t, config.ridge);
+                let (mean_model, var) = fit_expert_guarded(&idxs, &z, &parents_t, config.ridge)?;
                 for &i in &idxs {
                     let mu = mean_model.predict(parents_t.get(i).map_or(&[][..], Vec::as_slice));
                     out[i] = single_logpdf(z[i], mu, var);
@@ -362,8 +367,8 @@ pub fn gaussian_family_logdensity<T: RealField + FromPrimitive>(
         (Some(fv), false) => {
             let idx0: Vec<usize> = (0..n).filter(|&i| !fv[i]).collect();
             let idx1: Vec<usize> = (0..n).filter(|&i| fv[i]).collect();
-            let (m0, var0) = fit_expert(&idx0, &z, &parents_t, config.ridge);
-            let (m1, var1) = fit_expert(&idx1, &z, &parents_t, config.ridge);
+            let (m0, var0) = fit_expert(&idx0, &z, &parents_t, config.ridge)?;
+            let (m1, var1) = fit_expert(&idx1, &z, &parents_t, config.ridge)?;
             let mu0 = predict_all(&m0, &parents_t, n);
             let mu1 = predict_all(&m1, &parents_t, n);
             let log_n0 = logpdf_rows(&z, &mu0, var0);
@@ -431,23 +436,25 @@ fn fit_expert<T: RealField + FromPrimitive>(
     z_all: &[T],
     parents_t: &[Vec<T>],
     ridge: T,
-) -> (ExpertMean<T>, T) {
+) -> Result<(ExpertMean<T>, T), BrcdError> {
     if idxs.is_empty() {
-        return (ExpertMean::Const(mean(z_all)), variance_ddof1(z_all));
+        return Ok((ExpertMean::Const(mean(z_all)), variance_ddof1(z_all)));
     }
     let p = parents_t.first().map_or(0, Vec::len);
     if p == 0 {
         let ys: Vec<T> = idxs.iter().map(|&i| z_all[i]).collect();
-        return (ExpertMean::Const(mean(&ys)), variance_ddof1(&ys));
+        return Ok((ExpertMean::Const(mean(&ys)), variance_ddof1(&ys)));
     }
     // `min_finite = 0`: fall back only when no rows are finite (`x_fit.is_empty()`).
-    match fit_ridge_streaming(idxs, z_all, parents_t, ridge, 0) {
-        Some(fit) => (ExpertMean::Linear(fit.beta), fit.sigma2),
-        None => {
-            let ys: Vec<T> = idxs.iter().map(|&i| z_all[i]).collect();
-            (ExpertMean::Const(mean(&ys)), variance_ddof1(&ys))
-        }
-    }
+    Ok(
+        match fit_ridge_streaming(idxs, z_all, parents_t, ridge, 0)? {
+            Some(fit) => (ExpertMean::Linear(fit.beta), fit.sigma2),
+            None => {
+                let ys: Vec<T> = idxs.iter().map(|&i| z_all[i]).collect();
+                (ExpertMean::Const(mean(&ys)), variance_ddof1(&ys))
+            }
+        },
+    )
 }
 
 /// As [`fit_expert`], but with the `n ≤ p` guard of the F-as-parent branch
@@ -458,25 +465,28 @@ fn fit_expert_guarded<T: RealField + FromPrimitive>(
     z_all: &[T],
     parents_t: &[Vec<T>],
     ridge: T,
-) -> (ExpertMean<T>, T) {
+) -> Result<(ExpertMean<T>, T), BrcdError> {
     let p = parents_t.first().map_or(0, Vec::len);
     if p == 0 {
         let ys: Vec<T> = idxs.iter().map(|&i| z_all[i]).collect();
-        return (ExpertMean::Const(mean(&ys)), variance_ddof1(&ys));
+        return Ok((ExpertMean::Const(mean(&ys)), variance_ddof1(&ys)));
     }
     // Guard `x_fit.len() <= p + 1` (p = feature count) → fall back.
-    match fit_ridge_streaming(idxs, z_all, parents_t, ridge, p + 1) {
-        Some(fit) => (ExpertMean::Linear(fit.beta), fit.sigma2),
-        None => {
-            let ys: Vec<T> = idxs.iter().map(|&i| z_all[i]).collect();
-            (ExpertMean::Const(mean(&ys)), variance_ddof1(&ys))
-        }
-    }
+    Ok(
+        match fit_ridge_streaming(idxs, z_all, parents_t, ridge, p + 1)? {
+            Some(fit) => (ExpertMean::Linear(fit.beta), fit.sigma2),
+            None => {
+                let ys: Vec<T> = idxs.iter().map(|&i| z_all[i]).collect();
+                (ExpertMean::Const(mean(&ys)), variance_ddof1(&ys))
+            }
+        },
+    )
 }
 
 /// Ridge fit over the finite rows of `idxs`: accumulates `XᵀX + λI` and `Xᵀz` from each finite
 /// row's `[1, parents]` design, solves, and returns the floored residual variance. Returns `None`
-/// when at most `min_finite` rows are finite (the caller's fallback).
+/// when at most `min_finite` rows are finite or the design has no unique solution (the caller's
+/// fallback), and [`BrcdErrorEnum::Overflow`] when the fit leaves the working scalar.
 ///
 /// The design matrix is never held whole — the crate reads the row source twice, once to
 /// accumulate the normal equations and once to form the residuals, and keeps only the `p × p`
@@ -491,7 +501,7 @@ fn fit_ridge_streaming<T: RealField + FromPrimitive>(
     parents_t: &[Vec<T>],
     ridge: T,
     min_finite: usize,
-) -> Option<RidgeFit<T>> {
+) -> Result<Option<RidgeFit<T>>, BrcdError> {
     let p = parents_t.first().map_or(0, Vec::len) + 1;
 
     // The rows are a *re-iterable* view over storage this function does not own: an index list into
@@ -503,7 +513,7 @@ fn fit_ridge_streaming<T: RealField + FromPrimitive>(
     let finite = |i: usize| z_all[i].is_finite() && parents_t[i].iter().all(|v| v.is_finite());
     let count = idxs.iter().filter(|&&i| finite(i)).count();
     if count <= min_finite {
-        return None;
+        return Ok(None);
     }
     let rows = idxs.iter().filter(move |&&i| finite(i)).map(move |&i| {
         let mut design = Vec::with_capacity(p);
@@ -512,11 +522,16 @@ fn fit_ridge_streaming<T: RealField + FromPrimitive>(
         (design, z_all[i])
     });
 
-    let fit = stats_fit_ridge_streaming(rows, &RidgeConfig::new(ridge), p).ok()?;
-    Some(RidgeFit {
+    let fit =
+        match stats_fit_ridge_streaming(rows, &RidgeConfig::new(ridge), p).map_err(ridge_error) {
+            Ok(fit) => fit,
+            Err(BrcdError(BrcdErrorEnum::SingularSystem)) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+    Ok(Some(RidgeFit {
         beta: fit.beta,
         sigma2: floor(fit.sigma2, from_f64::<T>(VARIANCE_FLOOR)),
-    })
+    }))
 }
 
 /// Per-row gate probability `π(F = 1 | parents)` via the logistic gate, with the

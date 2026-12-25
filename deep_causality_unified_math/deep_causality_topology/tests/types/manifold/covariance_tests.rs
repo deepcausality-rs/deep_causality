@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! Tests for Manifold covariance analysis (covariance_impl.rs)
+//! Tests for Manifold covariance analysis
 
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{Manifold, PointCloud, SimplicialManifold};
@@ -22,52 +22,23 @@ fn setup_manifold_with_data(data_values: Vec<f64>) -> SimplicialManifold<f64, f6
     Manifold::new(complex, data, 0).unwrap()
 }
 
+/// The sample variance of `10, 20, …, 70` divides the squared deviations by `n − 1 = 6`:
+/// `2 (30² + 20² + 10²) / 6 = 1400 / 3`.
 #[test]
-fn test_covariance_matrix_impl_success() {
-    // Create manifold with varied data for meaningful covariance
+fn covariance_is_the_sample_variance_of_the_field() {
     let manifold = setup_manifold_with_data(vec![10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0]);
+    let cov = manifold.covariance_matrix().expect("seven samples");
+    assert_eq!(cov.len(), 1);
+    assert_eq!(cov[0].len(), 1);
+    assert!((cov[0][0] - 1400.0 / 3.0).abs() < 1e-10, "{}", cov[0][0]);
 
-    let result = manifold.covariance_matrix();
-    assert!(result.is_ok(), "Covariance computation should succeed");
-
-    let cov_matrix = result.unwrap();
-    assert_eq!(cov_matrix.len(), 1, "Should be 1x1 covariance matrix");
-    assert_eq!(cov_matrix[0].len(), 1, "Should be 1x1 covariance matrix");
-
-    // Variance should be positive for varied data
-    assert!(cov_matrix[0][0] > 0.0, "Variance should be positive");
+    let eigenvalues = manifold.eigen_covariance().expect("seven samples");
+    assert_eq!(eigenvalues, cov[0]);
 }
 
 #[test]
-fn test_covariance_matrix_impl_uniform_data() {
-    // Create manifold with uniform data - variance should be 0
-    let manifold = setup_manifold_with_data(vec![5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0]);
-
-    let result = manifold.covariance_matrix();
-    assert!(result.is_ok(), "Covariance computation should succeed");
-
-    let cov_matrix = result.unwrap();
-    assert!(
-        cov_matrix[0][0].abs() < 1e-10,
-        "Variance of uniform data should be zero"
-    );
-}
-
-#[test]
-fn test_eigen_covariance_impl_1x1() {
-    // Create manifold with varied data
-    let manifold = setup_manifold_with_data(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]);
-
-    let result = manifold.eigen_covariance();
-    assert!(result.is_ok(), "Eigen covariance should succeed for 1x1");
-
-    let eigenvalues = result.unwrap();
-    assert_eq!(eigenvalues.len(), 1, "Should have one eigenvalue");
-
-    // Eigenvalue equals variance for 1x1 matrix
-    let cov = manifold.covariance_matrix().unwrap();
-    assert!(
-        (eigenvalues[0] - cov[0][0]).abs() < 1e-10,
-        "Eigenvalue should equal variance"
-    );
+fn covariance_of_a_constant_field_is_zero() {
+    let manifold = setup_manifold_with_data(vec![5.0; 7]);
+    let cov = manifold.covariance_matrix().expect("seven samples");
+    assert_eq!(cov, vec![vec![0.0]]);
 }

@@ -922,3 +922,37 @@ fn test_log_density_obeys_the_affine_law_over_the_whole_exponent_range() {
     check_affine_law::<f64>(-511, 510, F64.native);
     check_affine_law::<Float106>(-480, 510, F106.native);
 }
+
+/// `x − μ` passes the maximum while the log-density does not. With `x = −μ = 0.6·M` and `σ² = M` the
+/// quadratic term is `(1.2·M)² / (2·M) = 0.72·M`, beside which the logarithm vanishes.
+fn check_deviation_above_the_maximum<T: RealField + FromPrimitive>(max: f64, tol: f64) {
+    let (m, x) = (lift::<T>(max), lift::<T>(0.6 * max));
+    let got = gaussian_log_density(x, -x, m).expect("finite arguments");
+    assert_close(
+        got,
+        lift(-0.72 * max),
+        lift(tol),
+        &format!("deviation 1.2 · {max:e}"),
+    );
+}
+
+#[test]
+fn test_log_density_where_the_deviation_leaves_the_type() {
+    check_deviation_above_the_maximum::<f64>(F64.max_finite, F64.native);
+    check_deviation_above_the_maximum::<f32>(F32.max_finite, F32.native);
+    check_deviation_above_the_maximum::<BFloat16>(BF16.max_finite, BF16.native);
+}
+
+/// `log N(0 | 0, 2^e) = −½·(ln 2π + e·ln 2)`, at variances whose product with `2π` is subnormal.
+/// `Float106` evaluates the right-hand side.
+#[test]
+fn test_log_density_at_subnormal_variances() {
+    let ln_two_pi = (Float106::from(2.0) * Float106::pi()).ln();
+    for e in [-1074, -1073, -1070, -1050, -1026] {
+        let want = -(ln_two_pi + Float106::from(e as f64) * Float106::from(2.0).ln())
+            / Float106::from(2.0);
+        let got = gaussian_log_density(0.0, 0.0, f64::from_bits(1u64 << (e + 1074)))
+            .expect("a positive variance");
+        assert_close(got, want.to_f64(), F64.native, &format!("variance 2^{e}"));
+    }
+}

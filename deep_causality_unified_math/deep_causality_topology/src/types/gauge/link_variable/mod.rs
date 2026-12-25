@@ -17,7 +17,7 @@ use std::marker::PhantomData;
 
 mod display;
 mod getters;
-mod ops;
+pub(crate) mod ops;
 mod part_eq;
 pub(crate) mod random;
 
@@ -172,18 +172,20 @@ impl<G: GaugeGroup, M: Field + Copy + Default + PartialOrd, R: RealField> LinkVa
 
     /// Create a random link variable for Monte Carlo initialization.
     ///
-    /// Generates a random group element suitable for "hot start" Monte Carlo
+    /// Generates a random element of a unitary gauge group suitable for "hot start" Monte Carlo
     /// simulations, where configurations begin far from equilibrium.
     ///
     /// # Mathematics
     ///
-    /// For SU(N), generates a random unitary matrix by:
-    /// 1. Creating a random N×N matrix M with entries uniform in [-1, 1]
-    /// 2. Projecting to SU(N) via `project_sun()` (polar decomposition)
+    /// Generates a random group element by:
+    /// 1. Creating a random N×N matrix M whose entries have real and imaginary parts
+    ///    uniform in [-0.5, 0.5)
+    /// 2. Projecting to the gauge group via `project_sun()` (polar decomposition)
     ///
     /// The resulting matrix satisfies:
     /// - **Unitarity:** U U† = 𝟙
-    /// - **Special:** det(U) = 1 (for SU(N))
+    /// - **Special:** det = 1 in every SU(n) block
+    /// - **Block structure:** zero outside the blocks of [`GaugeGroup::block_dims`]
     ///
     /// # Physics
     ///
@@ -197,7 +199,7 @@ impl<G: GaugeGroup, M: Field + Copy + Default + PartialOrd, R: RealField> LinkVa
     ///
     /// # Returns
     ///
-    /// A random SU(N) link variable.
+    /// A random element of the gauge group.
     ///
     /// # Errors
     ///
@@ -239,23 +241,24 @@ impl<G: GaugeGroup, M: Field + Copy + Default + PartialOrd, R: RealField> LinkVa
             _scalar: PhantomData,
         };
 
-        // Project to SU(N) to ensure unitarity and det = 1
+        // Project to the gauge group: unitary blocks, det = 1 in the SU(n) ones
         random_matrix.project_sun()
     }
 
     /// Create a link variable from a U(1) phase angle.
     ///
-    /// Constructs a gauge group element that encodes a phase rotation in the
-    /// U(1) sector of the gauge group. For pure U(1), this is exp(iφ). For
-    /// product groups like SU(2)×U(1), the phase is encoded in the U(1) factor
-    /// while the SU(2) factor remains identity.
+    /// The phase goes into the first U(1) factor of the group, a block of size one in
+    /// [`GaugeGroup::block_dims`], and every other factor stays the identity. A group without a
+    /// U(1) factor carries it in a one-parameter subgroup of its first SU(n) factor.
     ///
     /// # Mathematics
     ///
     /// For a phase φ:
-    /// - **U(1)**: Returns exp(iφ) ∈ U(1)
-    /// - **SU(2)×U(1)**: Returns diag(1, 1, exp(iφ)) - identity in SU(2), phase in U(1)
-    /// - **SU(n)**: Returns diag(exp(iφ), exp(-iφ/(n-1)), ...) to preserve det = 1
+    /// - **U(1)**: exp(iφ)
+    /// - **SU(2)×U(1)**: diag(1, 1, exp(iφ))
+    /// - **SU(3)×SU(2)×U(1)**: diag(1, 1, 1, 1, 1, exp(iφ))
+    /// - **SU(2)**: exp(iφσ₃/2) = diag(exp(iφ/2), exp(-iφ/2)), with det = 1
+    /// - **SU(n), n >= 3**: diag(exp(iφ), exp(-iφ/(n-1)), ...), with det = 1
     ///
     /// # Physics Application
     ///
@@ -274,7 +277,8 @@ impl<G: GaugeGroup, M: Field + Copy + Default + PartialOrd, R: RealField> LinkVa
     /// # Errors
     ///
     /// Returns `LinkVariableError::InvalidDimension` if `G::matrix_dim()` is zero, or
-    /// `LinkVariableError::NumericalError` if `N - 1` does not convert to `R` (`N >= 4`).
+    /// `LinkVariableError::NumericalError` if [`GaugeGroup::IS_UNITARY`] is false or if `N - 1`
+    /// does not convert to `R` for an SU(N) factor with `N >= 3`.
     ///
     /// # Example
     ///
@@ -295,47 +299,38 @@ impl<G: GaugeGroup, M: Field + Copy + Default + PartialOrd, R: RealField> LinkVa
         if n == 0 {
             return Err(LinkVariableError::InvalidDimension(n));
         }
+        ops::require_unitary::<G>()?;
 
-        // Create block-diagonal matrix with phase in U(1) sector.
-        // Dispatch is by matrix dimension only.
+        let (start, size) = ops::blocks::<G>()
+            .find(|&(_, size)| size == 1)
+            .or_else(|| ops::blocks::<G>().next())
+            .ok_or(LinkVariableError::InvalidDimension(n))?;
+
         let mut data = vec![M::zero(); n * n];
+        for i in 0..n {
+            data[i * n + i] = M::one();
+        }
 
-        match n {
-            1 => {
-                // Pure U(1): exp(iφ)
-                data[0] = M::from_polar(R::one(), phase);
-            }
+        let mut set_phase = |i: usize, angle: R| {
+            data[(start + i) * n + start + i] = M::from_polar(R::one(), angle);
+        };
+        match size {
+            1 => set_phase(0, phase),
             2 => {
-                // SU(2): encode as exp(iφσ_3/2) = diag(exp(iφ/2), exp(-iφ/2))
-                // This preserves det = 1
-                let two = R::one() + R::one();
-                let half_phase = phase / two;
-                data[0] = M::from_polar(R::one(), half_phase);
-                data[3] = M::from_polar(R::one(), -half_phase);
-            }
-            3 => {
-                // SU(2)×U(1): block-diagonal (2×2 SU(2) identity) + (1×1 U(1) phase)
-                // [[1, 0, 0],
-                //  [0, 1, 0],
-                //  [0, 0, exp(iφ)]]
-                data[0] = M::one(); // SU(2) block: identity
-                data[4] = M::one(); // SU(2) block: identity
-                data[8] = M::from_polar(R::one(), phase); // U(1) sector: exp(iφ)
+                let half_phase = phase / (R::one() + R::one());
+                set_phase(0, half_phase);
+                set_phase(1, -half_phase);
             }
             _ => {
-                // General SU(n): encode phase along diagonal with det = 1
-                // diag(exp(iφ), exp(-iφ/(n-1)), exp(-iφ/(n-1)), ...)
-                let n_minus_1_f = R::from_usize(n - 1).ok_or_else(|| {
+                let others = R::from_usize(size - 1).ok_or_else(|| {
                     LinkVariableError::NumericalError(format!(
                         "Cannot represent dimension {} as underlying real type",
-                        n - 1
+                        size - 1
                     ))
                 })?;
-                let compensating_phase = -phase / n_minus_1_f;
-
-                data[0] = M::from_polar(R::one(), phase);
-                for i in 1..n {
-                    data[i * n + i] = M::from_polar(R::one(), compensating_phase);
+                set_phase(0, phase);
+                for i in 1..size {
+                    set_phase(i, -phase / others);
                 }
             }
         }

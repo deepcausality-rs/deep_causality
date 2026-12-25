@@ -39,9 +39,16 @@ impl<T> CausalMultiVector<T> {
     /// * `metric` - The metric signature of the algebra.
     ///
     /// # Returns
-    /// * `Result<Self, CausalMultiVectorError>` - The new multivector or an error if the data length is incorrect.
+    /// * `Result<Self, CausalMultiVectorError>` - The new multivector or an error if the data length is incorrect
+    ///   or $2^N$ is not representable in `usize`.
     pub fn new(data: Vec<T>, metric: Metric) -> Result<Self, CausalMultiVectorError> {
         let dim = metric.dimension();
+        if dim >= usize::BITS as usize {
+            return Err(CausalMultiVectorError::dimension_mismatch(
+                usize::BITS as usize - 1,
+                dim,
+            ));
+        }
         let expected_len = 1 << dim;
         if data.len() != expected_len {
             return Err(CausalMultiVectorError::data_length_mismatch(
@@ -71,11 +78,15 @@ impl<T> CausalMultiVector<T> {
     /// # Arguments
     /// * `val` - The scalar value.
     /// * `metric` - The metric signature.
+    ///
+    /// # Panics
+    ///
+    /// Panics if $2^N$ is not representable in `usize`.
     pub fn scalar(val: T, metric: Metric) -> Self
     where
         T: Zero + Copy + Clone,
     {
-        let size = 1 << metric.dimension();
+        let size = blade_count(metric);
         let mut data = vec![T::zero(); size];
         data[0] = val;
         Self { data, metric }
@@ -85,12 +96,15 @@ impl<T> CausalMultiVector<T> {
     ///
     /// The pseudoscalar is the highest grade element, corresponding to the product of all basis vectors:
     /// $$ I = e_1 \wedge e_2 \wedge \dots \wedge e_N $$
+    ///
+    /// # Panics
+    ///
+    /// Panics if $2^N$ is not representable in `usize`.
     pub fn pseudoscalar(metric: Metric) -> Self
     where
         T: Field + Copy + Clone,
     {
-        let dim = metric.dimension();
-        let size = 1 << dim;
+        let size = blade_count(metric);
         let mut data = vec![T::zero(); size];
         // The pseudoscalar is at the last index (all bits 1)
         data[size - 1] = T::one();
@@ -104,4 +118,16 @@ impl<T> CausalMultiVector<T> {
     pub fn metric(&self) -> Metric {
         self.metric
     }
+}
+
+/// The number of basis blades, $2^N$.
+///
+/// # Panics
+///
+/// Panics if it is not representable in `usize`.
+pub(crate) fn blade_count(metric: Metric) -> usize {
+    u32::try_from(metric.dimension())
+        .ok()
+        .and_then(|dim| 1usize.checked_shl(dim))
+        .expect("the number of basis blades exceeds the range of usize")
 }

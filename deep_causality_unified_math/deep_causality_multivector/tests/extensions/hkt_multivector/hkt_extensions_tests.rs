@@ -52,6 +52,7 @@ fn test_applicative_apply_zip() {
 
     // Expect: [1+1, 2+2, 3+3, 4+4] = [2, 4, 6, 8]
     assert_eq!(result.data(), &vec![2.0, 4.0, 6.0, 8.0]);
+    assert_eq!(result.metric(), euclidean_2);
 }
 
 #[test]

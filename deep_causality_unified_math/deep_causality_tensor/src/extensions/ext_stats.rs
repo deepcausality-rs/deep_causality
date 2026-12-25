@@ -56,13 +56,14 @@ pub trait CausalTensorStatsExt<T> {
     /// shared `mean` and `variance`:
     /// `−½ · (log(2π·var) + (xᵢ − μ)² / var)`.
     ///
-    /// A non-positive variance is floored to a small positive constant so the
-    /// density stays finite.
+    /// A non-positive variance, `−∞` included, is floored to a small positive
+    /// constant so the density stays finite.
     ///
     /// # Returns
     /// A `CausalTensor` of element-wise log-densities with the same shape as
-    /// `self`, or `InvalidParameter` when an element, the mean or the variance is
-    /// not finite.
+    /// `self`, or `InvalidParameter` when an element or the mean is not finite or
+    /// the variance is `NaN` or `+∞`. An empty tensor gives an empty result, and
+    /// the parameters are not inspected.
     fn gaussian_log_density(
         &self,
         mean: T,

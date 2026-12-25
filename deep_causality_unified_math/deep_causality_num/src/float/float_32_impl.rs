@@ -21,6 +21,23 @@ fn integer_decode_f32(f: f32) -> (u64, i16, i8) {
     (mantissa as u64, exponent, sign)
 }
 
+/// `xⁿ` by repeated squaring in `f64`, which leaves the rounding of the products far below the
+/// precision of an `f32`. A negative exponent takes the reciprocal last.
+#[cfg(all(not(feature = "std"), feature = "libm_math"))]
+fn powi_by_squaring(x: f32, n: i32) -> f32 {
+    let mut square = f64::from(x);
+    let mut rest = n.unsigned_abs();
+    let mut power = 1.0_f64;
+    while rest > 0 {
+        if rest & 1 == 1 {
+            power *= square;
+        }
+        square *= square;
+        rest >>= 1;
+    }
+    (if n < 0 { 1.0 / power } else { power }) as f32
+}
+
 impl Float for f32 {
     #[inline]
     fn nan() -> Self {
@@ -170,10 +187,8 @@ impl Float for f32 {
         #[cfg(feature = "std")]
         return self.powi(n);
 
-        // An `f64` holds every `i32` exactly; an `f32` rounds exponents past 2^24, which changes
-        // their parity and so the sign for a negative base.
         #[cfg(all(not(feature = "std"), feature = "libm_math"))]
-        return libm::pow(self as f64, n as f64) as f32;
+        return powi_by_squaring(self, n);
     }
 
     #[inline]

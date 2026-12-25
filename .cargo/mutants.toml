@@ -382,11 +382,11 @@ exclude_re = [
     # Ties of a value with the one it would replace.
     "replace < with <= in eigen_site",
     "replace > with >= in Truncation<T>::retained_rank",
-    "replace > with >= in <impl TensorTrain<T> for CausalTensorTrain<T>>::norm",
+    "causal_tensor_train/api/norm\\.rs:.*replace > with >= in scaled_norm",
 
     # `pivot_rows` hands over the pivots in elimination order, so no row is swapped here.
-    "replace > with (==|>=) in invert_square",
-    "replace != with == in invert_square",
+    "construct/cross\\.rs:.*replace > with (==|>=) in invert_square",
+    "construct/cross\\.rs:.*replace != with == in invert_square",
 
     # The vector is normalized, so the divisor `<x|x>` is one.
     "replace / with \\* in eigen$",
@@ -399,6 +399,113 @@ exclude_re = [
 
     # The pivot search compares the seeded entry with itself.
     "replace > with >= in solve_dense",
+
+    # ---- deep_causality_multivector ----
+
+    # The sign of a blade product is compared after the zero case has left the loop body.
+    "replace > with >= in CausalMultiVector<T>::(geometric_product_general|geometric_product_dense|geometric_product_sparse|outer_product_impl|inner_product_impl|commutator_lie_impl)$",
+
+    # `x * -1` and `x / -1` are the same value.
+    "replace \\* with / in <impl Neg for CausalMultiField<T>>::neg",
+
+    # The accumulated sign is `1` or `-1`, which is its own reciprocal.
+    "replace \\*= with /= in gamma_element",
+
+    # ---- deep_causality_topology ----
+
+    # A maximum or minimum scan writes the value and not its index, so a tie changes nothing; a
+    # tolerance or a step met exactly is one point, where both branches agree.
+    "replace > with >= in Manifold<K, R>::leray_vs_hodge_gradient_gap",
+    "replace > with >= in zero_mass_tolerance",
+    "replace > with >= in resolve_cg_tolerance",
+    "replace > with >= in apply_operator",
+    "replace < with <= in FlowParams<R>::next_step",
+    "replace > with >= in project_block",
+    "replace < with <= in project_block",
+    "replace > with >= in lu_determinant",
+    "replace > with >= in excess",
+    "replace < with <= in tanh_spacing",
+    "replace > with >= in CurvatureTensor<T>::check_bianchi_identity",
+
+    # Reached with a strict inequality only: an earlier return, a constructor or the disjointness
+    # of the operands excludes equality.
+    "replace < with <= in .*::try_find_t0",
+    "replace < with <= in .*::get_edge_length",
+    "replace < with <= in .*::hinge_gradient_sum",
+    "replace < with <= in pow_signed",
+    "replace > with >= in CubicalReggeGeometry<D, R, S>::signature",
+    "replace > with >= in <impl GaugeGroup for SU3>::structure_constant",
+    "replace < with <= in BoundaryOperator<C>::apply",
+    "replace < with <= in .*simplex_volume_squared_impl",
+    "cell_splitting\\.rs:.*replace < with <=",
+
+    # A change of action of zero is accepted by either branch, and a draw meets the acceptance
+    # probability exactly with the measure of one rounding step.
+    "replace < with <= in .*metropolis_update",
+
+    # The proposal is symmetric about zero, so its sign does not change the distribution.
+    "cubical_regge_geometry/metropolis\\.rs:.*replace \\+ with - in .*::metropolis_update",
+
+    # The square root of a `usize` in `f64` truncates to the integer root for every algebra
+    # dimension in use, so the correction never runs, and a root of zero never squares to `N^2 >= 1`.
+    "replace (\\+= with (-|\\*)=|> with >=) in GaugeGroup::matrix_dim",
+
+    # Pairs a neighbour with itself, which the search skips.
+    "replace \\+ with \\* in MixedGraph<T>::find_chordless_cycle",
+
+    # The caller never blocks an endpoint of the path.
+    "replace \\|\\| with && in MixedGraph<T>::shortest_undirected_path",
+
+    # Both operands have the same length at every call, so the function neither pads nor truncates.
+    "pad_or_truncate",
+
+    # The general arm computes what the special one returns.
+    "delete match arm 1 in LinkVariable<G, M, R>::try_from_phase",
+    "delete match arm [01] in block_determinant",
+    "delete match arm \\(false, false, _\\) in <impl GaugeGroup for SE3>",
+
+    # The matched tuple of booleans implies the guard.
+    "replace match guard c >= 3 with true in <impl GaugeGroup for (SE3|SO3_1)>",
+    "replace match guard a >= 3 && b >= 3 with true in <impl GaugeGroup for SO3_1>",
+    "replace && with \\|\\| in <impl GaugeGroup for SO3_1>",
+
+    # The capacity of a vector.
+    "replace \\* with [+/] in CurvatureTensor<T>::from_generator",
+
+    # The Weyl tensor of a three-dimensional Riemann tensor is zero, which is what the early
+    # return yields.
+    "replace < with <= in CurvatureTensor<T>::weyl_tensor",
+
+    # `k = 0` and `k = n` give one through the product as well.
+    "replace \\|\\| with && in binomial",
+
+    # The covariance is `1 x 1` at every call.
+    "replace && with \\|\\| in .*eigen_covariance_impl",
+
+    # The constructors reject a complex or a cloud for which the method would return the other
+    # value.
+    "ManifoldTopology for .*(is_oriented|satisfies_link_condition) -> bool with true",
+    "PointCloud<C, D>(>)?::is_empty -> bool with false",
+
+    # The bit is clear before it is set.
+    "dual_lattice_complex\\.rs:.*replace \\| with \\^",
+
+    # The unit of length. The two branches of a maximum or minimum agree on equal values, a largest
+    # value of one is doubled and halved again, and an exponent of zero runs no step.
+    "unit_scale\\.rs:.*replace < with <= in normalize$",
+    "unit_scale\\.rs:.*replace > with >= in normalize$",
+    "unit_scale\\.rs:.*replace > with >= in scale$",
+    "unit_scale\\.rs:.*replace < with <= in normalize_points",
+    "unit_scale\\.rs:.*replace > with >= in normalize_points",
+    # Infinity is the only positive value equal to its double, as to its half.
+    "unit_scale\\.rs:30:.*replace / with \\* in normalize$",
+    # The simplicial Hodge star. A vertex has distance zero to itself, and a maximum reduction.
+    "lazy_hodge_star\\.rs:173:.*replace \\+ with \\* in extent_volume",
+    "lazy_hodge_star\\.rs:.*replace > with >= in extent_volume",
+    # The final filter removes the longer lists.
+    "lazy_hodge_star\\.rs:.*replace < with <= in positions_of_faces",
+    # The minimum of two equal values.
+    "lazy_hodge_star\\.rs:454:.*replace < with <= in build_whitney_hodge_star",
 ]
 
 # ---------------------------------------------------------------------------------------------
@@ -410,6 +517,19 @@ exclude_re = [
 # broad enough to catch one of these also catches a neighbour that is not equivalent — one the
 # suite kills, or one it does not kill and should. Hiding either costs a tripwire, which is worth
 # more than a tidy report.
+#
+# In `deep_causality_topology`, by function; each shares its description with a mutant the suite
+# kills. `leray_project_open_weighted_guess`: the block mean subtracted from a right-hand side that
+# sums to zero. `leray_project_open_guess`: `||` in conditions on rows the operator zeroes.
+# `hodge_decompose_opts` and `solve_laplacian`: the additive constant `d` removes, and warming a
+# cache. `build_transport`, `dual_to_primal_complement` and the lattice `interior_product`: a sign
+# applied twice, the parity of a difference, the order of offsets. `DecStencilTables::compile`: the
+# parity of `2(D - 2)`. `try_rk3_step`: `2 * 2` for `2 + 2`. `generate_small_su_n_update`: the sign
+# of a symmetric draw, and an entry the diagonal step overwrites. `exterior_derivative`, `boundary`
+# and `CurvatureTensor::kretschmann_scalar`: `x / s` for `x * s` with `s` of `1` or `-1`.
+# `LatticeCell::boundary`: the parity of an index. `find_duplicate_points` and `tetrahedron_angle`:
+# ties. `planar_predicates.rs`: more cases take the exact path, which agrees
+# with the filtered one.
 #
 # `small.rs:354:35: replace + with - in eigen_symmetric_3x3` — the second root is taken at
 # `phi + 2π/3` and the third recovered from the trace. The three roots of the characteristic cubic
@@ -492,11 +612,11 @@ exclude_re = [
 # beside it explicitly said it did NOT cover. The prose and the pattern disagreed, and the pattern
 # won silently. Both are now here instead.
 #
-#   cholesky.rs:173  replace + with * in solve_least_squares
+#   cholesky.rs      replace + with * in substitute, the bound of the second loop
 #     `for j in (i + 1)..n` becomes `(i * 1)..n` in the back substitution. The extra index is
 #     `j = i`, and the term it adds is `conj(L[i][i]) * x[i]`, where `x[i]` is still zero because
 #     it is assigned on the line after the sum. A multiplication by zero at every `i` and every
-#     `n`. The other eight `+ -> *` mutants in that function are index arithmetic and are killed.
+#     `n`. The other `+ -> *` mutants in that function are index arithmetic and are killed.
 #
 #   kernels.rs       replace + with * in sym_eig, ANGLE ONLY (the expression for `t`)
 #     `t` sets only which angle the sweep turns through. `c = 1/sqrt(t*t + 1)` with `s = t*c` gives
@@ -574,7 +694,8 @@ exclude_re = [
 #   tensor             tensor_product/mod.rs:43 replace * with + or / in a capacity hint.
 #     tensor_svd_truncated/mod.rs:139 and :167 replace > with >=, ties. svd_randomized's seed mix,
 #     `^` to `|` or `&`, draws another sketch of the same quality.
-#   tensor trains      norm: the `*` of `eps * eps` only chooses between two accurate routes.
+#   tensor trains      plain_square: the `*` of `eps * eps` only chooses between two accurate
+#     routes.
 #     pivot_rows: the two maximum scans. hadamard_rounded: the canonical tag, which `round` replaces.
 #     invert_square: the swap of a row with itself. round_rand/mod.rs:108: a divisor of one.
 #     expm_scaled: `2 * 2` and `2 + 2`. solve_dense and symmetrize: a loop that starts one entry

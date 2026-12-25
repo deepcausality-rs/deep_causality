@@ -45,7 +45,7 @@ use deep_causality_algebra::{Field, RealField};
 /// |--------|-------------|-------------------|-------------------|
 /// | QED    | U(1)        | 4-potential A_μ   | F_μν (E, B)       |
 /// | QCD    | SU(3)       | Gluon field G_μ^a | G_μν^a            |
-/// | GR     | SO(3,1)     | Christoffel Γ     | Riemann R^ρ_σμν   |
+/// | GR     | SO(3,1)     | Spin connection ω | Riemann R^a_bμν   |
 #[derive(Debug, Clone)]
 pub struct GaugeField<G: GaugeGroup, M, R: RealField> {
     /// Base manifold (spacetime). Private for invariant preservation.
@@ -81,7 +81,8 @@ impl<G: GaugeGroup, M: Field, R: RealField> GaugeField<G, M, R> {
     ///
     /// * `base` - The base manifold (spacetime)
     /// * `metric` - The spacetime metric signature
-    /// * `connection` - The gauge connection tensor, shape: [num_points, spacetime_dim, lie_algebra_dim]
+    /// * `connection` - The gauge connection tensor, shape: [num_points, spacetime_dim, lie_algebra_dim],
+    ///   with one point per simplex of the base in order of dimension, the vertices first
     /// * `field_strength` - The field strength tensor, shape: [num_points, dim, dim, lie_algebra_dim]
     ///
     /// # Errors

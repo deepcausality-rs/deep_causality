@@ -48,19 +48,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let e2 = multivector(&[(E2, ONE)], metric)?;
 
     // A multivector as a matrix, and the generator it coincides with.
-    print_single(&e1.to_matrix(), &e1.get_gamma_matrix(E1));
+    print_single(&e1.to_matrix()?, &e1.get_gamma_matrix(E1)?);
 
     // The homomorphism: geometric product == matrix product.
     let product = e1.clone() * e2.clone();
     print_homomorphism(
         &product,
-        &product.to_matrix(),
-        &e1.to_matrix().matmul(&e2.to_matrix())?,
+        &product.to_matrix()?,
+        &e1.to_matrix()?.matmul(&e2.to_matrix()?)?,
     );
 
     // from_matrix recovers coefficients by trace projection, a_i = Tr(M * G_i^dagger) / D.
     let mixed = multivector(&[(SCALAR, TWO), (E1, NEG_ONE), (E12, HALF)], metric)?;
-    let recovered = CausalMultiVector::from_matrix(mixed.to_matrix(), metric);
+    let recovered = CausalMultiVector::from_matrix(mixed.to_matrix()?, metric)?;
     print_round_trip(&mixed, &recovered);
 
     // Non-commutativity survives the representation.
@@ -68,8 +68,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     print_non_commutativity(
         &product,
         &reversed,
-        &product.to_matrix(),
-        &reversed.to_matrix(),
+        &product.to_matrix()?,
+        &reversed.to_matrix()?,
     );
 
     Ok(())

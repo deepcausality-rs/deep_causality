@@ -100,6 +100,19 @@ fn fit_ridge_rejects_bad_shapes() {
     );
 }
 
+/// `1e200²` is infinite, and a duplicated column has no unique solution without a penalty.
+#[test]
+fn fit_ridge_separates_an_overflow_from_a_singular_design() {
+    assert_eq!(
+        fit_ridge(&[vec![1.0, 1e200], vec![1.0, 1.0]], &[1.0, 2.0], ridge()).err(),
+        Some(BrcdError(BrcdErrorEnum::Overflow))
+    );
+    assert_eq!(
+        fit_ridge(&[vec![1.0, 1.0], vec![2.0, 2.0]], &[1.0, 2.0], 0.0).err(),
+        Some(BrcdError(BrcdErrorEnum::SingularSystem))
+    );
+}
+
 // --- transforms -------------------------------------------------------------
 
 #[test]

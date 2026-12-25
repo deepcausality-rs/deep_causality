@@ -3,24 +3,12 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! `Topology::cup_product` delegates, and these tests pin what the delegation owes.
+//! `Topology::cup_product` delegates to the free [`cup_product`], which is generic over
+//! `K: CellularComplex` with `K::CellType: SplittableCell`.
 //!
-//! The cup product has one implementation: the free [`cup_product`], generic over
-//! `K: CellularComplex` with `K::CellType: SplittableCell`. `Topology::cup_product` delegates to
-//! it.
-//!
-//! The first test below checks the wrapping the method adds around that shared body: the result's
-//! grade, its length and its values. The wrapping is real code, and a regression in it would
-//! otherwise be silent.
-//!
-//! The tests after it cover the contracts the delegation owes. The grade tightening is here; the
-//! tolerance loosening is in
-//! `tests/types/topology/topology_tests.rs`, where the complex it needs is already built.
-//!
-//! A third delta was expected and turned out not to exist. The retired implementation reached
-//! `.expect("Data/Skeleton mismatch")` on a cochain whose length did not match its skeleton, but
-//! `Topology::new` validates exactly that, so the panic was unreachable through the public
-//! constructor and there is no behaviour to pin.
+//! These tests pin what the method adds around that shared body: the grade, length and values of
+//! the wrapped result, the grade error it passes on, and its own check that both operands live on
+//! one complex.
 
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::utils_tests::{pseudo_cochain, tetrahedron};
@@ -95,11 +83,8 @@ fn test_the_method_wraps_the_shared_body_faithfully() {
 }
 
 #[test]
-fn test_an_out_of_range_grade_now_errors_instead_of_returning_zeros() {
-    // The delegation's first behaviour change. The retired implementation returned `Ok` with a
-    // zero-filled cochain when p + q exceeded the complex's dimension, reporting a cochain in a
-    // degree the complex does not have as a successful computation. A tetrahedron has max_dim 3,
-    // so 2 + 2 is out of range.
+fn test_an_out_of_range_grade_is_an_error() {
+    // A tetrahedron has max_dim 3, so 2 + 2 is out of range.
     let complex = Arc::new(tetrahedron());
     let n2 = complex.num_cells(2);
     let a = topology_cochain(&complex, 2, pseudo_cochain(n2, 5));
@@ -110,9 +95,8 @@ fn test_an_out_of_range_grade_now_errors_instead_of_returning_zeros() {
 }
 
 #[test]
-fn test_operands_on_different_complexes_are_still_rejected() {
-    // The one precondition the free function cannot state, since it takes a single complex. This
-    // is the method's own check and survived the delegation.
+fn test_operands_on_different_complexes_are_rejected() {
+    // The one precondition the free function cannot state, since it takes a single complex.
     let one = Arc::new(tetrahedron());
     let two = Arc::new(tetrahedron());
     let n1 = one.num_cells(1);

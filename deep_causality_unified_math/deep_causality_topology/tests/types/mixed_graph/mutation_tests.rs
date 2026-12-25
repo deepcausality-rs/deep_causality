@@ -124,14 +124,28 @@ fn self_loop_is_rejected() {
 
 #[test]
 fn out_of_range_node_is_rejected() {
-    let mut g = graph(2);
-    let err = g
-        .add_arc(0, 9)
-        .expect_err("out-of-range node must be rejected");
-    assert!(matches!(
-        err,
-        TopologyError(TopologyErrorEnum::IndexOutOfBounds(_))
-    ));
+    // Two is the first index past the last vertex. Every edge operation checks both endpoints.
+    for (u, v) in [(0, 2), (2, 0)] {
+        let mut g = graph(2);
+        g.add_undirected(0, 1).unwrap();
+        let before = g.edges().clone();
+        let rejections = [
+            g.add_arc(u, v).err(),
+            g.remove_edge(u, v).err(),
+            g.set_endpoint(u, v, Mark::Arrow).err(),
+            g.orient(u, v).err(),
+        ];
+        for err in rejections {
+            assert!(
+                matches!(
+                    err,
+                    Some(TopologyError(TopologyErrorEnum::IndexOutOfBounds(_)))
+                ),
+                "({u}, {v}): {err:?}"
+            );
+        }
+        assert_eq!(g.edges(), &before, "a rejected operation changes nothing");
+    }
 }
 
 #[test]
@@ -157,4 +171,42 @@ fn orient_non_undirected_is_rejected() {
         err,
         TopologyError(TopologyErrorEnum::GraphError(_))
     ));
+}
+
+/// Both endpoints of an edge keep their own mark, whichever order the pair is named in.
+#[test]
+fn every_operation_reads_its_marks_in_argument_order() {
+    let marks = [Mark::Tail, Mark::Arrow, Mark::Circle];
+    for (u, v) in [(0, 1), (1, 0)] {
+        for mark_u in marks {
+            for mark_v in marks {
+                let mut g = graph(2);
+                g.add_edge(u, v, mark_u, mark_v).unwrap();
+                assert_eq!(g.edge_marks(u, v), Some((mark_u, mark_v)));
+                assert_eq!(g.edge_marks(v, u), Some((mark_v, mark_u)));
+                assert_eq!(g.endpoint_mark(u, v), Some(mark_u));
+                assert_eq!(g.endpoint_mark(v, u), Some(mark_v));
+
+                let into_v = mark_u == Mark::Tail && mark_v == Mark::Arrow;
+                let undirected = mark_u == Mark::Tail && mark_v == Mark::Tail;
+                assert_eq!(g.parents(v), if into_v { vec![u] } else { vec![] });
+                assert_eq!(g.children(u), if into_v { vec![v] } else { vec![] });
+                assert_eq!(
+                    g.undirected_neighbors(u),
+                    if undirected { vec![v] } else { vec![] }
+                );
+
+                for mark in marks {
+                    let mut h = g.clone();
+                    h.set_endpoint(u, v, mark).unwrap();
+                    assert_eq!(h.edge_marks(u, v), Some((mark, mark_v)));
+                }
+            }
+        }
+
+        let mut g = graph(2);
+        g.add_undirected(0, 1).unwrap();
+        g.orient(u, v).unwrap();
+        assert_eq!(g.arcs(), vec![(u, v)]);
+    }
 }

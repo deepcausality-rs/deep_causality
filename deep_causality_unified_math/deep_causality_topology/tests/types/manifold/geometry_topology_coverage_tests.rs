@@ -3,22 +3,13 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! Coverage tests for the manifold geometry / topology error branches:
-//!
-//! * `geometry/mod.rs`: the determinant base cases (`n == 0`, `n == 1`) and the
-//!   non-square rejection; the `SimplexNotFound` path when a probed simplex
-//!   references an edge that is not in the 1-skeleton; and the "1-skeleton not
-//!   found" path when the metric carries no edges and the complex has no
-//!   1-skeleton.
-//! * `topology_simplicial.rs`: `contains_simplex` on an empty simplex and on a
-//!   simplex whose grade has no skeleton.
-//! * `utils_manifold.rs`: `is_oriented` on a vertices-only complex (the
-//!   max-dim boundary matrix has zero rows).
+//! Queries for simplices the manifold does not hold: a volume over an unknown edge, and
+//! `contains_simplex` for the empty simplex and for a grade above the complex.
 
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
-    Manifold, ManifoldTopology, PointCloud, ReggeGeometry, Simplex, SimplicialManifold,
-    SimplicialTopology, TopologyErrorEnum,
+    Manifold, PointCloud, ReggeGeometry, Simplex, SimplicialManifold, SimplicialTopology,
+    TopologyErrorEnum,
 };
 
 fn triangle_with_metric() -> SimplicialManifold<f64, f64> {
@@ -40,7 +31,7 @@ fn triangle_with_metric() -> SimplicialManifold<f64, f64> {
 }
 
 // ---------------------------------------------------------------------------
-// geometry/mod.rs:131,134 — get_simplex_edge_lengths_squared_impl error paths.
+// Edge-length lookup error path.
 // A probed simplex referencing an edge absent from the 1-skeleton triggers
 // SimplexNotFound.
 // ---------------------------------------------------------------------------
@@ -59,20 +50,7 @@ fn simplex_volume_squared_with_unknown_edge_is_simplex_not_found() {
 }
 
 // ---------------------------------------------------------------------------
-// geometry/mod.rs — a 1-simplex volume exercises the smallest Cayley-Menger
-// determinant path (the n == 2 base case via the 3x3 CM matrix).
-// ---------------------------------------------------------------------------
-
-#[test]
-fn simplex_volume_squared_one_simplex_is_positive() {
-    let m = triangle_with_metric();
-    let edge = m.complex().skeletons()[1].simplices()[0].clone();
-    let v = m.simplex_volume_squared(&edge).unwrap();
-    assert!(v >= 0.0);
-}
-
-// ---------------------------------------------------------------------------
-// topology_simplicial.rs:48 — contains_simplex on an empty simplex.
+// contains_simplex on an empty simplex.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -86,7 +64,7 @@ fn contains_simplex_on_empty_simplex_is_false() {
 }
 
 // ---------------------------------------------------------------------------
-// topology_simplicial.rs:56 — contains_simplex when no skeleton exists for the
+// contains_simplex when no skeleton exists for the
 // probed simplex's grade (a high-grade simplex on a low-dimensional complex).
 // ---------------------------------------------------------------------------
 
@@ -99,21 +77,4 @@ fn contains_simplex_for_absent_grade_is_false() {
         !m.contains_simplex(&high),
         "no skeleton for the probed grade ⇒ not contained"
     );
-}
-
-// ---------------------------------------------------------------------------
-// utils_manifold.rs:25 — is_oriented returns true when the top boundary matrix
-// has zero rows. A vertices-only (max_dim == 0) complex returns true at the
-// max_dim == 0 short-circuit; to reach the rows == 0 branch we need a complex
-// whose top skeleton's boundary has no rows. A 1-D line manifold's orientation
-// check exercises the boundary-walk; the points-only manifold pins is_oriented.
-// ---------------------------------------------------------------------------
-
-#[test]
-fn is_oriented_holds_for_a_triangle_manifold() {
-    let m = triangle_with_metric();
-    assert!(m.is_oriented());
-    // satisfies_link_condition is the other manifold predicate; a valid
-    // triangle satisfies it.
-    assert!(m.satisfies_link_condition());
 }

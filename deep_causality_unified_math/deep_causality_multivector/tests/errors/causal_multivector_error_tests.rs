@@ -50,3 +50,19 @@ fn test_debug_impl() {
     assert!(debug_str.contains("CausalMultiVectorError"));
     assert!(debug_str.contains("ZeroMagnitude"));
 }
+
+#[test]
+fn test_empty_multivector_display() {
+    assert_eq!(
+        CausalMultiVectorError::empty_multivector().to_string(),
+        "Operation requires a multivector that stores at least one value"
+    );
+}
+
+#[test]
+fn test_unsupported_matrix_metric_display() {
+    assert_eq!(
+        CausalMultiVectorError::unsupported_matrix_metric(Metric::PGA(4)).to_string(),
+        "No matrix representation for metric PGA(4): only Euclidean metrics of dimension 0 to 3 have one"
+    );
+}

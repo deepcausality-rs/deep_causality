@@ -2,11 +2,10 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
-use crate::{GaugeField, GaugeGroup, TopologyError};
-use deep_causality_algebra::Field;
-use deep_causality_algebra::RealField;
+use crate::{BaseTopology, GaugeField, GaugeGroup, LatticeComplex, TopologyError};
+use deep_causality_algebra::{Field, Module, RealField};
 use deep_causality_num::{FromPrimitive, lift};
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 use std::marker::PhantomData;
 
 /// Typed gauge-field operations, as a zero-sized namespace.
@@ -17,6 +16,61 @@ use std::marker::PhantomData;
 ///
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GaugeFieldOps<T>(PhantomData<T>);
+
+/// The elements in the row-major order of the tensor's shape.
+///
+/// `CausalTensor::as_slice` returns the storage order, which differs from this one for a tensor
+/// returned by `permute_axes`.
+fn row_major<M: Clone>(tensor: &CausalTensor<M>) -> Vec<M> {
+    tensor
+        .reshape(tensor.shape())
+        .expect("a tensor reshapes to its own shape")
+        .into_vec()
+}
+
+/// The number of vertices of the base manifold, and one for an empty base.
+///
+/// The first index of the connection runs over the simplices of the base in order of their
+/// dimension, so the vertices are its leading entries.
+fn num_vertices<G: GaugeGroup, M: Field, R: RealField>(field: &GaugeField<G, M, R>) -> usize {
+    field.base().num_elements_at_grade(0).unwrap_or(0).max(1)
+}
+
+/// The finite difference for the first derivative at `position` on an axis with `extent` points and
+/// spacing `h`, as pairs of a position on the axis and its weight.
+///
+/// See [`GaugeFieldOps::compute_field_strength_abelian`] for the choice of the difference.
+fn derivative_stencil<R: RealField>(
+    position: usize,
+    extent: usize,
+    periodic: bool,
+    h: R,
+) -> Vec<(usize, R)> {
+    let one = R::one();
+    let two = one + one;
+    // One rounding, and finite for every normal `h`: `two * h` overflows at a large one.
+    let half = one / two / h;
+    let last = extent - 1;
+
+    if extent == 1 {
+        Vec::new()
+    } else if periodic {
+        vec![
+            ((position + 1) % extent, half),
+            ((position + last) % extent, -half),
+        ]
+    } else if extent == 2 {
+        vec![(1, one / h), (0, -one / h)]
+    } else if position == 0 {
+        let three = two + one;
+        vec![(0, -three * half), (1, two / h), (2, -half)]
+    } else if position == last {
+        let three = two + one;
+        vec![(last, three * half), (last - 1, -two / h), (last - 2, half)]
+    } else {
+        vec![(position + 1, half), (position - 1, -half)]
+    }
+}
 
 // ============================================================================
 //  Operations (Type-Safe)
@@ -56,43 +110,51 @@ where
         let base = potential.base().clone();
         let metric = potential.metric();
 
-        // Apply coupling function to create new connection
-        let current_conn = current.connection();
-        let potential_conn = potential.connection();
-
-        // Combine connections element-wise
-        let conn_data: Vec<F2> = current_conn
-            .as_slice()
-            .iter()
-            .zip(potential_conn.as_slice().iter())
-            .map(|(a, b)| coupling(a, b))
-            .collect();
-
-        let connection = CausalTensor::from_vec(conn_data, current_conn.shape());
-
-        // Combine field strengths
-        let current_fs = current.field_strength();
-        let potential_fs = potential.field_strength();
-
-        let fs_data: Vec<F2> = current_fs
-            .as_slice()
-            .iter()
-            .zip(potential_fs.as_slice().iter())
-            .map(|(a, b)| coupling(a, b))
-            .collect();
-
-        let field_strength = CausalTensor::from_vec(fs_data, current_fs.shape());
+        // Combine the connections and the field strengths element-wise
+        let connection = Self::couple(current.connection(), potential.connection(), &coupling)?;
+        let field_strength = Self::couple(
+            current.field_strength(),
+            potential.field_strength(),
+            &coupling,
+        )?;
 
         GaugeField::new(base, metric, connection, field_strength)
     }
 
-    /// Applies a gauge transformation to a field.
+    /// Combines two tensors with the same number of elements, in row-major order. The result has
+    /// the shape of `current`.
+    fn couple<A, B, F2, Func>(
+        current: &CausalTensor<A>,
+        potential: &CausalTensor<B>,
+        coupling: &Func,
+    ) -> Result<CausalTensor<F2>, TopologyError>
+    where
+        A: Clone,
+        B: Clone,
+        Func: Fn(&A, &B) -> F2,
+    {
+        if current.len() != potential.len() {
+            return Err(TopologyError::GaugeFieldError(format!(
+                "Cannot merge fields of different sizes: {:?} vs {:?}",
+                current.shape(),
+                potential.shape()
+            )));
+        }
+
+        let data = row_major(current)
+            .iter()
+            .zip(row_major(potential).iter())
+            .map(|(a, b)| coupling(a, b))
+            .collect();
+
+        Ok(CausalTensor::from_vec(data, current.shape()))
+    }
+
+    /// Maps `transform` over every entry of the connection and of the field strength.
     ///
-    /// # Physics
-    ///
-    /// For a gauge transformation g:
-    /// - Connection: A' = gAg⁻¹ + g(∂g⁻¹)
-    /// - Field strength: F' = gFg⁻¹ (covariant transformation)
+    /// Both tensors keep their shape. `transform` sees one entry at a time, so it can scale a
+    /// field or convert its scalar. The conjugation `gAg⁻¹` mixes Lie algebra components, and the
+    /// term `g(∂g⁻¹)` needs derivatives; this function computes neither.
     ///
     /// # Errors
     ///
@@ -112,18 +174,14 @@ where
         let metric = field.metric();
 
         // Transform connection
-        let conn_data: Vec<F2> = field
-            .connection()
-            .as_slice()
+        let conn_data: Vec<F2> = row_major(field.connection())
             .iter()
             .map(&transform)
             .collect();
         let connection = CausalTensor::from_vec(conn_data, field.connection().shape());
 
         // Transform field strength
-        let fs_data: Vec<F2> = field
-            .field_strength()
-            .as_slice()
+        let fs_data: Vec<F2> = row_major(field.field_strength())
             .iter()
             .map(&transform)
             .collect();
@@ -141,111 +199,65 @@ where
     /// F_μν = ∂_μ A_ν - ∂_ν A_μ
     /// ```
     ///
-    /// This is the exterior derivative of the connection 1-form: F = dA.
+    /// This is the exterior derivative of the connection 1-form: F = dA. `A_μ` is the component
+    /// with the lower index, and `∂_μ` differentiates along lattice axis `μ`.
     ///
-    /// # Implementation
+    /// # Discretization
     ///
-    /// Uses finite differences to approximate derivatives between adjacent
-    /// spacetime points. For single-point fields, uses the connection values
-    /// directly to construct the antisymmetric field strength tensor.
+    /// Vertex `p` of the base manifold is vertex `p` of `lattice.cells(0)`, the order in which axis 0
+    /// varies fastest. The entries of the connection on simplices of higher dimension do not enter.
+    /// Along an axis with spacing `h` the derivative is
+    ///
+    /// - the central difference `(A(x+h) - A(x-h)) / 2h` inside the lattice, and at every point of
+    ///   a periodic axis,
+    /// - the one-sided three-point difference `±(-3 A(x) + 4 A(x±h) - A(x±2h)) / 2h` at the two
+    ///   ends of an open axis,
+    /// - the difference of the two values, over `h`, on an open axis with two points,
+    /// - zero on an axis with one point: the field does not vary along it.
+    ///
+    /// The error is of second order in `h`, and of first order on an open axis with two points.
+    /// Derivatives along different axes commute, so `A_μ → A_μ + ∂_μ χ` with the same difference
+    /// `∂_μ` leaves `F` unchanged up to rounding.
+    ///
+    /// # Arguments
+    ///
+    /// * `field` - The abelian gauge field
+    /// * `lattice` - Shape and boundary conditions of the grid the points lie on, one axis per
+    ///   spacetime dimension
+    /// * `spacing` - Distance of neighbouring points along each axis
     ///
     /// # Returns
     ///
-    /// - `Some(F_μν)` for abelian gauge groups
-    /// - `None` for non-abelian groups (require additional A∧A term)
-    pub fn compute_field_strength_abelian<G, R>(
+    /// The field strength at the vertices, shape `[num_vertices, dim, dim, lie_dim]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `TopologyError::GaugeFieldError` if the group is not abelian, if `D` is not
+    /// `G::SPACETIME_DIM`, if the lattice and the base manifold differ in the number of vertices, or
+    /// if a spacing is not positive and finite.
+    pub fn compute_field_strength_abelian<G, R, const D: usize>(
         field: &GaugeField<G, T, R>,
-    ) -> Option<CausalTensor<T>>
+        lattice: &LatticeComplex<D, R>,
+        spacing: &[R; D],
+    ) -> Result<CausalTensor<T>, TopologyError>
     where
         G: GaugeGroup,
-        T: Field + Copy + Default + PartialOrd, // T is from impl bounds
+        T: Module<R>,
         R: RealField,
     {
         if !G::IS_ABELIAN {
-            return None;
+            return Err(TopologyError::GaugeFieldError(format!(
+                "{} is not abelian: its field strength has a self-interaction term",
+                G::name()
+            )));
         }
 
-        // For abelian: F_μν = ∂_μA_ν - ∂_νA_μ
-        let connection = field.connection();
-        let dim = G::SPACETIME_DIM;
-        let lie_dim = G::LIE_ALGEBRA_DIM;
-
-        // Get connection shape [num_points, spacetime_dim, lie_dim]
-        let conn_shape = connection.shape();
-        let num_points = if conn_shape.is_empty() {
-            1
-        } else {
-            conn_shape[0]
-        };
-
-        // F has shape [num_points, dim, dim, lie_dim]
-        let total = num_points * dim * dim * lie_dim;
-        let mut fs_data = vec![T::zero(); total];
-
-        let conn_data = connection.as_slice();
-
-        // Compute antisymmetric field strength F_μν = ∂_μA_ν - ∂_νA_μ
-        // For each point, each Lie algebra index
-        for p in 0..num_points {
-            for a in 0..lie_dim {
-                for mu in 0..dim {
-                    for nu in 0..dim {
-                        // F_μν^a = ∂_μ A_ν^a - ∂_ν A_μ^a
-                        // For discrete manifold, approximate derivative using
-                        // the connection values at the current point.
-
-                        // Connection index: A_μ^a at point p
-                        // Shape [num_points, spacetime_dim, lie_dim]
-                        // Linear index: p * (dim * lie_dim) + mu * lie_dim + a
-                        let a_mu_idx = p * (dim * lie_dim) + mu * lie_dim + a;
-                        let a_nu_idx = p * (dim * lie_dim) + nu * lie_dim + a;
-
-                        let a_mu = conn_data.get(a_mu_idx).copied().unwrap_or(T::zero());
-                        let a_nu = conn_data.get(a_nu_idx).copied().unwrap_or(T::zero());
-
-                        // For a single-point field, we construct the antisymmetric
-                        // part from the connection components.
-                        // F_μν = A_μ - A_ν (simplified for uniform grid with unit spacing)
-                        // This gives F_μν = -F_νμ automatically.
-
-                        // More accurate: use finite difference if multiple points exist
-                        let f_mu_nu = if num_points > 1 && p < num_points - 1 {
-                            // Forward difference approximation
-                            let next_a_nu_idx = (p + 1) * (dim * lie_dim) + nu * lie_dim + a;
-                            let next_a_mu_idx = (p + 1) * (dim * lie_dim) + mu * lie_dim + a;
-
-                            let next_a_nu = conn_data.get(next_a_nu_idx).copied().unwrap_or(a_nu);
-                            let next_a_mu = conn_data.get(next_a_mu_idx).copied().unwrap_or(a_mu);
-
-                            // ∂_μ A_ν ≈ (A_ν(x+Δx_μ) - A_ν(x)) / Δx
-                            // Assuming unit spacing Δx = 1
-                            let d_mu_a_nu = next_a_nu - a_nu;
-                            let d_nu_a_mu = next_a_mu - a_mu;
-
-                            d_mu_a_nu - d_nu_a_mu
-                        } else {
-                            // For single point: antisymmetrize the connection components
-                            // This gives 0 on diagonal and ±(A_μ - A_ν) off-diagonal
-                            a_nu - a_mu
-                        };
-
-                        // Field strength index: F_μν^a at point p
-                        // Shape [num_points, dim, dim, lie_dim]
-                        // Linear index: p * (dim * dim * lie_dim) + mu * (dim * lie_dim) + nu * lie_dim + a
-                        let fs_idx =
-                            p * (dim * dim * lie_dim) + mu * (dim * lie_dim) + nu * lie_dim + a;
-
-                        if fs_idx < total {
-                            fs_data[fs_idx] = f_mu_nu;
-                        }
-                    }
-                }
-            }
-        }
-
-        Some(CausalTensor::from_vec(
-            fs_data,
-            &[num_points, dim, dim, lie_dim],
+        let connection = row_major(field.connection());
+        let num_points = num_vertices(field);
+        let data = Self::exterior_derivative::<G, R, D>(&connection, num_points, lattice, spacing)?;
+        Ok(CausalTensor::from_vec(
+            data,
+            &[num_points, D, D, G::LIE_ALGEBRA_DIM],
         ))
     }
 
@@ -254,117 +266,138 @@ where
     /// # Mathematical Definition
     ///
     /// ```text
-    /// F_μν^a = ∂_μ A_ν^a - ∂_ν A_μ^a + g f^{abc} A_μ^b A_ν^c
+    /// F_μν^a = ∂_μ A_ν^a - ∂_ν A_μ^a + g f^{bca} A_μ^b A_ν^c
     /// ```
     ///
-    /// - First two terms: Abelian derivative part
+    /// - First two terms: Abelian derivative part, discretized as in
+    ///   [`compute_field_strength_abelian`](Self::compute_field_strength_abelian)
     /// - Third term: Non-abelian self-interaction (commutator)
     /// - g: Coupling constant
-    /// - f^{abc}: Structure constants of the Lie algebra
+    /// - f^{bca}: Structure constants of the Lie algebra, the component of `[T^b, T^c]` along `T^a`.
+    ///   For a compact group in an orthonormal basis it equals f^{abc}; for SO(3,1) it does not.
     ///
     /// # Arguments
     ///
     /// * `field` - The non-abelian gauge field
     /// * `coupling` - The coupling constant g
+    /// * `lattice` - Shape and boundary conditions of the grid the points lie on
+    /// * `spacing` - Distance of neighbouring points along each axis
     ///
     /// # Returns
     ///
-    /// - The computed field strength tensor F_μν^a
-    pub fn compute_field_strength_non_abelian<G, R>(
+    /// The computed field strength tensor F_μν^a at the vertices, shape
+    /// `[num_vertices, dim, dim, lie_dim]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `TopologyError::GaugeFieldError` if `D` is not `G::SPACETIME_DIM`, if the lattice
+    /// and the base manifold differ in the number of vertices, or if a spacing is not positive and
+    /// finite.
+    pub fn compute_field_strength_non_abelian<G, R, const D: usize>(
         field: &GaugeField<G, T, R>,
         coupling: T,
-    ) -> CausalTensor<T>
+        lattice: &LatticeComplex<D, R>,
+        spacing: &[R; D],
+    ) -> Result<CausalTensor<T>, TopologyError>
     where
         G: GaugeGroup,
-        T: Field + Copy + PartialOrd,
-        R: deep_causality_algebra::RealField,
+        T: Module<R>,
+        R: RealField,
     {
-        let connection = field.connection();
-        let dim = G::SPACETIME_DIM;
+        let connection = row_major(field.connection());
+        let num_points = num_vertices(field);
         let lie_dim = G::LIE_ALGEBRA_DIM;
+        let mut data =
+            Self::exterior_derivative::<G, R, D>(&connection, num_points, lattice, spacing)?;
 
-        let conn_shape = connection.shape();
-        let num_points = if conn_shape.is_empty() {
-            1
-        } else {
-            conn_shape[0]
-        };
-
-        let total = num_points * dim * dim * lie_dim;
-        let mut fs_data = vec![T::zero(); total];
-        let conn_data = connection.as_slice();
-
-        for p in 0..num_points {
-            for a in 0..lie_dim {
-                for mu in 0..dim {
-                    for nu in 0..dim {
-                        // 1. Abelian part: ∂_μ A_ν^a - ∂_ν A_μ^a
-                        // -----------------------------------------
-                        let a_mu_idx = p * (dim * lie_dim) + mu * lie_dim + a;
-                        let a_nu_idx = p * (dim * lie_dim) + nu * lie_dim + a;
-
-                        let a_mu_val = conn_data.get(a_mu_idx).copied().unwrap_or(T::zero());
-                        let a_nu_val = conn_data.get(a_nu_idx).copied().unwrap_or(T::zero());
-
-                        let abelian_term = if num_points > 1 && p < num_points - 1 {
-                            // Forward difference approximation
-                            let next_pt_offset = dim * lie_dim;
-                            let a_nu_next = conn_data
-                                .get(a_nu_idx + next_pt_offset)
-                                .copied()
-                                .unwrap_or(a_mu_val);
-                            let a_mu_next = conn_data
-                                .get(a_mu_idx + next_pt_offset)
-                                .copied()
-                                .unwrap_or(a_nu_val);
-
-                            let d_mu_a_nu = a_nu_next - a_nu_val;
-                            let d_nu_a_mu = a_mu_next - a_mu_val;
-                            d_mu_a_nu - d_nu_a_mu
-                        } else {
-                            // Single point approx (commutator-like)
-                            a_nu_val - a_mu_val
-                        };
-
-                        // 2. Non-Abelian part: g f^{abc} A_μ^b A_ν^c
-                        // ------------------------------------------
-                        let mut non_abelian_term = T::zero();
-                        if coupling != T::zero() {
-                            for b in 0..lie_dim {
-                                for c in 0..lie_dim {
-                                    // `GaugeGroup::structure_constant` returns `f64`, so this
-                                    // is a real crossing into the working type.
-                                    let f_abc: T = lift(G::structure_constant(a, b, c));
-
-                                    if f_abc != T::zero() {
-                                        let a_mu_b = conn_data
-                                            .get(p * (dim * lie_dim) + mu * lie_dim + b)
-                                            .copied()
-                                            .unwrap_or(T::zero());
-                                        let a_nu_c = conn_data
-                                            .get(p * (dim * lie_dim) + nu * lie_dim + c)
-                                            .copied()
-                                            .unwrap_or(T::zero());
-
-                                        non_abelian_term =
-                                            non_abelian_term + (coupling * f_abc * a_mu_b * a_nu_c);
-                                    }
+        // The self-interaction g f^{bca} A_μ^b A_ν^c.
+        if coupling != T::zero() {
+            for b in 0..lie_dim {
+                for c in 0..lie_dim {
+                    for a in 0..lie_dim {
+                        // `GaugeGroup::structure_constant` returns `f64`, so this is a real
+                        // crossing into the working type. Its last index names the generator the
+                        // bracket produces.
+                        let f_bca: T = lift(G::structure_constant(b, c, a));
+                        if f_bca == T::zero() {
+                            continue;
+                        }
+                        for p in 0..num_points {
+                            for mu in 0..D {
+                                for nu in 0..D {
+                                    let a_mu_b = connection[(p * D + mu) * lie_dim + b];
+                                    let a_nu_c = connection[(p * D + nu) * lie_dim + c];
+                                    let at = ((p * D + mu) * D + nu) * lie_dim + a;
+                                    data[at] = data[at] + coupling * f_bca * a_mu_b * a_nu_c;
                                 }
                             }
-                        }
-
-                        let f_val = abelian_term + non_abelian_term;
-                        let idx =
-                            p * (dim * dim * lie_dim) + mu * (dim * lie_dim) + nu * lie_dim + a;
-                        if idx < total {
-                            fs_data[idx] = f_val;
                         }
                     }
                 }
             }
         }
 
-        CausalTensor::from_vec(fs_data, &[num_points, dim, dim, lie_dim])
+        Ok(CausalTensor::from_vec(data, &[num_points, D, D, lie_dim]))
+    }
+
+    /// `∂_μ A_ν^a - ∂_ν A_μ^a` in the row-major order of `[num_points, D, D, lie_dim]`.
+    ///
+    /// `connection` starts with `A_μ^a(p)` in the row-major order of `[num_points, D, lie_dim]`.
+    fn exterior_derivative<G, R, const D: usize>(
+        connection: &[T],
+        num_points: usize,
+        lattice: &LatticeComplex<D, R>,
+        spacing: &[R; D],
+    ) -> Result<Vec<T>, TopologyError>
+    where
+        G: GaugeGroup,
+        T: Module<R>,
+        R: RealField,
+    {
+        if D != G::SPACETIME_DIM {
+            return Err(TopologyError::GaugeFieldError(format!(
+                "A {D}-dimensional lattice cannot carry a field in {} spacetime dimensions",
+                G::SPACETIME_DIM
+            )));
+        }
+        let shape = lattice.shape();
+        if shape.iter().product::<usize>() != num_points {
+            return Err(TopologyError::GaugeFieldError(format!(
+                "A lattice of shape {shape:?} does not have the {num_points} vertices of the base manifold"
+            )));
+        }
+        if spacing.iter().any(|h| !h.is_finite() || *h <= R::zero()) {
+            return Err(TopologyError::GaugeFieldError(
+                "Every lattice spacing must be positive and finite".to_string(),
+            ));
+        }
+
+        let lie_dim = G::LIE_ALGEBRA_DIM;
+        let mut data = vec![T::zero(); num_points * D * D * lie_dim];
+        let mut stride = 1;
+        for mu in 0..D {
+            for p in 0..num_points {
+                let position = (p / stride) % shape[mu];
+                let first = p - position * stride;
+                for (neighbour, weight) in
+                    derivative_stencil(position, shape[mu], lattice.periodic()[mu], spacing[mu])
+                {
+                    let q = first + neighbour * stride;
+                    for nu in (0..D).filter(|nu| *nu != mu) {
+                        for a in 0..lie_dim {
+                            // ∂_μ A_ν enters F_μν with a plus and F_νμ with a minus sign.
+                            let term = connection[(q * D + nu) * lie_dim + a] * weight;
+                            let forward = ((p * D + mu) * D + nu) * lie_dim + a;
+                            let backward = ((p * D + nu) * D + mu) * lie_dim + a;
+                            data[forward] = data[forward] + term;
+                            data[backward] = data[backward] - term;
+                        }
+                    }
+                }
+            }
+            stride *= shape[mu];
+        }
+        Ok(data)
     }
 
     /// Constructs the electromagnetic field strength tensor F_μν directly from E and B vectors.
@@ -426,18 +459,18 @@ where
             fs_data[offset + 3] = ez;
             fs_data[offset + 12] = T::zero() - ez;
 
-            // F_ij = -epsilon_ijk B_k (matching physics convention)
-            // F_23 = B_x, F_32 = -B_x (index 23 = 2*4+3 = 11, index 32 = 3*4+2 = 14)
-            fs_data[offset + 11] = bx;
-            fs_data[offset + 14] = T::zero() - bx;
+            // F_ij = -epsilon_ijk B_k
+            // F_23 = -B_x, F_32 = B_x (index 23 = 2*4+3 = 11, index 32 = 3*4+2 = 14)
+            fs_data[offset + 11] = T::zero() - bx;
+            fs_data[offset + 14] = bx;
 
-            // F_31 = B_y, F_13 = -B_y (index 31 = 3*4+1 = 13, index 13 = 1*4+3 = 7)
-            fs_data[offset + 13] = by;
-            fs_data[offset + 7] = T::zero() - by;
+            // F_31 = -B_y, F_13 = B_y (index 31 = 3*4+1 = 13, index 13 = 1*4+3 = 7)
+            fs_data[offset + 13] = T::zero() - by;
+            fs_data[offset + 7] = by;
 
-            // F_12 = B_z, F_21 = -B_z (index 12 = 1*4+2 = 6, index 21 = 2*4+1 = 9)
-            fs_data[offset + 6] = bz;
-            fs_data[offset + 9] = T::zero() - bz;
+            // F_12 = -B_z, F_21 = B_z (index 12 = 1*4+2 = 6, index 21 = 2*4+1 = 9)
+            fs_data[offset + 6] = T::zero() - bz;
+            fs_data[offset + 9] = bz;
         }
 
         CausalTensor::from_vec(fs_data, &[n, dim, dim, lie_dim])
@@ -469,7 +502,11 @@ where
     ///
     /// # Returns
     ///
-    /// Tuple of (rotated_connection, rotated_field_strength) for the first mixed component.
+    /// Tuple of (rotated_connection, rotated_field_strength) for the mixed component
+    /// `X^a sin(θ) + X^b cos(θ)`, where `a` is `index_a` and `b` is `index_b`.
+    ///
+    /// Both tensors are empty, of shape `[0]`, when the two shapes do not match each other or an
+    /// index is not below `lie_dim`.
     ///
     /// # Example
     ///
@@ -494,8 +531,12 @@ where
         let conn_shape = connection.shape();
         let fs_shape = field_strength.shape();
 
-        // Validate shapes
-        if conn_shape.len() < 3 || fs_shape.len() < 4 {
+        // Validate shapes: [num_points, dim, lie_dim] against [num_points, dim, dim, lie_dim]
+        let consistent = match (conn_shape, fs_shape) {
+            (&[n, d, l], fs) => fs == [n, d, d, l],
+            _ => false,
+        };
+        if !consistent {
             // Return empty tensors on invalid input
             return (
                 CausalTensor::from_vec(vec![], &[0]),
@@ -519,16 +560,16 @@ where
         let new_conn_total = num_points * dim;
         let mut new_conn_data = vec![T::zero(); new_conn_total];
 
-        let conn_data = connection.as_slice();
+        let conn_data = row_major(connection);
 
-        // A'_μ = A_μ^a cos(θ) + A_μ^b sin(θ)
+        // A'_μ = A_μ^a sin(θ) + A_μ^b cos(θ)
         for p in 0..num_points {
             for mu in 0..dim {
                 let conn_a_idx = p * (dim * lie_dim) + mu * lie_dim + index_a;
                 let conn_b_idx = p * (dim * lie_dim) + mu * lie_dim + index_b;
 
-                let a_mu_a = conn_data.get(conn_a_idx).copied().unwrap_or(T::zero());
-                let a_mu_b = conn_data.get(conn_b_idx).copied().unwrap_or(T::zero());
+                let a_mu_a = conn_data[conn_a_idx];
+                let a_mu_b = conn_data[conn_b_idx];
 
                 // Mixed component: A' = A^a sin(θ) + A^b cos(θ)
                 // For photon: A = W³ sin(θ_W) + B cos(θ_W)
@@ -543,9 +584,9 @@ where
         let new_fs_total = num_points * dim * dim;
         let mut new_fs_data = vec![T::zero(); new_fs_total];
 
-        let fs_data = field_strength.as_slice();
+        let fs_data = row_major(field_strength);
 
-        // F'_μν = F_μν^a cos(θ) + F_μν^b sin(θ)
+        // F'_μν = F_μν^a sin(θ) + F_μν^b cos(θ)
         for p in 0..num_points {
             for mu in 0..dim {
                 for nu in 0..dim {
@@ -554,8 +595,8 @@ where
                     let fs_b_idx =
                         p * (dim * dim * lie_dim) + mu * (dim * lie_dim) + nu * lie_dim + index_b;
 
-                    let f_a = fs_data.get(fs_a_idx).copied().unwrap_or(T::zero());
-                    let f_b = fs_data.get(fs_b_idx).copied().unwrap_or(T::zero());
+                    let f_a = fs_data[fs_a_idx];
+                    let f_b = fs_data[fs_b_idx];
 
                     // Mixed component
                     let mixed = f_a * sin_angle + f_b * cos_angle;

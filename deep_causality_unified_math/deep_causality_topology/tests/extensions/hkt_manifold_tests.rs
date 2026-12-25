@@ -12,7 +12,7 @@
 
 use deep_causality_haft::{Applicative, CoMonad, Foldable, Functor, Monad, Pure};
 use deep_causality_linear::CsrMatrix;
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 use deep_causality_topology::{
     Manifold, ManifoldWitness, Simplex, SimplicialComplex, SimplicialManifold, Skeleton,
 };
@@ -30,6 +30,12 @@ fn create_line_manifold() -> SimplicialManifold<f64, f64> {
     let data = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
 
     Manifold::new(complex, data, 0).expect("Failed to create manifold")
+}
+
+/// `len` isolated points.
+fn point_complex(len: usize) -> SimplicialComplex<f64> {
+    let points = (0..len).map(|i| Simplex::new(vec![i])).collect();
+    SimplicialComplex::new(vec![Skeleton::new(0, points)], vec![], vec![], vec![])
 }
 
 #[test]
@@ -82,8 +88,50 @@ fn test_manifold_bind() {
     let bound: SimplicialManifold<f64, f64> =
         ManifoldWitness::<f64>::bind(manifold, |x| ManifoldWitness::<f64>::pure(x * 2.0));
 
-    assert!(!bound.data().is_empty());
-    assert_eq!(bound.data().as_slice()[0], 10.0);
+    assert_eq!(bound.data().as_slice(), &[10.0]);
+}
+
+/// `bind` reads at each cell what `f` returns for that cell and keeps the focus.
+#[test]
+fn test_manifold_bind_reads_each_continuation_at_its_own_cell() {
+    let line = create_line_manifold();
+    let at_end = Manifold::new(line.complex().clone(), line.data().clone(), 2).unwrap();
+
+    let doubled = ManifoldWitness::<f64>::bind(at_end, |x| {
+        let tens = line.data().as_slice().iter().map(|v| v * 10.0 + x);
+        Manifold::new(
+            line.complex().clone(),
+            CausalTensor::new(tens.collect(), vec![3]).unwrap(),
+            0,
+        )
+        .unwrap()
+    });
+    // Cell i holds 10 vᵢ + vᵢ, on the complex and with the metric of the input.
+    assert_eq!(doubled.data().as_slice(), &[11.0, 22.0, 33.0]);
+    assert_eq!(doubled.complex(), line.complex());
+    assert_eq!(doubled.metric(), line.metric());
+    assert_eq!(doubled.cursor(), 2);
+}
+
+/// A continuation over another number of cells has no value to read at some cell.
+#[test]
+#[should_panic(expected = "one value per cell")]
+fn test_manifold_bind_rejects_a_continuation_over_other_cells() {
+    let _ = ManifoldWitness::<f64>::bind(create_line_manifold(), |x| {
+        let data = CausalTensor::new(vec![x; 4], vec![4]).unwrap();
+        Manifold::new(point_complex(4), data, 0).unwrap()
+    });
+}
+
+/// `apply` pairs functions and arguments cell by cell, so both must cover the same cells.
+#[test]
+#[should_panic(expected = "must cover the same cells")]
+fn test_manifold_apply_rejects_arguments_over_other_cells() {
+    let functions: SimplicialManifold<f64, fn(f64) -> f64> =
+        ManifoldWitness::<f64>::fmap(create_line_manifold(), |_| (|x| x) as fn(f64) -> f64);
+    let data = CausalTensor::new(vec![1.0; 4], vec![4]).unwrap();
+    let arguments = Manifold::new(point_complex(4), data, 0).unwrap();
+    let _ = ManifoldWitness::<f64>::apply(functions, arguments);
 }
 
 #[test]
@@ -105,9 +153,7 @@ fn test_manifold_applicative_single_func() {
 
 #[test]
 fn test_manifold_applicative_multi_func() {
-    // When the function manifold carries MORE than one function, `apply` takes the
-    // `else` branch and zips functions with arguments pairwise.
-    // Covers src/extensions/hkt_manifold/mod.rs line 176.
+    // Each function meets the argument at its own cell.
     let complex = create_line_manifold().complex().clone();
 
     // Three distinct functions, one per simplex (2 vertices + 1 edge = 3 cells).
@@ -124,4 +170,34 @@ fn test_manifold_applicative_multi_func() {
 
     // f0(10)=11, f1(20)=40, f2(30)=27
     assert_eq!(result.data().as_slice(), &[11.0, 40.0, 27.0]);
+}
+
+/// The fold reads the values in the order of the data's shape.
+#[test]
+fn test_manifold_fold_follows_the_shape_of_permuted_data() {
+    let digits = |acc: i64, x: i64| acc * 10 + x;
+    let data = CausalTensor::new(vec![1i64, 2, 3, 4], vec![2, 2]).unwrap();
+    let transposed = data.permute_axes(&[1, 0]).unwrap();
+    let m = Manifold::new(point_complex(4), transposed, 0).unwrap();
+    assert_eq!(ManifoldWitness::<f64>::fold(m, 0, digits), 1324);
+}
+
+/// Three isolated points have as many cells as the line, but other ones.
+#[test]
+#[should_panic(expected = "one value per cell")]
+fn test_manifold_bind_rejects_as_many_values_over_other_cells() {
+    let _ = ManifoldWitness::<f64>::bind(create_line_manifold(), |x| {
+        let data = CausalTensor::new(vec![x; 3], vec![3]).unwrap();
+        Manifold::new(point_complex(3), data, 0).unwrap()
+    });
+}
+
+#[test]
+#[should_panic(expected = "must cover the same cells")]
+fn test_manifold_apply_rejects_as_many_arguments_over_other_cells() {
+    let functions: SimplicialManifold<f64, fn(f64) -> f64> =
+        ManifoldWitness::<f64>::fmap(create_line_manifold(), |_| (|x| x) as fn(f64) -> f64);
+    let data = CausalTensor::new(vec![1.0; 3], vec![3]).unwrap();
+    let arguments = Manifold::new(point_complex(3), data, 0).unwrap();
+    let _ = ManifoldWitness::<f64>::apply(functions, arguments);
 }

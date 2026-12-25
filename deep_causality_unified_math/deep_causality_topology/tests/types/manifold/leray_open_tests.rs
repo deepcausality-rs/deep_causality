@@ -204,14 +204,19 @@ fn inflow_without_reference_is_rejected() {
         .collect();
     let field = CausalTensor::new(vec![0.0; n1], vec![n1]).unwrap();
 
-    let err = m.leray_project_open_opts(
-        &field,
-        &[],
-        &west_x_edges,
-        &[],
-        &HodgeDecomposeOptions::default(),
+    let err = m
+        .leray_project_open_opts(
+            &field,
+            &[],
+            &west_x_edges,
+            &[],
+            &HodgeDecomposeOptions::default(),
+        )
+        .expect_err("inflow without reference must be rejected");
+    assert!(
+        err.to_string()
+            .contains("requires a reference (outflow) face")
     );
-    assert!(err.is_err(), "inflow without reference must be rejected");
 }
 
 /// Warm start (constrained path, no reference): seeding CG with the cold solve's potential yields

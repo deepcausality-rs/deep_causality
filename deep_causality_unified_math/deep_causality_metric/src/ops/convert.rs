@@ -31,7 +31,8 @@ pub fn east_to_west(metric: &Metric) -> Result<WestCoastMetric, MetricError> {
 /// # Returns
 /// - `Some(true)` if East Coast (-+++)
 /// - `Some(false)` if West Coast (+---)
-/// - `None` if neither (e.g., Euclidean, PGA, or non-standard)
+/// - `None` if neither (e.g., Euclidean, PGA, any other metric with a null generator, or
+///   non-standard)
 pub fn detect_convention(metric: &Metric) -> Option<bool> {
     let dim = metric.dimension();
     if dim < 2 {
@@ -41,8 +42,13 @@ pub fn detect_convention(metric: &Metric) -> Option<bool> {
     let time_sign = metric.sign_of_sq(0);
     let space_sign = metric.sign_of_sq(1);
 
-    // A space generator of the opposite sign makes the signature neither convention.
-    if (2..dim).any(|i| metric.sign_of_sq(i) == -space_sign) {
+    // Every generator from 1 on has the space sign. The masks of `Custom` reach 64 generators and
+    // leave +1 beyond, so generator 64 speaks for the rest. `Generic` orders its generators by sign
+    // with the null ones last, so the last generator shows whether there are any.
+    if (2..dim.min(65))
+        .chain([dim - 1])
+        .any(|i| metric.sign_of_sq(i) != space_sign)
+    {
         return None;
     }
 

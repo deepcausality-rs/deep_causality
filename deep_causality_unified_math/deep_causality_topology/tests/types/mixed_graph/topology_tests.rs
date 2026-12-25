@@ -42,7 +42,7 @@ fn graph_topology_neighbors_span_all_kinds() {
 fn graph_topology_neighbors_out_of_bounds() {
     let g = graph(2);
     let err = g
-        .get_neighbors(9)
+        .get_neighbors(2)
         .expect_err("out-of-range node must error");
     assert!(matches!(
         err,
@@ -56,8 +56,10 @@ fn mixed_graph_topology_projection_queries() {
     g.add_arc(1, 0).unwrap(); // 1 → 0
     g.add_arc(2, 0).unwrap(); // 2 → 0
     g.add_undirected(0, 3).unwrap(); // 0 — 3
+    g.add_undirected(1, 3).unwrap(); // 1 — 3
+    g.add_undirected(2, 3).unwrap(); // 2 — 3
     assert_eq!(g.num_arcs(), 2);
-    assert_eq!(g.num_undirected_edges(), 1);
+    assert_eq!(g.num_undirected_edges(), 3);
     assert_eq!(g.get_parents(0).unwrap(), vec![1, 2]);
     assert_eq!(g.get_undirected_neighbors(0).unwrap(), vec![3]);
 }
@@ -65,6 +67,13 @@ fn mixed_graph_topology_projection_queries() {
 #[test]
 fn mixed_graph_topology_out_of_bounds() {
     let g = graph(2);
-    assert!(g.get_parents(9).is_err());
-    assert!(g.get_undirected_neighbors(9).is_err());
+    for result in [g.get_parents(2), g.get_undirected_neighbors(2)] {
+        assert!(
+            matches!(
+                result,
+                Err(TopologyError(TopologyErrorEnum::IndexOutOfBounds(_)))
+            ),
+            "{result:?}"
+        );
+    }
 }

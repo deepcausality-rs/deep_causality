@@ -32,7 +32,7 @@ where
         }
 
         // Upload back
-        Self::from_coefficients(&mvs, self.shape, self.dx)
+        self.with_coefficients(&mvs)
     }
 
     /// Extracts the scalar part (grade 0): ⟨F⟩₀.

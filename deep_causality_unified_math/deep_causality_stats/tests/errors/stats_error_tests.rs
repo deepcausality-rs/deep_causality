@@ -14,7 +14,7 @@ use deep_causality_stats::{StatsError, StatsErrorEnum};
 /// Every variant renders its own prefix and carries its message through.
 #[test]
 fn display_names_the_variant_and_keeps_the_message() {
-    let cases: [(StatsError, &str); 10] = [
+    let cases: [(StatsError, &str); 11] = [
         (StatsError::EmptyInput("no rows"), "Empty input: no rows"),
         (
             StatsError::InsufficientSamples("needs two"),
@@ -35,6 +35,10 @@ fn display_names_the_variant_and_keeps_the_message() {
         (
             StatsError::RankDeficient("pivot vanished"),
             "Rank deficient: pivot vanished",
+        ),
+        (
+            StatsError::Overflow("squares too large"),
+            "Overflow: squares too large",
         ),
         (
             StatsError::NotConverged(17, "step too large"),
@@ -84,6 +88,10 @@ fn each_constructor_builds_its_own_variant() {
     assert!(matches!(
         StatsError::RankDeficient("x").kind(),
         StatsErrorEnum::RankDeficient(_)
+    ));
+    assert!(matches!(
+        StatsError::Overflow("x").kind(),
+        StatsErrorEnum::Overflow(_)
     ));
     assert!(matches!(
         StatsError::NotConverged(3, "x").kind(),

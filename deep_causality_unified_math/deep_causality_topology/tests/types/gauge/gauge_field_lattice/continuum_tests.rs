@@ -25,75 +25,17 @@ impl GaugeGroup for U1 {
     }
 }
 
-#[test]
-fn test_field_strength_diagonal() {
-    let shape = [4, 4];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field = LatticeGaugeField::<U1, 2, Complex<f64>, f64>::identity(lattice, 1.0);
-
-    let site = [0, 0];
-    // F_mu_mu should be zero
-    let f_00 = field.try_field_strength(&site, 0, 0).unwrap();
-
-    // Check if it's zero
-    let data = f_00.as_slice();
-    assert_eq!(data[0], Complex::new(0.0, 0.0));
-}
-
-#[test]
-fn test_field_strength_calculation() {
-    let shape = [4, 4];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field = LatticeGaugeField::<U1, 2, Complex<f64>, f64>::identity(lattice, 1.0);
-
-    let site = [0, 0];
-    let f_01 = field.try_field_strength(&site, 0, 1).unwrap();
-
-    // For identity field, plaquette is identity.
-    // F_01 ~ (U - U_dag)/2 = (1 - 1)/2 = 0
-    let data = f_01.as_slice();
-    assert!((data[0]).norm() < 1e-10);
-}
-
-#[test]
-fn test_topological_charge_density_low_dim() {
-    let shape = [4, 4]; // 2D
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field = LatticeGaugeField::<U1, 2, Complex<f64>, f64>::identity(lattice, 1.0);
-
-    let site = [0, 0];
-    let q = field.try_topological_charge_density(&site).unwrap();
-
-    // Should be exactly 0.0 for D < 4
-    assert_eq!(q, 0.0);
-}
-
-#[test]
-fn test_topological_charge_density_4d() {
-    let shape = [4, 4, 4, 4];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true; 4]));
-    let field = LatticeGaugeField::<U1, 4, Complex<f64>, f64>::identity(lattice, 1.0);
-
-    let site = [0, 0, 0, 0];
-    let q = field.try_topological_charge_density(&site).unwrap();
-
-    // For identity field, F=0, so q=0
-    assert!((q).abs() < 1e-10);
-
-    let total_q = field.try_topological_charge().unwrap();
-    assert!((total_q).abs() < 1e-10);
-}
-
 // ---- the epsilon normalization ----------------------------------------------------------------
 
-/// A hand-built U(1) configuration whose charge density works out to `1/(16*pi^2)` on paper.
+/// A hand-built U(1) configuration whose charge density works out to `-1/(16*pi^2)` on paper.
 ///
 /// For U(1) a link variable is a single complex phase, so the whole chain is analytic. The
 /// plaquette at the origin in the `(mu, nu)` plane is
 /// `U_mu(0) U_nu(e_mu) conj(U_mu(e_nu)) conj(U_nu(0))`. On pure phases that is `exp(i*Theta)`
 /// with `Theta_mu_nu = phi_mu(0) + phi_nu(e_mu) - phi_mu(e_nu) - phi_nu(0)`, the field strength
 /// `(U - U^dag)/2` is the pure imaginary number `i*sin(Theta)`, and the trace of a product of two
-/// field strengths is `-sin(Theta_mu_nu) * sin(Theta_rho_sigma)`.
+/// field strengths is `-sin(Theta_mu_nu) * sin(Theta_rho_sigma)`. The density is defined with the
+/// Hermitian `F` of `U = exp(iF)`, whose products have the opposite sign.
 ///
 /// The six perturbed links are chosen to move one plaquette angle each. A link at site `e_nu`
 /// pointing in direction `mu < nu` lies on the far edge of the `(mu, nu)` plaquette at the origin
@@ -109,7 +51,7 @@ fn test_topological_charge_density_4d() {
 /// so `Tr[F01 F23] - Tr[F02 F13] + Tr[F03 F12] = -1/2 + 1 - 1/4 = 1/4`. The epsilon contraction
 /// runs over 24 permutations of four distinct indices, eight per unordered pairing, and each of
 /// the eight contributes the same term. The density is therefore
-/// `q = (1/(32*pi^2)) * 8 * (1/4) = 1/(16*pi^2) ~ 0.006332573977646111`.
+/// `q = -(1/(32*pi^2)) * 8 * (1/4) = -1/(16*pi^2) ~ -0.006332573977646111`.
 ///
 /// That number comes from the six phases and nothing else; no part of it is produced by
 /// `try_field_strength`. The test therefore constrains the three pairing signs together with the
@@ -157,11 +99,11 @@ fn test_topological_charge_density_uses_the_full_epsilon_normalization() {
         );
     }
 
-    let expected = 1.0 / (16.0 * PI * PI);
+    let expected = -1.0 / (16.0 * PI * PI);
     let got = field.try_topological_charge_density(&site).unwrap();
 
     assert!(
-        (got - expected).abs() <= expected * 1e-12,
+        (got - expected).abs() <= expected.abs() * 1e-12,
         "expected {expected}, got {got}; the constant 1/(32*pi^2) on the three-term sum would \
          give {}",
         expected / 8.0

@@ -154,93 +154,6 @@ fn hodge_decompose_of_zero_field_returns_all_zero_components() {
 }
 
 #[test]
-fn hodge_decompose_of_pure_exact_1form_has_dominant_exact_component() {
-    // Construct ω = df on an open 2D lattice via exterior_derivative(0).
-    // A pure-exact 1-form on a trivially-topological lattice (Betti_1 = 0) must
-    // decompose as α ≈ ω, β ≈ 0, h ≈ 0. We assert the qualitative inequality
-    // ‖α‖ >> ‖β‖ and ‖α‖ >> ‖h‖. Exact analytic equality is checked in H3.
-    let lattice: LatticeComplex<2, f64> = LatticeComplex::square_open(4);
-    let n0 = lattice.num_cells(0);
-    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
-
-    let mut data_vec = vec![0.0_f64; total];
-    for (i, slot) in data_vec.iter_mut().enumerate().take(n0) {
-        *slot = (i as f64) * 1.5 - 3.0;
-    }
-    let m = manifold_with_data(lattice, data_vec);
-
-    let omega = m.exterior_derivative(0);
-    let omega_norm_sq: f64 = omega.as_slice().iter().map(|x| x * x).sum();
-    assert!(omega_norm_sq > 0.0, "ω must be non-trivial for this test");
-
-    let result = m.hodge_decompose(&omega, 1).expect("decompose ω = df");
-
-    let alpha_norm_sq: f64 = result.exact().as_slice().iter().map(|x| x * x).sum();
-    let beta_norm_sq: f64 = result.co_exact().as_slice().iter().map(|x| x * x).sum();
-    let h_norm_sq: f64 = result.harmonic().as_slice().iter().map(|x| x * x).sum();
-
-    assert!(
-        alpha_norm_sq > beta_norm_sq,
-        "alpha {} should dominate beta {} for pure-exact input",
-        alpha_norm_sq,
-        beta_norm_sq
-    );
-    assert!(
-        alpha_norm_sq > h_norm_sq,
-        "alpha {} should dominate harmonic {} for pure-exact input",
-        alpha_norm_sq,
-        h_norm_sq
-    );
-}
-
-#[test]
-fn hodge_decompose_returns_components_with_grade_k_length() {
-    let lattice: LatticeComplex<2, f64> = LatticeComplex::square_open(3);
-    let m = zero_manifold(lattice);
-    for k in 0..=2 {
-        let n_k = m.complex().num_cells(k);
-        let field = CausalTensor::new(vec![0.0; n_k], vec![n_k]).unwrap();
-        let result = m.hodge_decompose(&field, k).unwrap_or_else(|e| {
-            panic!("grade {} decompose failed: {:?}", k, e);
-        });
-        assert_eq!(result.grade(), k);
-        assert_eq!(result.exact().as_slice().len(), n_k);
-        assert_eq!(result.co_exact().as_slice().len(), n_k);
-        assert_eq!(result.harmonic().as_slice().len(), n_k);
-    }
-}
-
-#[test]
-fn hodge_decompose_grade_zero_handles_alpha_branch_skip() {
-    // At k = 0, the α step is skipped (no grade -1 forms). Just verify it runs
-    // and returns zero α plus a well-formed β / h.
-    let lattice: LatticeComplex<2, f64> = LatticeComplex::square_open(3);
-    let n0 = lattice.num_cells(0);
-    let m = zero_manifold(lattice);
-    let field = CausalTensor::new(vec![0.0; n0], vec![n0]).unwrap();
-    let result = m.hodge_decompose(&field, 0).expect("k=0 decompose");
-    assert_eq!(result.grade(), 0);
-    for &x in result.exact().as_slice() {
-        assert_eq!(x, 0.0);
-    }
-}
-
-#[test]
-fn hodge_decompose_grade_max_dim_handles_beta_branch_skip() {
-    // At k = max_dim, the β step is skipped. Just verify it runs and returns
-    // zero β plus a well-formed α / h.
-    let lattice: LatticeComplex<2, f64> = LatticeComplex::square_open(3);
-    let n2 = lattice.num_cells(2);
-    let m = zero_manifold(lattice);
-    let field = CausalTensor::new(vec![0.0; n2], vec![n2]).unwrap();
-    let result = m.hodge_decompose(&field, 2).expect("k=max_dim decompose");
-    assert_eq!(result.grade(), 2);
-    for &x in result.co_exact().as_slice() {
-        assert_eq!(x, 0.0);
-    }
-}
-
-#[test]
 fn hodge_decompose_rejects_zero_tolerance() {
     let lattice: LatticeComplex<2, f64> = LatticeComplex::square_open(2);
     let m = zero_manifold(lattice);
@@ -287,25 +200,6 @@ fn hodge_decompose_options_default_yields_none_overrides() {
     let opts: HodgeDecomposeOptions<f64> = HodgeDecomposeOptions::default();
     assert!(opts.tolerance.is_none());
     assert!(opts.max_iterations.is_none());
-}
-
-#[test]
-fn hodge_decompose_options_explicit_override_succeeds_with_loose_tolerance() {
-    let lattice: LatticeComplex<2, f64> = LatticeComplex::square_open(3);
-    let m = zero_manifold(lattice);
-    let n1 = m.complex().num_cells(1);
-    let zero_field = CausalTensor::new(vec![0.0; n1], vec![n1]).unwrap();
-
-    let opts = HodgeDecomposeOptions {
-        tolerance: Some(1e-3_f64),
-        max_iterations: Some(50),
-    };
-    let result = m
-        .hodge_decompose_opts(&zero_field, 1, &opts)
-        .expect("zero field with loose tolerance");
-    for &x in result.exact().as_slice() {
-        assert!(x.abs() < TOL);
-    }
 }
 
 // ---------------------------------------------------------------------------

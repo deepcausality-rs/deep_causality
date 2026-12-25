@@ -6,10 +6,10 @@
 //! Tests for `HodgeDecomposition::topological_invariants` (Block B1a).
 //!
 //! Covers the property tests that survive the B1 topology/physics split:
-//! - **Hodge orthogonality.** `exact_l2² + co_exact_l2² + harmonic_l2² = ‖α + β + h‖²`.
+//! - **Hodge orthogonality.** `exact_l2² + co_exact_l2² + harmonic_l2² = ‖α + β + h‖²` in the
+//!   inner product of the metric.
 //! - **Betti number consistency.** Reports the manifold's Betti numbers verbatim
 //!   in the `[β_0, β_1, β_2, β_3]` slots, zero-padded beyond `max_dim`.
-//! - **Reproducibility.** Same input produces bit-identical output.
 //! - **Sign-flip invariance.** Flipping the sign of the input scalar 0-form
 //!   produces a decomposition whose L2 norms are unchanged (and whose Betti
 //!   numbers depend only on the complex, not the field).
@@ -33,7 +33,8 @@
 
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
-    ChainComplex, CubicalReggeGeometry, LatticeComplex, Manifold, TopologicalInvariants,
+    ChainComplex, CubicalReggeGeometry, HasHodgeStar, HodgeDecomposition, LatticeComplex, Manifold,
+    TopologicalInvariants,
 };
 
 fn unit_manifold_2d_open(side_cells: usize) -> Manifold<LatticeComplex<2, f64>, f64> {
@@ -72,107 +73,185 @@ fn extract<const D: usize>(
         .expect("extract invariants")
 }
 
-fn norm_sq(v: &[f64]) -> f64 {
-    v.iter().map(|x| x * x).sum()
+/// `xᵀ M₁ x` with the diagonal Hodge ⋆ of the cubical metric.
+fn norm_sq<const D: usize>(m: &Manifold<LatticeComplex<D, f64>, f64>, v: &[f64]) -> f64 {
+    let metric = m.metric().expect("metric attached");
+    let star = metric.hodge_star_matrix(m.complex(), 1).expect("cubical");
+    v.iter()
+        .enumerate()
+        .map(|(i, x)| x * x * star.get_value_at(i, i))
+        .sum()
 }
 
 // ---------------------------------------------------------------------------
 // Hodge orthogonality identity
 // ---------------------------------------------------------------------------
 
-#[test]
-fn orthogonality_identity_holds_on_2d_open_lattice() {
-    let m = unit_manifold_2d_open(3);
-    let omega = m.exterior_derivative(0);
-    let decomposition = m.hodge_decompose(&omega, 1).unwrap();
+/// Decomposes a 1-form with an exact and a co-exact part and compares `‖α‖² + ‖β‖² + ‖h‖²` with
+/// `‖ω‖²`. The cells are anisotropic and the lattice is open, so the masses of the edges differ.
+fn assert_orthogonality<const D: usize>(lattice: LatticeComplex<D, f64>, lengths: [f64; D]) {
+    let total: usize = (0..=D).map(|k| lattice.num_cells(k)).sum();
+    let n1 = lattice.num_cells(1);
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let m = Manifold::from_cubical_with_metric(
+        lattice,
+        data,
+        CubicalReggeGeometry::per_axis(lengths),
+        0,
+    );
+    let omega: Vec<f64> = (0..n1).map(|i| ((i * i) as f64 * 0.317).sin()).collect();
+    let decomposition = m
+        .hodge_decompose(&CausalTensor::new(omega.clone(), vec![n1]).unwrap(), 1)
+        .unwrap();
     let inv = decomposition.topological_invariants(&m).unwrap();
 
-    // Reconstruct ‖α + β + h‖² (which equals ‖ω‖² because that's exactly what
-    // the decomposition produces) and compare against the sum of squared
-    // component norms reported by the extractor.
-    let recon: Vec<f64> = decomposition
-        .exact()
-        .as_slice()
-        .iter()
-        .zip(decomposition.co_exact().as_slice())
-        .zip(decomposition.harmonic().as_slice())
-        .map(|((a, b), h)| a + b + h)
-        .collect();
-    let recon_norm_sq = norm_sq(&recon);
-
+    assert!(inv.exact_l2_norm() > 0.1 && inv.co_exact_l2_norm() > 0.1);
     let sum_sq = inv.exact_l2_norm().powi(2)
         + inv.co_exact_l2_norm().powi(2)
         + inv.harmonic_l2_norm().powi(2);
-    let rel = (sum_sq - recon_norm_sq).abs() / recon_norm_sq.max(1.0);
-    assert!(
-        rel < 1e-6,
-        "rel = {rel}, sum_sq = {sum_sq}, recon = {recon_norm_sq}"
-    );
+    let whole = norm_sq(&m, &omega);
+    let rel = (sum_sq - whole).abs() / whole;
+    assert!(rel < 1e-6, "rel = {rel}, sum_sq = {sum_sq}, ‖ω‖² = {whole}");
+}
+
+#[test]
+fn orthogonality_identity_holds_on_2d_open_lattice() {
+    assert_orthogonality(LatticeComplex::<2, f64>::square_open(3), [2.0, 0.5]);
 }
 
 #[test]
 fn orthogonality_identity_holds_on_3d_open_lattice() {
-    let m = unit_manifold_3d_open(2);
-    let omega = m.exterior_derivative(0);
-    let decomposition = m.hodge_decompose(&omega, 1).unwrap();
-    let inv = decomposition.topological_invariants(&m).unwrap();
-
-    let recon: Vec<f64> = decomposition
-        .exact()
-        .as_slice()
-        .iter()
-        .zip(decomposition.co_exact().as_slice())
-        .zip(decomposition.harmonic().as_slice())
-        .map(|((a, b), h)| a + b + h)
-        .collect();
-    let recon_norm_sq = norm_sq(&recon);
-
-    let sum_sq = inv.exact_l2_norm().powi(2)
-        + inv.co_exact_l2_norm().powi(2)
-        + inv.harmonic_l2_norm().powi(2);
-    let rel = (sum_sq - recon_norm_sq).abs() / recon_norm_sq.max(1.0);
-    assert!(rel < 1e-6, "rel = {rel}");
+    assert_orthogonality(LatticeComplex::<3, f64>::cubic_open(2), [2.0, 0.5, 1.25]);
 }
 
+/// On a torus of `n` cells with side lengths `(a, b)` the 1-form of the constant field `(v, w)`
+/// has the edge values `(a v, b w)` and the norm `√(n a b (v² + w²))`, the integral over the area.
 #[test]
-fn extracted_l2_norms_match_direct_component_norms() {
-    let m = unit_manifold_2d_open(3);
-    let omega = m.exterior_derivative(0);
-    let decomposition = m.hodge_decompose(&omega, 1).unwrap();
+fn a_constant_field_has_the_norm_of_its_integral_over_the_area() {
+    let (a, b) = (2.0, 0.5);
+    let lattice = LatticeComplex::<2, f64>::torus([3, 4]);
+    let form = |v: f64, w: f64| {
+        let values: Vec<f64> = lattice
+            .iter_cells(1)
+            .map(|e| {
+                if e.orientation() == 0b01 {
+                    a * v
+                } else {
+                    b * w
+                }
+            })
+            .collect();
+        let len = values.len();
+        CausalTensor::new(values, vec![len]).unwrap()
+    };
+    let decomposition = HodgeDecomposition::new(form(3.0, 4.0), form(0.0, 0.0), form(1.0, 0.0), 1);
+    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+    let m = Manifold::from_cubical_with_metric(
+        lattice.clone(),
+        CausalTensor::new(vec![0.0; total], vec![total]).unwrap(),
+        CubicalReggeGeometry::per_axis([a, b]),
+        0,
+    );
     let inv = decomposition.topological_invariants(&m).unwrap();
+    let area: f64 = 12.0 * a * b;
+    assert!((inv.exact_l2_norm() - area.sqrt() * 5.0).abs() < 1e-13);
+    assert_eq!(inv.co_exact_l2_norm(), 0.0);
+    assert!((inv.harmonic_l2_norm() - area.sqrt()).abs() < 1e-14);
+}
 
-    let direct_exact = norm_sq(decomposition.exact().as_slice()).sqrt();
-    let direct_co = norm_sq(decomposition.co_exact().as_slice()).sqrt();
-    let direct_h = norm_sq(decomposition.harmonic().as_slice()).sqrt();
+/// Without a metric there is no norm, and a component must cover the cells of its grade.
+#[test]
+fn norms_that_are_not_defined_are_reported() {
+    let lattice = || LatticeComplex::<2, f64>::square_torus(3);
+    let data = || CausalTensor::new(vec![0.0; 36], vec![36]).unwrap();
+    let component = |n: usize| CausalTensor::new(vec![1.0; n], vec![n]).unwrap();
+    let edges = || HodgeDecomposition::new(component(18), component(18), component(18), 1);
 
-    assert!((inv.exact_l2_norm() - direct_exact).abs() < 1e-15);
-    assert!((inv.co_exact_l2_norm() - direct_co).abs() < 1e-15);
-    assert!((inv.harmonic_l2_norm() - direct_h).abs() < 1e-15);
+    let bare = Manifold::from_cubical(lattice(), data(), 0);
+    let err = edges().topological_invariants(&bare).unwrap_err();
+    assert!(err.to_string().contains("need a metric"), "{err}");
+
+    let m = Manifold::from_cubical_with_metric(lattice(), data(), CubicalReggeGeometry::unit(), 0);
+    let short = HodgeDecomposition::new(component(18), component(17), component(18), 1);
+    let err = short.topological_invariants(&m).unwrap_err();
+    assert!(err.to_string().contains("17 coefficients"), "{err}");
+}
+
+/// On a unit torus every mass is 1, so the norms are `‖(3,4)‖ = 5`, `‖(5,−12)‖ = 13` and
+/// `‖(8,15)‖ = 17`. Each scale is representable while its square is not.
+#[test]
+fn component_norms_are_representable_at_every_scale() {
+    let m = manifold_with_scalar_field(LatticeComplex::<2, f64>::square_torus(3));
+    let pair = |x: f64, y: f64| {
+        let mut values = vec![0.0; 18];
+        (values[2], values[11]) = (x, y);
+        CausalTensor::new(values, vec![18]).unwrap()
+    };
+    for scale in [1.0, 2.0_f64.powi(700), 2.0_f64.powi(-700)] {
+        let decomposition = HodgeDecomposition::new(
+            pair(3.0 * scale, 4.0 * scale),
+            pair(5.0 * scale, -12.0 * scale),
+            pair(8.0 * scale, 15.0 * scale),
+            1,
+        );
+        let inv = decomposition.topological_invariants(&m).unwrap();
+        for (got, want) in [
+            (inv.exact_l2_norm(), 5.0),
+            (inv.co_exact_l2_norm(), 13.0),
+            (inv.harmonic_l2_norm(), 17.0),
+        ] {
+            assert!(
+                (got / scale - want).abs() < 1e-14 * want,
+                "scale {scale:e}: got {}, want {want}",
+                got / scale
+            );
+        }
+    }
+}
+
+/// A component with an infinite coefficient has an infinite norm, and one with a NaN has none.
+#[test]
+fn component_norms_of_non_finite_coefficients() {
+    let m = manifold_with_scalar_field(LatticeComplex::<2, f64>::square_torus(3));
+    let with = |x: f64, y: f64| {
+        let mut values = vec![1.0; 18];
+        (values[2], values[11]) = (x, y);
+        CausalTensor::new(values, vec![18]).unwrap()
+    };
+    let inf = f64::INFINITY;
+    let inv = HodgeDecomposition::new(with(inf, 1.0), with(-inf, inf), with(f64::NAN, inf), 1)
+        .topological_invariants(&m)
+        .unwrap();
+    assert_eq!(inv.exact_l2_norm(), inf);
+    assert_eq!(inv.co_exact_l2_norm(), inf);
+    assert!(inv.harmonic_l2_norm().is_nan());
+}
+
+/// On nine cells of area `2¹⁰²³` the constant 0-form 1 has the norm `√(9 · 2¹⁰²³)`, while the sum
+/// of the masses is not a finite number.
+#[test]
+fn component_norms_are_finite_when_the_sum_of_the_masses_is_not() {
+    let lattice = LatticeComplex::<2, f64>::square_torus(3);
+    let m = Manifold::from_cubical_with_metric(
+        lattice,
+        CausalTensor::new(vec![0.0; 36], vec![36]).unwrap(),
+        CubicalReggeGeometry::per_axis([2.0_f64.powi(1000), 2.0_f64.powi(23)]),
+        0,
+    );
+    let form = |v: f64| CausalTensor::new(vec![v; 9], vec![9]).unwrap();
+    let inv = HodgeDecomposition::new(form(1.0), form(-2.0), form(0.0), 0)
+        .topological_invariants(&m)
+        .unwrap();
+    // √(9 · 2¹⁰²³) = 3 · √2 · 2⁵¹¹
+    let want = 3.0 * 2.0_f64.sqrt() * 2.0_f64.powi(511);
+    assert!((inv.exact_l2_norm() / want - 1.0).abs() < 1e-14);
+    assert!((inv.co_exact_l2_norm() / want - 2.0).abs() < 1e-14);
+    assert_eq!(inv.harmonic_l2_norm(), 0.0);
 }
 
 // ---------------------------------------------------------------------------
 // Betti number consistency
 // ---------------------------------------------------------------------------
-
-#[test]
-fn betti_numbers_match_manifold_for_2d_open_lattice() {
-    let m = unit_manifold_2d_open(3);
-    let inv = extract(&m);
-    assert_eq!(inv.betti_numbers()[0], m.complex().betti_number(0));
-    assert_eq!(inv.betti_numbers()[1], m.complex().betti_number(1));
-    assert_eq!(inv.betti_numbers()[2], m.complex().betti_number(2));
-    // 2D complex has max_dim = 2; the [3] slot is zero-padded.
-    assert_eq!(inv.betti_numbers()[3], 0);
-}
-
-#[test]
-fn betti_numbers_match_manifold_for_3d_open_lattice() {
-    let m = unit_manifold_3d_open(2);
-    let inv = extract(&m);
-    for k in 0..=3 {
-        assert_eq!(inv.betti_numbers()[k], m.complex().betti_number(k));
-    }
-}
 
 #[test]
 fn betti_numbers_for_2d_open_lattice_are_contractible_topology() {
@@ -189,44 +268,26 @@ fn betti_numbers_for_3d_open_lattice_are_contractible_topology() {
     assert_eq!(inv.betti_numbers(), [1, 0, 0, 0]);
 }
 
+/// The tori have the binomial Betti numbers `(1, 2, 1)` and `(1, 3, 3, 1)`; slots above the
+/// dimension of the complex hold zero.
 #[test]
-fn betti_numbers_array_is_zero_padded_beyond_max_dim() {
-    let m = unit_manifold_2d_open(3);
-    let inv = extract(&m);
-    assert_eq!(inv.betti_numbers()[3], 0);
-}
-
-// ---------------------------------------------------------------------------
-// Reproducibility
-// ---------------------------------------------------------------------------
-
-#[test]
-fn extraction_is_reproducible_across_calls() {
-    let m = unit_manifold_2d_open(3);
-    let omega = m.exterior_derivative(0);
-    let decomposition = m.hodge_decompose(&omega, 1).unwrap();
-    let inv_1 = decomposition.topological_invariants(&m).unwrap();
-    let inv_2 = decomposition.topological_invariants(&m).unwrap();
-    assert_eq!(inv_1, inv_2);
-}
-
-#[test]
-fn extraction_at_grade_zero_succeeds() {
-    let m = unit_manifold_2d_open(3);
-    let n0 = m.complex().num_cells(0);
-    let field = CausalTensor::new(vec![0.0; n0], vec![n0]).unwrap();
-    let decomposition = m.hodge_decompose(&field, 0).unwrap();
-    let inv = decomposition.topological_invariants(&m).unwrap();
-    assert_eq!(inv.betti_numbers()[0], 1);
-}
-
-#[test]
-fn l2_norms_are_non_negative_for_arbitrary_input() {
-    let m = unit_manifold_2d_open(3);
-    let inv = extract(&m);
-    assert!(inv.exact_l2_norm() >= 0.0);
-    assert!(inv.co_exact_l2_norm() >= 0.0);
-    assert!(inv.harmonic_l2_norm() >= 0.0);
+fn betti_numbers_of_the_tori_are_binomial() {
+    fn betti<const D: usize>(lattice: LatticeComplex<D, f64>) -> [usize; 4] {
+        let n0 = lattice.num_cells(0);
+        let one = CausalTensor::new(vec![1.0; n0], vec![n0]).unwrap();
+        HodgeDecomposition::new(one.clone(), one.clone(), one, 0)
+            .topological_invariants(&manifold_with_scalar_field(lattice))
+            .unwrap()
+            .betti_numbers()
+    }
+    assert_eq!(
+        betti(LatticeComplex::<2, f64>::square_torus(3)),
+        [1, 2, 1, 0]
+    );
+    assert_eq!(
+        betti(LatticeComplex::<3, f64>::cubic_torus(2)),
+        [1, 3, 3, 1]
+    );
 }
 
 // ---------------------------------------------------------------------------

@@ -28,8 +28,7 @@ where
     where
         T: core::ops::Neg<Output = T>,
     {
-        assert_eq!(self.metric, rhs.metric, "Metric mismatch");
-        assert_eq!(self.shape, rhs.shape, "Shape mismatch");
+        self.assert_same_algebra(rhs);
 
         let product_data = self.data.batched_matmul(&rhs.data);
         let product = Self {
@@ -49,8 +48,7 @@ where
     where
         T: core::ops::Neg<Output = T> + core::ops::AddAssign + core::ops::SubAssign,
     {
-        assert_eq!(self.metric, rhs.metric, "Metric mismatch");
-        assert_eq!(self.shape, rhs.shape, "Shape mismatch");
+        self.assert_same_grid(rhs);
 
         let mvs_a = self.to_coefficients();
         let mvs_b = rhs.to_coefficients();
@@ -61,7 +59,7 @@ where
             .map(|(a, b)| a.outer_product(b))
             .collect();
 
-        Self::from_coefficients(&mvs_res, self.shape, self.dx)
+        self.with_coefficients(&mvs_res)
     }
 
     /// Computes the cross product via Hodge dual of wedge.
@@ -91,6 +89,6 @@ where
         }
 
         // Upload
-        Self::from_coefficients(&mvs, self.shape, self.dx)
+        self.with_coefficients(&mvs)
     }
 }

@@ -66,26 +66,81 @@ where
         shrink *= two;
     }
     let origin = lo / shrink;
-    let width = hi / shrink - origin;
+    let top = hi / shrink;
+    let width = top - origin;
+    let margin = two * two * T::epsilon();
 
     let mut out = alloc::vec::Vec::with_capacity(n);
     for &x in data {
         // Half-open `[lower, upper)` for every bin, so a value on an interior edge belongs to the
-        // bin above it. The quotient rounds, so its floor can be one off at an edge; the edges are
-        // compared as products instead. On edge `k` the two sides are the same real number,
-        // `(x − lo) · bins = k · span`, and round to the same value.
-        let position = (x / shrink - origin) * bins_t;
-        let mut q = (position / width).floor();
-        if (q + one) * width <= position {
-            q += one;
-        } else if q * width > position {
-            q -= one;
+        // bin above it. The quotient carries four roundings of at most half an epsilon each, so its
+        // floor is exact unless a whole number lies within the margin; the bin is then settled by
+        // exact comparisons with the edges.
+        let value = x / shrink;
+        let quotient = (value - origin) * bins_t / width;
+        // The last bin is closed, which the clamp supplies: the maximum's quotient is `bins`, one
+        // past the end, and it belongs in `bins - 1`.
+        let floor = quotient.floor();
+        let mut q = if floor > last { last } else { floor };
+        let above = quotient - q;
+        let slack = margin * quotient;
+        if above <= slack || one - above <= slack {
+            let reaches = |edge: T| {
+                let k = edge.to_usize().expect("an edge index is a small count");
+                reaches_edge(value, origin, top, bins, k)
+            };
+            while q < last && reaches(q + one) {
+                q += one;
+            }
+            while q > T::zero() && !reaches(q) {
+                q -= one;
+            }
         }
-        // The last bin is closed, which the clamp supplies: the maximum's quotient is exactly
-        // `bins`, one past the end, and it belongs in `bins - 1`.
-        out.push(if q > last { last } else { q });
+        out.push(q);
     }
     Ok(out)
+}
+
+/// Whether `(x − lo) · bins ≥ k · (hi − lo)`, decided without rounding.
+///
+/// Both differences are split into their rounded value and the exact remainder, and every product
+/// with an integer is a sum of exact doublings. The terms are collected in an expansion, whose sign
+/// is that of its largest non-zero component: J. R. Shewchuk, *Adaptive Precision Floating-Point
+/// Arithmetic and Fast Robust Geometric Predicates*, Discrete & Computational Geometry 18, 1997,
+/// §2.3 (Grow-Expansion).
+fn reaches_edge<T: RealField>(x: T, lo: T, hi: T, bins: usize, k: usize) -> bool {
+    let mut expansion = Vec::new();
+    for ((high, low), factor) in [(two_sum(x, -lo), bins), (two_sum(lo, -hi), k)] {
+        add_multiple(&mut expansion, low, factor);
+        add_multiple(&mut expansion, high, factor);
+    }
+    let leading = expansion.iter().rev().find(|c| **c != T::zero());
+    leading.is_none_or(|c| *c > T::zero())
+}
+
+/// Adds `v · factor` to an expansion, one power of two of the factor at a time.
+fn add_multiple<T: RealField>(expansion: &mut Vec<T>, v: T, factor: usize) {
+    let mut term = v;
+    let mut rest = factor;
+    while rest > 0 && v != T::zero() {
+        if rest % 2 == 1 {
+            let mut carry = term;
+            for component in expansion.iter_mut() {
+                (carry, *component) = two_sum(carry, *component);
+            }
+            expansion.push(carry);
+        }
+        term += term;
+        rest /= 2;
+    }
+}
+
+/// The rounded sum of two scalars and the exact remainder of the rounding (Knuth's TwoSum).
+fn two_sum<T: RealField>(a: T, b: T) -> (T, T) {
+    let sum = a + b;
+    let b_part = sum - a;
+    let a_part = sum - b_part;
+    (sum, (a - a_part) + (b - b_part))
 }
 
 /// Shared validation. Returns the observation count.

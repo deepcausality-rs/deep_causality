@@ -9,7 +9,7 @@ use crate::{CausalMultiVector, CausalMultiVectorError, Metric};
 use alloc::vec;
 use core::ops::{AddAssign, Neg, SubAssign};
 use deep_causality_algebra::{AbelianGroup, Field, Module, NormedScalar, RealField, Ring};
-use deep_causality_linear::{DenseMatrix, DenseVector, solve};
+use deep_causality_linear::{DenseMatrix, DenseVector, solve, vector_norm_l2};
 
 // Algebraic Composition
 //
@@ -49,8 +49,12 @@ where
     T: AbelianGroup + Copy,
 {
     /// Creates a Zero vector (Additive Identity).
+    ///
+    /// # Panics
+    ///
+    /// Panics if $2^N$ is not representable in `usize`.
     pub fn zero(metric: Metric) -> Self {
-        let size = 1 << metric.dimension();
+        let size = super::blade_count(metric);
         Self {
             data: vec![T::zero(); size],
             metric,
@@ -299,13 +303,29 @@ where
     T: RealField + Copy,
 {
     /// Normalizes the multivector to unit magnitude.
+    ///
+    /// The result does not depend on the scale of the input: the coefficients are first divided by
+    /// their L2 norm, so squaring them neither overflows nor underflows. A multivector is returned
+    /// unchanged when it is zero, or when its squared magnitude is negative or, relative to the
+    /// squared L2 norm, at most `T::epsilon()` (a null multivector).
     pub fn normalize(&self) -> Self {
-        let mag_sq = self.squared_magnitude_impl();
+        let l2 = vector_norm_l2(&self.data);
+        if l2.is_zero() {
+            return self.clone();
+        }
+        let scaled = if l2.is_infinite() {
+            // Finite coefficients can have a norm beyond the range of the scalar.
+            let shrunk = self * T::epsilon();
+            let l2 = vector_norm_l2(&shrunk.data);
+            shrunk / l2
+        } else {
+            self / l2
+        };
+        let mag_sq = scaled.squared_magnitude_impl();
         if mag_sq <= T::epsilon() {
             return self.clone();
         }
-        let scale_factor = T::one() / mag_sq.sqrt();
-        self.scale(scale_factor)
+        scaled / mag_sq.sqrt()
     }
 }
 

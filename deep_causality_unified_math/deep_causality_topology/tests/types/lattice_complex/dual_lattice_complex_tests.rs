@@ -104,29 +104,81 @@ fn test_dual_dual_equals_original() {
 // DualLatticeComplex Coboundary
 // ============================================================================
 
+// The transpose law against the boundary matrix is checked for every cell of many lattices in
+// `lattice_laws_tests`. The chains here are written out by hand.
+
 #[test]
 fn test_dual_coboundary_vertex() {
-    // Coboundary of a vertex gives edges incident to that vertex
-    let primal = LatticeComplex::<2, f64>::square_torus(3);
-    let dual = DualLatticeComplex::new(primal);
+    // δv is the edges that end at v minus the edges that start at v.
+    let dual = DualLatticeComplex::new(LatticeComplex::<2, f64>::torus([3, 4]));
 
-    let vertex = LatticeCell::<2>::vertex([1, 1]);
-    let coboundary = dual.coboundary(&vertex);
-
-    // In 2D, a vertex has 4 incident edges (or fewer at boundaries)
-    // For torus, exactly 4
-    assert!(!coboundary.is_empty());
+    assert_eq!(
+        dual.coboundary(&LatticeCell::vertex([1, 0])),
+        [
+            (LatticeCell::edge([0, 0], 0), 1),
+            (LatticeCell::edge([1, 0], 0), -1),
+            (LatticeCell::edge([1, 3], 1), 1),
+            (LatticeCell::edge([1, 0], 1), -1),
+        ]
+    );
 }
 
 #[test]
 fn test_dual_coboundary_edge() {
-    // Coboundary of an edge gives faces incident to that edge
-    let primal = LatticeComplex::<2, f64>::square_torus(3);
-    let dual = DualLatticeComplex::new(primal);
+    // The y-axis lies above the x-axis the edge spans, so its terms carry the opposite sign.
+    let dual = DualLatticeComplex::new(LatticeComplex::<2, f64>::torus([3, 4]));
 
-    let edge = LatticeCell::<2>::edge([0, 0], 0);
-    let coboundary = dual.coboundary(&edge);
+    assert_eq!(
+        dual.coboundary(&LatticeCell::edge([2, 2], 0)),
+        [
+            (LatticeCell::new([2, 1], 0b11), -1),
+            (LatticeCell::new([2, 2], 0b11), 1),
+        ]
+    );
+    assert_eq!(
+        dual.coboundary(&LatticeCell::edge([2, 2], 1)),
+        [
+            (LatticeCell::new([1, 2], 0b11), 1),
+            (LatticeCell::new([2, 2], 0b11), -1),
+        ]
+    );
+}
 
-    // In 2D, an edge has 2 incident faces
-    assert!(!coboundary.is_empty());
+#[test]
+fn test_dual_coboundary_stops_at_an_open_boundary() {
+    let dual = DualLatticeComplex::new(LatticeComplex::<2, f64>::open([3, 4]));
+
+    assert_eq!(
+        dual.coboundary(&LatticeCell::vertex([0, 3])),
+        [
+            (LatticeCell::edge([0, 3], 0), -1),
+            (LatticeCell::edge([0, 2], 1), 1),
+        ]
+    );
+}
+
+#[test]
+fn test_dual_coboundary_of_a_top_cell_and_of_a_foreign_cell_is_empty() {
+    let dual = DualLatticeComplex::new(LatticeComplex::<2, f64>::open([3, 4]));
+
+    assert!(
+        dual.coboundary(&LatticeCell::new([0, 0], 0b11)).is_empty(),
+        "there is no grade above the top"
+    );
+    assert!(
+        dual.coboundary(&LatticeCell::vertex([1, 4])).is_empty(),
+        "the vertex lies outside the lattice"
+    );
+}
+
+/// Axis 2 does not exist in the plane, so no cell that spans it belongs to the lattice.
+#[test]
+fn test_dual_coboundary_of_a_cell_along_a_foreign_axis_is_empty() {
+    for periodic in [false, true] {
+        let dual = DualLatticeComplex::new(LatticeComplex::<2, f64>::new([3, 4], [periodic; 2]));
+        for orientation in [0b100, 0b101, 0b111, 1 << 31] {
+            let cell = LatticeCell::new([1, 1], orientation);
+            assert!(dual.coboundary(&cell).is_empty(), "{cell:?}");
+        }
+    }
 }

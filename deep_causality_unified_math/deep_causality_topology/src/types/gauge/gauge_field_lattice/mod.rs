@@ -11,19 +11,16 @@
 //! # Verification Status: ✓ Verified
 //!
 //! This implementation is verified against known results from lattice gauge theory.
-//! See `verification_tests.rs` for 24 physics validation tests.
+//! The tests under `tests/types/gauge/gauge_field_lattice` cover:
 //!
-//! | Category | Tests | Verification |
-//! |----------|-------|--------------|
-//! | 2D U(1) Exact Solution | 3 | Identity ⟨P⟩ = 1.0, Wilson S = 0, Bessel I₁/I₀ |
-//! | Coupling Limits | 2 | Strong coupling ⟨P⟩ ≈ β/2, Weak coupling ⟨P⟩ → 1 |
-//! | Wilson/Polyakov Loops | 2 | W(R,T) = 1 and P = 1 for identity config |
-//! | Improved Actions | 4 | Symanzik, Iwasaki, DBW2 coefficients + normalization |
-//! | LatticeComplex Structure | 3 | Plaquette counting in 2D, 3D, 4D |
-//! | Gauge Invariance | 2 | Wilson action and ⟨P⟩ invariant under gauge transform |
-//! | Topology Detection | 3 | Perturbation detection, random vs identity, 4D Q=0 |
-//! | Thermalization | 3 | Hot/cold difference, Metropolis sweep, field modification |
-//! | Anisotropy | 2 | Plaquette orientation detection, local perturbation effect |
+//! | File | Verification |
+//! |------|--------------|
+//! | `closed_form_tests.rs` | Loops, actions, field strength and charge of constant-flux fields; open boundaries |
+//! | `gauge_covariance_tests.rs` | Covariance of links, staples, loops, smearing and flow; local against global ΔS |
+//! | `wilson_flow_laws_tests.rs` | Exact flow solution, convergence order, decay of the action, t₀ |
+//! | `smearing_tests.rs` | Staple weights, fixed point, composition of steps |
+//! | `verification_tests.rs` | 2D U(1) ⟨P⟩ = I₁/I₀, strong and weak coupling, improved-action coefficients |
+//! | `metropolis_tests.rs` | Proposal moments, acceptance, 2D SU(2) ⟨P⟩ = I₂/I₁ |
 //!
 //! **Reference:** M. Creutz, *Quarks, Gluons and Lattices*, Cambridge (1983)
 //!
@@ -66,7 +63,8 @@ mod utils;
 ///
 /// # Type Parameters
 ///
-/// * `G` - Gauge group (U1, SU2, SU3, etc.)
+/// * `G` - Gauge group (U1, SU2, SU3, etc.). Loops, staples, updates, smearing and flow need a
+///   group with [`GaugeGroup::IS_UNITARY`] and return an error for any other
 /// * `D` - Spacetime dimension
 /// * `M` - Matrix element type (Field + `DivisionAlgebra<R>`)
 /// * `R` - Scalar type (RealField)
@@ -220,7 +218,8 @@ impl<
     ///
     /// # Errors
     ///
-    /// Returns `TopologyError` if link creation fails.
+    /// Returns `TopologyError` if link creation fails, as it does for a group that is not
+    /// unitary.
     pub fn try_random<RngType>(
         lattice: Arc<LatticeComplex<D, R>>,
         beta: R,

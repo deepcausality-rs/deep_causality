@@ -267,6 +267,117 @@ fn test_division_is_invariant_under_a_common_scale() {
     }
 }
 
+/// `2^k`, also in the subnormal range, where `powi(k)` is the reciprocal of an infinity.
+fn p(k: i32) -> f64 {
+    2.0_f64.powi(k / 2) * 2.0_f64.powi(k - k / 2)
+}
+
+/// `a/(c + dε)` has the slope `−a·d/c²`, which can be representable where `a/c` is not.
+#[test]
+fn test_division_where_the_quotient_leaves_the_range() {
+    let y = Dual::constant(p(-1000)) / Dual::new(p(300), p(1000));
+    assert_eq!(y, Dual::new(0.0, -p(-600)), "a/c is zero");
+    // 1 + 2^-40 loses its last digit in the subnormal quotient.
+    let a = p(-1000) * (1.0 + p(-40));
+    let y = Dual::constant(a) / Dual::new(p(60), p(600));
+    assert_eq!(y, Dual::new(p(-1060), -a * p(480)), "a/c is subnormal");
+    let y = Dual::constant(p(1000)) / Dual::new(p(-100), p(-300));
+    assert_eq!(y, Dual::new(f64::INFINITY, -p(900)), "a/c overflows");
+    let y = Dual::new(p(1000), 3.0) / Dual::constant(p(-100));
+    assert_eq!(
+        y,
+        Dual::new(f64::INFINITY, 3.0 * p(100)),
+        "constant divisor"
+    );
+    // A zero operand is not a range error, also where d/c overflows.
+    let y = Dual::new(0.0, 1.0) / Dual::new(p(-600), p(600));
+    assert_eq!(y, Dual::new(0.0, p(600)), "zero dividend");
+    let y = Dual::new(1.0, 1.0) / Dual::new(0.0, 1.0);
+    assert_eq!(y, Dual::new(f64::INFINITY, f64::NEG_INFINITY));
+}
+
+/// Both terms of the slope overflow in the first two quotients, and `d/c` does in the last one.
+#[test]
+fn test_division_where_the_terms_of_the_slope_overflow() {
+    // (a + aε)/(c + cε) = a/c, a constant.
+    let y = Dual::new(p(1000), p(1000)) / Dual::new(p(-1000), p(-1000));
+    assert_eq!(y, Dual::new(f64::INFINITY, 0.0), "equal logarithmic slopes");
+    // (b − a·d/c)/c with b = 2^500 + 2^450 and a·d/c = 2^500.
+    let y = Dual::new(p(1000), p(500) + p(450)) / Dual::new(p(-570), p(-1070));
+    assert_eq!(y, Dual::new(f64::INFINITY, p(1020)), "partial cancellation");
+    // −a·d/c² = −2^-1074 · 2^1000 · 2^80.
+    let y = Dual::constant(p(-1074)) / Dual::new(p(-40), p(1000));
+    assert_eq!(y, Dual::new(p(-1034), -p(6)), "subnormal quotient");
+}
+
+/// The slopes of `(a + aε)/(c + cε) = a/c`, of `x³` and of `x⁴`, at the ends of the range of the scalar.
+fn check_slopes_at_the_ends_of_the_range<T>(exponent: i32)
+where
+    T: Real + FromPrimitive + core::ops::Div<Output = T> + core::fmt::Debug,
+{
+    let (big, small): (T, T) = (lift(2f64.powi(exponent)), lift(2f64.powi(-exponent)));
+    let y = Dual::new(big, big) / Dual::new(small, small);
+    assert!(y.value().is_infinite());
+    assert_eq!(y.derivative(), T::zero(), "2^{exponent}");
+    // The slope 3·x²·dx with dx = 1/x is 3x, where x² underflows.
+    let y = Dual::new(small, big).powf(Dual::constant(lift(3.0)));
+    let want: T = lift(3.0 * 2f64.powi(-exponent));
+    let error = (y.derivative() - want).abs();
+    let tol = want * T::epsilon() * lift(1024.0);
+    assert!(error <= tol, "{:?}, want {want:?}", y.derivative());
+    // The slope 4·x³·dx at a negative x is −4·|x|³·dx, where x³ underflows.
+    let base: T = lift(-(2f64.powi(-3 * exponent / 5)));
+    let y = Dual::new(base, big).powf(Dual::constant(lift(4.0)));
+    let want: T = lift(4.0 * 2f64.powi(-4 * exponent / 5));
+    let error = (y.derivative() + want).abs();
+    let tol = want * T::epsilon() * lift(1024.0);
+    assert!(error <= tol, "{:?}, want -{want:?}", y.derivative());
+}
+
+#[test]
+fn test_slopes_at_the_ends_of_the_range_of_every_scalar() {
+    check_slopes_at_the_ends_of_the_range::<BFloat16>(100);
+    check_slopes_at_the_ends_of_the_range::<f32>(100);
+    check_slopes_at_the_ends_of_the_range::<f64>(1000);
+    check_slopes_at_the_ends_of_the_range::<Float106>(900);
+}
+
+/// The value of a nested dual decides whether it is in range: with `u(t) = a + bt`,
+/// `v(t) = c + dt` and `u/v` below the range, the mixed derivative is the one in range.
+#[test]
+fn test_nested_division_where_the_value_leaves_the_range() {
+    // a/(c + d·ε₁ + e·ε₂): ε₁ slope −a·d/c², ε₂ slope −a·e/c², ε₁ε₂ slope 2a·d·e/c³.
+    let (a, c, d, e) = (p(-1000), p(300), p(1000), p(700));
+    let y = Dual::constant(Dual::constant(a)) / Dual::new(Dual::new(c, e), Dual::constant(d));
+    assert_eq!(y.value(), Dual::new(0.0, -p(-900)));
+    assert_eq!(y.derivative().value(), -p(-600));
+    assert_eq!(y.derivative().derivative(), p(-199));
+}
+
+/// The value underflows and its inner slope does not: `n·xⁿ⁻¹·dx` is still formed in range.
+#[test]
+fn test_nested_powf_where_the_power_leaves_the_range() {
+    // d/dx x³ at 2^-600 is 3·2^-1200, times an outer seed of 2^500. The inner seed is 2^400.
+    let x = Dual::new(Dual::new(p(-600), p(400)), Dual::constant(p(500)));
+    let y = x.powf(Dual::constant(Dual::constant(3.0)));
+    assert_rel(y.derivative().value(), 3.0 * p(-700), 1e-12, "slope");
+    assert_rel(
+        y.derivative().derivative(),
+        6.0 * p(300),
+        1e-12,
+        "curvature",
+    );
+}
+
+/// `x/x = 1` is constant, exactly: the two terms of the slope cancel before the last division.
+#[test]
+fn test_a_dual_divided_by_itself_is_the_constant_one() {
+    for i in 1..200 {
+        let x = Dual::new(f64::from(i) / 7.0, 1.0 / f64::from(i));
+        assert_eq!(x / x, Dual::new(1.0, 0.0), "{x:?}");
+    }
+}
+
 /// An angle does not depend on the length of the vector: `atan2(s·y, s·x) = atan2(y, x)`.
 #[test]
 fn test_atan2_is_invariant_under_a_common_scale() {
@@ -328,10 +439,86 @@ fn test_powf_with_a_varying_exponent_at_zero_and_negative_base() {
     assert_eq!(at_zero, Dual::new(0.0, 0.0));
     let at_infinity = Dual::constant(f64::INFINITY).powf(Dual::variable(-2.0));
     assert_eq!(at_infinity, Dual::new(0.0, 0.0));
+    // The base is constant, so its unbounded partial at x = 0 does not enter.
+    let root = Dual::constant(0.0_f64).powf(Dual::variable(0.5));
+    assert_eq!(root, Dual::new(0.0, 0.0));
 
     let at_negative = Dual::constant(-2.0_f64).powf(Dual::variable(2.0));
     assert_eq!(at_negative.value(), 4.0);
     assert!(at_negative.derivative().is_nan());
+}
+
+/// `n·xⁿ⁻¹·dx` where `xⁿ⁻¹` overflows or underflows and the product does not.
+#[test]
+fn test_powf_where_the_power_of_the_slope_leaves_the_range() {
+    // xˣ → 1 and n/x = 1.
+    let x = p(-1063);
+    let y = Dual::variable(x).powf(Dual::constant(x));
+    assert_rel(y.value(), 1.0, 1e-15, "xˣ");
+    assert_rel(y.derivative(), 1.0, 1e-15, "slope at a tiny base");
+    let y = Dual::new(x, x).powf(Dual::constant(0.03125));
+    let want = 0.03125 * 2.0_f64.powf(-1063.0 / 32.0);
+    assert_rel(y.derivative(), want, 1e-13, "tiny base and seed");
+    // (2^1000)^(-1/8) = 2^-125, and the slope is -1/8 · 2^-1125 · 2^300.
+    let y = Dual::new(2.0_f64.powi(1000), 2.0_f64.powi(300)).powf(Dual::constant(-0.125));
+    assert_rel(
+        y.derivative(),
+        -(2.0_f64.powi(-828)),
+        1e-14,
+        "slope at a huge base",
+    );
+    let y = Dual::new(2.0_f64.powi(1000), 2.0_f64.powi(-20)).powf(Dual::constant(-0.125));
+    assert_eq!(y.derivative(), 0.0, "2^-1148 is below the range");
+    // At an infinite base √x is flat.
+    let y = Dual::variable(f64::INFINITY).powf(Dual::constant(0.5));
+    assert_eq!(y, Dual::new(f64::INFINITY, 0.0));
+}
+
+/// An integer power of a negative base has the slope of the positive one up to the sign of
+/// `xⁿ⁻¹`, also where `xⁿ⁻¹` underflows: `n·xⁿ⁻¹·dx` with `x = −2^-600` and `dx = 2^1000`.
+#[test]
+fn test_powf_at_a_negative_base_where_the_power_of_the_slope_underflows() {
+    for (n, want) in [(3.0, 3.0 * p(-200)), (4.0, -4.0 * p(-800))] {
+        let y = Dual::new(-p(-600), p(1000)).powf(Dual::constant(n));
+        assert_rel(y.derivative(), want, 1e-14, &format!("n = {n}"));
+    }
+    // d/dx x³ = 3x² and d²/dx² x³ = 6x at x = −2^-600, with seeds of 2^400 and 2^500.
+    let x = Dual::new(Dual::new(-p(-600), p(400)), Dual::constant(p(500)));
+    let y = x.powf(Dual::constant(Dual::constant(3.0)));
+    assert_rel(y.derivative().value(), 3.0 * p(-700), 1e-12, "slope");
+    assert_rel(y.derivative().derivative(), -6.0 * p(300), 1e-12, "second");
+    // The power overflows instead: x⁻³ at x = −2^-300, with the slope −3·x⁻⁴·dx.
+    let y = Dual::new(-p(-300), p(-1000)).powf(Dual::constant(-3.0));
+    assert_rel(y.derivative(), -3.0 * p(200), 1e-12, "overflow");
+}
+
+/// Slopes in range whose partial products are not. Expected: mpmath at 400 bits, on the f64 inputs.
+#[test]
+fn test_powf_slope_does_not_depend_on_the_order_of_its_factors() {
+    // x, dx, n, dn, slope
+    for (x, dx, n, dn, want) in [
+        (1e-310_f64, 1e-14, 0.01, 0.0, 7.943282347242837e290),
+        (1e-200, 1e300, 2.7, 0.0, 2.6999999999997794e-40),
+        (1.0000001, 1e-20, 7000000000.0, 0.0, 7.099378092283943e293),
+        (0.3, 1e100, 610.0, 0.0, 2.2499556587293778e-216),
+        (5e-324, 1e-10, 1e-06, 0.0, 2.0225163303014248e307),
+        (1e300, 0.0, 1.02, 1e-10, 6.907755278982222e298),
+        (1e-200, 0.0, 1.6, 1e200, -4.605170185987903e-118),
+    ] {
+        let y = Dual::new(x, dx).powf(Dual::new(n, dn));
+        assert_rel(y.derivative(), want, 1e-12, &format!("{x:e}^{n:e}"));
+    }
+}
+
+/// `xⁿ·ln x·dn` where `xⁿ` underflows: `2^-1088 · (−1024 ln 2) · 2^20`, a subnormal number.
+#[test]
+fn test_powf_with_a_varying_exponent_where_the_value_underflows() {
+    let x = p(-1024);
+    let y = Dual::constant(x).powf(Dual::new(1.0625, 2.0_f64.powi(20)));
+    assert_eq!(y.value(), 0.0);
+    let quanta = y.derivative() / 5e-324;
+    let want = -1024.0 * core::f64::consts::LN_2 * 64.0;
+    assert!((quanta - want).abs() <= 2.0, "{quanta}, want {want}");
 }
 
 // --- Laws --------------------------------------------------------------------------------------
@@ -420,6 +607,10 @@ fn test_both_channels_are_nan_outside_the_domain() {
         ("asin", Dual::variable(beyond).asin()),
         ("acos", Dual::variable(-beyond).acos()),
         ("powf", Dual::variable(-2.0).powf(Dual::constant(0.5))),
+        ("log", Dual::variable(-2.0).log(Dual::constant(2.0))),
+        ("ln", Dual::variable(-2.0).ln()),
+        ("log2", Dual::variable(-2.0).log2()),
+        ("log10", Dual::variable(-2.0).log10()),
     ] {
         assert!(y.value().is_nan(), "{name} value");
         assert!(y.derivative().is_nan(), "{name} derivative");

@@ -81,7 +81,7 @@ where
     where
         Func: FnMut(B, A) -> B,
     {
-        fa.data.into_vec().into_iter().fold(init, f)
+        CausalTensorWitness::fold(fa.data, init, f)
     }
 }
 
@@ -90,6 +90,7 @@ where
     SimplicialComplex<C>: ChainComplex + Default,
     C: Default + deep_causality_algebra::RealField + deep_causality_num::FromPrimitive,
 {
+    /// The manifold that is `value` on every complex: one datum over the empty complex.
     fn pure<T>(value: T) -> Manifold<SimplicialComplex<C>, T> {
         let tensor = CausalTensor::from_vec(vec![value], &[1]);
         Manifold {
@@ -101,12 +102,49 @@ where
     }
 }
 
+/// Whether `m` has the shape [`Pure::pure`] builds: one datum over the empty complex.
+fn is_constant<C, T>(m: &Manifold<SimplicialComplex<C>, T>) -> bool
+where
+    C: deep_causality_algebra::RealField + deep_causality_num::FromPrimitive,
+{
+    m.complex.skeletons.is_empty() && m.data.len() == 1
+}
+
+/// Whether the two complexes list the same simplices in the same order, so that an index names one
+/// cell in both.
+///
+/// The cost is linear in the number of cells, like that of building either complex.
+fn same_cells<C>(a: &SimplicialComplex<C>, b: &SimplicialComplex<C>) -> bool {
+    a.skeletons == b.skeletons
+}
+
+/// The values of a tensor in the row-major order of its shape.
+fn row_major<T>(data: CausalTensor<T>) -> Vec<T> {
+    let values = Vec::with_capacity(data.len());
+    CausalTensorWitness::fold(data, values, |mut values, x| {
+        values.push(x);
+        values
+    })
+}
+
+/// `ManifoldWitness` is the reader monad over the cells of a complex: a manifold is a function
+/// from cells to values, `pure` is the function that is constant on every complex, and `bind`
+/// evaluates the continuation of a cell at that same cell.
 impl<C> Monad<ManifoldWitness<C>> for ManifoldWitness<C>
 where
     SimplicialComplex<C>: ChainComplex + Clone + Default,
     <SimplicialComplex<C> as CellularComplex>::Metric: Clone,
     C: Clone + Default + deep_causality_algebra::RealField + deep_causality_num::FromPrimitive,
 {
+    /// `bind(m, f)` holds at cell `i` the value that `f(mᵢ)` holds at cell `i`. The complex, the
+    /// metric, the data shape and the focus are those of `m`.
+    ///
+    /// A constant manifold, as built by `pure`, has its value at every cell: as a continuation it
+    /// supplies that value, and as `m` it yields `f` of its value unchanged.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `f` returns a manifold that is neither constant nor over the cells of `m`.
     fn bind<A, B, Func>(
         m_a: Manifold<SimplicialComplex<C>, A>,
         mut f: Func,
@@ -114,27 +152,32 @@ where
     where
         Func: FnMut(A) -> <Self as HKT>::Type<B>,
     {
-        let mut result_data = Vec::with_capacity(m_a.data.len());
-        for a in m_a.data.into_vec() {
-            let mb = f(a);
-            result_data.extend(mb.data.into_vec());
+        if is_constant(&m_a) {
+            return f(row_major(m_a.data).swap_remove(0));
         }
-        let new_len = result_data.len();
-        let new_tensor = CausalTensor::from_vec(result_data, &[new_len]);
-        // Preserve the focus. `bind(m, pure)` must return `m`, and a focus reset to `0` breaks the
-        // monad right identity law for every non-zero focus. This is the same reasoning the
-        // `extend` implementations carry: the context of the input is the context of the result.
-        //
-        // The focus indexes `m_a.data`, and `f` decides how many elements each input contributes,
-        // so the result may be shorter than the input. `Manifold::new` rejects a cursor at or past
-        // `data.len()`, and `extract`/`extend` read at the cursor, so the index is clamped to keep
-        // that invariant rather than handing on an index the result does not contain.
-        let cursor = m_a.cursor.min(new_len.saturating_sub(1));
+        let shape = m_a.data.shape().to_vec();
+        let data = row_major(m_a.data)
+            .into_iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let mb = f(a);
+                let cell = if is_constant(&mb) {
+                    0
+                } else {
+                    assert!(
+                        same_cells(&mb.complex, &m_a.complex),
+                        "ManifoldWitness::bind: the continuation must return one value per cell of its input"
+                    );
+                    i
+                };
+                row_major(mb.data).swap_remove(cell)
+            })
+            .collect();
         Manifold {
-            complex: m_a.complex.clone(),
-            data: new_tensor,
-            metric: m_a.metric.clone(),
-            cursor,
+            complex: m_a.complex,
+            data: CausalTensor::from_vec(data, &shape),
+            metric: m_a.metric,
+            cursor: m_a.cursor,
         }
     }
 }
@@ -145,6 +188,16 @@ where
     <SimplicialComplex<C> as CellularComplex>::Metric: Clone,
     C: Clone + Default + deep_causality_algebra::RealField + deep_causality_num::FromPrimitive,
 {
+    /// Applies the function at each cell to the argument at the same cell, which equals
+    /// `bind(f_ab, |f| fmap(f_a, f))`.
+    ///
+    /// A constant manifold, as built by `pure`, has its value at every cell. The complex, the
+    /// metric, the data shape and the focus come from `f_ab`, and from `f_a` when `f_ab` is
+    /// constant.
+    ///
+    /// # Panics
+    ///
+    /// Panics when neither manifold is constant and they are over different cells.
     fn apply<A, B, Func>(
         f_ab: Manifold<SimplicialComplex<C>, Func>,
         f_a: Manifold<SimplicialComplex<C>, A>,
@@ -153,23 +206,29 @@ where
         A: Clone,
         Func: FnMut(A) -> B,
     {
-        let shape = f_a.data.shape().to_vec();
-        let funcs = f_ab.data.into_vec();
-        let args = f_a.data.into_vec();
-
-        let new_data: Vec<B> = if funcs.len() == 1 {
-            let f = funcs.into_iter().next().unwrap();
-            args.into_iter().map(f).collect()
+        if is_constant(&f_ab) {
+            let f = row_major(f_ab.data).swap_remove(0);
+            return <Self as Functor<Self>>::fmap(f_a, f);
+        }
+        let shape = f_ab.data.shape().to_vec();
+        let funcs = row_major(f_ab.data).into_iter();
+        let constant = is_constant(&f_a);
+        let mut args = row_major(f_a.data);
+        let data = if constant {
+            let a = args.swap_remove(0);
+            funcs.map(|mut f| f(a.clone())).collect()
         } else {
-            funcs.into_iter().zip(args).map(|(mut f, a)| f(a)).collect()
+            assert!(
+                same_cells(&f_a.complex, &f_ab.complex),
+                "ManifoldWitness::apply: the functions and the arguments must cover the same cells"
+            );
+            funcs.zip(args).map(|(mut f, a)| f(a)).collect()
         };
-
-        let new_tensor = CausalTensor::from_vec(new_data, &shape);
         Manifold {
-            complex: f_a.complex.clone(),
-            data: new_tensor,
-            metric: f_a.metric.clone(),
-            cursor: 0,
+            complex: f_ab.complex,
+            data: CausalTensor::from_vec(data, &shape),
+            metric: f_ab.metric,
+            cursor: f_ab.cursor,
         }
     }
 }
@@ -190,8 +249,8 @@ where
     ///
     /// `Manifold::new` requires the data length to equal the number of simplices in the complex
     /// and the cursor to be in bounds. `sequence` is one-in-one-out, so the length cannot change
-    /// and the complex, the metric and the cursor are carried across rather than rebuilt — which
-    /// is why the result is assembled from the input's own fields.
+    /// and the complex, the metric, the data shape and the cursor are carried across rather than
+    /// rebuilt — which is why the result is assembled from the input's own fields.
     ///
     /// # Why there is no `DiagonalTraversable` beside this
     ///
@@ -218,28 +277,13 @@ where
         let metric = fa.metric.clone();
         let cursor = fa.cursor;
 
-        let mut acc: M::Type<Vec<A>> = M::pure(Vec::new());
-        for m_a in fa.data.into_vec() {
-            acc = M::apply(
-                M::fmap(acc, |v: Vec<A>| {
-                    move |a: A| {
-                        let mut v = v.clone();
-                        v.push(a);
-                        v
-                    }
-                }),
-                m_a,
-            );
-        }
-
-        M::fmap(acc, move |values| {
-            let len = values.len();
-            Manifold {
-                complex: complex.clone(),
-                data: CausalTensor::from_vec(values, &[len]),
-                metric: metric.clone(),
-                cursor,
-            }
+        let sequenced =
+            <CausalTensorWitness as Traversable<CausalTensorWitness>>::sequence::<A, M>(fa.data);
+        M::fmap(sequenced, move |data| Manifold {
+            complex: complex.clone(),
+            data,
+            metric: metric.clone(),
+            cursor,
         })
     }
 }

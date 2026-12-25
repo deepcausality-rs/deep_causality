@@ -8,9 +8,12 @@ use deep_causality_topology::{Simplex, SimplicialComplexBuilder, SimplicialTopol
 #[test]
 fn test_builder_new() {
     let builder = SimplicialComplexBuilder::new(2);
-    // Cannot inspect builder internals directly easily, but we can verify it builds empty.
     let complex = builder.build::<f64>().unwrap();
-    assert_eq!(complex.max_simplex_dimension(), 2); // Complex created with dim 2 capacity
+    // One empty skeleton per grade up to the builder's dimension.
+    assert_eq!(complex.max_simplex_dimension(), 2);
+    for k in 0..=2 {
+        assert_eq!(complex.num_simplices_at_grade(k).unwrap(), 0);
+    }
 }
 
 #[test]
@@ -56,7 +59,12 @@ fn test_builder_add_simplex_error_dim_mismatch() {
     let res = builder.add_simplex(Simplex::new(vec![0, 1, 2])); // 2D simplex
     assert!(res.is_err());
     match res.err().unwrap().0 {
-        deep_causality_topology::TopologyErrorEnum::DimensionMismatch(_) => {}
+        deep_causality_topology::TopologyErrorEnum::DimensionMismatch(msg) => {
+            assert!(
+                msg.contains("dimension 2 exceeds complex dimension 1"),
+                "{msg}"
+            );
+        }
         _ => panic!("Expected DimensionMismatch error"),
     }
 }
@@ -105,9 +113,6 @@ fn test_builder_operators_correctness() {
     // Vertices: 0, 1, 2 (Sorted)
     // Edges: (0,1), (0,2), (1,2) (Sorted)
 
-    // Boundary of (0,1) should be 1 - 0.
-    // In matrix: Col for (0,1), Row for 1 has +1, Row for 0 has -1.
-    // Let's verify via get_simplex indices.
     let idx_edge_01 = complex.skeletons()[1]
         .get_index(&Simplex::new(vec![0, 1]))
         .unwrap();
@@ -122,12 +127,7 @@ fn test_builder_operators_correctness() {
     let val_v1 = d1.get_value_at(idx_v1, idx_edge_01);
     let val_v0 = d1.get_value_at(idx_v0, idx_edge_01);
 
-    // Face (0,1) = {1} - {0} if orientation is standard (-1)^i
-    // v0 is removed at index 0 (value 0), sign (-1)^0 = +1? Wait.
-    // Boundary formula: sum (-1)^i [v0, ..., no_vi, ..., vn]
-    // (0, 1) -> remove 0 (idx 0): (-1)^0 {1} = + {1}
-    //        -> remove 1 (idx 1): (-1)^1 {0} = - {0}
-    // So {1} has coeff +1, {0} has coeff -1.
+    // The boundary of [v0, v1] is [v1] - [v0].
     assert_eq!(val_v1, 1);
     assert_eq!(val_v0, -1);
 }

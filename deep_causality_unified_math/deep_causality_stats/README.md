@@ -121,7 +121,7 @@ return Err(StatsError::InsufficientSamples(
 The variants separate three kinds of cause: an input the mathematics does not admit (`EmptyInput`,
 `NegativeProbability`, `NonPositiveScale`, `NonFiniteInput`), a shape the caller got wrong (`DimensionMismatch`,
 `InvalidBinCount`, `InsufficientSamples`), and a computation that could not reach an answer (`RankDeficient`,
-`NotConverged`, `ConversionFailed`). A caller can act on the second and third; the first is a statement about the data.
+`Overflow`, `NotConverged`, `ConversionFailed`). A caller can act on the second and third; the first is a statement about the data.
 
 `NotConverged` carries its iteration count, so a cap that is merely too low is distinguishable from a problem that does
 not converge at all.

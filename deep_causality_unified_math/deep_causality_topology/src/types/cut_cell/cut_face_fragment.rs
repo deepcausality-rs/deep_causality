@@ -15,11 +15,18 @@ use deep_causality_algebra::RealField;
 /// normal pointing **from the solid body into the fluid**, a representative **centroid**
 /// (a point on the wetted surface, in the same physical coordinates as the lattice nodes),
 /// and a [`SourceGeometry`] tag.
-/// For a planar cut the area is the exact closed-form cross-section; for a curved surface
-/// (cylinder) the area is the high-resolution-quadrature surface measure and the stored
-/// normal is the area-representative outward direction over the fragment. The centroid
-/// anchors the wall location for the one-sided wall-normal friction diagnostic (the true
-/// distance `Δh`, Kirkpatrick 2003). The fragment feeds the Stage-4 immersed-wall BC stage;
+///
+/// For a planar cut the area is the exact closed-form cross-section and the centroid is that
+/// cross-section's own. A curved surface leaves one fragment per connected arc of its circle in the
+/// cell. For a disk the area is the arc length; for a cylinder it is the arc length times the
+/// cell's extent along the cylinder axis. The normal is the direction of the area-weighted mean
+/// outward normal over the arc, and the centroid is the point of the surface with that normal, the
+/// arc's midpoint. An arc that turns through more than a half circle is divided into equal
+/// fragments of at most a quarter turn; a body lying wholly inside the cell leaves four, with
+/// normals along the axes.
+///
+/// The centroid anchors the wall location for the one-sided wall-normal friction diagnostic (the
+/// true distance `Δh`, Kirkpatrick 2003). The fragment feeds the Stage-4 immersed-wall BC stage;
 /// it is not on the cut-geometry exactness scenario, which gates clipped volume and apertures.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CutFaceFragment<const D: usize, R: RealField> {

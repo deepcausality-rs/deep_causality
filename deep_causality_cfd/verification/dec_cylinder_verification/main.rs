@@ -66,9 +66,9 @@ const PERTURB_SIGMA: f64 = 0.75;
 // ── Acceptance bounds ─────────────────────────────────────────────────────────────────────────
 //
 // Evidence class: **tripwire**, not reference. The affordable default (8 cells/D) is below
-// reference-grid quality. `St` sits outside the published value: 0.1710 vs Williamson 0.164,
-// +4.3 %. `C_d` lands inside the published band, 1.342 in 1.314–1.370, but for the wrong reason: the
-// split is pressure 1.170 + friction 0.172, so friction is ≈ 13 % of `C_d` against the ≈ 25 % of
+// reference-grid quality. `St` sits outside the published value: 0.1712 vs Williamson 0.164,
+// +4.4 %. `C_d` lands inside the published band, 1.351 in 1.314–1.370, but for the wrong reason: the
+// split is pressure 1.179 + friction 0.172, so friction is ≈ 13 % of `C_d` against the ≈ 25 % of
 // the reference, and the total agrees by cancellation. Gating against the published bands at this
 // resolution would fail a correctly-working solver on `St` and would reward that cancellation on
 // `C_d`, so these bounds are pinned around the measured default and detect regression only. The
@@ -83,9 +83,9 @@ const PERTURB_SIGMA: f64 = 0.75;
 // the measurement and states the gate is not applicable rather than passing it silently.
 /// Reynolds number the published bands describe.
 const REFERENCE_RE_D: f64 = 100.0;
-/// Pinned Strouhal band (tripwire), ~±11 % around the measured 0.1710.
+/// Pinned Strouhal band (tripwire), ~±11 % around the measured 0.1712.
 const ST_TRIPWIRE: (f64, f64) = (0.152, 0.190);
-/// Pinned drag-coefficient band (tripwire), ~±10 % around the measured 1.342.
+/// Pinned drag-coefficient band (tripwire), ~±10 % around the measured 1.351.
 const CD_TRIPWIRE: (f64, f64) = (1.21, 1.48);
 /// Published references, printed beside the measurement. Williamson (1996) for `St`. For `C_d`, the
 /// spread of the eight published 2-D laminar values at Re = 100 that Parvar et al. (2023,

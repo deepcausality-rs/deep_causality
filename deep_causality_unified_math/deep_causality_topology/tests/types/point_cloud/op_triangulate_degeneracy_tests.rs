@@ -155,6 +155,11 @@ fn test_triangulate_accepts_volume_above_threshold() {
     assert_eq!(complex.skeletons()[0].simplices().len(), 3);
     assert_eq!(complex.skeletons()[1].simplices().len(), 3);
     assert_eq!(complex.skeletons()[2].simplices().len(), 1);
+
+    // The top-grade mass is the inverse area, 2e6.
+    let ops = complex.hodge_star_operators().expect("a thin triangle");
+    let inverse_area: f64 = ops[2].get_value_at(0, 0);
+    assert!((inverse_area / 2e6 - 1.0).abs() < 1e-12, "{inverse_area}");
 }
 
 #[test]

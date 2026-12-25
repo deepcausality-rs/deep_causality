@@ -409,3 +409,109 @@ fn an_empty_registry_carries_no_flux() {
     let q = wall_heat_flux(&m, &empty, &t, 10.0, 3.0).unwrap();
     assert_eq!(q, 0.0, "no body means no wetted surface and no flux");
 }
+
+/// The viscous force, the pressure force and the heat flux of a disk on a torus do not depend on
+/// where the disk sits, the seam included, when the fields move with it.
+#[test]
+fn surface_integrals_of_a_body_across_the_periodic_seam_match_the_shifted_body() {
+    let n = 12;
+    let h = 0.25;
+    let period = n as f64 * h;
+    let forces = |shift: [usize; 2]| {
+        let lattice = LatticeComplex::<2, f64>::square_torus(n);
+        let metric = CubicalReggeGeometry::<2, f64>::uniform(h);
+        let center = [0, 1].map(|a: usize| ([1.4, 1.55][a] + shift[a] as f64 * h) % period);
+        let disk = Primitive::<2, f64>::ball(center, 0.6);
+        let registry = CutCellRegistry::from_primitive(&lattice, &metric, &disk)
+            .unwrap()
+            .with_deterministic_order();
+
+        let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+        let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+        let m = Manifold::from_cubical_with_metric(lattice, data, metric, 0);
+
+        // Fields without any symmetry, moved with the body.
+        let at = |p: &[usize; 2], salt: usize| {
+            let q = [0, 1].map(|a: usize| (p[a] + n - shift[a]) % n);
+            ((q[0] * 7 + q[1] * 5 + q[0] * q[1] * 3 + salt) % 11) as f64
+        };
+        let edges = m.complex().iter_cells(1);
+        let u: Vec<f64> = edges
+            .map(|e| at(e.position(), e.orientation() as usize))
+            .collect();
+        let u = CausalTensor::new(u.clone(), vec![u.len()]).unwrap();
+        let t: Vec<f64> = m
+            .complex()
+            .iter_cells(0)
+            .map(|v| at(v.position(), 4))
+            .collect();
+        let t = CausalTensor::new(t.clone(), vec![t.len()]).unwrap();
+        let cells: Vec<f64> = m
+            .complex()
+            .iter_cells(2)
+            .map(|c| at(c.position(), 6))
+            .collect();
+
+        let [vx, vy] = viscous_surface_force(&m, &registry, &u, 0.1).unwrap();
+        let [px, py] = pressure_surface_force(&registry, |id| cells[id]);
+        [
+            vx,
+            vy,
+            px,
+            py,
+            wall_heat_flux(&m, &registry, &t, 1.5, 0.7).unwrap(),
+        ]
+    };
+    let home = forces([0, 0]);
+    assert!(home.iter().all(|f| f.abs() > 1e-3), "{home:?}");
+    for shift in [[6, 0], [0, 6], [7, 6], [5, 5], [8, 3]] {
+        for (got, want) in forces(shift).iter().zip(&home) {
+            assert!(
+                (got - want).abs() < 1e-11,
+                "{shift:?}: {got} against {want}"
+            );
+        }
+    }
+}
+
+/// A disk enclosed by one cell has four walls, so a uniform stream drags it.
+#[test]
+fn a_body_inside_one_cell_carries_a_viscous_force() {
+    let lattice = LatticeComplex::<2, f64>::square_torus(6);
+    let metric = CubicalReggeGeometry::<2, f64>::uniform(1.0);
+    let (r, mu) = (0.3, 0.1);
+    let disk = Primitive::<2, f64>::ball([2.5, 2.5], r);
+    let registry = CutCellRegistry::from_primitive(&lattice, &metric, &disk).unwrap();
+    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let m = Manifold::from_cubical_with_metric(lattice, data, metric, 0);
+    let u: Vec<f64> = m
+        .complex()
+        .iter_cells(1)
+        .map(|e| if e.orientation() == 1 { 1.0 } else { 0.0 })
+        .collect();
+    let u = CausalTensor::new(u.clone(), vec![u.len()]).unwrap();
+    // Two walls along the stream carry `mu·u` each, the two across it twice that.
+    let force = viscous_surface_force(&m, &registry, &u, mu).unwrap();
+    let quarter = 0.5 * std::f64::consts::PI * r;
+    assert!((force[0] - 6.0 * mu * quarter).abs() < 1e-13, "{force:?}");
+    assert!(force[1].abs() < 1e-13, "{force:?}");
+}
+
+/// A lattice with a periodic axis of no cells holds no body: a registry entry for it is skipped.
+#[test]
+fn a_lattice_without_cells_carries_no_force() {
+    let wall = CutFaceFragment::new(1.0, [1.0, 0.0], [0.5, 0.5], SourceGeometry::Plane);
+    let mut registry = CutCellRegistry::<2, f64>::new();
+    registry.insert(0, CutCell::cut(1.0, 0.5, [[0.5; 2]; 2], vec![wall]));
+    for shape in [[0, 4], [4, 0], [0, 0]] {
+        let lattice = LatticeComplex::<2, f64>::new(shape, [true, true]);
+        let metric = CubicalReggeGeometry::<2, f64>::uniform(1.0);
+        let empty = || CausalTensor::new(Vec::new(), vec![0]).unwrap();
+        let m = Manifold::from_cubical_with_metric(lattice, empty(), metric, 0);
+        let force = viscous_surface_force(&m, &registry, &empty(), 0.1).unwrap();
+        assert_eq!(force, [0.0; 2], "{shape:?}");
+        let flux = wall_heat_flux(&m, &registry, &empty(), 1.0, 1.0).unwrap();
+        assert_eq!(flux, 0.0, "{shape:?}");
+    }
+}

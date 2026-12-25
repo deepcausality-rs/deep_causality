@@ -32,6 +32,9 @@
 //! A container can be empty, and a `Chain` whose weights are a sparse matrix storing no explicit
 //! entry is exactly that: CSR drops explicit zeros, so an all-zero chain has nothing to extract.
 //! The two extracting operations therefore return `Result` rather than assuming a value is there.
+//! Both read a form with a single coefficient. For `counit` that coefficient is a chain, and for
+//! `right_adjunct` the function maps it to one; the chain must have a single weight. Any other shape
+//! is an error.
 
 use deep_causality_haft::{Adjunction, Pure};
 use deep_causality_linear::{CsrMatrix, CsrMatrixWitness};

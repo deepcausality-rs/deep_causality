@@ -7,7 +7,9 @@
 //!
 //! On a regular D-dimensional grid, two top-cubes are face-adjacent iff their positions
 //! differ by exactly ±1 in exactly one coordinate axis. This yields up to `2D` neighbors
-//! per cell (less near open boundaries; full on a torus).
+//! per cell (less near open boundaries; full on a torus). Every neighbor is listed once: on a
+//! periodic axis of two cells both directions reach the same one, and on one of a single cell they
+//! reach the target itself, which is not its own neighbor.
 
 use crate::traits::neighborhood::{CellId, Neighborhood};
 use crate::types::lattice_complex::LatticeComplex;
@@ -53,7 +55,10 @@ impl<const D: usize, R: deep_causality_algebra::RealField> Neighborhood<LatticeC
                 let mut candidate = pos;
                 if let Some(new_coord) = super::shift_coord(complex, axis, pos[axis], delta) {
                     candidate[axis] = new_coord;
-                    if let Some(nid) = super::top_pos_to_cell_id(complex, candidate) {
+                    if let Some(nid) = super::top_pos_to_cell_id(complex, candidate)
+                        && nid != cell
+                        && !neighbors.contains(&nid)
+                    {
                         neighbors.push(nid);
                     }
                 }

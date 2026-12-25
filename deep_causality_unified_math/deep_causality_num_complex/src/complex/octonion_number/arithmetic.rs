@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use crate::complex::scaling::{is_safe_square, max_abs};
+use crate::complex::scaling::quotient;
 use crate::{DivisionAlgebra, Octonion, One, Quaternion, RealField, Zero};
 use core::iter::{Product, Sum};
 use core::ops::{Add, Div, Mul, Sub};
@@ -422,11 +422,6 @@ impl<F: RealField> MulAssign<F> for Octonion<F> {
 /// A new `Octonion` representing the quotient of `self` divided by `other`.
 /// If `other` is a zero octonion, the result will have NaN components.
 ///
-/// # Notes
-/// The `clippy::suspicious_arithmetic_impl` lint is allowed here because the
-/// implementation delegates to `Mul` and `inverse()`, which correctly handles
-/// the complex nature of octonion division.
-///
 /// # Examples
 /// ```
 /// use deep_causality_num_complex::Octonion;
@@ -444,16 +439,10 @@ impl<F: RealField> MulAssign<F> for Octonion<F> {
 /// let neg_e3 = -e3;
 /// assert_eq!(e1 / e2, neg_e3);
 /// ```
-#[allow(clippy::suspicious_arithmetic_impl)]
 impl<F: RealField> Div for Octonion<F> {
     type Output = Self;
     fn div(self, other: Self) -> Self {
-        if is_safe_square(other._norm_sqr_impl()) {
-            return self * other._inverse_impl();
-        }
-        // Scaling both operands keeps the inverse of a very large or very small divisor in range.
-        let max = max_abs(other._components());
-        (self / max) * (other / max)._inverse_impl()
+        quotient(self, other, Self::_components, Self::_from_components)
     }
 }
 

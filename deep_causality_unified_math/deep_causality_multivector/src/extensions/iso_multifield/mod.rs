@@ -61,9 +61,9 @@ impl<T> From<CausalMultiField<T>> for MultiFieldCarrier<T> {
 impl<T> From<MultiFieldCarrier<T>> for CausalMultiField<T> {
     /// Pack a carrier tuple back into a multifield. No validation: the
     /// caller is responsible for ensuring the tensor shape is
-    /// consistent with `shape` and `metric` (the same contract as the
-    /// pub(crate) constructor used inside the multifield's own
-    /// module).
+    /// consistent with `shape` and `metric`, and that `metric` is a
+    /// Euclidean one of dimension 0 to 3, the only ones whose geometric
+    /// product the stored matrices represent.
     fn from(carrier: MultiFieldCarrier<T>) -> Self {
         let (data, metric, dx, shape) = carrier;
         CausalMultiField {

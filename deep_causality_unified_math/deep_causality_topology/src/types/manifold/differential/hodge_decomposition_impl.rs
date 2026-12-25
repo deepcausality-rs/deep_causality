@@ -46,6 +46,7 @@ use crate::traits::cellular_complex::CellularComplex;
 use crate::traits::has_hodge_star::HasHodgeStar;
 use crate::types::hodge_decomposition::HodgeDecomposition;
 use crate::types::manifold::Manifold;
+use crate::types::manifold::differential::utils_differential::apply_metric_operator;
 use crate::utils::cg_solver::subtract_mean_in_place;
 use deep_causality_linear::{CgFailure, cg_solve, cg_solve_preconditioned};
 use deep_causality_par::MaybeParallel;
@@ -286,24 +287,22 @@ where
     }
 
     // CG runs in the Euclidean inner product, but Δ_k = M_k⁻¹∂M… is only
-    // Euclidean-symmetric when the grade's mass diagonal is constant —
-    // true on unit/uniform interiors, false once the boundary-corrected
-    // star clips dual volumes at walls. Solve the mass-weighted normal
-    // form instead: M_k·Δ_k is symmetric positive (semi)definite for any
-    // positive diagonal masses, with the same solution for the weighted
-    // RHS M_k·rhs. On constant-mass lattices this is a pure rescaling.
-    let mass_k: Vec<R> = {
-        let metric = manifold.metric.as_ref().ok_or_else(|| {
-            TopologyError::InvalidInput(
-                "solve_laplacian requires a metric; construct the manifold with a metric attached"
-                    .to_string(),
-            )
-        })?;
-        let star = metric
-            .hodge_star_matrix(manifold.complex(), grade)
-            .map_err(|e| TopologyError::InvalidInput(format!("hodge star (grade {grade}): {e}")))?;
-        super::stencil::build::star_diag(star.as_ref(), n)
-    };
+    // Euclidean-symmetric when the grade's mass matrix is a multiple of the
+    // identity — true on unit/uniform interiors, false once the
+    // boundary-corrected star clips dual volumes at walls. Solve the
+    // mass-weighted normal form instead: M_k·Δ_k is symmetric positive
+    // (semi)definite for any symmetric positive definite M_k, with the same
+    // solution for the weighted RHS M_k·rhs. On constant-mass lattices this
+    // is a pure rescaling.
+    let metric = manifold.metric.as_ref().ok_or_else(|| {
+        TopologyError::InvalidInput(
+            "solve_laplacian requires a metric; construct the manifold with a metric attached"
+                .to_string(),
+        )
+    })?;
+    let mass_k = metric
+        .hodge_star_matrix(manifold.complex(), grade)
+        .map_err(|e| TopologyError::InvalidInput(format!("hodge star (grade {grade}): {e}")))?;
 
     // Apply M_k·Δ directly on the iterate: no temporary manifold, no
     // data-slab copy — one sparse-operator composition per CG iteration.
@@ -311,30 +310,21 @@ where
         let result = manifold.laplacian_of(v, grade);
         let mut out = result.into_vec();
         pad_or_truncate(&mut out, n);
-        for (o, m) in out.iter_mut().zip(mass_k.iter()) {
-            *o *= *m;
-        }
-        out
+        apply_metric_operator(&mass_k, &out)
     };
-    let mut weighted_rhs: Vec<R> = rhs
-        .iter()
-        .zip(mass_k.iter())
-        .map(|(r, m)| *r * *m)
-        .collect();
+    let mut weighted_rhs = apply_metric_operator(&mass_k, rhs);
     // Grade 0: the constants are always in `ker(M₀Δ₀)`; project the
     // weighted RHS against them (the consistent-gauge condition is
     // `Σ M₀·rhs = 0`, exact in theory — this removes rounding drift).
     // Grade 0 also gets the Jacobi preconditioner: the weighted diagonal
-    // is `diag(M₀Δ₀)_i = Σ_{e∋i} M₁[e]` (incidence entries are ±1), read
-    // straight off the boundary CSR — the boundary-corrected diagonal of
-    // the neumann-poisson capability.
+    // is `diag(M₀Δ₀)_i = Σ_{e∋i} M₁[e]` (incidence entries are ±1) for a
+    // diagonal M₁, read straight off the boundary CSR — the
+    // boundary-corrected diagonal of the neumann-poisson capability. For a
+    // coupled M₁ the same sum is a positive scaling, which is all the
+    // preconditioner needs.
     let solve_result = if grade == 0 {
         subtract_mean_in_place(&mut weighted_rhs);
         let mass_1: Vec<R> = {
-            let metric = manifold
-                .metric
-                .as_ref()
-                .expect("metric presence verified above");
             let star = metric
                 .hodge_star_matrix(manifold.complex(), 1)
                 .map_err(|e| TopologyError::InvalidInput(format!("hodge star (grade 1): {e}")))?;

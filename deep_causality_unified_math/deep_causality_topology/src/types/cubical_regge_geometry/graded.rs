@@ -60,19 +60,15 @@ impl<const D: usize, R: RealField + FromPrimitive> CubicalReggeGeometry<D, R, Eu
         beta: R,
     ) -> Self {
         let v = complex.shape()[axis];
-        let nodes = tanh_nodes::<R>(v, total_length, beta);
-
         let mut lengths = Vec::new();
         for cell in complex.iter_cells(1) {
             let a = cell.orientation().trailing_zeros() as usize;
             if a == axis && v >= 2 {
                 let pos = cell.position()[axis];
-                // Edge `pos` spans vertices `pos..pos+1`. Clamp the forward index so a
-                // wrapped edge on a (non-physical) periodic graded axis reuses the last
-                // spacing instead of indexing out of bounds.
-                let hi = (pos + 1).min(v - 1);
-                let lo = hi - 1;
-                lengths.push(nodes[hi] - nodes[lo]);
+                // Edge `pos` spans vertices `pos..pos+1`. The wrapped edge of a
+                // (non-physical) periodic graded axis reuses the last spacing.
+                let edge = pos.min(v - 2);
+                lengths.push(tanh_spacing(edge, v - 1, total_length, beta));
             } else {
                 lengths.push(R::one());
             }
@@ -81,30 +77,41 @@ impl<const D: usize, R: RealField + FromPrimitive> CubicalReggeGeometry<D, R, Eu
     }
 }
 
-/// Physical node coordinates `x_j = total_length · s_j` along a graded axis with `v`
-/// vertex layers, using the two-sided tanh map
-/// `s_j = ½ (1 + tanh(β(ξ_j − ½)) / tanh(β/2))`, `ξ_j = j / (v−1)`.
-/// Degenerates to uniform spacing as `β → 0` (where `tanh(β/2) → 0`).
-fn tanh_nodes<R: RealField + FromPrimitive>(v: usize, total_length: R, beta: R) -> Vec<R> {
-    if v < 2 {
-        return vec![R::zero(); v];
+/// Length of edge `edge` out of `edges` along an axis graded by the two-sided tanh map
+/// `x(ξ) = total_length · ½ (1 + tanh(β(ξ − ½)) / tanh(β/2))`, whose vertices sit at
+/// `ξ_j = j / edges`.
+///
+/// Evaluates `tanh a − tanh b = sinh(a − b) / (cosh a · cosh b)`, so the short edges near the
+/// ends keep their relative accuracy and stay positive where `tanh` itself rounds to one.
+/// Where a hyperbolic function overflows, the common exponentials are cancelled first.
+/// Degenerates to uniform spacing as `β → 0`.
+fn tanh_spacing<R: RealField + FromPrimitive>(
+    edge: usize,
+    edges: usize,
+    total_length: R,
+    beta: R,
+) -> R {
+    let two = R::one() + R::one();
+    let count = R::from_usize(edges).expect("edge count fits in R");
+    let half_beta = beta / two;
+    let end = half_beta.tanh();
+    // β → 0 makes the denominator vanish; the spacing is then uniform.
+    if end.abs() < R::epsilon() {
+        return total_length / count;
     }
-    let half = R::from_f64(0.5).expect("0.5 representable");
-    let one = R::one();
-    let denom = (beta * half).tanh();
-    // β → 0 makes the denominator vanish; fall back to a uniform parameter.
-    let uniform = denom.abs() < R::epsilon();
-    let n_minus_1 = R::from_usize(v - 1).expect("v-1 fits in R");
-
-    (0..v)
-        .map(|j| {
-            let xi = R::from_usize(j).expect("index fits in R") / n_minus_1;
-            let s = if uniform {
-                xi
-            } else {
-                half * (one + (beta * (xi - half)).tanh() / denom)
-            };
-            total_length * s
-        })
-        .collect()
+    // |β(ξ_j − ½)|, up to the sign of β.
+    let argument = |vertex: usize| {
+        let offset = R::from_usize((2 * vertex).abs_diff(edges)).expect("index fits in R");
+        half_beta * offset / count
+    };
+    let (step, a, b) = (beta / count, argument(edge), argument(edge + 1));
+    let (sinh, cosh_a, cosh_b) = (step.sinh(), a.cosh(), b.cosh());
+    if sinh.is_finite() && cosh_a.is_finite() && cosh_b.is_finite() {
+        return total_length * (sinh / cosh_a / cosh_b) / (two * end);
+    }
+    let (step, a, b) = (step.abs(), a.abs(), b.abs());
+    let decay = |x: R| (-(x + x)).exp();
+    let ratio = two * (step - a - b).exp() * (R::one() - decay(step))
+        / ((R::one() + decay(a)) * (R::one() + decay(b)));
+    total_length * ratio / (two * end.abs())
 }

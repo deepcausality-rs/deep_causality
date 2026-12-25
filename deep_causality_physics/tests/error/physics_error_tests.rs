@@ -258,4 +258,12 @@ fn test_from_stats_error_maps_the_other_classes_unchanged() {
     // Still the catch-all: a rank-deficient design is not a cap that can be raised.
     let rank: PhysicsError = PhysicsError::from(StatsError::RankDeficient("singular design"));
     assert!(matches!(rank.0, PhysicsErrorEnum::NumericalInstability(_)));
+
+    let overflow = PhysicsError::from(StatsError::Overflow("normal equations"));
+    match overflow.0 {
+        PhysicsErrorEnum::NumericalInstability(m) => {
+            assert!(m.contains("Overflow: normal equations"), "{m}")
+        }
+        other => panic!("Wrong variant: {:?}", other),
+    }
 }

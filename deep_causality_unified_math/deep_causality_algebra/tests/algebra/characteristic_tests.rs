@@ -89,10 +89,13 @@ fn test_the_characteristic_is_what_makes_halving_valid() {
 /// The definition: the least `n > 0` with `n · 1 = 0`, searched up to `limit`.
 fn least_vanishing_multiple_of_one<T: One + Zero>(limit: u32) -> Option<u32> {
     let mut sum = T::zero();
-    (1..=limit).find(|_| {
-        sum = core::mem::replace(&mut sum, T::zero()) + T::one();
-        sum.is_zero()
-    })
+    for n in 1..=limit {
+        sum = sum + T::one();
+        if sum.is_zero() {
+            return Some(n);
+        }
+    }
+    None
 }
 
 #[test]

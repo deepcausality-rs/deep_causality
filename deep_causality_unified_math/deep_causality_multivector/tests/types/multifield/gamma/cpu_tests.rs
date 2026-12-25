@@ -3,308 +3,184 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! Tests for gamma functions with CausalTensor output.
-
-#![allow(clippy::needless_range_loop)] // Matrix indexing is clearer with explicit loops
+//! Laws of the gamma matrices, their blade products and the dual basis.
+//!
+//! Every entry is an integer, so all comparisons are exact.
 
 use deep_causality_metric::Metric;
-use deep_causality_multivector::{get_basis_gammas, get_dual_basis_gammas, get_gammas};
+use deep_causality_multivector::{
+    CausalMultiVector, CausalMultiVectorError, get_basis_gammas, get_dual_basis_gammas, get_gammas,
+    matrix_dim, num_blades,
+};
+use deep_causality_tensor::CausalTensor;
 
-// =============================================================================
-// get_gammas() tests
-// =============================================================================
+type Matrix = Vec<f64>;
 
-#[test]
-fn test_get_gammas_shape_cl2() {
-    // Cl(2,0,0): N=2, matrix_dim=2
-    let metric = Metric::from_signature(2, 0, 0);
-    let gammas = get_gammas::<f32>(&metric);
-    let shape = gammas.shape();
+/// Splits a `[count, d, d]` tensor into its row-major matrices.
+fn matrices(tensor: CausalTensor<f64>) -> (usize, Vec<Matrix>) {
+    let shape = tensor.shape().to_vec();
+    assert_eq!(shape.len(), 3);
+    assert_eq!(shape[1], shape[2]);
+    let d = shape[1];
+    let split: Vec<Matrix> = tensor
+        .as_slice()
+        .chunks(d * d)
+        .map(<[f64]>::to_vec)
+        .collect();
+    assert_eq!(split.len(), shape[0]);
+    (d, split)
+}
 
-    // Shape: [N, matrix_dim, matrix_dim] = [2, 2, 2]
-    assert_eq!(shape, &[2, 2, 2]);
+fn mul(d: usize, a: &Matrix, b: &Matrix) -> Matrix {
+    (0..d * d)
+        .map(|n| (0..d).map(|k| a[n / d * d + k] * b[k * d + n % d]).sum())
+        .collect()
+}
+
+fn scaled_identity(d: usize, s: f64) -> Matrix {
+    (0..d * d)
+        .map(|n| if n / d == n % d { s } else { 0.0 })
+        .collect()
+}
+
+fn anticommutator(d: usize, a: &Matrix, b: &Matrix) -> Matrix {
+    mul(d, a, b)
+        .iter()
+        .zip(mul(d, b, a))
+        .map(|(x, y)| x + y)
+        .collect()
 }
 
 #[test]
-fn test_get_gammas_shape_cl3() {
-    // Cl(3,0,0): N=3, matrix_dim=4
-    let metric = Metric::from_signature(3, 0, 0);
-    let gammas = get_gammas::<f32>(&metric);
-    let shape = gammas.shape();
-
-    // Shape: [N, matrix_dim, matrix_dim] = [3, 4, 4]
-    assert_eq!(shape, &[3, 4, 4]);
+fn test_matrix_dim_and_num_blades() {
+    // D = 2^ceil(n / 2) and 2^n blades.
+    let expected = [(1, 1), (2, 2), (2, 4), (4, 8), (4, 16), (8, 32), (8, 64)];
+    for (n, (dim, blades)) in expected.into_iter().enumerate() {
+        assert_eq!(matrix_dim(n), dim, "matrix_dim({n})");
+        assert_eq!(num_blades(n), blades, "num_blades({n})");
+    }
 }
 
 #[test]
-fn test_get_gammas_shape_cl4() {
-    // Cl(4,0,0): N=4, matrix_dim=4
-    let metric = Metric::from_signature(4, 0, 0);
-    let gammas = get_gammas::<f32>(&metric);
-    let shape = gammas.shape();
-
-    // Shape: [N, matrix_dim, matrix_dim] = [4, 4, 4]
-    assert_eq!(shape, &[4, 4, 4]);
-}
-
-#[test]
-fn test_get_gammas_clifford_identity_cl2() {
-    // Verify γ_i^2 = +1 for Euclidean Cl(2,0,0)
-    let metric = Metric::from_signature(2, 0, 0);
-    let gammas = get_gammas::<f32>(&metric);
-    let data = gammas.to_vec();
-
-    let dim = 2;
-    // data layout: [gamma_idx, row, col]
-    // Stride: gamma_idx * dim * dim + row * dim + col
-
-    for gamma_idx in 0..2 {
-        // Compute γ_i^2
-        let mut sq = [[0.0f32; 2]; 2];
-        for r in 0..dim {
-            for c in 0..dim {
-                let mut sum = 0.0f32;
-                for k in 0..dim {
-                    let idx_rk = gamma_idx * dim * dim + r * dim + k;
-                    let idx_kc = gamma_idx * dim * dim + k * dim + c;
-                    sum += data[idx_rk] * data[idx_kc];
-                }
-                sq[r][c] = sum;
-            }
-        }
-
-        // γ_i^2 = I for Euclidean
-        assert!(
-            (sq[0][0] - 1.0).abs() < 1e-5,
-            "γ_{}^2[0,0] = {} (expected 1.0)",
-            gamma_idx,
-            sq[0][0]
+fn test_tensor_shapes() {
+    for n in 0..=3 {
+        let metric = Metric::Euclidean(n);
+        let (d, b) = (matrix_dim(n), num_blades(n));
+        assert_eq!(get_gammas::<f64>(&metric).unwrap().shape(), &[n, d, d]);
+        assert_eq!(
+            get_basis_gammas::<f64>(&metric).unwrap().shape(),
+            &[b, d, d]
         );
-        assert!(
-            (sq[1][1] - 1.0).abs() < 1e-5,
-            "γ_{}^2[1,1] = {} (expected 1.0)",
-            gamma_idx,
-            sq[1][1]
-        );
-        assert!(
-            sq[0][1].abs() < 1e-5,
-            "γ_{}^2[0,1] = {} (expected 0.0)",
-            gamma_idx,
-            sq[0][1]
-        );
-        assert!(
-            sq[1][0].abs() < 1e-5,
-            "γ_{}^2[1,0] = {} (expected 0.0)",
-            gamma_idx,
-            sq[1][0]
+        assert_eq!(
+            get_dual_basis_gammas::<f64>(&metric).unwrap().shape(),
+            &[b, d, d]
         );
     }
 }
 
 #[test]
-fn test_get_gammas_anticommutator_cl2() {
-    // Verify γ_0 γ_1 + γ_1 γ_0 = 0 for Cl(2,0,0)
-    let metric = Metric::from_signature(2, 0, 0);
-    let gammas = get_gammas::<f32>(&metric);
-    let data = gammas.to_vec();
-
-    let dim = 2;
-    let cell_size = dim * dim; // 4
-
-    // Compute γ_0 * γ_1
-    let mut g01 = [[0.0f32; 2]; 2];
-    for r in 0..dim {
-        for c in 0..dim {
-            let mut sum = 0.0f32;
-            for k in 0..dim {
-                // gamma_0 at offset 0, gamma_1 at offset cell_size
-                let idx_0rk = r * dim + k;
-                let idx_1kc = cell_size + k * dim + c;
-                sum += data[idx_0rk] * data[idx_1kc];
+fn test_gammas_satisfy_the_clifford_relation() {
+    // {γ_i, γ_j} = 2 δ_ij I
+    for n in 1..=3 {
+        let (d, gammas) = matrices(get_gammas::<f64>(&Metric::Euclidean(n)).unwrap());
+        for i in 0..n {
+            for j in 0..n {
+                let square = if i == j { 2.0 } else { 0.0 };
+                assert_eq!(
+                    anticommutator(d, &gammas[i], &gammas[j]),
+                    scaled_identity(d, square),
+                    "generators {i}, {j} of Cl({n})"
+                );
             }
-            g01[r][c] = sum;
         }
     }
+}
 
-    // Compute γ_1 * γ_0
-    let mut g10 = [[0.0f32; 2]; 2];
-    for r in 0..dim {
-        for c in 0..dim {
-            let mut sum = 0.0f32;
-            for k in 0..dim {
-                let idx_1rk = cell_size + r * dim + k;
-                let idx_0kc = k * dim + c;
-                sum += data[idx_1rk] * data[idx_0kc];
+#[test]
+fn test_metrics_without_a_representation_are_rejected() {
+    for metric in [
+        Metric::Euclidean(4),
+        Metric::NonEuclidean(1),
+        Metric::Minkowski(4),
+        Metric::PGA(3),
+        Metric::from_signature(2, 0, 1),
+    ] {
+        let expected = Err(CausalMultiVectorError::unsupported_matrix_metric(metric));
+        assert_eq!(get_gammas::<f64>(&metric), expected);
+        assert_eq!(get_basis_gammas::<f64>(&metric), expected);
+        assert_eq!(get_dual_basis_gammas::<f64>(&metric), expected);
+    }
+}
+
+#[test]
+fn test_basis_gammas_multiply_like_the_blades() {
+    // Γ_I Γ_J = ± Γ_{I xor J}, with the sign of the coefficient product e_I e_J.
+    for n in 0..=3 {
+        let metric = Metric::Euclidean(n);
+        let blades = num_blades(n);
+        let (d, basis) = matrices(get_basis_gammas::<f64>(&metric).unwrap());
+        let blade = |i: usize| {
+            let data = (0..blades).map(|k| if k == i { 1.0 } else { 0.0 });
+            CausalMultiVector::new(data.collect(), metric).expect("2^n coefficients")
+        };
+        assert_eq!(basis[0], scaled_identity(d, 1.0));
+        for i in 0..blades {
+            for j in 0..blades {
+                let product = blade(i) * blade(j);
+                let sign: f64 = product.data()[i ^ j];
+                assert_eq!(sign.abs(), 1.0);
+                let expected: Matrix = basis[i ^ j].iter().map(|x| sign * x).collect();
+                assert_eq!(
+                    mul(d, &basis[i], &basis[j]),
+                    expected,
+                    "Γ_{i} Γ_{j}, n = {n}"
+                );
             }
-            g10[r][c] = sum;
         }
     }
+}
 
-    // Anticommutator = 0
-    for r in 0..dim {
-        for c in 0..dim {
-            let anticomm = g01[r][c] + g10[r][c];
-            assert!(
-                anticomm.abs() < 1e-5,
-                "Anticommutator[{},{}] = {} (expected 0)",
-                r,
-                c,
-                anticomm
+#[test]
+fn test_single_generator_blades_are_the_generators() {
+    for n in 1..=3 {
+        let metric = Metric::Euclidean(n);
+        let (_, gammas) = matrices(get_gammas::<f64>(&metric).unwrap());
+        let (_, basis) = matrices(get_basis_gammas::<f64>(&metric).unwrap());
+        for (i, g) in gammas.iter().enumerate() {
+            assert_eq!(&basis[1 << i], g, "blade of generator {i} in Cl({n})");
+        }
+    }
+}
+
+#[test]
+fn test_dual_basis_is_the_transposed_inverse() {
+    for n in 0..=3 {
+        let metric = Metric::Euclidean(n);
+        let (d, basis) = matrices(get_basis_gammas::<f64>(&metric).unwrap());
+        let (_, dual) = matrices(get_dual_basis_gammas::<f64>(&metric).unwrap());
+        for (i, (b, dual_b)) in basis.iter().zip(&dual).enumerate() {
+            let inverse: Matrix = (0..d * d).map(|n| dual_b[n % d * d + n / d]).collect();
+            assert_eq!(
+                mul(d, b, &inverse),
+                scaled_identity(d, 1.0),
+                "blade {i}, n = {n}"
             );
         }
     }
 }
 
-// =============================================================================
-// get_basis_gammas() tests
-// =============================================================================
-
 #[test]
-fn test_get_basis_gammas_shape_cl2() {
-    // Cl(2,0,0): 2^2=4 blades, matrix_dim=2
-    let metric = Metric::from_signature(2, 0, 0);
-    let basis = get_basis_gammas::<f32>(&metric);
-    let shape = basis.shape();
-
-    assert_eq!(shape, &[4, 2, 2]);
-}
-
-#[test]
-fn test_get_basis_gammas_shape_cl3() {
-    // Cl(3,0,0): 2^3=8 blades, matrix_dim=4
-    let metric = Metric::from_signature(3, 0, 0);
-    let basis = get_basis_gammas::<f32>(&metric);
-    let shape = basis.shape();
-
-    assert_eq!(shape, &[8, 4, 4]);
-}
-
-#[test]
-fn test_get_basis_gammas_identity_blade_is_identity_matrix() {
-    // Blade 0 (empty product) should be identity matrix
-    let metric = Metric::from_signature(2, 0, 0);
-    let basis = get_basis_gammas::<f32>(&metric);
-    let data = basis.to_vec();
-
-    // Blade 0 at indices [0, r, c] with dim=2
-    // Check diagonal is 1: data[0] = (0,0), data[3] = (1,1)
-    assert!((data[0] - 1.0).abs() < 1e-5); // (0,0)
-    assert!((data[3] - 1.0).abs() < 1e-5); // (1,1)
-
-    // Check off-diagonal is 0: data[1] = (0,1), data[2] = (1,0)
-    assert!(data[1].abs() < 1e-5); // (0,1)
-    assert!(data[2].abs() < 1e-5); // (1,0)
-}
-
-#[test]
-fn test_get_basis_gammas_blade1_equals_gamma0() {
-    // Blade 1 (bit pattern 0b01) = γ_0
-    let metric = Metric::from_signature(2, 0, 0);
-    let gammas = get_gammas::<f32>(&metric);
-    let basis = get_basis_gammas::<f32>(&metric);
-
-    let gamma_data = gammas.to_vec();
-    let basis_data = basis.to_vec();
-
-    let dim = 2;
-    let cell_size = dim * dim;
-
-    for r in 0..dim {
-        for c in 0..dim {
-            // gamma_0 is at offset 0
-            let gamma_idx = r * dim + c;
-            // blade 1 is at offset cell_size
-            let basis_idx = cell_size + r * dim + c;
-            assert!(
-                (gamma_data[gamma_idx] - basis_data[basis_idx]).abs() < 1e-5,
-                "Blade 1 != γ_0 at ({}, {})",
-                r,
-                c
-            );
-        }
-    }
-}
-
-// =============================================================================
-// get_dual_basis_gammas() tests
-// =============================================================================
-
-#[test]
-fn test_get_dual_basis_gammas_shape_cl2() {
-    let metric = Metric::from_signature(2, 0, 0);
-    let dual = get_dual_basis_gammas::<f32>(&metric);
-    let shape = dual.shape();
-
-    assert_eq!(shape, &[4, 2, 2]);
-}
-
-#[test]
-fn test_get_dual_basis_gammas_shape_cl3() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let dual = get_dual_basis_gammas::<f32>(&metric);
-    let shape = dual.shape();
-
-    assert_eq!(shape, &[8, 4, 4]);
-}
-
-#[test]
-fn test_get_dual_basis_gammas_identity_blade_dual_is_identity() {
-    // Dual of identity blade should be identity
-    let metric = Metric::from_signature(2, 0, 0);
-    let dual = get_dual_basis_gammas::<f32>(&metric);
-    let data = dual.to_vec();
-
-    // Blade 0 dual: data[0]=(0,0), data[3]=(1,1) should be 1
-    // data[1]=(0,1), data[2]=(1,0) should be 0
-    assert!((data[0] - 1.0).abs() < 1e-5);
-    assert!((data[3] - 1.0).abs() < 1e-5);
-    assert!(data[1].abs() < 1e-5);
-    assert!(data[2].abs() < 1e-5);
-}
-
-#[test]
-fn test_dual_basis_orthogonality_cl2() {
-    // Tr(Γ_I Γ_J^{-1}) = D δ_{IJ}
-    let metric = Metric::from_signature(2, 0, 0);
-    let basis = get_basis_gammas::<f32>(&metric);
-    let dual = get_dual_basis_gammas::<f32>(&metric);
-
-    let basis_data = basis.to_vec();
-    let dual_data = dual.to_vec();
-
-    let dim = 2;
-    let cell_size = dim * dim;
-    let num_blades = 4;
-
-    for i in 0..num_blades {
-        for j in 0..num_blades {
-            // Compute Tr(Γ_I * Dual_J)
-            let mut trace = 0.0f32;
-            for r in 0..dim {
-                for k in 0..dim {
-                    let basis_idx = i * cell_size + r * dim + k;
-                    let dual_idx = j * cell_size + r * dim + k;
-                    trace += basis_data[basis_idx] * dual_data[dual_idx];
-                }
-            }
-
-            if i == j {
-                assert!(
-                    (trace - dim as f32).abs() < 1e-4,
-                    "Tr(Γ_{} Γ_{}^{{-1}}) = {} (expected {})",
-                    i,
-                    j,
-                    trace,
-                    dim
-                );
-            } else {
-                assert!(
-                    trace.abs() < 1e-4,
-                    "Tr(Γ_{} Γ_{}^{{-1}}) = {} (expected 0)",
-                    i,
-                    j,
-                    trace
-                );
+fn test_dual_basis_is_trace_orthogonal() {
+    // Σ_rc Γ_I[r, c] Dual_J[r, c] = Tr(Γ_I Γ_J⁻¹) = D δ_IJ
+    for n in 0..=3 {
+        let metric = Metric::Euclidean(n);
+        let (d, basis) = matrices(get_basis_gammas::<f64>(&metric).unwrap());
+        let (_, dual) = matrices(get_dual_basis_gammas::<f64>(&metric).unwrap());
+        for (i, b) in basis.iter().enumerate() {
+            for (j, dual_b) in dual.iter().enumerate() {
+                let trace: f64 = b.iter().zip(dual_b).map(|(x, y)| x * y).sum();
+                let expected = if i == j { d as f64 } else { 0.0 };
+                assert_eq!(trace, expected, "blades {i}, {j}, n = {n}");
             }
         }
     }

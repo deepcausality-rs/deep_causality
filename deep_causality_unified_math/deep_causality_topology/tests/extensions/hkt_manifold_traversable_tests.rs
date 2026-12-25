@@ -24,7 +24,7 @@ use deep_causality_haft::{Functor, Traversable};
 use deep_causality_haft::{OptionWitness, ResultWitness};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::utils_tests::manifold_cases;
-use deep_causality_topology::{Manifold, ManifoldWitness, SimplicialComplex};
+use deep_causality_topology::{Manifold, ManifoldWitness, SimplicialComplex, TopologyErrorEnum};
 
 type W = ManifoldWitness<f64>;
 
@@ -75,6 +75,22 @@ fn test_sequence_preserves_the_complex_and_the_cursor() {
         );
         assert_eq!(out, before, "the structure changed in {}", case.label);
     }
+}
+
+/// The data tensor keeps its shape: a column of cell values comes back as a column.
+#[test]
+fn test_sequence_preserves_the_data_shape() {
+    let base = manifold_cases(SEED ^ 5)
+        .into_iter()
+        .next()
+        .expect("at least one case")
+        .value;
+    let n = base.data().len();
+    let column = CausalTensor::new(base.data().as_slice().to_vec(), vec![n, 1]).unwrap();
+    let m = Manifold::new(base.complex().clone(), column, 1).unwrap();
+
+    let wrapped = <W as Functor<W>>::fmap(m.clone(), Some);
+    assert_eq!(W::sequence::<f64, OptionWitness>(wrapped), Some(m));
 }
 
 // ---------------------------------------------------------------------------
@@ -153,8 +169,6 @@ fn test_diagonal_seed_cannot_be_constructed() {
     let empty: CausalTensor<f64> = CausalTensor::new(vec![], vec![0]).unwrap();
     let seed = Manifold::new(complex, empty, 0);
 
-    assert!(
-        seed.is_err(),
-        "an empty-data manifold is constructible, so DiagonalTraversable may be reachable after all"
-    );
+    let err = seed.expect_err("zero data against a non-empty complex");
+    assert!(matches!(err.0, TopologyErrorEnum::InvalidInput(_)));
 }

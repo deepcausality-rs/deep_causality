@@ -5,7 +5,7 @@
 
 //! Arithmetic operation tests for `DoubleFloat`.
 
-use deep_causality_num::{Float, Float106, One, Zero};
+use deep_causality_num::{Float, Float106, FromPrimitive, One, Zero};
 
 // =============================================================================
 // Helper Functions
@@ -297,7 +297,7 @@ const EXACT: [[(f64, f64); 6]; 13] = [
 
 /// `[a, b, a % b]`.
 #[rustfmt::skip]
-const REMAINDERS: [[(f64, f64); 3]; 14] = [
+const REMAINDERS: [[(f64, f64); 3]; 27] = [
     [
         (416.79964916678864, 9.890414476096106e-15), (-4.795978344311923, 3.183319642528228e-17),
         (4.34551155596329, 1.9357149286862912e-16),
@@ -353,6 +353,58 @@ const REMAINDERS: [[(f64, f64); 3]; 14] = [
     [
         (1e+17, 3.0), (7.0, 0.0),
         (1.0, 0.0),
+    ],
+    [
+        (1e300, 0.0), (1e-300, 0.0),
+        (4.891554850853602e-301, 0.0),
+    ],
+    [
+        (-1e300, 3e283), (1e-300, -2e-317),
+        (-3.3649535019478926e-301, 4.91621e-318),
+    ],
+    [
+        (1.7976931348623157e308, 9.9e291), (3e-308, 0.0),
+        (2.3677256967037316e-308, 0.0),
+    ],
+    [
+        (1.7976931348623157e308, 9.9e291), (5e-324, 0.0),
+        (0.0, 0.0),
+    ],
+    [
+        (1.7976931348623157e308, -9.9e291), (1.25e308, 3e291),
+        (5.476931348623156e307, -2.9207984523264006e291),
+    ],
+    [
+        (1e300, 0.0), (0.7, 1e-200),
+        (0.09049703762751624, -1.0163478057088492e-18),
+    ],
+    [
+        (1e300, 0.0), (1.0, 5e-324),
+        (1.0, -4.940656458412466e-24),
+    ],
+    [
+        (1e200, 0.0), (3.0, 0.0),
+        (2.0, 0.0),
+    ],
+    [
+        (1000.0, 5e-324), (7.0, -3e-300),
+        (6.0, 4.26e-298),
+    ],
+    [
+        (6.0, 1e-320), (3.0, 0.0),
+        (1e-320, 0.0),
+    ],
+    [
+        (1493269.0357261826, -9.639181014194763e-11), (1.0641390156000863, 9.599521543449748e-17),
+        (1.2732377590447656e-07, 1.3488094257338434e-24),
+    ],
+    [
+        (2142589.954462622, 2.246413583014937e-10), (1.0619450817588736, 9.022681347024989e-17),
+        (1.8268820734270202e-07, -6.783646762819954e-24),
+    ],
+    [
+        (2394129.5258506555, 1.6986192487644063e-10), (1.1625695796428528, 7.319956535553213e-17),
+        (2.0413576116741736e-07, -5.307639087449366e-25),
     ],
 ];
 
@@ -427,11 +479,10 @@ fn test_f64_operands_match_the_widened_operand() {
 fn test_remainder_matches_exact_rational_arithmetic() {
     for row in REMAINDERS {
         let [a, b, want] = row.map(pair);
-        // The documented error, 2^-159 of the dividend, or the rounding of the result.
-        let bound = (2f64.powi(-157) * a.hi().abs()).max(TOL * want.hi().abs());
         for (x, y, w) in [(a, b, want), (-a, b, -want), (a, -b, want)] {
             let got = x % y;
             let error = f64::from(<Float106 as Float>::abs(got - w));
+            let bound = TOL * want.hi().abs();
             assert!(error <= bound, "{x:?} % {y:?} = {got:?}: {error:e}");
         }
     }
@@ -439,7 +490,6 @@ fn test_remainder_matches_exact_rational_arithmetic() {
 
 #[test]
 fn test_remainder_is_below_the_divisor_for_every_finite_quotient() {
-    // Past a quotient of 2^159 the digits are not guaranteed, the range and the sign are.
     for e in (0..1000).step_by(37) {
         let a = d(2f64.powi(e)) * (d(4.0) / d(3.0));
         for b in [d(0.7), d(3.0) / d(7.0), d(1e5) / d(7.0)] {
@@ -635,6 +685,18 @@ fn test_fused_multiply_add_where_the_product_alone_overflows() {
         d(f64::NEG_INFINITY)
     );
     assert_eq!(Float::mul_add(two, max, max), d(f64::INFINITY));
+    assert_eq!(Float::mul_add(max, max, -max), d(f64::INFINITY));
+}
+
+/// `s² − 2¹⁰²³` at `s = 2⁵¹²(1 + 2⁻⁶⁰)` is `2¹⁰²³(1 + 2⁻⁵⁸ + 2⁻¹¹⁹)`. The second term comes from the low
+/// words of the factors alone.
+#[test]
+fn test_fused_multiply_add_keeps_the_low_words_where_the_product_alone_overflows() {
+    let s = Float106::new(2f64.powi(512), 2f64.powi(452));
+    let b = d(2f64.powi(1023));
+    let want = Float106::new(2f64.powi(1023), 2f64.powi(965));
+    assert_eq!(Float::mul_add(s, s, -b), want);
+    assert_eq!(Float::mul_add(-s, s, b), -want);
 }
 
 // =============================================================================
@@ -818,16 +880,65 @@ fn test_division_overflowing_finite_operands_is_infinite_not_nan() {
 }
 
 #[test]
-fn test_remainder_of_an_out_of_range_quotient_has_no_answer() {
-    // `Rem` is `a − trunc(a/b)·b`, and `trunc` has nothing to return once `a/b` leaves the range.
-    // IEEE 754-2019 §5.3.1 does put a finite remainder under `|b|` on every finite pair, so NaN is
-    // not the standard's answer — it is the honest report that this identity cannot reach it.
-    // Carrying the quotient's infinity through would give `a − inf = −inf`, a definite and wrong
-    // remainder, which is why the quotient is checked before it is used.
-    assert!((d(1e300) % d(1e-300)).is_nan());
-    // §7.2 makes both of these invalid.
+fn test_remainder_is_exact_where_the_quotient_leaves_the_range() {
+    // IEEE 754-2019 §5.3.1 defines the remainder of every pair of finite operands with b ≠ 0. For
+    // zero low words it is the `f64` remainder, which is exact.
+    for a in [f64::MAX, 1e300, 2f64.powi(1023), 1e17, 5.0] {
+        for b in [5e-324, 3e-320, 1e-300, 0.7, 1e290] {
+            assert_eq!(d(a) % d(b), d(a % b), "{a:e} % {b:e}");
+            assert_eq!(d(-a) % d(b), d(-a % b), "-{a:e} % {b:e}");
+        }
+    }
+    // (n·b + r) % b = r for b = 1 + 2^-1000 and n = 2^1000, which needs n·b = 2^1000 + 1.
+    let b = Float106::new(1.0, 2f64.powi(-1000));
+    let a = Float106::new(2f64.powi(1000), 1.0 + 0.375);
+    assert_eq!(a % b, d(0.375));
+    // §7.2 makes these invalid.
     assert!((d(1.0) % d(0.0)).is_nan());
+    assert!((d(1.0) % d(f64::NAN)).is_nan());
     assert!((d(f64::INFINITY) % d(2.0)).is_nan());
+    assert!((d(f64::NAN) % d(2.0)).is_nan());
+}
+
+#[test]
+fn test_remainder_matches_the_integer_remainder() {
+    // Integers below 2^106 are exact in both words, and `u128` has an exact remainder of its own.
+    // The sizes give quotients from one to 2^105.
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let to_float = |n: u128| Float106::from_u128(n).expect("exact below 2^106");
+    for i in 0..6_000_u32 {
+        let wide = |a: u64, b: u64| (u128::from(a) << 64 | u128::from(b)) >> 22;
+        let a = wide(next(), next()) | 1 << 105;
+        let b = (wide(next(), next()) >> (i % 105)) | 1;
+        assert_eq!(to_float(a) % to_float(b), to_float(a % b), "{a} % {b}");
+        // One below and one above a multiple.
+        let multiple = (a / b).max(1) * b;
+        for near in [multiple - 1, multiple, multiple + 1] {
+            let want = to_float(near % b);
+            assert_eq!(to_float(near) % to_float(b), want, "{near} % {b}");
+        }
+        // The largest dividend, where the product of quotient and divisor can overflow.
+        let y = next() as f64 / 1e3;
+        assert_eq!(d(f64::MAX) % d(y), d(f64::MAX % y), "MAX % {y:e}");
+    }
+}
+
+#[test]
+fn test_remainder_undoes_the_addition_of_a_multiple() {
+    // b has 20 bits and n has 33, so n·b fits one word and r, below b, fits the other.
+    let b = d(f64::from(0xF_1234_u32) * 2f64.powi(-10));
+    for n in [1u64, 2, 3, 1000, 0x1_2345_6789, 0x1_FFFF_FFFF] {
+        for r in [0.0, 2f64.powi(-60), 0.1, 960.0] {
+            let a = b * d(n as f64) + d(r);
+            assert_eq!(a % b, d(r), "n = {n}, r = {r:e}");
+        }
+    }
 }
 
 /// The high words cancel down to the size of the low words, so the rounding error of the low-word

@@ -6,8 +6,8 @@
 //! # Curvature, and the manifold that carries it
 //!
 //! Curvature is what a vector notices when it is carried around a closed loop and comes back
-//! pointing somewhere else. The Riemann tensor is the bookkeeping for that: `R(v, w)u` is the
-//! change in `u` after a trip around the loop spanned by `v` and `w`.
+//! pointing somewhere else. The Riemann tensor is the bookkeeping for that: `R(u, v)w` is the
+//! change in `w` after a trip around the loop spanned by `u` and `v`.
 //!
 //! Two witnesses meet here:
 //!
@@ -28,8 +28,8 @@
 //! number the example prints has a closed form beside it:
 //!
 //! ```text
-//! R^d_abc      = K (δ^d_b g_ac − δ^d_c g_ab)
-//! R(v, w)u     = K (⟨u, w⟩ v − ⟨u, v⟩ w)
+//! R^d_cab      = K (δ^d_a g_cb − δ^d_b g_ca)
+//! R(u, v)w     = K (⟨v, w⟩ u − ⟨u, w⟩ v)
 //! Ricci scalar = n (n − 1) K
 //! ```
 
@@ -78,14 +78,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ---------------------------------------------------------------------
     // 2. RiemannMap: carry a vector around a loop.
     // ---------------------------------------------------------------------
-    // The first argument is the vector being carried; the second and third span the loop. On a
+    // The first two arguments span the loop; the third is the vector being carried. On a
     // sphere, carrying e0 around the (e0, e1) loop turns it toward −e1 by the sectional curvature.
     let e0 = TensorVector::<FloatType>::basis(DIM, 0);
     let e1 = TensorVector::<FloatType>::basis(DIM, 1);
 
-    let carried = CurvatureTensorWitness::<FloatType>::curvature(&riemann, &e0, &e0, &e1);
-    let reversed = CurvatureTensorWitness::<FloatType>::curvature(&riemann, &e0, &e1, &e0);
-    let closed_form = closed_form_curvature(sectional, e0.as_slice(), e0.as_slice(), e1.as_slice());
+    let carried = CurvatureTensorWitness::<FloatType>::curvature(&riemann, &e0, &e1, &e0);
+    let reversed = CurvatureTensorWitness::<FloatType>::curvature(&riemann, &e1, &e0, &e0);
+    let closed_form = closed_form_curvature(sectional, e0.as_slice(), e1.as_slice(), e0.as_slice());
     print_transport(carried.as_slice(), reversed.as_slice(), &closed_form);
 
     // The closed form and the tensor contraction agree component by component.
@@ -98,7 +98,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // A flat space returns the vector unchanged, so the curvature operator gives zero.
-    let in_flat = CurvatureTensorWitness::<FloatType>::curvature(&flat, &e0, &e0, &e1);
+    let in_flat = CurvatureTensorWitness::<FloatType>::curvature(&flat, &e0, &e1, &e0);
     assert!(in_flat.as_slice().iter().all(|x| *x == ZERO));
 
     // ---------------------------------------------------------------------
@@ -145,7 +145,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// The Riemann tensor of a space of constant sectional curvature `K` in a Euclidean frame:
-/// `R^d_abc = K (δ^d_b δ_ac − δ^d_c δ_ab)`.
+/// `R^d_cab = K (δ^d_a δ_cb − δ^d_b δ_ca)`.
 fn constant_curvature(sectional: FloatType) -> CurvatureTensor<FloatType> {
     let delta = |i: usize, j: usize| if i == j { 1.0 } else { 0.0 };
 
@@ -153,24 +153,24 @@ fn constant_curvature(sectional: FloatType) -> CurvatureTensor<FloatType> {
         DIM,
         Metric::Euclidean(DIM),
         CurvatureSymmetry::Riemann,
-        |d, a, b, c| {
-            sectional * lift::<FloatType>(delta(d, b) * delta(a, c) - delta(d, c) * delta(a, b))
+        |d, c, a, b| {
+            sectional * lift::<FloatType>(delta(d, a) * delta(c, b) - delta(d, b) * delta(c, a))
         },
     )
 }
 
-/// `R(v, w)u = K (⟨u, w⟩ v − ⟨u, v⟩ w)`, the closed form the contraction is checked against.
+/// `R(u, v)w = K (⟨v, w⟩ u − ⟨u, w⟩ v)`, the closed form the contraction is checked against.
 fn closed_form_curvature(
     sectional: FloatType,
     u: &[FloatType],
     v: &[FloatType],
     w: &[FloatType],
 ) -> Vec<FloatType> {
+    let vw = dot(v, w);
     let uw = dot(u, w);
-    let uv = dot(u, v);
 
     (0..DIM)
-        .map(|d| sectional * (uw * v[d] - uv * w[d]))
+        .map(|d| sectional * (vw * u[d] - uw * v[d]))
         .collect()
 }
 

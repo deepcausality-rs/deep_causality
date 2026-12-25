@@ -9,7 +9,7 @@
 //! the answer near one.
 
 use deep_causality_algebra::{ComplexField, DivisionAlgebra, Normed};
-use deep_causality_num::{BFloat16, Float106};
+use deep_causality_num::{BFloat16, Float, Float106};
 use deep_causality_num_complex::Complex;
 
 /// Powers of two at which `|z|²` overflows, underflows, and stays in range.
@@ -135,4 +135,94 @@ fn test_norm_is_correctly_rounded_across_the_direct_range() {
         let z = Complex::new(p, 5.0 * p);
         assert_eq!(z.norm(), 5.0990195135927845 * p, "at 2^{k}");
     }
+}
+
+/// `3·2ᵏ / (1 + i) = 1.5·2ᵏ (1 − i)` at the scale where the quotient is in the last binade and the
+/// dividend, divided by the size of the divisor, is not representable.
+#[test]
+fn test_quotient_in_the_last_binade() {
+    let t = pow2(-120);
+    let largest = 1.5 * pow2(1023);
+    let q = Complex::new(3.0 * pow2(903), 0.0) / Complex::new(t, t);
+    assert_eq!(q, Complex::new(largest, -largest));
+    // One power of two further the components are infinite, with the same signs.
+    let q = Complex::new(3.0 * pow2(904), 0.0) / Complex::new(t, t);
+    assert_eq!(q, Complex::new(f64::INFINITY, f64::NEG_INFINITY));
+}
+
+/// `1/∞ = 0`, with the signs of the conjugate.
+#[test]
+fn test_inverse_of_an_infinite_number_is_zero() {
+    let inf = f64::INFINITY;
+    for (re, im) in [
+        (inf, 2.0),
+        (-inf, -2.0),
+        (2.0, -inf),
+        (-0.0, inf),
+        (inf, -inf),
+    ] {
+        let w = Complex::new(re, im).inverse();
+        assert_eq!(w, Complex::new(0.0, 0.0), "1/({re} + {im}i)");
+        assert_eq!(w.re.is_sign_negative(), re.is_sign_negative());
+        assert_eq!(w.im.is_sign_negative(), im.is_sign_positive());
+    }
+    let w = Complex::new(inf, f64::NAN).inverse();
+    assert!(w.re.is_nan() && w.im.is_nan());
+}
+
+/// C99, annex G.6.4.2, with the odd symmetry in the sign of the imaginary part.
+#[test]
+fn test_sqrt_of_infinite_components() {
+    let (inf, nan) = (f64::INFINITY, f64::NAN);
+    for (z, want) in [
+        ((inf, 0.0), (inf, 0.0)),
+        ((inf, 3.0), (inf, 0.0)),
+        ((-inf, 0.0), (0.0, inf)),
+        ((-inf, 3.0), (0.0, inf)),
+        ((3.0, inf), (inf, inf)),
+        ((inf, inf), (inf, inf)),
+        ((-inf, inf), (inf, inf)),
+        ((nan, inf), (inf, inf)),
+        ((inf, nan), (inf, nan)),
+    ] {
+        for sign in [1.0, -1.0] {
+            let root = Complex::new(z.0, sign * z.1).sqrt();
+            assert_eq!(root.re.to_bits(), f64::to_bits(want.0), "√({z:?}), {sign}");
+            if want.1.is_nan() {
+                assert!(root.im.is_nan());
+            } else {
+                let im: f64 = sign * want.1;
+                assert_eq!(root.im.to_bits(), im.to_bits(), "√({z:?}), {sign}");
+            }
+        }
+    }
+}
+
+/// `sin(y) = y` for a subnormal `y`, which offsets an `eˣ` far above the range: even `e^(x/2)`
+/// overflows at `x = 1440`.
+#[test]
+fn test_growth_offset_by_a_subnormal_factor() {
+    let y = pow2(-1070);
+    let ln_2 = <Float106 as Float>::ln(Float106::from(2.0));
+    let log = Float106::from(1440.0) - ln_2 * Float106::from(1070.0);
+    let want = <Float106 as Float>::exp(log).hi();
+    let near = |got: f64, want: f64| ((got - want) / want).abs() < 16.0 * f64::EPSILON;
+
+    let e = Complex::new(1440.0, y).exp();
+    assert_eq!(e.re, f64::INFINITY);
+    assert!(near(e.im, want), "{e:?}, want {want:e}");
+    // sinh(x + iy) and cosh(x + iy) have the imaginary parts cosh(x) sin(y) and sinh(x) sin(y).
+    assert!(near(Complex::new(-1440.0, y).sinh().im, want / 2.0));
+    assert!(near(Complex::new(-1440.0, y).cosh().im, -want / 2.0));
+}
+
+/// `(-2^1000 + x i) / 2^-200` keeps `x·2^200` beside a real part that overflows.
+#[test]
+fn test_quotient_keeps_the_component_beside_one_that_overflows() {
+    let c = 1.0 + 2f64.powi(-40);
+    let q =
+        Complex::new(-(2f64.powi(1000)), c * 2f64.powi(-150)) / Complex::new(2f64.powi(-200), 0.0);
+    assert_eq!(q, Complex::new(f64::NEG_INFINITY, c * 2f64.powi(50)));
+    let q = Complex::new(c * 2f64.powi(-60), 2f64.powi(1020)) / Complex::new(2f64.powi(-10), 0.0);
+    assert_eq!(q, Complex::new(c * 2f64.powi(-50), f64::INFINITY));
 }

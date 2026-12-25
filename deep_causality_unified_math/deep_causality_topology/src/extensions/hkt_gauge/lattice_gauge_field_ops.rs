@@ -134,7 +134,8 @@ impl<G: GaugeGroup, const D: usize, R: RealField + FromPrimitive + ToPrimitive>
     ///
     /// # Errors
     ///
-    /// Returns `TopologyError::LatticeGaugeError` if the lattices have different shapes.
+    /// Returns `TopologyError::LatticeGaugeError` if the lattices differ in shape or in their
+    /// boundary conditions, or if `field_b` lacks a link that `field_a` has.
     pub fn zip_with<T, F>(
         field_a: &LatticeGaugeField<G, D, T, R>,
         field_b: &LatticeGaugeField<G, D, T, R>,
@@ -144,12 +145,15 @@ impl<G: GaugeGroup, const D: usize, R: RealField + FromPrimitive + ToPrimitive>
         T: Field + Copy + Default + PartialOrd + Clone + std::fmt::Debug,
         F: FnMut(&T, &T) -> T,
     {
-        // Validate lattice shapes match
-        if field_a.lattice().shape() != field_b.lattice().shape() {
+        // Lattices are equal when shape and periodicity are. The links of an open lattice are a
+        // subset of the periodic one's, so a shape comparison alone lets links go missing.
+        if field_a.lattice() != field_b.lattice() {
             return Err(TopologyError::LatticeGaugeError(format!(
-                "LatticeComplex shape mismatch: {:?} vs {:?}",
+                "LatticeComplex mismatch: shape {:?} periodic {:?} vs shape {:?} periodic {:?}",
                 field_a.lattice().shape(),
-                field_b.lattice().shape()
+                field_a.lattice().periodic(),
+                field_b.lattice().shape(),
+                field_b.lattice().periodic()
             )));
         }
 

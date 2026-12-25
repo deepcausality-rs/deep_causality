@@ -13,7 +13,7 @@ use core::fmt;
 /// The variants separate three kinds of cause: an input the mathematics does not admit
 /// (`EmptyInput`, `NegativeProbability`, `NonPositiveScale`), a shape the caller got wrong
 /// (`DimensionMismatch`, `InvalidBinCount`), and a computation that could not reach an answer
-/// (`RankDeficient`, `NotConverged`, `ConversionFailed`). A caller can act on the second and
+/// (`RankDeficient`, `Overflow`, `NotConverged`, `ConversionFailed`). A caller can act on the second and
 /// third; the first is a statement about the data.
 #[derive(Debug, Clone, PartialEq)]
 pub enum StatsErrorEnum {
@@ -32,6 +32,9 @@ pub enum StatsErrorEnum {
     NonPositiveScale(String),
     /// A design matrix has no unique solution at the penalty given.
     RankDeficient(String),
+    /// The inputs are finite and a value computed from them is outside the range of the working
+    /// scalar.
+    Overflow(String),
     /// An iterative fit reached its cap without meeting its stopping test.
     ///
     /// Carries the iteration count so the caller can distinguish a cap that is too low from a
@@ -86,6 +89,13 @@ impl StatsError {
         Self(StatsErrorEnum::RankDeficient(msg.into()))
     }
 
+    /// The inputs are finite and a value computed from them is outside the range of the working
+    /// scalar.
+    #[allow(non_snake_case)]
+    pub fn Overflow<S: Into<String>>(msg: S) -> Self {
+        Self(StatsErrorEnum::Overflow(msg.into()))
+    }
+
     /// An iterative fit reached its cap without meeting its stopping test.
     #[allow(non_snake_case)]
     pub fn NotConverged<S: Into<String>>(iterations: usize, detail: S) -> Self {
@@ -128,6 +138,7 @@ impl fmt::Display for StatsError {
             StatsErrorEnum::DimensionMismatch(m) => write!(f, "Dimension mismatch: {m}"),
             StatsErrorEnum::NonPositiveScale(m) => write!(f, "Non-positive scale: {m}"),
             StatsErrorEnum::RankDeficient(m) => write!(f, "Rank deficient: {m}"),
+            StatsErrorEnum::Overflow(m) => write!(f, "Overflow: {m}"),
             StatsErrorEnum::NotConverged { iterations, detail } => {
                 write!(
                     f,

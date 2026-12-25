@@ -14,7 +14,7 @@
 //! is satisfied by a wrong constant as readily as by a right one.
 
 use deep_causality_metric::Metric;
-use deep_causality_num::{Float, Float106, lift};
+use deep_causality_num::{Float106, lift};
 use deep_causality_topology::{CurvatureSymmetry, CurvatureTensor};
 
 macro_rules! curvature_tensor_scalar_tests {
@@ -22,21 +22,17 @@ macro_rules! curvature_tensor_scalar_tests {
         mod $name {
             use super::*;
 
-            /// A 2D tensor with one independent non-zero component, `R^0_101 = 1`, which is the
-            /// shape of a constant-curvature surface.
+            /// The unit two-sphere in an orthonormal frame: `R^0_101 = R^1_010 = 1`, antisymmetric
+            /// in the last pair.
             fn curved() -> CurvatureTensor<$ty> {
                 CurvatureTensor::<$ty>::from_generator(
                     2,
                     Metric::Euclidean(2),
                     CurvatureSymmetry::Riemann,
-                    |d, a, b, c| {
-                        if (d, a, b, c) == (0, 1, 0, 1) {
-                            lift::<$ty>(1.0)
-                        } else if (d, a, b, c) == (0, 1, 1, 0) {
-                            lift::<$ty>(-1.0)
-                        } else {
-                            lift::<$ty>(0.0)
-                        }
+                    |d, a, b, c| match (d, a, b, c) {
+                        (0, 1, 0, 1) | (1, 0, 1, 0) => lift::<$ty>(1.0),
+                        (0, 1, 1, 0) | (1, 0, 0, 1) => lift::<$ty>(-1.0),
+                        _ => lift::<$ty>(0.0),
                     },
                 )
             }
@@ -58,35 +54,33 @@ macro_rules! curvature_tensor_scalar_tests {
                 assert_eq!(curved().get(0, 1, 0, 1), lift::<$ty>(1.0));
             }
 
+            /// Every value is a small integer, so each contraction is exact at every scalar.
             #[test]
-            fn ricci_contraction_is_reachable() {
-                let ricci = curved().ricci_tensor();
-                assert_eq!(ricci.len(), 4);
-                // R_11 = R^0_101 = 1, so the contraction is pinned somewhere it does not vanish.
-                assert_eq!(ricci[3], lift::<$ty>(1.0));
-            }
-
-            #[test]
-            fn einstein_and_weyl_are_reachable() {
+            fn unit_sphere_contractions_are_exact() {
                 let t = curved();
-                assert_eq!(t.einstein_tensor().len(), 4);
-                assert_eq!(t.weyl_tensor().len(), 16);
+                let zero = lift::<$ty>(0.0);
+                let one = lift::<$ty>(1.0);
+                assert_eq!(t.ricci_tensor(), vec![one, zero, zero, one]);
+                assert_eq!(t.ricci_scalar(), lift::<$ty>(2.0));
+                assert_eq!(t.einstein_tensor(), vec![zero; 4]);
+                assert_eq!(t.weyl_tensor(), vec![zero; 16]);
+                assert_eq!(t.kretschmann_scalar(), lift::<$ty>(4.0));
                 assert_eq!(
-                    t.contract(
-                        &[lift::<$ty>(1.0), lift::<$ty>(0.0)],
-                        &[lift::<$ty>(0.0), lift::<$ty>(1.0)],
-                        &[lift::<$ty>(1.0), lift::<$ty>(0.0)],
-                    )
-                    .len(),
-                    2
+                    t.kretschmann_scalar_with_metric(&[one, zero, zero, one]),
+                    lift::<$ty>(4.0)
                 );
+                assert_eq!(t.check_bianchi_identity(), zero);
             }
 
             #[test]
-            fn kretschmann_and_bianchi_are_reachable() {
-                let t = curved();
-                assert!(Float::is_finite(t.kretschmann_scalar()));
-                assert!(Float::is_finite(t.check_bianchi_identity()));
+            fn contraction_reads_the_three_lower_slots_in_order() {
+                let zero = lift::<$ty>(0.0);
+                let one = lift::<$ty>(1.0);
+                // R^d_cab w^c u^a v^b with u = e0, v = e1, w = e1 picks R^d_101.
+                assert_eq!(
+                    curved().contract(&[one, zero], &[zero, one], &[zero, one]),
+                    vec![one, zero]
+                );
             }
         }
     };

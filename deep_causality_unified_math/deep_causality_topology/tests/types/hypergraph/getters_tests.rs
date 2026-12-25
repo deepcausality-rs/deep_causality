@@ -18,7 +18,10 @@ fn test_hypergraph_getters() {
 
     // Incidence matrix getter
     assert_eq!(hg.incidence().shape(), (3, 2));
+    assert_eq!(hg.incidence().row_indices(), &vec![0, 1, 2, 2]);
+    assert_eq!(hg.incidence().col_indices(), &vec![0, 0]);
 
     // Data tensor getter
     assert_eq!(hg.data().shape(), &[3]);
+    assert_eq!(hg.data().as_slice(), &[1.0, 2.0, 3.0]);
 }

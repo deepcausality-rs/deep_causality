@@ -6,7 +6,7 @@
 use deep_causality_algebra::Real;
 use deep_causality_multivector::{CausalMultiVector, CausalMultiVectorError, Metric, MultiVector};
 use deep_causality_num::Zero;
-use deep_causality_num_complex::Complex;
+use deep_causality_num_complex::{Complex, Quaternion};
 
 // Helper for approximate float comparison
 const EPSILON: f64 = 1e-9;
@@ -422,4 +422,137 @@ fn test_geometric_product_general_short_rhs_panics() {
     let full = CausalMultiVector::new(vec![1.0; 4], metric).unwrap();
     let short = CausalMultiVector::unchecked(vec![1.0; 3], metric);
     full.geometric_product_general(&short);
+}
+
+/// Quaternion coefficients do not commute: `(i e1)(j e2) = (ij) e12 = k e12`, while
+/// `(j e2)(i e1) = (ji)(e2 e1) = (-k)(-e12) = k e12`.
+#[test]
+fn test_geometric_product_general_keeps_the_order_of_the_coefficients() {
+    let metric = Metric::Euclidean(2);
+    let zero = Quaternion::new(0.0, 0.0, 0.0, 0.0);
+    let i = Quaternion::new(0.0, 1.0, 0.0, 0.0);
+    let j = Quaternion::new(0.0, 0.0, 1.0, 0.0);
+    let k = Quaternion::new(0.0, 0.0, 0.0, 1.0);
+    let a = CausalMultiVector::new(vec![zero, i, zero, zero], metric).unwrap();
+    let b = CausalMultiVector::new(vec![zero, zero, j, zero], metric).unwrap();
+
+    assert_eq!(
+        a.geometric_product_general(&b).data(),
+        &[zero, zero, zero, k]
+    );
+    assert_eq!(
+        b.geometric_product_general(&a).data(),
+        &[zero, zero, zero, k]
+    );
+}
+
+/// Normalization depends on the direction only, down to and up to the ends of the f64 range.
+#[test]
+fn test_normalize_is_independent_of_the_scale() {
+    // |3 e1 + 4 e2|² = 25 in Cl(2); |5 e0 + 3 e1|² = 16 in signature (+ -).
+    for (metric, coefficients, norm) in [
+        (Metric::Euclidean(2), [0.0, 3.0, 4.0, 0.0], 5.0),
+        (Metric::Minkowski(2), [0.0, 5.0, 3.0, 0.0], 4.0),
+    ] {
+        for scale in [1e-310, 1e-200, 1e-9, 1.0, 1e9, 1e200, 1e307] {
+            let mv =
+                CausalMultiVector::new(coefficients.map(|c| c * scale).to_vec(), metric).unwrap();
+            for (got, c) in mv.normalize().data().iter().zip(coefficients) {
+                // Subnormal input at 1e-310 carries about 13 digits.
+                assert!(
+                    (got - c / norm).abs() < 1e-12,
+                    "{metric:?} at scale {scale:e}: {got} against {}",
+                    c / norm
+                );
+            }
+        }
+    }
+}
+
+/// No real factor gives a null or a negative-square multivector unit magnitude, so both come back
+/// unchanged, whatever their scale.
+#[test]
+fn test_normalize_returns_null_and_negative_multivectors_unchanged() {
+    for data in [
+        vec![0.0, 1.0, 1.0, 0.0],
+        vec![0.0, 1e6, 1e6, 0.0],
+        vec![0.0, 1.0, 2.0, 0.0],
+        vec![0.0, 1e-9, 1e-8, 0.0],
+    ] {
+        let mv = CausalMultiVector::new(data, Metric::Minkowski(2)).unwrap();
+        assert_eq!(mv.normalize(), mv);
+    }
+}
+
+// ============================================================================
+// Spatial helpers: x, y, z at indices 2, 3, 4
+// ============================================================================
+
+fn spatial(v: [f64; 3]) -> CausalMultiVector<f64> {
+    // Every other coefficient is non-zero, so a read from a wrong index changes the result.
+    let mut data = vec![100.0; 16];
+    data[2..5].copy_from_slice(&v);
+    CausalMultiVector::new(data, Metric::Lorentzian(4)).unwrap()
+}
+
+#[test]
+fn test_euclidean_magnitude_3d() {
+    let v = spatial([2.0, -3.0, 6.0]);
+    assert_eq!(v.euclidean_squared_magnitude_3d(), 49.0);
+    assert_eq!(v.euclidean_magnitude_3d(), 7.0);
+    // Without the components at indices 2 to 4 the magnitude is zero.
+    let line = CausalMultiVector::new(vec![5.0, 7.0], Metric::Euclidean(1)).unwrap();
+    assert_eq!(line.euclidean_squared_magnitude_3d(), 0.0);
+}
+
+#[test]
+fn test_euclidean_cross_product_3d() {
+    let (a, b) = (spatial([1.0, 2.0, 3.0]), spatial([-4.0, 5.0, 7.0]));
+    let cross = a.euclidean_cross_product_3d(&b);
+    // (2*7 - 3*5, 3*(-4) - 1*7, 1*5 - 2*(-4))
+    let mut expected = vec![0.0; 16];
+    expected[2..5].copy_from_slice(&[-1.0, -19.0, 13.0]);
+    assert_eq!(cross.data(), &expected);
+    assert_eq!(cross.metric(), Metric::Lorentzian(4));
+    // Lagrange: |a x b|² = |a|² |b|² - (a.b)² = 14 * 90 - 27²
+    assert_eq!(cross.euclidean_squared_magnitude_3d(), 531.0);
+}
+
+/// The norm of finite coefficients can exceed the range of the scalar; the direction does not.
+#[test]
+fn test_normalize_when_the_norm_overflows() {
+    use deep_causality_multivector::MultiVectorL2Norm;
+    let mv = |c: f64| CausalMultiVector::new(vec![c; 4], Metric::Euclidean(2)).unwrap();
+    let big = mv(f64::MAX);
+    assert!(big.norm_l2().is_infinite());
+    for unit in [big.normalize(), big.normalize_l2()] {
+        for c in unit.data() {
+            assert!((c - 0.5).abs() < 1e-15, "{c}");
+        }
+    }
+    // An infinite coefficient has no direction to keep.
+    let infinite = mv(f64::INFINITY).normalize_l2();
+    assert!(infinite.data().iter().all(|c| !c.is_normal()));
+}
+
+#[test]
+fn test_constructors_refuse_an_algebra_beyond_the_pointer_width() {
+    for dim in [usize::BITS as usize, usize::BITS as usize + 1] {
+        let metric = Metric::Euclidean(dim);
+        type Make = fn(Metric) -> CausalMultiVector<f64>;
+        let constructors: [Make; 3] = [
+            CausalMultiVector::zero,
+            CausalMultiVector::pseudoscalar,
+            |metric| CausalMultiVector::scalar(1.0, metric),
+        ];
+        for make in constructors {
+            let panic = std::panic::catch_unwind(|| make(metric)).unwrap_err();
+            let message = panic.downcast_ref::<String>().cloned();
+            let message = message.or(panic.downcast_ref::<&str>().map(|s| s.to_string()));
+            assert_eq!(
+                message.as_deref(),
+                Some("the number of basis blades exceeds the range of usize")
+            );
+        }
+    }
 }

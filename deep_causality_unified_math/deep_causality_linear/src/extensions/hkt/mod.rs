@@ -12,13 +12,13 @@
 //!
 //! `CsrMatrixWitness` and `DenseMatrixWitness` implement `HKT`, `Functor`, `Foldable`, `Pure`,
 //! `Applicative` and `CoMonad`. `DenseVectorWitness` adds `Monad`, `Collectable`, `Traversable` and
-//! `DiagonalTraversable`. `ZipDenseVectorWitness` carries `Functor`, `Foldable`, `Semigroupal`,
-//! `Convolutional` and `MonoidalApplicative`. Each impl site documents the members its witness
+//! `DiagonalTraversable`. `ZipDenseVectorWitness` implements `HKT`, `Functor`, `Foldable`,
+//! `Semigroupal`, `Convolutional` and `MonoidalApplicative`. Each impl site documents the members its witness
 //! cannot support and why.
 //!
 //! # `PackedGf2` has no witness, and that is the documented shortfall
 //!
-//! The other three are generic in their element type, so `Type<T>` projects to a container of `T`.
+//! The containers above are generic in their element type, so `Type<T>` projects to a container of `T`.
 //! `PackedGf2` is not: its element type is fixed to [`Gf2`](deep_causality_num::Gf2) by its storage,
 //! which is one bit per entry. There is no `PackedGf2<T>` for an arbitrary `T` to project to, so
 //! `HKT` cannot be stated for it — `fmap` with a function returning `f64` would have nowhere to put

@@ -5,21 +5,10 @@
 
 //! Discrete interior product (contraction) on **simplicial** cochains, by Whitney forms.
 //!
-//! # Why not the star–wedge identity used on the lattice
-//!
 //! [`interior_product`](super::interior_product) on a cubical lattice implements Hirani's
-//! `i_X ω = (−1)^{k(D−k)} ⋆(⋆ω ∧ X♭)`. That route needs three things a simplicial complex here does
-//! not have: a simplicial wedge, a transport carrying dual cochains back onto primal cells, and —
-//! decisively — a **correct diagonal Hodge star at intermediate grades**.
-//!
-//! The third is the blocker, and it is measurable. `build_lumped_mass_hodge_star` returns the
-//! dual/primal volume ratio only at the two endpoint grades: at `k = 0` it returns the barycentric
-//! dual volume, at `k = n` the reciprocal of the primal volume, and at **every grade in between it
-//! returns the primal volume `|σ|` itself**. On a regular tetrahedron scaled by `h`, `⋆₂` measures
-//! as `O(h²)` where a Hodge star on 2-forms in three dimensions must scale as `O(h⁻¹)`. Composing
-//! that into `⋆(⋆B ∧ v)` yields a number, and the number is wrong by a factor of `h³`.
-//!
-//! So this module takes the other standard discretisation, which needs no Hodge star at all.
+//! `i_X ω = (−1)^{k(D−k)} ⋆(⋆ω ∧ X♭)`, which needs a wedge and a transport of dual cochains back
+//! onto primal cells. This crate has neither on a simplicial complex, so the contraction is taken
+//! on interpolated fields, which needs no Hodge star.
 //!
 //! # Whitney forms
 //!

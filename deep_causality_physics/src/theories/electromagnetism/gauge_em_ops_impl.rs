@@ -39,49 +39,15 @@ where
 
         let connection = CausalTensor::zeros(&[num_points, dim, 1]);
 
-        // Populate Field Strength Tensor F_mn
-        let mut f_data: Vec<S> = vec![S::zero(); num_points * 16];
-        let e_data = electric_field.data();
-        let b_data = magnetic_field.data();
-
-        for i in 0..num_points {
-            let offset = i * 16;
-
-            let ex = e_data.get(offset + 2).cloned().unwrap_or_else(S::zero);
-            let ey = e_data.get(offset + 3).cloned().unwrap_or_else(S::zero);
-            let ez = e_data.get(offset + 4).cloned().unwrap_or_else(S::zero);
-
-            let bx = b_data.get(offset + 2).cloned().unwrap_or_else(S::zero);
-            let by = b_data.get(offset + 3).cloned().unwrap_or_else(S::zero);
-            let bz = b_data.get(offset + 4).cloned().unwrap_or_else(S::zero);
-
-            // F_01 = E_x
-            f_data[offset + 1] = ex;
-            f_data[offset + 4] = -ex; // F_10
-
-            // F_02 = E_y
-            f_data[offset + 2] = ey;
-            f_data[offset + 8] = -ey; // F_20
-
-            // F_03 = E_z
-            f_data[offset + 3] = ez;
-            f_data[offset + 12] = -ez; // F_30
-
-            // F_ij = -epsilon_ijk B_k
-            f_data[offset + 11] = bx;
-            f_data[offset + 14] = -bx; // F_32
-
-            f_data[offset + 13] = by;
-            f_data[offset + 7] = -by; // F_13
-
-            f_data[offset + 6] = bz;
-            f_data[offset + 9] = -bz; // F_21
-        }
-
-        let field_strength =
-            CausalTensor::new(f_data, vec![num_points, dim, dim, 1]).map_err(|e| {
-                PhysicsError::DimensionMismatch(format!("Failed to create F tensor: {:?}", e))
-            })?;
+        // The vector coefficients of the 4D algebra: e1, e2 and e3 sit at 2, 3 and 4.
+        let vector = |field: &CausalMultiVector<S>| {
+            [2, 3, 4].map(|i| field.data().get(i).copied().unwrap_or_else(S::zero))
+        };
+        let field_strength = GaugeFieldOps::<S>::field_strength_from_eb_vectors(
+            &vector(&electric_field),
+            &vector(&magnetic_field),
+            num_points,
+        );
 
         GaugeField::new(base, metric, connection, field_strength)
             .map_err(|e| PhysicsError::TopologyError(e.to_string()))
@@ -164,9 +130,10 @@ where
         let data = f_tensor.data();
 
         let b_vec: Vec<S> = if data.len() >= 16 {
-            let bx = data[11];
-            let by = -data[7];
-            let bz = data[6];
+            // F_ij = -epsilon_ijk B_k
+            let bx = S::zero() - data[11];
+            let by = data[7];
+            let bz = S::zero() - data[6];
 
             let mut v: Vec<S> = vec![S::zero(); 16];
             v[2] = bx;

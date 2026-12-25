@@ -13,6 +13,7 @@ mod default;
 mod display;
 mod from_primitive;
 mod identity;
+mod range;
 mod real;
 
 /// A dual number `a + b·ε` where the infinitesimal `ε` satisfies `ε² = 0`.

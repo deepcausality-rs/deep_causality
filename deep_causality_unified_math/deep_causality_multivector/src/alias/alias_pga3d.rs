@@ -4,13 +4,14 @@
  */
 
 use alloc::vec;
+use deep_causality_algebra::RealField;
 
 // 3D Projective Geometric Algebra
 // Signature: R(3, 0, 1) -> 3 Euclidean, 0 Negative, 1 Zero
 
 use crate::{Metric, PGA3DMultiVector};
 
-impl PGA3DMultiVector {
+impl<R: RealField> PGA3DMultiVector<R> {
     /// Creates a point in 3D Projective Geometric Algebra (PGA).
     ///
     /// The point $\mathbf{P}=(x, y, z, w)$ is represented as a tri-vector (dual basis).
@@ -28,11 +29,11 @@ impl PGA3DMultiVector {
     ///
     /// *Note: The signs for $x$ and $z$ are flipped to align $\mathbf{e}_{032}$ and $\mathbf{e}_{021}$
     /// with the canonical basis ordering assumed by the multivector indices.*
-    pub fn new_point(x: f64, y: f64, z: f64) -> Self {
-        let mut data = vec![0.0; 16];
+    pub fn new_point(x: R, y: R, z: R) -> Self {
+        let mut data = vec![R::zero(); 16];
 
         // w * e123 (Index 14)
-        data[14] = 1.0;
+        data[14] = R::one();
 
         // x * e032 -> x * (-e023) -> -x (Index 13)
         data[13] = -x;
@@ -56,20 +57,22 @@ impl PGA3DMultiVector {
     /// * e01 (3): -x/2
     /// * e02 (5): -y/2
     /// * e03 (9): -z/2
-    pub fn translator(x: f64, y: f64, z: f64) -> Self {
-        let mut data = vec![0.0; 16];
+    pub fn translator(x: R, y: R, z: R) -> Self {
+        let mut data = vec![R::zero(); 16];
+
+        let half = R::one() / (R::one() + R::one());
 
         // Scalar part = 1.0
-        data[0] = 1.0;
+        data[0] = R::one();
 
         // e01 (binary 0011 = 3)
-        data[3] = -0.5 * x;
+        data[3] = -half * x;
 
         // e02 (binary 0101 = 5)
-        data[5] = -0.5 * y;
+        data[5] = -half * y;
 
         // e03 (binary 1001 = 9)
-        data[9] = -0.5 * z;
+        data[9] = -half * z;
 
         Self::new(data, Metric::PGA(4)).unwrap()
     }

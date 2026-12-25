@@ -18,7 +18,8 @@ fn bench_geometric_product_size(c: &mut Criterion, size: usize) {
     // StandardMultiVector uses the default float type
     let mv = CausalMultiVector::unchecked(vec![0.5; 8], metric);
 
-    let field_a = CausalMultiField::from_coefficients(&vec![mv.clone(); num_cells], shape, dx);
+    let field_a =
+        CausalMultiField::from_coefficients(&vec![mv.clone(); num_cells], shape, dx).unwrap();
     let field_b = field_a.clone();
 
     let bench_name = format!("geometric_product_3d_{}^3", size);
@@ -48,7 +49,7 @@ fn bench_gradient(c: &mut Criterion) {
     let num_cells = 64;
     let mv = CausalMultiVector::unchecked(vec![0.5; 8], metric);
 
-    let field = CausalMultiField::from_coefficients(&vec![mv; num_cells], shape, dx);
+    let field = CausalMultiField::from_coefficients(&vec![mv; num_cells], shape, dx).unwrap();
 
     let bench_name = "multifield_gradient_3d";
 
@@ -68,10 +69,10 @@ fn bench_conversion(c: &mut Criterion) {
     let bench_name_from = "multifield_from_coefficients";
 
     c.bench_function(bench_name_from, |b| {
-        b.iter(|| CausalMultiField::from_coefficients(black_box(&data_vec), shape, dx))
+        b.iter(|| CausalMultiField::from_coefficients(black_box(&data_vec), shape, dx).unwrap())
     });
 
-    let field = CausalMultiField::from_coefficients(&data_vec, shape, dx);
+    let field = CausalMultiField::from_coefficients(&data_vec, shape, dx).unwrap();
 
     let bench_name_to = "multifield_to_coefficients";
 

@@ -47,11 +47,11 @@ where
     let half = T::one() / two;
 
     // Both terms have a direct form and one that keeps the intermediates inside the type. `2πσ²`
-    // passes the maximum before `σ²` does, and `(x − μ)²` leaves the type at either end long before
-    // the quotient does.
+    // passes the maximum before `σ²` does and rounds to a few bits among the subnormals, and
+    // `(x − μ)²` leaves the type at either end long before the quotient does.
     let two_pi = two * T::pi();
     let normaliser = two_pi * variance;
-    let log_normaliser = if normaliser.is_finite() {
+    let log_normaliser = if is_resolved(normaliser) {
         normaliser.ln()
     } else {
         two_pi.ln() + variance.ln()
@@ -61,7 +61,13 @@ where
     let exponent = if is_resolved(square) && spread.is_finite() {
         square / spread
     } else {
-        let z = d / variance.sqrt();
+        let sigma = variance.sqrt();
+        // `x − μ` itself can pass the maximum where the two standardised terms do not.
+        let z = if d.is_finite() {
+            d / sigma
+        } else {
+            x / sigma - mean / sigma
+        };
         half * z * z
     };
     Ok(-half * log_normaliser - exponent)

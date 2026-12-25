@@ -34,7 +34,7 @@ fn triangle_complex() -> Arc<CellComplex<Simplex>> {
         Simplex::new(vec![1, 2]),
         Simplex::new(vec![0, 1, 2]),
     ];
-    Arc::new(CellComplex::from_cells(cells))
+    Arc::new(CellComplex::from_cells(cells).expect("closed under the boundary"))
 }
 
 fn lattice() -> Arc<LatticeComplex<2, f64>> {
@@ -51,11 +51,36 @@ fn cell_field_constructor_and_accessors() {
     assert_eq!(field.len(), 3);
     assert!(!field.is_empty());
     assert_eq!(field.values(), &[1.0, 2.0, 3.0]);
-    assert!(Arc::ptr_eq(field.complex(), field.complex()));
 
     let empty: CellField<Simplex, f64> = CellField::new(triangle_complex(), vec![]);
     assert!(empty.is_empty());
     assert_eq!(empty.len(), 0);
+}
+
+/// Two fields are equal when they share one complex and carry equal values.
+#[test]
+fn cell_field_equality_needs_the_same_complex_and_the_same_values() {
+    let complex = triangle_complex();
+    let field = |c: &Arc<CellComplex<Simplex>>, v: Vec<f64>| CellField::new(Arc::clone(c), v);
+
+    assert_eq!(
+        field(&complex, vec![1.0, 2.0]),
+        field(&complex, vec![1.0, 2.0])
+    );
+    assert_ne!(
+        field(&complex, vec![1.0, 2.0]),
+        field(&complex, vec![1.0, 3.0])
+    );
+    assert_ne!(
+        field(&complex, vec![1.0, 2.0]),
+        field(&triangle_complex(), vec![1.0, 2.0])
+    );
+}
+
+#[test]
+fn cell_field_debug_prints_the_values() {
+    let field = CellField::new(triangle_complex(), vec![1u8, 2]);
+    assert_eq!(format!("{field:?}"), "CellField { values: [1, 2], .. }");
 }
 
 #[test]
@@ -152,6 +177,10 @@ fn lattice_field_constructor_and_accessors() {
     assert!(!field.is_empty());
     assert_eq!(field.values(), &[1.0, 2.0]);
     assert_eq!(field.lattice().shape(), &[3, 3]);
+
+    let empty: LatticeField<2, f64, f64> = LatticeField::new(lattice(), vec![]);
+    assert!(empty.is_empty());
+    assert_eq!(empty.len(), 0);
 }
 
 #[test]
@@ -198,10 +227,11 @@ fn lattice_field_functor_composition() {
 }
 
 #[test]
-fn lattice_field_fold_accumulates_every_value() {
+fn lattice_field_fold_visits_every_value_in_order() {
+    // Appending a digit is neither commutative nor associative, so the order shows.
     let field = LatticeField::new(lattice(), vec![2.0f64, 4.0, 6.0]);
-    let sum = <LW as Foldable<LW>>::fold(field, 0.0, |acc, x| acc + x);
-    assert_eq!(sum, 12.0);
+    let digits = <LW as Foldable<LW>>::fold(field, 1.0, |acc, x| 10.0 * acc + x);
+    assert_eq!(digits, 1246.0);
 }
 
 #[test]

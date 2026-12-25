@@ -53,7 +53,8 @@ fn new_rejects_data_length_mismatch() {
 #[test]
 fn new_rejects_out_of_range_cursor() {
     let data = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
-    let err = MixedGraph::new(3, data, 5).expect_err("out-of-range cursor must be rejected");
+    // Three is the first index past the last vertex.
+    let err = MixedGraph::new(3, data, 3).expect_err("out-of-range cursor must be rejected");
     assert!(matches!(
         err,
         TopologyError(TopologyErrorEnum::IndexOutOfBounds(_))
@@ -76,8 +77,10 @@ fn getters_expose_fields() {
 #[test]
 fn clone_shallow_resets_cursor() {
     let data = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
-    let g = MixedGraph::new(3, data, 2).unwrap();
+    let mut g = MixedGraph::new(3, data, 2).unwrap();
+    g.add_arc(2, 0).unwrap();
     let c = g.clone_shallow();
+    assert_eq!(c.edges(), g.edges());
     assert_eq!(c.cursor(), 0);
     assert_eq!(c.num_vertices(), 3);
     assert_eq!(c.data().as_slice(), g.data().as_slice());
@@ -85,6 +88,8 @@ fn clone_shallow_resets_cursor() {
 
 #[test]
 fn display_reports_vertex_and_edge_counts() {
-    let g = structural_graph(3);
-    assert_eq!(format!("{g}"), "MixedGraph { vertices: 3, edges: 0 }");
+    let mut g = structural_graph(3);
+    g.add_arc(0, 1).unwrap();
+    g.add_undirected(1, 2).unwrap();
+    assert_eq!(format!("{g}"), "MixedGraph { vertices: 3, edges: 2 }");
 }

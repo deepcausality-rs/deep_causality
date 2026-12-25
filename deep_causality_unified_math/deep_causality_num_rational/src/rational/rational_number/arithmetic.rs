@@ -37,8 +37,12 @@ impl<T: RationalScalar> Add for Rational<T> {
     ///
     /// # Overflow
     ///
-    /// Overflows when `lcm(b, d)` does not fit in `T`, or when the sum of the two integer parts
-    /// does not. Denominators near `√T::MAX` with no common factor will still overflow; at that point the
+    /// Overflows when `lcm(b, d)`, the sum of the two integer parts, or the numerator of the
+    /// result does not fit in `T`. A result with the numerator `T::MIN` panics in every build:
+    /// the value fits in `T`, and invariant 4 excludes it, so `-127 + -1` has no result over
+    /// `i8`.
+    ///
+    /// Denominators near `√T::MAX` with no common factor will still overflow; at that point the
     /// exact answer needs a denominator wider than `T`, and no arrangement of the arithmetic can
     /// recover it.
     #[inline]
@@ -109,7 +113,8 @@ impl<T: RationalScalar> Mul for Rational<T> {
     /// # Overflow
     ///
     /// Overflows when the product of the two cross-cancelled numerators, or of the two
-    /// cross-cancelled denominators, does not fit in `T`.
+    /// cross-cancelled denominators, does not fit in `T`. As in [`Add`], a result with the
+    /// numerator `T::MIN` panics.
     #[inline]
     fn mul(self, rhs: Self) -> Self {
         // Cross-cancel: each numerator against the *other* denominator. Both products are then

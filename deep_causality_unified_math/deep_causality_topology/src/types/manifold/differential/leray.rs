@@ -21,6 +21,7 @@
 use core::fmt::{Debug, Display};
 
 use deep_causality_algebra::RealField;
+use deep_causality_linear::CsrMatrix;
 use deep_causality_num::FromPrimitive;
 use deep_causality_tensor::CausalTensor;
 
@@ -154,10 +155,13 @@ where
     /// An empty `constrained_edges` delegates to
     /// [`Self::leray_project_opts`] (bit-identical periodic path).
     ///
+    /// A non-empty set needs a diagonal `M₁`, which a lattice has. The Whitney mass matrix of a
+    /// simplicial complex of dimension 2 or higher couples edges and is refused.
+    ///
     /// # Errors
     /// * `TopologyError::DimensionMismatch` on a field-length mismatch.
-    /// * `TopologyError::InvalidInput` when the manifold has no metric or
-    ///   an edge index is out of range.
+    /// * `TopologyError::InvalidInput` when the manifold has no metric,
+    ///   an edge index is out of range or `M₁` is not diagonal.
     /// * `TopologyError::HodgeDecompositionFailed` when the CG solve does
     ///   not converge (or a non-positive tolerance is supplied).
     pub fn leray_project_constrained_opts(
@@ -197,7 +201,9 @@ where
     /// # Errors
     /// * `TopologyError::DimensionMismatch` on a field-length mismatch.
     /// * `TopologyError::InvalidInput` for a missing metric, an out-of-range edge/vertex, a
-    ///   fully-constrained domain, or prescribed (inflow) edges without a reference.
+    ///   fully-constrained domain, or prescribed (inflow) edges without a reference. With any
+    ///   edge or vertex given, also when `M₁` is not diagonal, as on a simplicial complex of
+    ///   dimension 2 or higher.
     /// * `TopologyError::HodgeDecompositionFailed` when the CG solve does not converge.
     pub fn leray_project_open_opts(
         &self,
@@ -287,8 +293,9 @@ where
     ///
     /// # Errors
     /// * `TopologyError::DimensionMismatch` on a field-length mismatch.
-    /// * `TopologyError::InvalidInput` for a missing metric, an out-of-range edge index, or a
-    ///   fully-constrained domain.
+    /// * `TopologyError::InvalidInput` for a missing metric, an out-of-range edge index or a
+    ///   fully-constrained domain, and, with any edge or row given, when `M₁` is not diagonal, as
+    ///   on a simplicial complex of dimension 2 or higher.
     /// * `TopologyError::HodgeDecompositionFailed` when the CG solve does not converge.
     pub fn leray_project_constrained_weighted_opts(
         &self,
@@ -358,7 +365,8 @@ where
     /// potential); the `λ` block is seeded at zero.
     ///
     /// # Errors
-    /// As [`Self::leray_project_open_opts`], plus an out-of-range weighted-row edge index.
+    /// As [`Self::leray_project_open_opts`], where a weighted row also requires a diagonal `M₁`, plus
+    /// an out-of-range weighted-row edge index.
     #[allow(clippy::too_many_arguments)]
     pub fn leray_project_open_weighted_opts(
         &self,
@@ -449,6 +457,7 @@ where
         let star1 = metric
             .hodge_star_matrix(self.complex(), 1)
             .map_err(|e| TopologyError::InvalidInput(format!("hodge star (grade 1): {e}")))?;
+        require_diagonal(star1.as_ref())?;
         let mass_full = super::stencil::build::star_diag(star1.as_ref(), n1);
         let mut mass_free = mass_full.clone();
         for &e in zeroed_edges.iter().chain(prescribed_edges.iter()) {
@@ -466,13 +475,14 @@ where
             v[e] = R::zero();
         }
 
-        // Normalised weighted rows over the FREE edges only (a fixed edge carries value 0, so it
-        // drops from the row). Unit-norm rescaling leaves the projected `u` unchanged, conditioning
-        // the dual block.
+        // Normalised weighted rows over the FREE edges only: a fixed edge keeps its value `v[e]`,
+        // so its contribution moves to the row's target. Unit-norm rescaling leaves the projected
+        // `u` unchanged, conditioning the dual block.
         let mut rows: Vec<(Vec<(usize, R)>, R)> = Vec::with_capacity(constraint_rows.len());
         for row in constraint_rows {
             let mut entries: Vec<(usize, R)> = Vec::with_capacity(row.entries().len());
             let mut norm_sq = R::zero();
+            let mut target = row.target();
             for &(e, w) in row.entries() {
                 if e >= n1 {
                     return Err(TopologyError::InvalidInput(format!(
@@ -480,6 +490,7 @@ where
                     )));
                 }
                 if mass_free[e] == R::zero() {
+                    target -= w * v[e];
                     continue;
                 }
                 entries.push((e, w));
@@ -492,7 +503,7 @@ where
             for (_, w) in entries.iter_mut() {
                 *w *= inv;
             }
-            rows.push((entries, row.target() * inv));
+            rows.push((entries, target * inv));
         }
         let m = rows.len();
         if m == 0 {
@@ -807,6 +818,7 @@ where
         let star1 = metric
             .hodge_star_matrix(self.complex(), 1)
             .map_err(|e| TopologyError::InvalidInput(format!("hodge star (grade 1): {e}")))?;
+        require_diagonal(star1.as_ref())?;
         let mass_full = super::stencil::build::star_diag(star1.as_ref(), n1);
         let mut mass_free = mass_full.clone();
         for &e in zeroed_edges.iter().chain(prescribed_edges.iter()) {
@@ -1031,4 +1043,18 @@ where
 
         Ok(gap)
     }
+}
+
+/// The projections with fixed edges, a reference face or weighted rows read the grade-1 mass as one
+/// number per edge, and the weighted rows also divide by it. Masking the gradient on the fixed edges
+/// is the orthogonal projection only when no fixed edge is coupled to a free one.
+fn require_diagonal<R: RealField>(star1: &CsrMatrix<R>) -> Result<(), TopologyError> {
+    if super::stencil::build::is_diagonal(star1) {
+        return Ok(());
+    }
+    Err(TopologyError::InvalidInput(
+        "constrained and open Leray projections require a diagonal grade-1 Hodge star, which a \
+         lattice has; the grade-1 mass matrix of this complex couples edges"
+            .to_string(),
+    ))
 }

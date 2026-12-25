@@ -52,12 +52,13 @@ impl<T> CausalMultiVector<T> {
 
                 let val = self.data[i] * b;
 
-                // BRANCHLESS OPTIMIZATION:
-                // Instead of if/else, we multiply by the sign.
-                let sign_multiplier = if sign > 0 { T::one() } else { -T::one() };
-
-                // CPU executes this as a single Multiply-Add stream
-                result_data[result_idx] += val * sign_multiplier;
+                // The sign is applied by adding or subtracting. Multiplying a complex `val` by
+                // `±1` would turn an infinite component into `inf * 0 = NaN`.
+                if sign > 0 {
+                    result_data[result_idx] += val;
+                } else {
+                    result_data[result_idx] -= val;
+                }
             }
         }
 

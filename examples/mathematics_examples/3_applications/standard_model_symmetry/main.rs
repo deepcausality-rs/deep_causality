@@ -12,8 +12,8 @@
 //! `Cl_C(6)` has `2^6 = 64` coefficients, each a complex number. This example builds two basis
 //! vectors in it, checks that they anticommute, and reads the magnitude back out.
 //!
-//! `DixonAlgebra` is an alias for `CausalMultiVector<Complex64>`, so the element type is
-//! complex and the component scalar is `f64`.
+//! `DixonAlgebra<R>` is an alias for `CausalMultiVector<Complex<R>>`, so the element type is
+//! complex and the component scalar is `R`.
 
 use deep_causality_multivector::{DixonAlgebra, MultiVector};
 use deep_causality_num::{lift, lower};
@@ -31,7 +31,8 @@ pub type FloatType = f64;
 
 fn main() {
     // The zero element, which fixes the shape of the algebra.
-    let zero = DixonAlgebra::new_dixon_state_space(vec![complex(0.0, 0.0); COEFFICIENTS]);
+    let zero =
+        DixonAlgebra::<FloatType>::new_dixon_state_space(vec![complex(0.0, 0.0); COEFFICIENTS]);
     print_properties(
         &zero.metric().to_string(),
         zero.metric().dimension(),
@@ -65,10 +66,10 @@ fn complex(re: f64, im: f64) -> Complex<FloatType> {
 }
 
 /// The unit basis vector at one coefficient index.
-fn basis(index: usize) -> DixonAlgebra {
+fn basis(index: usize) -> DixonAlgebra<FloatType> {
     let mut data = vec![complex(0.0, 0.0); COEFFICIENTS];
     data[index] = complex(1.0, 0.0);
-    DixonAlgebra::new_dixon_state_space(data)
+    DixonAlgebra::<FloatType>::new_dixon_state_space(data)
 }
 
 // -----------------------------------------------------------------------------------------

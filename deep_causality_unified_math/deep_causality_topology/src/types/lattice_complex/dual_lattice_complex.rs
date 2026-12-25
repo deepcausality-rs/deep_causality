@@ -6,9 +6,9 @@
 use super::LatticeCell;
 use super::LatticeComplex;
 
-use crate::Cell;
 use std::sync::Arc;
 
+/// The Poincaré dual view of a lattice.
 ///
 /// For a D-dimensional lattice, a primal k-cell corresponds to a dual (D-k)-cell.
 /// This structure is essential for discrete exterior calculus (Hodge star).
@@ -36,98 +36,59 @@ impl<const D: usize, R: deep_causality_algebra::RealField> DualLatticeComplex<D,
 
     /// Map a primal k-cell to its dual (D-k)-cell.
     ///
-    /// Duality mapping involves:
-    /// - Position shift (dual vertices are at cell centers).
-    ///   However, in our integer coordinate system, we can't represent half-integers.
-    ///   Typical convention: Dual grid is shifted or we re-interpret indices.
-    ///   Here we map indices logically.
-    /// - Orientation complement (k dims -> D-k dims).
+    /// The dual cell keeps the integer position and takes the complement of the orientation mask,
+    /// so it spans exactly the axes the primal cell does not. The dual grid is staggered by half a
+    /// cell against the primal one; that offset has no integer coordinate and is not represented.
     ///
-    /// For a regular grid:
-    /// Dual of cell at `pos` with `orientation` is cell at `pos` with `!orientation`?
-    /// Not exactly.
-    /// Standard discrete duality on a grid:
-    /// Primal vertex (x) -> Dual Volume (cube centered at x)
-    /// Primal edge (e) -> Dual Face (perp to e)
-    ///
-    /// In `LatticeCell`, we identify cells by the "lower-left" corner.
-    /// Dual mesh is usually staggered.
-    /// Or we can treat `DualLatticeComplex` as an abstract view.
-    ///
-    /// Let's implement the logical duality:
-    /// Orientation: complement bitmask.
-    /// Position: depends on convention.
-    /// Usually, if C is at `x` with dims `I`, *C is at `x` (or shifted) with dims `J = D \ I`.
-    ///
-    /// Let's use the property that `Dual(Dual(C)) = C`.
-    ///
+    /// The map is an involution: `dual_cell(dual_cell(c)) == c`.
     pub fn dual_cell(&self, cell: &LatticeCell<D>) -> LatticeCell<D> {
-        // Simple complement implementation.
-        // Requires careful coordinate logic for `boundary` to work as `coboundary`.
-        // Duality is often D(σ) * D(τ) = δ_στ?
-        //
-        // Let's implement logical complement for orientation.
-        // For position:
-        // A vertex at (0,0) (Dims={}) is dual to a square at (0,0) (Dims={0,1}).
-        // An edge at (0,0) (Dims={0}, x-axis) is dual to an edge at (0,0) (Dims={1}, y-axis).
-        //
-        // This simple mapping `pos -> pos, orient -> !orient` works for simple duality on torus?
-        // Let's verify:
-        // ∂(Full Square at 0,0) = Top - Bottom + Right - Left (edges).
-        // Dual(Square) = Vertex.
-        // δ(Vertex) = Sum of coboundary edges?
-
         let dual_orientation = (!cell.orientation()) & ((1 << D) - 1);
-
-        // We might need to adjust position for exact Poincaré duality geometric interpretation,
-        // but for topological connectivity, keeping position same might work if we define
-        // incidence correctly.
-        // However, usually on a staggered grid:
-        // Dual vertices are at x + 0.5.
-        //
-        // Given we return `LatticeCell<D>`, we are restricted to integer coordinates.
-        // So we are defining an isomorphism to another LatticeComplex grid.
 
         LatticeCell::new(*cell.position(), dual_orientation)
     }
 
-    /// The primal boundary operator becomes the dual coboundary.
-    /// δ *C = *(∂ C) ? Or δ = * ∂ * ?
-    /// Typically: <δa, b> = <a, ∂b>.
+    /// The coboundary `δc` of a primal k-cell, as a chain of the (k+1)-cells of the primal lattice.
     ///
-    /// If we want `coboundary` of a primal cell (which raises dimension),
-    /// we compute boundary of its dual? No.
+    /// `δ` is the transpose of the boundary operator: the coefficient of `σ` in `δc` equals the
+    /// coefficient of `c` in `∂σ`. For each axis `j` the cell does not span there are up to two
+    /// terms, the (k+1)-cell that ends at `c` and the one that starts at `c`. With `s` the number
+    /// of axes below `j` that `c` spans, they carry the signs `(-1)^s` and `-(-1)^s`.
     ///
-    /// `LatticeComplex::coboundary` was in the spec.
-    /// Let's implement `coboundary` here as an operation on the dual.
+    /// A periodic axis wraps; on an open axis a (k+1)-cell outside the lattice is omitted. A cell
+    /// that is not part of the lattice has an empty coboundary. On a periodic axis of extent one
+    /// both terms name the same cell and cancel, as they do in
+    /// [`LatticeComplex::boundary`](crate::LatticeComplex::boundary).
     pub fn coboundary(&self, cell: &LatticeCell<D>) -> Vec<(LatticeCell<D>, i8)> {
-        // δ = * ∂ *^{-1}
-        // 1. Map to dual: *c (dim D-k)
-        // 2. Boundary: ∂(*c) (dim D-k-1)
-        // 3. Map back: *^{-1} (dim D-(D-k-1) = k+1)
-
-        // Note: Sign handling in duality is tricky.
-
-        let dual = self.dual_cell(cell);
-
-        // Primal boundary of the dual cell
-        // NOTE: primal.boundary() returns Vec<(C, i8)> ???
-        // LatticeComplex::boundary calls cell.boundary().
-        // LatticeComplex struct implements ChainComplex.
-        // Wait, LatticeComplex struct doesn't have a 'boundary' method directly exposed that returns Chain?
-        // LatticeComplex implements ChainComplex.
-        // ChainComplex trait DOES NOT have cell-wise boundary method?
-        // ChainComplex has `boundary_matrix`.
-        // Cell trait has `boundary`.
-        // `dual` is a Cell. `dual.boundary()` works.
-        // `self.primal` is `LatticeComplex`. `LatticeComplex` implies cells are `LatticeCell`.
-
-        let dual_boundary = dual.boundary();
-
         let mut co_chain = Vec::new();
-        for (term, coeff) in dual_boundary {
-            let primal_term = self.dual_cell(&term); // Self-inverse duality assumed
-            co_chain.push((primal_term, coeff));
+        if self.primal.cell_index(cell).is_none() {
+            return co_chain;
+        }
+
+        let mut sign: i8 = 1;
+        for (axis, &extent) in self.primal.shape().iter().enumerate() {
+            if cell.orientation() & (1 << axis) != 0 {
+                sign = -sign;
+                continue;
+            }
+
+            let orientation = cell.orientation() | (1 << axis);
+
+            // The (k+1)-cell whose front face is `cell` starts one step before it.
+            let mut before = *cell.position();
+            let start = match before[axis] {
+                0 if self.primal.periodic()[axis] => Some(extent - 1),
+                p => p.checked_sub(1),
+            };
+            if let Some(start) = start {
+                before[axis] = start;
+                co_chain.push((LatticeCell::new(before, orientation), sign));
+            }
+
+            // The (k+1)-cell whose back face is `cell` starts at the same position.
+            let after = LatticeCell::new(*cell.position(), orientation);
+            if self.primal.cell_index(&after).is_some() {
+                co_chain.push((after, -sign));
+            }
         }
 
         co_chain

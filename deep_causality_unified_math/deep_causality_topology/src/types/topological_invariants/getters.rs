@@ -16,18 +16,27 @@ impl<R: RealField> TopologicalInvariants<R> {
     }
 
     /// Returns the L2 norm of the exact component `α = d φ_α`.
+    ///
+    /// `HodgeDecomposition::topological_invariants` computes it as `√(xᵀ Mₖ x)` with the Hodge ⋆
+    /// matrix `Mₖ` of the manifold.
     #[inline]
     pub fn exact_l2_norm(&self) -> R {
         self.exact_l2_norm
     }
 
     /// Returns the L2 norm of the co-exact component `β = δ ψ_β`.
+    ///
+    /// `HodgeDecomposition::topological_invariants` computes it as `√(xᵀ Mₖ x)` with the Hodge ⋆
+    /// matrix `Mₖ` of the manifold.
     #[inline]
     pub fn co_exact_l2_norm(&self) -> R {
         self.co_exact_l2_norm
     }
 
     /// Returns the L2 norm of the harmonic component `h = ω − α − β`.
+    ///
+    /// `HodgeDecomposition::topological_invariants` computes it as `√(xᵀ Mₖ x)` with the Hodge ⋆
+    /// matrix `Mₖ` of the manifold.
     #[inline]
     pub fn harmonic_l2_norm(&self) -> R {
         self.harmonic_l2_norm

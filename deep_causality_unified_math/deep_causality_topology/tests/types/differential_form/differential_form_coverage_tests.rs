@@ -23,8 +23,6 @@ fn test_coefficients_mut_returns_mutable_handle() {
     let tensor = CausalTensor::from_vec(vec![1.0, 2.0], &[2]);
     let mut form: DifferentialForm<f64> = DifferentialForm::new(1, 2, tensor);
 
-    let coeffs = form.coefficients_mut();
-    // The returned reference points at the same tensor the form holds.
-    assert_eq!(coeffs.as_slice(), &[1.0, 2.0]);
-    assert_eq!(form.coefficients().len(), 2);
+    *form.coefficients_mut() = CausalTensor::from_vec(vec![3.0, 4.0], &[2]);
+    assert_eq!(form.coefficients().as_slice(), &[3.0, 4.0]);
 }

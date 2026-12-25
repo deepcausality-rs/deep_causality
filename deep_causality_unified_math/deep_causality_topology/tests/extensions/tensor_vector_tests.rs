@@ -47,9 +47,11 @@ fn basis_sets_exactly_one_component() {
 fn basis_out_of_range_yields_the_zero_vector() {
     // `basis` guards the index rather than panicking; that behaviour is asserted rather than
     // assumed, because the guard is easy to drop in a refactor.
-    let b = TensorVector::<f64>::basis(3, 7);
-    assert_eq!(b.dim(), 3);
-    assert!(b.as_slice().iter().all(|&x| x == 0.0));
+    for i in [3, 7] {
+        let b = TensorVector::<f64>::basis(3, i);
+        assert_eq!(b.dim(), 3);
+        assert!(b.as_slice().iter().all(|&x| x == 0.0));
+    }
 }
 
 #[test]

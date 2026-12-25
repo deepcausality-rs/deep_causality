@@ -10,7 +10,7 @@
 //! `w + i|v|`, with its imaginary part laid along `v/|v|`, rounded to the nearest `f64`. The third
 //! and fourth argument have a vector part whose square is lost beside `w²` or underflows.
 
-use deep_causality_algebra::DivisionAlgebra;
+use deep_causality_algebra::{DivisionAlgebra, Real};
 use deep_causality_num::{Float106, One, Zero};
 use deep_causality_num_complex::{Complex, Complex64, Quaternion, Quaternion64};
 use std::f64::consts::{FRAC_PI_2, LN_2, PI};
@@ -687,4 +687,158 @@ fn test_every_power_with_exponent_zero_is_one() {
         assert_eq!(q.powf(0.0), Quaternion::one());
         assert_eq!(q.powc(Quaternion::zero()), Quaternion::one());
     }
+}
+
+// ---- The end of the range -----------------------------------------------------------------------
+
+/// Every component is finite and `|v| = √3 f64::MAX` is not. The plane of `q` is that of `v/|v|`.
+#[test]
+fn test_functions_of_a_quaternion_whose_norm_overflows() {
+    let m = f64::MAX;
+    let third = 3f64.sqrt().recip();
+    let along = |w: f64, v: f64| Quaternion::new(w, v * third, -v * third, v * third);
+    let ln_max = m.ln();
+    let pi = std::f64::consts::PI;
+
+    // |q| = √3 MAX at an angle of π/2, and 2 MAX at 2π/3 from the real axis.
+    let q = Quaternion::new(0.0, m, -m, m);
+    let want = along(3f64.ln() / 2.0 + ln_max, pi / 2.0);
+    assert_close(q.ln(), want, REL_TOL, "ln(v)");
+    let q = Quaternion::new(-m, m, -m, m);
+    let want = along(2f64.ln() + ln_max, 2.0 * pi / 3.0);
+    assert_close(q.ln(), want, REL_TOL, "ln(w + v)");
+    // acos(z) = arg(z) - i ln(2|z|) for a large z in the upper half plane.
+    let want = along(2.0 * pi / 3.0, -(4f64.ln() + ln_max));
+    assert_close(q.acos(), want, REL_TOL, "acos(w + v)");
+    // tan(w + v) tends to v/|v|.
+    assert_close(q.tan(), along(0.0, 1.0), REL_TOL, "tan(w + v)");
+    // sin(w + v) overflows along v/|v| with the sign of cos(w).
+    let s = Quaternion::new(1.0, m, -m, m).sin();
+    let inf = f64::INFINITY;
+    assert_eq!(s, Quaternion::new(inf, inf, -inf, inf));
+}
+
+/// Name, function, `w`, and the real and imaginary part of the complex function at `w + iθ`.
+type PeriodicCase = (
+    &'static str,
+    fn(Quaternion64) -> Quaternion64,
+    f64,
+    f64,
+    f64,
+);
+
+/// `exp` and the hyperbolic functions have the period `2πi`. For `v = a(2, -2, 1)` with
+/// `a = 3·2^1021` the length `θ = 3a` overflows and a quarter of it is an `f64`. Expected: mpmath at
+/// 3000 bits.
+#[test]
+fn test_periodic_functions_of_a_quaternion_whose_vector_part_overflows() {
+    let a = 3.0 * 2f64.powi(1021);
+    let cases: [PeriodicCase; 8] = [
+        (
+            "exp",
+            Quaternion64::exp,
+            0.5,
+            -0.8764415746088711,
+            -1.396471265281233,
+        ),
+        (
+            "sinh",
+            Quaternion64::sinh,
+            0.5,
+            -0.2770083689611703,
+            -0.955102166982435,
+        ),
+        (
+            "cosh",
+            Quaternion64::cosh,
+            0.5,
+            -0.5994332056477008,
+            -0.441369098298798,
+        ),
+        (
+            "tanh",
+            Quaternion64::tanh,
+            0.5,
+            1.0604080959408113,
+            0.8125522531271906,
+        ),
+        (
+            "exp",
+            Quaternion64::exp,
+            -1.25,
+            -0.15230270862370104,
+            -0.24267031868315256,
+        ),
+        (
+            "sinh",
+            Quaternion64::sinh,
+            -1.25,
+            0.8515620596916589,
+            -1.5995000052413229,
+        ),
+        (
+            "cosh",
+            Quaternion64::cosh,
+            -1.25,
+            -1.0038647683153599,
+            1.3568296865581704,
+        ),
+        (
+            "tanh",
+            Quaternion64::tanh,
+            -1.25,
+            -1.06191211185863,
+            0.15805528031641083,
+        ),
+    ];
+    for (name, f, w, re, im) in cases {
+        let got = f(Quaternion::new(w, 2.0 * a, -2.0 * a, a));
+        let v = im / 3.0;
+        let want = Quaternion::new(re, 2.0 * v, -2.0 * v, v);
+        assert_close(got, want, 4.0 * REL_TOL, name);
+    }
+
+    // cosh² - sinh² = 1 in the other scalars, and e^q has the norm e^w.
+    let a = 3.0 * 2f32.powi(125);
+    let q = Quaternion::new(0.5f32, 2.0 * a, -2.0 * a, a);
+    let one = q.cosh() * q.cosh() - q.sinh() * q.sinh();
+    assert!((one - Quaternion::one()).norm() <= 1e-6, "f32: {one:?}");
+    let a = Float106::from(3.0 * 2f64.powi(1021));
+    let two = Float106::from(2.0);
+    let q = Quaternion::new(Float106::from(0.5), two * a, -two * a, a);
+    let one = q.cosh() * q.cosh() - q.sinh() * q.sinh();
+    assert!((one - Quaternion::one()).norm() <= Float106::from(1e-30));
+    let norm = q.exp().norm();
+    assert!((norm - Float106::from(0.5).exp()).abs() <= Float106::from(1e-30));
+
+    // An infinite component has no direction and no angle.
+    assert!(
+        Quaternion::new(0.0, f64::INFINITY, 1.0, 0.0)
+            .exp()
+            .w
+            .is_nan()
+    );
+}
+
+/// `|v|` is representable and `|z| = √2 f64::MAX` is not.
+#[test]
+fn test_acos_where_only_the_full_norm_overflows() {
+    let m = f64::MAX;
+    let want = Quaternion::new(
+        std::f64::consts::FRAC_PI_4,
+        0.0,
+        -(1.5 * 2f64.ln() + m.ln()),
+        0.0,
+    );
+    let got = Quaternion::new(m, 0.0, m, 0.0).acos();
+    assert_close(got, want, REL_TOL, "acos");
+}
+
+/// `acos(iy) = π/2 - iy` for a tiny `y`. At the smallest `y` the vector part rounds to a zero, which
+/// keeps the sign.
+#[test]
+fn test_acos_keeps_the_sign_of_a_vanishing_vector_part() {
+    let r = Quaternion::new(0.0, 5e-324, 0.0, 0.0).acos();
+    assert_eq!(r.w, std::f64::consts::FRAC_PI_2);
+    assert!(r.x.is_sign_negative() && r.x.abs() <= 5e-324, "{r:?}");
 }

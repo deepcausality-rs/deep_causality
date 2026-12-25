@@ -430,3 +430,119 @@ fn test_the_least_squares_fit_of_a_quadratic_with_three_unknowns() {
         );
     }
 }
+
+/// `s·A x = t·b` has the solution `(t/s)·x`, for every pair of scales at which the entries and the
+/// solution are values of the type. `A = [[1, 1], [1, 2], [1, 3]]` and `b = (3, 5, 7)` give
+/// `x = (1, 2)`.
+#[test]
+fn test_least_squares_scales_with_both_sides_over_the_exponent_range() {
+    // Two factors, because the power itself leaves the type below 2^-1022.
+    let pow = |e: i32| 2f64.powi(e / 2) * 2f64.powi(e - e / 2);
+    for (s, t) in [
+        (0, 0),
+        (-1074, -1074),
+        (-1074, -60),
+        (-1000, 20),
+        (-600, 400),
+        (0, -1000),
+        (0, 1020),
+        (1000, 1020),
+        (1020, 0),
+        (1020, -30),
+    ] {
+        let a = [1.0, 1.0, 1.0, 2.0, 1.0, 3.0].map(|v| v * pow(s)).to_vec();
+        let b = [3.0, 5.0, 7.0].map(|v| v * pow(t)).to_vec();
+        let a = DenseMatrix::from_vec(a, 3, 2).expect("six entries");
+        let x = solve_least_squares(&a, &DenseVector::from_vec(b)).expect("full column rank");
+        for (got, want) in x.as_slice().iter().zip([1.0, 2.0]) {
+            let want = want * pow(t - s);
+            assert!(
+                (got / want - 1.0).abs() < 1e-12,
+                "2^{s}, 2^{t}: {got:e} against {want:e}"
+            );
+        }
+    }
+}
+
+/// The smallest positive value on both sides: `u·x = u` has the solution one.
+#[test]
+fn test_least_squares_of_the_smallest_subnormals() {
+    let u = f64::from_bits(1);
+    let a = DenseMatrix::from_vec(vec![u], 1, 1).expect("one entry");
+    let x = solve_least_squares(&a, &DenseVector::from_vec(vec![u])).expect("a non-zero column");
+    assert_eq!(x.as_slice(), &[1.0]);
+
+    // A zero right-hand side has the zero solution at any scale of the matrix.
+    let x = solve_least_squares(&a, &DenseVector::from_vec(vec![0.0])).expect("a non-zero column");
+    assert_eq!(x.as_slice(), &[0.0]);
+}
+
+/// The ratio of the two scales leaves the type at either end while the solution stays inside it.
+#[test]
+fn test_least_squares_where_the_ratio_of_the_scales_leaves_the_type() {
+    let solve = |a: Vec<f64>, b: Vec<f64>| {
+        let n = b.len();
+        let a = DenseMatrix::from_vec(a, n, n).expect("a square matrix");
+        solve_least_squares(&a, &DenseVector::from_vec(b)).expect("full rank")
+    };
+    let pow = |e: i32| 2f64.powi(e);
+
+    // 2^24 / (1.5 · 2^-1000) = 4/3 · 2^1023.
+    let x = solve(vec![1.5 * pow(-1000)], vec![pow(24)]);
+    let want = 4.0 / 3.0 * pow(1023);
+    assert!((x.as_slice()[0] / want - 1.0).abs() < 1e-14, "{x:?}");
+
+    // 2^-600 / 2^600 underflows, 2^-600 / 2^100 does not.
+    let x = solve(
+        vec![pow(600), 0.0, 0.0, pow(100)],
+        vec![pow(-600), pow(-600)],
+    );
+    assert_eq!(x.as_slice(), &[0.0, pow(-700)]);
+}
+
+/// The largest entry of `b` does not enter a solution that an entry far below it determines. The
+/// products `a·b` that do enter are in range.
+#[test]
+fn test_least_squares_with_entries_further_apart_than_the_exponent_range() {
+    let solve = |a: Vec<f64>, b: Vec<f64>| {
+        let (m, n) = (b.len(), a.len() / b.len());
+        let a = DenseMatrix::from_vec(a, m, n).expect("the shape");
+        let x = solve_least_squares(&a, &DenseVector::from_vec(b)).expect("full column rank");
+        x.as_slice().to_vec()
+    };
+    let close = |got: &[f64], want: &[f64]| {
+        for (g, w) in got.iter().zip(want) {
+            assert!((g / w - 1.0).abs() < 1e-14, "{got:?} against {want:?}");
+        }
+    };
+    // `x = (0·1e300 + 1·1e-300) / 1`.
+    close(&solve(vec![0.0, 1.0], vec![1e300, 1e-300]), &[1e-300]);
+    // `x = 1e-200 · 1e150 / (1 + 1e-400)`.
+    close(
+        &solve(vec![0.0, 1e-200, 1.0], vec![1e300, 1e150, 0.0]),
+        &[1e-50],
+    );
+    // Two unknowns, one from each end of the range: `x₁ = 1e300 / 2`, `x₂ = (1e-300 + 3e-300) / 2`.
+    close(
+        &solve(
+            vec![2.0, 0.0, 0.0, 1.0, 0.0, 1.0],
+            vec![1e300, 1e-300, 3e-300],
+        ),
+        &[5e299, 2e-300],
+    );
+    // The square of the second column is subnormal and its reciprocal is infinite. The columns are
+    // orthogonal, so `x₁ = 3e-300 / 1` and `x₂ = 1e-200 / 1e-157`.
+    let x = solve(
+        vec![1.0, 0.0, 0.0, 1e-157, 0.0, 0.0],
+        vec![3e-300, 1e-200, 1e300],
+    );
+    close(&x[..1], &[3e-300]);
+    // The subnormal square `1e-314` is a multiple of 5e-324, which leaves ten digits.
+    assert!((x[1] / 1e-43 - 1.0).abs() < 1e-9, "{x:?}");
+    // `AᵀA = [[2, 1], [1, 2]]` and `Aᵀb = (3, 3)·1e-300`, scaled by `s = 1e-10`: `x = (1, 1)·1e-290`.
+    let a = [1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0].map(|v| v * 1e-10);
+    close(
+        &solve(a.to_vec(), vec![1e-300, 1e-300, 2e-300, 1e300]),
+        &[1e-290, 1e-290],
+    );
+}

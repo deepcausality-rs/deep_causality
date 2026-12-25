@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
+use deep_causality_linear::LinearError;
 use deep_causality_multivector::CausalMultiVectorError;
 use deep_causality_tensor::CausalTensorError;
 use deep_causality_topology::{TopologyError, TopologyErrorEnum};
@@ -207,4 +208,26 @@ fn test_topology_error_linear_algebra_error() {
     assert_eq!(format!("{}", err), format!("Linear algebra error: {}", msg));
     assert_eq!(err, TopologyError::LinearAlgebraError(msg.clone()));
     assert!(matches!(err.0, TopologyErrorEnum::LinearAlgebraError(m) if m == msg));
+}
+
+#[test]
+fn test_topology_error_lattice_gauge_error() {
+    let err = TopologyError::LatticeGaugeError("link 3 is not unitary");
+    assert_eq!(
+        err.to_string(),
+        "LatticeGaugeField error: link 3 is not unitary"
+    );
+    assert_eq!(
+        err.0,
+        TopologyErrorEnum::LatticeGaugeError("link 3 is not unitary".to_string())
+    );
+}
+
+#[test]
+fn test_topology_error_from_linear_error_keeps_the_message() {
+    let linear_err = LinearError::NotSquare((3, 4));
+    let text = linear_err.to_string();
+    assert!(text.contains("3x4"), "{text}");
+    let err: TopologyError = linear_err.into();
+    assert_eq!(err.0, TopologyErrorEnum::LinearAlgebraError(text));
 }

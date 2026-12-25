@@ -7,7 +7,9 @@
 //!
 //! Implements the standard Wilson gauge action and Wilson/Polyakov loop observables.
 
+use super::utils::rectangle_fits;
 use crate::traits::cellular_complex::CellularComplex;
+use crate::types::gauge::link_variable::ops::require_unitary;
 use crate::{GaugeGroup, LatticeCell, LatticeGaugeField, TopologyError};
 use deep_causality_algebra::{ComplexField, DivisionAlgebra, Field, RealField};
 use deep_causality_num::{FromPrimitive, ToPrimitive};
@@ -55,18 +57,10 @@ impl<
 
         let mut action = R::zero();
 
-        // Sum over all sites and all planes μ < ν
-        for site_cell in self.lattice.cells(0) {
-            let site = *site_cell.position();
-            for mu in 0..D {
-                for nu in (mu + 1)..D {
-                    let plaq = self.try_plaquette(&site, mu, nu)?;
-                    let tr = plaq.re_trace();
-                    // S_p = 1 - Re[Tr(U_p)] / N
-                    let s_p = one - tr / n_t;
-                    action += s_p;
-                }
-            }
+        // Sum over all plaquettes, μ < ν
+        for (site, mu, nu) in self.plaquettes() {
+            // S_p = 1 - Re[Tr(U_p)] / N
+            action += one - self.try_plaquette(&site, mu, nu)?.re_trace() / n_t;
         }
 
         // Multiply by β
@@ -158,7 +152,9 @@ impl<
     ///
     /// # Errors
     ///
-    /// Returns error if directions are invalid or link retrieval fails.
+    /// Returns error if directions are invalid, if `r` or `t` is zero, if `corner` is not a site
+    /// of the lattice, if the loop leaves the lattice across a non-periodic boundary, or if the
+    /// gauge group is not unitary.
     pub fn try_wilson_loop(
         &self,
         corner: &[usize; D],
@@ -171,6 +167,7 @@ impl<
         M: Field + DivisionAlgebra<R>,
         R: RealField,
     {
+        require_unitary::<G>().map_err(TopologyError::from)?;
         if r_dir >= D || t_dir >= D || r_dir == t_dir {
             return Err(TopologyError::LatticeGaugeError(format!(
                 "Invalid directions: r_dir={}, t_dir={}, D={}",
@@ -184,23 +181,28 @@ impl<
             ));
         }
 
+        if !rectangle_fits(&self.lattice, corner, (r_dir, r), (t_dir, t)) {
+            return Err(TopologyError::LatticeGaugeError(format!(
+                "The {}x{} Wilson loop at {:?} leaves the lattice",
+                r, t, corner
+            )));
+        }
+
         let shape = self.lattice.shape();
         let n = G::matrix_dim();
         let n_t = R::from_f64(n as f64).ok_or_else(|| {
             TopologyError::LatticeGaugeError("Failed to convert matrix dimension to T".to_string())
         })?;
 
-        // Start with identity
+        // Start with the first bottom link
         let mut result = self.get_link_or_identity(&LatticeCell::edge(*corner, r_dir));
         let mut pos = *corner;
 
         // Bottom edge: move in r_dir (R links)
-        for i in 0..r {
-            if i > 0 {
-                pos[r_dir] = (pos[r_dir] + 1) % shape[r_dir];
-                let link = self.get_link_or_identity(&LatticeCell::edge(pos, r_dir));
-                result = result.mul(&link);
-            }
+        for _ in 1..r {
+            pos[r_dir] = (pos[r_dir] + 1) % shape[r_dir];
+            let link = self.get_link_or_identity(&LatticeCell::edge(pos, r_dir));
+            result = result.mul(&link);
         }
         pos[r_dir] = (pos[r_dir] + 1) % shape[r_dir];
 
@@ -266,7 +268,8 @@ impl<
     ///
     /// # Errors
     ///
-    /// Returns error if the temporal direction is invalid.
+    /// Returns error if the temporal direction is invalid or not periodic, where the line does not
+    /// close, or if `spatial_site` is not a site of the lattice.
     pub fn try_polyakov_loop(
         &self,
         spatial_site: &[usize; D],
@@ -284,6 +287,19 @@ impl<
         }
 
         let shape = self.lattice.shape();
+        if !self.lattice.periodic()[temporal_dir] {
+            return Err(TopologyError::LatticeGaugeError(format!(
+                "The Polyakov loop needs a periodic temporal direction, but {} is open",
+                temporal_dir
+            )));
+        }
+        if spatial_site.iter().zip(shape).any(|(p, l)| p >= l) {
+            return Err(TopologyError::LatticeGaugeError(format!(
+                "{:?} is not a site of the lattice",
+                spatial_site
+            )));
+        }
+
         let nt = shape[temporal_dir];
         let n = G::matrix_dim();
         let n_t = R::from_f64(n as f64).ok_or_else(|| {

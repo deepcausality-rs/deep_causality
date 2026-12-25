@@ -84,21 +84,16 @@ where
     let eps = <T as FromPrimitive>::from_f64(1e-14).expect("1e-14 is representable in RealField");
 
     // --- 1. Pre-processing: Normalize the probability distribution ---
+    // `ravel` reads through the strides, so a permuted view keeps its axes, and its entries are
+    // summed in the order of its shape.
+    let cells = p_raw.clone().ravel().into_vec();
     // Sum only Some values for normalization
-    let total_sum: T = p_raw
-        .as_slice()
-        .iter()
-        .filter_map(|&x| x)
-        .fold(zero, |acc, v| acc + v);
+    let total_sum: T = cells.iter().filter_map(|&x| x).fold(zero, |acc, v| acc + v);
     if total_sum.abs() < eps {
         return Err(CausalTensorError::InvalidOperation);
     }
 
-    // `ravel` reads through the strides, so a permuted view keeps its axes.
-    let p_data: Vec<Option<T>> = p_raw
-        .clone()
-        .ravel()
-        .into_vec()
+    let p_data: Vec<Option<T>> = cells
         .into_iter()
         .map(|x| x.map(|val| val / total_sum))
         .collect();

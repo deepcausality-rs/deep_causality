@@ -321,3 +321,17 @@ fn test_from_raw_negative_low_word_reads_as_negative() {
         "tanh must follow the low word when the high word is +0.0"
     );
 }
+
+#[test]
+fn test_atan2_follows_the_low_word_beside_a_zero_high_word() {
+    for y in [1.0e-30, -1.0e-30] {
+        for x in [0.0, -1.0] {
+            let x = Float106::from(x);
+            assert_eq!(
+                Float::atan2(Float106::from_raw(0.0, y), x),
+                Float::atan2(Float106::from(y), x),
+                "atan2({y:e}, {x:?})"
+            );
+        }
+    }
+}

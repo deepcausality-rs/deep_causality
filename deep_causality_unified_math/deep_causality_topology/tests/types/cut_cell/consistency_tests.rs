@@ -34,7 +34,7 @@ fn empty_registry_dual_clip_matches_open_star_2d() {
         let star = geom.hodge_star_matrix(&lattice, k).unwrap();
         let values = star.values();
         for (i, cell) in lattice.cells(k).enumerate() {
-            let clip = reg.dual_fluid_fraction(&lattice, &cell);
+            let clip = reg.dual_fluid_fraction(&CubicalReggeGeometry::unit(), &lattice, &cell);
             assert!(
                 (clip - values[i]).abs() < TOL,
                 "k={k} cell {i}: dual clip {clip} != star boundary clip {}",
@@ -54,7 +54,7 @@ fn empty_registry_dual_clip_matches_open_star_3d() {
         let star = geom.hodge_star_matrix(&lattice, k).unwrap();
         let values = star.values();
         for (i, cell) in lattice.cells(k).enumerate() {
-            let clip = reg.dual_fluid_fraction(&lattice, &cell);
+            let clip = reg.dual_fluid_fraction(&CubicalReggeGeometry::unit(), &lattice, &cell);
             assert!((clip - values[i]).abs() < TOL, "k={k} cell {i}");
         }
     }
@@ -69,10 +69,16 @@ fn corner_vertex_dual_clip_is_two_to_minus_b() {
 
     // 3-fold corner vertex [0,0,0]: 2^{-3} = 1/8.
     let corner = deep_causality_topology::LatticeCell::<3>::vertex([0, 0, 0]);
-    assert!((reg.dual_fluid_fraction(&lattice, &corner) - 0.125).abs() < TOL);
+    assert!(
+        (reg.dual_fluid_fraction(&CubicalReggeGeometry::unit(), &lattice, &corner) - 0.125).abs()
+            < TOL
+    );
     // Interior vertex: no clip.
     let interior = deep_causality_topology::LatticeCell::<3>::vertex([1, 1, 1]);
-    assert!((reg.dual_fluid_fraction(&lattice, &interior) - 1.0).abs() < TOL);
+    assert!(
+        (reg.dual_fluid_fraction(&CubicalReggeGeometry::unit(), &lattice, &interior) - 1.0).abs()
+            < TOL
+    );
 }
 
 #[test]
@@ -93,10 +99,16 @@ fn plane_cut_coincident_with_a_cell_boundary_reproduces_the_wall_clip() {
 
     // A vertex on the cut plane (x = 2) has its +x dual half in solid ⇒ fraction 1/2.
     let on_plane = deep_causality_topology::LatticeCell::<2>::vertex([2, 1]);
-    assert!((reg.dual_fluid_fraction(&lattice, &on_plane) - 0.5).abs() < TOL);
+    assert!(
+        (reg.dual_fluid_fraction(&CubicalReggeGeometry::unit(), &lattice, &on_plane) - 0.5).abs()
+            < TOL
+    );
     // A vertex deep in the fluid (x = 3: both incident columns x∈[2,3],[3,4] fluid) is unclipped.
     let in_fluid = deep_causality_topology::LatticeCell::<2>::vertex([3, 1]);
-    assert!((reg.dual_fluid_fraction(&lattice, &in_fluid) - 1.0).abs() < TOL);
+    assert!(
+        (reg.dual_fluid_fraction(&CubicalReggeGeometry::unit(), &lattice, &in_fluid) - 1.0).abs()
+            < TOL
+    );
 }
 
 // -- B4: immersed no-slip edge set -----------------------------------------------------
@@ -176,16 +188,22 @@ fn cell_merging_floors_sliver_duals_but_leaves_fluid_and_walls() {
 
     let v = deep_causality_topology::LatticeCell::<2>::vertex([4, 4]);
     // Unstabilized: vertex [4,4] dual = (0.01 + 0 + 0 + 0)/4 = 0.0025 (a destabilising sliver).
-    assert!((reg.dual_fluid_fraction(&lattice, &v) - 0.0025).abs() < TOL);
+    assert!(
+        (reg.dual_fluid_fraction(&CubicalReggeGeometry::unit(), &lattice, &v) - 0.0025).abs() < TOL
+    );
 
     // Cell-merging floors the sliver to the merge fraction.
     let stab = reg.clone().with_cell_merging(0.1);
-    assert!((stab.dual_fluid_fraction(&lattice, &v) - 0.1).abs() < TOL);
+    assert!(
+        (stab.dual_fluid_fraction(&CubicalReggeGeometry::unit(), &lattice, &v) - 0.1).abs() < TOL
+    );
     assert_eq!(stab.cell_merging_floor(), Some(0.1));
 
     // A far fluid vertex (dual 1) is untouched — the floor only inflates slivers.
     let far = deep_causality_topology::LatticeCell::<2>::vertex([0, 0]);
-    assert!((stab.dual_fluid_fraction(&lattice, &far) - 1.0).abs() < TOL);
+    assert!(
+        (stab.dual_fluid_fraction(&CubicalReggeGeometry::unit(), &lattice, &far) - 1.0).abs() < TOL
+    );
 }
 
 #[test]
@@ -196,7 +214,10 @@ fn cell_merging_does_not_floor_pure_wall_clips() {
     let reg = CutCellRegistry::<3, f64>::new().with_cell_merging(0.4);
     let corner = deep_causality_topology::LatticeCell::<3>::vertex([0, 0, 0]);
     // 3-fold wall corner: 1/8 = 0.125 < 0.4, but not body-adjacent ⇒ unchanged.
-    assert!((reg.dual_fluid_fraction(&lattice, &corner) - 0.125).abs() < TOL);
+    assert!(
+        (reg.dual_fluid_fraction(&CubicalReggeGeometry::unit(), &lattice, &corner) - 0.125).abs()
+            < TOL
+    );
 }
 
 #[test]
@@ -231,18 +252,22 @@ fn cell_merging_floors_clipped_cell_volume() {
 #[test]
 fn from_primitive_is_sparse() {
     // A small disk near one corner of a 6x6 cell grid touches only a few cells.
-    let lattice = LatticeComplex::<2, f64>::square_torus(6);
+    let lattice = LatticeComplex::<2, f64>::square_open(7);
     let geom = CubicalReggeGeometry::<2, f64>::unit();
     let prim = Primitive::<2, f64>::ball([0.0, 0.0], 1.5);
     let reg = CutCellRegistry::from_primitive(&lattice, &geom, &prim).unwrap();
 
-    // Sized to the boundary, not the 36-cell volume.
-    assert!(!reg.is_empty());
-    assert!(
-        reg.len() < 36,
-        "registry should be sparse, got {}",
-        reg.len()
-    );
+    // Of the 36 cells only the four around the origin's quadrant are touched: the corner `(1, 1)`
+    // lies inside the disk and the next grid lines, at 2, outside it.
+    let mut bases: Vec<[usize; 2]> = lattice
+        .cells(2)
+        .enumerate()
+        .filter(|(id, _)| reg.get(*id).is_some())
+        .map(|(_, cell)| *cell.position())
+        .collect();
+    bases.sort_unstable();
+    assert_eq!(bases, [[0, 0], [0, 1], [1, 0], [1, 1]]);
+    assert_eq!(reg.len(), 4);
 }
 
 #[test]

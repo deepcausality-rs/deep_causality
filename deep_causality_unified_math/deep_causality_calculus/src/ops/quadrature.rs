@@ -44,7 +44,10 @@ where
         let weight = if i % 2 == 1 { four } else { two };
         // Each node comes from its index, so its rounding error does not grow with `n`.
         let i_r = R::from_usize(i).expect("scalar from panel index");
-        sum += weight * f(a + i_r * h);
+        let x = a + i_r * h;
+        // At low precision `i_r` and `h` round, which can carry the last nodes past `b`.
+        let is_past_b = if a <= b { x > b } else { x < b };
+        sum += weight * f(if is_past_b { b } else { x });
     }
     sum * h / three
 }

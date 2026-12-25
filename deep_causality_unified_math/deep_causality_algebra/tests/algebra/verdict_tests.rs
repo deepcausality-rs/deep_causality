@@ -6,7 +6,8 @@
 //! Law-tests for the `Verdict` bounded-lattice/complement carrier. Mirrors
 //! `DeepCausalityFormal/Algebra/Verdict.lean`.
 
-use deep_causality_algebra::{Prob, Verdict};
+use deep_causality_algebra::{Monoid, Prob, RealField, Verdict};
+use deep_causality_num::{BFloat16, Float106};
 
 /// The bounded-lattice laws, the complement involution and both De Morgan laws at one triple.
 fn assert_lattice_with_complement<V: Verdict + Copy + PartialEq + core::fmt::Debug>(
@@ -128,4 +129,27 @@ fn test_f64_mv_algebra() {
     assert!((0.3_f64.complement() - 0.7).abs() < 1e-12);
     // complement involution up to rounding
     assert!((Verdict::complement(Verdict::complement(0.3_f64)) - 0.3).abs() < 1e-12);
+}
+
+/// The probability lattice is the same at every shipped real scalar, and a `NaN` operand yields
+/// the other one.
+#[test]
+fn test_prob_lattice_at_every_precision() {
+    fn check<R: RealField + core::fmt::Debug>() {
+        let one = R::one();
+        let half = Prob(one / (one + one));
+        let (low, high) = (Prob(R::zero()), Prob(one));
+        assert_eq!((Prob::<R>::bottom(), Prob::<R>::top()), (low, high));
+        assert_eq!((half.meet(high), high.meet(half)), (half, half));
+        assert_eq!((half.join(low), low.join(half)), (half, half));
+        assert_eq!((half.complement(), low.complement()), (half, high));
+        let nan = Prob(R::nan());
+        assert_eq!((nan.meet(half), half.meet(nan)), (half, half));
+        assert_eq!((nan.join(half), half.join(nan)), (half, half));
+        assert_eq!(half.combine(half).combine(Prob::empty()).0, half.0 * half.0);
+    }
+    check::<BFloat16>();
+    check::<f32>();
+    check::<f64>();
+    check::<Float106>();
 }

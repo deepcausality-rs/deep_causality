@@ -9,7 +9,7 @@
 //! - Degenerate-input rejection (3 classes: `D != 2`, `n < 3`, collinear)
 //! - Three-point triangle (Delaunay-trivial baseline)
 //! - Unit-square cocircular case (4 vertices, 5 edges, 2 triangles)
-//! - Random non-degenerate fuzz: empty-circumcircle invariant
+//! - The Delaunay laws (hull cover, empty circumcircle) are in `op_triangulate_delaunay_laws_tests`
 //! - Manifold compatibility: `Manifold::with_metric` accepts every output
 
 use deep_causality_tensor::CausalTensor;
@@ -32,7 +32,7 @@ fn test_triangulate_delaunay_rejects_non_2d_ambient() {
     let err = pc.triangulate_delaunay().unwrap_err();
     let msg = format!("{}", err);
     assert!(
-        msg.contains("2D ambient") || msg.contains("D == 2"),
+        msg.contains("requires 2D ambient (D == 2), got D == 3"),
         "must name the 2D-only constraint; got: {}",
         msg
     );
@@ -150,92 +150,6 @@ fn test_triangulate_delaunay_unit_square_is_deterministic() {
     assert_eq!(tris_a, tris_b, "triangle set deterministic across calls");
 }
 
-#[test]
-fn test_triangulate_delaunay_no_super_vertex_artefacts() {
-    // After super-vertex removal, every output triangle's vertices reference
-    // real input points (indices < n).
-    let points = CausalTensor::new(
-        vec![0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.5, 0.5],
-        vec![5, 2],
-    )
-    .unwrap();
-    let metadata = CausalTensor::new(vec![1.0; 5], vec![5]).unwrap();
-    let pc = PointCloud::new(points, metadata, 0).unwrap();
-
-    let complex = pc.triangulate_delaunay().unwrap();
-    let n = 5;
-    for tri in complex.skeletons()[2].simplices() {
-        for &v in tri.vertices() {
-            assert!(
-                v < n,
-                "triangle vertex {} >= n={} (super-triangle leakage)",
-                v,
-                n
-            );
-        }
-    }
-}
-
-#[test]
-fn test_triangulate_delaunay_random_input_empty_circumcircle() {
-    // Pseudo-random non-cocircular points. The Delaunay property: no input
-    // vertex lies strictly inside the circumcircle of any output triangle.
-    let raw: Vec<f64> = vec![
-        0.13, 0.27, 0.71, 0.42, 0.93, 0.81, 0.18, 0.66, 0.55, 0.36, 0.31, 0.92, 0.84, 0.07,
-    ];
-    let n = raw.len() / 2;
-    let points = CausalTensor::new(raw.clone(), vec![n, 2]).unwrap();
-    let metadata = CausalTensor::new(vec![1.0; n], vec![n]).unwrap();
-    let pc = PointCloud::new(points, metadata, 0).unwrap();
-
-    let complex = pc.triangulate_delaunay().unwrap();
-
-    let triangles: Vec<Vec<usize>> = complex.skeletons()[2]
-        .simplices()
-        .iter()
-        .map(|s| s.vertices().clone())
-        .collect();
-
-    let tol = f64::EPSILON * 100.0;
-    for tri in &triangles {
-        let (i, j, k) = (tri[0], tri[1], tri[2]);
-        let a = (raw[i * 2], raw[i * 2 + 1]);
-        let b = (raw[j * 2], raw[j * 2 + 1]);
-        let c = (raw[k * 2], raw[k * 2 + 1]);
-        for p in 0..n {
-            if p == i || p == j || p == k {
-                continue;
-            }
-            let d = (raw[p * 2], raw[p * 2 + 1]);
-            // Compute signed in-circumcircle determinant; account for triangle orientation.
-            let ax = a.0 - d.0;
-            let ay = a.1 - d.1;
-            let bx = b.0 - d.0;
-            let by = b.1 - d.1;
-            let cx = c.0 - d.0;
-            let cy = c.1 - d.1;
-            let a_sq = ax * ax + ay * ay;
-            let b_sq = bx * bx + by * by;
-            let c_sq = cx * cx + cy * cy;
-            let det = ax * (by * c_sq - cy * b_sq) - ay * (bx * c_sq - cx * b_sq)
-                + a_sq * (bx * cy - cx * by);
-            // Triangle orientation: signed area of (a, b, c).
-            let signed_area_2 = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
-            // For CCW triangles (signed_area_2 > 0): det > 0 means p is inside the circle.
-            // For CW triangles (signed_area_2 < 0): det < 0 means p is inside.
-            // We normalize by multiplying det by sign of signed_area_2.
-            let inside_signed = if signed_area_2 > 0.0 { det } else { -det };
-            assert!(
-                inside_signed <= tol,
-                "Delaunay property violated: point {} is strictly inside circumcircle of triangle {:?} (signed det = {})",
-                p,
-                tri,
-                inside_signed
-            );
-        }
-    }
-}
-
 // -----------------------------------------------------------------------------
 // Manifold compatibility
 // -----------------------------------------------------------------------------
@@ -307,8 +221,7 @@ fn test_triangulate_delaunay_three_point_accepted_by_manifold_with_metric() {
     );
 }
 
-/// The super-triangle's bounding box is taken over every input point, not over
-/// the first one. A cloud whose first point is interior to the others still
+/// A cloud whose first point is interior to the others still
 /// triangulates to the full Delaunay complex of the four points: one interior
 /// vertex inside a triangular hull gives 3 triangles and 6 edges (V − E + F = 1
 /// for a disk).
@@ -316,8 +229,7 @@ fn test_triangulate_delaunay_three_point_accepted_by_manifold_with_metric() {
 fn test_triangulate_delaunay_when_first_point_is_not_the_extreme() {
     use deep_causality_topology::{BaseTopology, ChainComplex};
 
-    // Point 0 is strictly inside the hull of points 1..3, so min/max in both
-    // axes are set by later points.
+    // Point 0 is strictly inside the hull of points 1..3.
     let points =
         CausalTensor::new(vec![1.0, 0.5, 0.0, 0.0, 2.0, 0.0, 1.0, 2.0], vec![4, 2]).unwrap();
     let metadata = CausalTensor::new(vec![1.0, 2.0, 3.0, 4.0], vec![4]).unwrap();

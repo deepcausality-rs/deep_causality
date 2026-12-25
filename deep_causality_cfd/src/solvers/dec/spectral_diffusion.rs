@@ -62,8 +62,8 @@ impl<R: DecNsScalar> SpectralDiffusion<R> {
     ///
     /// # Errors
     /// `PhysicsError::TopologyError` when the lattice is not fully
-    /// periodic, the metric has no per-axis spacings (per-edge or
-    /// Lorentzian), or the FFT plan cannot be built.
+    /// periodic, the metric has no per-axis spacings (per-edge,
+    /// Lorentzian, or with cut cells), or the FFT plan cannot be built.
     pub(crate) fn new<const D: usize>(
         manifold: &Manifold<LatticeComplex<D, R>, R>,
     ) -> Result<Self, PhysicsError> {
@@ -85,7 +85,7 @@ impl<R: DecNsScalar> SpectralDiffusion<R> {
             .ok_or_else(|| {
                 PhysicsError::TopologyError(
                     "spectral diffusion requires per-axis Euclidean spacings \
-                     (unit, uniform, or per-axis metric)"
+                     (unit, uniform, or per-axis metric without cut cells)"
                         .into(),
                 )
             })?;
@@ -99,21 +99,20 @@ impl<R: DecNsScalar> SpectralDiffusion<R> {
 
         let spec_shape = plan.spectrum_shape().to_vec();
         let d = spec_shape.len();
-        let two_pi = R::pi() + R::pi();
         let two = R::one() + R::one();
         let mut weights: Vec<Vec<R>> = Vec::with_capacity(d);
         for (a, &bins) in spec_shape.iter().enumerate() {
             let lattice_axis = d - 1 - a;
             let n = fft_shape[a];
             let h = spacings[lattice_axis];
-            let h2 = h * h;
             let nr = <R as FromPrimitive>::from_usize(n).expect("axis length is representable");
             let table: Vec<R> = (0..bins)
                 .map(|j| {
                     let jr =
                         <R as FromPrimitive>::from_usize(j).expect("bin index is representable");
-                    let theta = two_pi * jr / nr;
-                    (two - two * theta.cos()) / h2
+                    // `2 - 2 cos θ = (2 sin(θ/2))²`, without cancellation at the low modes.
+                    let root = two * (R::pi() * jr / nr).sin() / h;
+                    root * root
                 })
                 .collect();
             weights.push(table);

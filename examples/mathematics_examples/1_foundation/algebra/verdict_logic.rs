@@ -30,7 +30,8 @@
 //! hand-written reduction. It holds in both algebras — though in the graded one it holds in the
 //! *algebra* and not in exact float equality, which section 3 shows and explains.
 
-use deep_causality_algebra::{Prob, Verdict};
+use deep_causality_algebra::{Prob, Real, Verdict};
+use deep_causality_num::{lift, lower};
 
 /// The working scalar of the graded carrier. `Prob` wraps one of these.
 pub type FloatType = f64;
@@ -49,10 +50,10 @@ fn main() {
     // 2. The same three reducers over confidences.
     // ---------------------------------------------------------------------
     // Not one line of `all`, `any` or `none` changed. Only the element type did.
-    let graded = [Prob(0.9), Prob(0.8), Prob(0.3)];
+    let graded = [prob(0.9), prob(0.8), prob(0.3)];
     print_graded(&graded, all(&graded), any(&graded), none(&graded));
-    assert_eq!(all(&graded), Prob(0.3)); // the weakest link
-    assert_eq!(any(&graded), Prob(0.9)); // the strongest evidence
+    assert_eq!(all(&graded), prob(0.3)); // the weakest link
+    assert_eq!(any(&graded), prob(0.9)); // the strongest evidence
 
     // ---------------------------------------------------------------------
     // 3. The involution law, which is what lets `none` be derived.
@@ -61,11 +62,11 @@ fn main() {
     // It holds exactly in the Boolean algebra. In the MV-algebra it holds in the *algebra*
     // and not in binary floating point: `1 - (1 - 0.9)` is `0.9000000000000001`, because
     // neither 0.9 nor 0.1 is representable. The law is exact; the carrier is not.
-    let tol = 8.0 * FloatType::EPSILON;
+    let tol = lift::<FloatType>(8.0) * <FloatType as Real>::epsilon();
     let graded_exact = graded.iter().all(|&p| p.complement().complement().0 == p.0);
     let graded_within = graded
         .iter()
-        .all(|&p| (p.complement().complement().0 - p.0).abs() < tol);
+        .all(|&p| Real::abs(p.complement().complement().0 - p.0) < tol);
     print_involution(
         crisp.iter().all(|&b| b.complement().complement() == b),
         graded_exact,
@@ -79,10 +80,15 @@ fn main() {
     // Boolean logic is idempotent and has excluded middle: `x join !x == top`. The MV-algebra
     // keeps the lattice and the involution but gives up excluded middle -- `max(p, 1-p)` is
     // not 1 unless p is 0 or 1. `Verdict` promises only what both can keep.
-    let p = Prob(0.3);
+    let p = prob(0.3);
     print_excluded_middle(true.join(true.complement()), p.join(p.complement()).0);
 
     print_footer();
+}
+
+/// A confidence in the working scalar.
+fn prob(p: f64) -> Prob<FloatType> {
+    Prob(lift(p))
 }
 
 /// Every check must pass. `meet` folded from the top bound.
@@ -119,16 +125,24 @@ fn print_crisp(checks: &[bool], all: bool, any: bool, none: bool) {
 }
 
 /// The display boundary: `f64` appears here and nowhere else.
-fn print_graded(checks: &[Prob], all: Prob, any: Prob, none: Prob) {
-    let shown: Vec<FloatType> = checks.iter().map(|p| p.0).collect();
+fn print_graded(
+    checks: &[Prob<FloatType>],
+    all: Prob<FloatType>,
+    any: Prob<FloatType>,
+    none: Prob<FloatType>,
+) {
+    let shown: Vec<f64> = checks.iter().map(|p| lower(p.0)).collect();
     println!("\n--- 2. Prob: an MV-algebra, same three functions ---");
     println!("  checks   {shown:?}");
-    println!("  all      {:.4}     (meet = min, the weakest link)", all.0);
+    println!(
+        "  all      {:.4}     (meet = min, the weakest link)",
+        lower(all.0)
+    );
     println!(
         "  any      {:.4}     (join = max, the strongest evidence)",
-        any.0
+        lower(any.0)
     );
-    println!("  none     {:.4}     (complement = 1 - p)", none.0);
+    println!("  none     {:.4}     (complement = 1 - p)", lower(none.0));
 }
 
 fn print_involution(crisp_holds: bool, graded_exact: bool, graded_within: bool) {
@@ -149,7 +163,10 @@ fn print_involution(crisp_holds: bool, graded_exact: bool, graded_within: bool) 
 fn print_excluded_middle(boolean: bool, graded: FloatType) {
     println!("\n--- 4. What the two algebras do not share ---");
     println!("  bool:  x join complement(x) = {boolean}      (excluded middle holds)");
-    println!("  Prob:  p join complement(p) = {graded}      (it does not: max(0.3, 0.7))");
+    println!(
+        "  Prob:  p join complement(p) = {}      (it does not: max(0.3, 0.7))",
+        lower(graded)
+    );
     println!("  `Verdict` promises only the bounded lattice and the involution, which is");
     println!("  exactly the part both algebras keep. Promising more would exclude one of them.");
 }

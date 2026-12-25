@@ -378,52 +378,25 @@ fn test_ideal_induction_refuses_a_2d_triangle_with_hand_built_operators() {
     );
 }
 
+/// A 2-skeleton entry with four vertices, or a face whose edge `[1,2]` is absent, is no surface,
+/// so no manifold reaches the kernel.
 #[test]
-fn test_ideal_induction_refuses_a_2d_complex_with_a_non_triangular_face() {
-    // A 2D fixture. The kernel is 3D-only, so the dimension guard answers first. The property
-    // the geometry below describes — that a 4-vertex 2-skeleton entry contributes zero to the wedge — is
-    // covered in-domain by the tetrahedron fixtures further down.
-
-    // The wedge of two 1-forms is defined on triangles. A 2-skeleton entry with
-    // four vertices carries no such value, so it contributes zero to v ∧ ⋆B and
-    // the whole induction collapses to zero (ideal.rs:287-289) — against 1.0 for
-    // the genuine triangle above, with identical data and operators.
-    let complex = SimplicialComplex::new(
-        skeletons_of(&[&[0, 1], &[0, 2], &[1, 2]], &[&[0, 1, 2, 3]]),
-        vec![],
-        vec![empty_op::<i8>(), coboundary_1()],
-        vec![empty_op::<f64>(), empty_op::<f64>(), hodge_star_2()],
-    );
-    let m = fixture_manifold(complex);
-    let msg = format!("{}", ideal_induction_kernel(&m, &m).unwrap_err());
-    assert!(
-        msg.contains("needs a 3D complex"),
-        "unexpected message: {msg}"
-    );
-}
-
-#[test]
-fn test_ideal_induction_refuses_a_2d_complex_with_an_absent_boundary_edge() {
-    // A 2D fixture. The kernel is 3D-only, so the dimension guard answers first. The property
-    // the geometry below describes — that a face whose [v1,v2] edge is absent contributes zero — is
-    // covered in-domain by the tetrahedron fixtures further down.
-
-    // The cup product reads α on [v0,v1] and β on [v1,v2]. Here edge [1,2] is
-    // absent from the 1-skeleton, so the face [0,1,2] has no [v1,v2] slot to
-    // read and contributes zero (ideal.rs:309-311) — again against 1.0 for the
-    // complete triangle, with identical data and operators.
-    let complex = SimplicialComplex::new(
-        skeletons_of(&[&[0, 1], &[0, 2], &[1, 3]], &[&[0, 1, 2]]),
-        vec![],
-        vec![empty_op::<i8>(), coboundary_1()],
-        vec![empty_op::<f64>(), empty_op::<f64>(), hodge_star_2()],
-    );
-    let m = fixture_manifold(complex);
-    let msg = format!("{}", ideal_induction_kernel(&m, &m).unwrap_err());
-    assert!(
-        msg.contains("needs a 3D complex"),
-        "unexpected message: {msg}"
-    );
+fn test_a_malformed_2d_complex_is_no_manifold() {
+    let edges: [&[usize]; 3] = [&[0, 1], &[0, 2], &[1, 2]];
+    let without_an_edge: [&[usize]; 3] = [&[0, 1], &[0, 2], &[1, 3]];
+    let malformed: [(&[&[usize]], &[usize]); 2] =
+        [(&edges, &[0, 1, 2, 3]), (&without_an_edge, &[0, 1, 2])];
+    for (edges, face) in malformed {
+        let complex = SimplicialComplex::new(
+            skeletons_of(edges, &[face]),
+            vec![],
+            vec![empty_op::<i8>(), coboundary_1()],
+            vec![empty_op::<f64>(), empty_op::<f64>(), hodge_star_2()],
+        );
+        let data = CausalTensor::new(vec![0.0; 7], vec![7]).unwrap();
+        let err = Manifold::new(complex, data, 0).unwrap_err();
+        assert!(err.to_string().contains("manifold properties"), "{err}");
+    }
 }
 
 // =============================================================================
@@ -550,13 +523,7 @@ fn unit_tet() -> (Vec<[usize; 4]>, Vec<[f64; 3]>) {
 /// Two tetrahedra sharing the face `[1, 2, 3]`.
 ///
 /// The smallest fixture on which `∂ₜB` can be anything but zero — see
-/// [`test_a_single_tetrahedron_cannot_change_its_own_field`] — and one the crate's manifold
-/// validation accepts, which not every tetrahedral mesh is: `is_oriented` requires each row of
-/// `∂₃` to sum to at most one in absolute value, and the crate orients simplices by sorting their
-/// vertices rather than by a consistent choice per cell. Here the shared face is reached by
-/// dropping vertex index 0 in one tetrahedron and index 3 in the other, so its two signs are `+1`
-/// and `−1` and the row sums to zero. A six-tetrahedron Kuhn cube does **not** pass, which is a
-/// limitation of the sorted-vertex convention rather than of this kernel.
+/// [`test_a_single_tetrahedron_cannot_change_its_own_field`].
 fn two_tets() -> (Vec<[usize; 4]>, Vec<[f64; 3]>) {
     (
         vec![[0, 1, 2, 3], [1, 2, 3, 4]],

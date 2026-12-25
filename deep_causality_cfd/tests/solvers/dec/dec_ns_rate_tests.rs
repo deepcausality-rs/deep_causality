@@ -539,3 +539,32 @@ fn fused_and_generic_assemblies_agree() {
         assert!((x - y).abs() <= tol, "edge {i}: fused {x} vs generic {y}");
     }
 }
+
+/// Both assemblies drop edges by their mass relative to the largest one, so they agree on a mesh
+/// whose edge masses, `h` in three dimensions, are all tiny.
+#[test]
+fn fused_and_generic_assemblies_agree_on_a_tiny_mesh() {
+    let lattice = LatticeComplex::<3, f64>::cubic_torus(3);
+    let total: usize = (0..=3).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let metric = CubicalReggeGeometry::uniform(1e-13);
+    let manifold = Manifold::from_cubical_with_metric(lattice, data, metric, 0);
+
+    let n1 = manifold.complex().num_cells(1);
+    let values = (0..n1).map(|i| ((i * 37 + 11) % 101) as f64 / 50.0 - 1.0);
+    let values = CausalTensor::new(values.collect(), vec![n1]).unwrap();
+    let u = VelocityOneForm::new(values, &manifold).unwrap();
+
+    let rate = || DecNsRate::new(&manifold, 0.0, None).unwrap();
+    let a = rate().eval_unprojected(&u);
+    let b = rate().with_generic_assembly().eval_unprojected(&u);
+    let (a, b) = (a.as_tensor().as_slice(), b.as_tensor().as_slice());
+    let largest = a.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+    assert!(largest > 0.0);
+    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+        assert!(
+            (x - y).abs() <= 1e-12 * largest,
+            "edge {i}: fused {x} vs generic {y}"
+        );
+    }
+}

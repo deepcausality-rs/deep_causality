@@ -13,6 +13,5 @@ fn test_hypergraph_display() {
     let data = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
     let hg = Hypergraph::new(incidence, data, 0).unwrap();
 
-    let display_str = format!("{}", hg);
-    assert!(display_str.contains("Hypergraph { nodes: 3, hyperedges: 2 }"));
+    assert_eq!(hg.to_string(), "Hypergraph { nodes: 3, hyperedges: 2 }");
 }

@@ -234,20 +234,33 @@ impl<R: RandScalar> Sampler<R> for QmcSampler {
 ///
 /// The step starts at half of `high`'s relative resolution, which is at most one unit in the last
 /// place, and doubles until it changes `high`: half a unit rounds back when `high` is a negative
-/// power of two.
-/// A bound too small for that step to be representable gives `low`.
+/// power of two. Where that step underflows, `high` lies among the smallest magnitudes of the type
+/// and the step is its smallest positive value.
 fn below<R: RandScalar>(value: R, low: R, high: R) -> R {
     if value < high {
         return value;
     }
     let mut step = high.abs() * R::epsilon() / (R::one() + R::one());
     if step <= R::zero() {
-        return low;
+        step = smallest_positive(high - low);
     }
     while high - step >= high {
         step += step;
     }
     high - step
+}
+
+/// The smallest positive scalar, reached by halving the positive `from`.
+fn smallest_positive<R: RandScalar>(from: R) -> R {
+    let two = R::one() + R::one();
+    let mut step = from;
+    loop {
+        let half = step / two;
+        if half <= R::zero() || half >= step {
+            return step;
+        }
+        step = half;
+    }
 }
 
 /// Assigns a Sobol dimension to every non-`Point` distribution leaf, rejecting non-static

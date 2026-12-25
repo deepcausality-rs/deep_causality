@@ -10,18 +10,14 @@
 use crate::theories::general_relativity::gr_lie_mapping::expand_lie_to_riemann;
 use crate::theories::general_relativity::gr_utils;
 use crate::{
-    GR, GeodesicState, GrOps, PhysicsError, geodesic_integrator_kernel, parallel_transport_kernel,
-    proper_time_kernel,
+    GR, GeodesicState, GrOps, PhysicsError, einstein_tensor_kernel, geodesic_deviation_kernel,
+    geodesic_integrator_kernel, parallel_transport_kernel, proper_time_kernel,
 };
 use deep_causality_algebra::Field;
-use deep_causality_haft::RiemannMap;
 use deep_causality_metric::{EastCoastMetric, LorentzianMetric};
 use deep_causality_num::{Float, FromPrimitive, lift};
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::GaugeFieldOps;
-use deep_causality_topology::{
-    CurvatureSymmetry, CurvatureTensor, CurvatureTensorVector, CurvatureTensorWitness, TensorVector,
-};
+use deep_causality_topology::{CurvatureSymmetry, CurvatureTensor, GaugeFieldOps, LatticeComplex};
 
 impl<S> GrOps<S> for GR<S>
 where
@@ -44,46 +40,24 @@ where
     }
 
     fn ricci_scalar(&self) -> Result<S, PhysicsError> {
-        // Use CurvatureTensor for the complex Riemann->Ricci contraction
-        let ricci = self.ricci_tensor()?;
-        let ricci_data = ricci.as_slice();
-
-        // Use the metric from the field for the scalar contraction
-        let metric = self.metric_tensor();
-        let dim = 4;
-
-        // Full 4x4 Matrix Inversion
-        let inv_metric = gr_utils::invert_4x4(metric)?;
-
-        let mut scalar = S::zero();
-        // R = g^μν R_μν
-        for mu in 0..dim {
-            for nu in 0..dim {
-                // Flattened index [mu, nu]
-                let idx = mu * dim + nu;
-                let g_upper = inv_metric[idx];
-                let r_lower = ricci_data.get(idx).copied().unwrap_or(S::zero());
-                scalar += g_upper * r_lower;
-            }
-        }
-
-        Ok(scalar)
+        contract_ricci(&self.ricci_tensor()?, self.metric_tensor())
     }
 
     fn einstein_tensor(&self) -> Result<CausalTensor<S>, PhysicsError> {
-        // Use CurvatureTensor from topology for the Einstein tensor calculation
-        let lie_fs = self.field_strength();
-        let dim = 4;
-        let metric_sig = EastCoastMetric::minkowski_4d().into_metric();
+        let ricci = self.ricci_tensor()?;
+        let scalar = contract_ricci(&ricci, self.metric_tensor())?;
 
-        // Expand Lie-algebra storage [points, 4, 4, 6] to geometric [4, 4, 4, 4]
-        let riemann = expand_lie_to_riemann(lie_fs)?;
+        // The 4x4 metric block of the first point, without the padding of the connection.
+        let metric = self.metric_tensor();
+        let stride = metric.shape().last().copied().unwrap_or(4);
+        let g: Vec<S> = metric
+            .as_slice()
+            .chunks(stride)
+            .take(4)
+            .flat_map(|row| row.iter().take(4).copied())
+            .collect();
 
-        let ct = CurvatureTensor::<S>::new(riemann, metric_sig, CurvatureSymmetry::Riemann, dim);
-
-        // Use topology's einstein_tensor method
-        let einstein_data = ct.einstein_tensor();
-        Ok(CausalTensor::from_vec(einstein_data, &[dim, dim]))
+        einstein_tensor_kernel(&ricci, scalar, &CausalTensor::from_vec(g, &[4, 4]))
     }
 
     fn kretschmann_scalar(&self) -> Result<S, PhysicsError> {
@@ -106,23 +80,8 @@ where
     }
 
     fn geodesic_deviation(&self, velocity: &[S], separation: &[S]) -> Result<Vec<S>, PhysicsError> {
-        let lie_fs = self.field_strength();
-        let dim = 4;
-        let metric_sig = EastCoastMetric::minkowski_4d().into_metric();
-
-        // Expand Lie storage to geometric for CurvatureTensor
-        let riemann = expand_lie_to_riemann(lie_fs)?;
-
-        let u = TensorVector::new(velocity);
-        let v = TensorVector::new(separation);
-
-        // Construct CurvatureTensorVector for HKT witness with geometric Riemann
-        let ct =
-            CurvatureTensorVector::<S>::new(riemann, metric_sig, CurvatureSymmetry::Riemann, dim);
-
-        // D^2 ξ / dτ^2 = R(u, ξ)u
-        let result_vector = CurvatureTensorWitness::curvature(&ct, &u, &v, &u);
-        Ok(result_vector.into())
+        let riemann = expand_lie_to_riemann(self.field_strength())?;
+        geodesic_deviation_kernel(&riemann, velocity, separation)
     }
 
     fn solve_geodesic(
@@ -157,10 +116,15 @@ where
         self.connection()
     }
 
-    fn compute_riemann_from_christoffel(&self) -> CausalTensor<S> {
+    fn compute_riemann_from_christoffel(
+        &self,
+        lattice: &LatticeComplex<4, S>,
+        spacing: &[S; 4],
+    ) -> Result<CausalTensor<S>, PhysicsError> {
         // The coupling constant for GR is effectively 1.0
         // (structure constants encode the non-abelian part)
-        GaugeFieldOps::compute_field_strength_non_abelian(self, S::one())
+        GaugeFieldOps::compute_field_strength_non_abelian(self, S::one(), lattice, spacing)
+            .map_err(|e| PhysicsError::TopologyError(e.to_string()))
     }
 
     fn momentum_constraint_field(
@@ -438,4 +402,16 @@ where
         };
         Ok(CausalTensor::from_vec(result, &output_shape))
     }
+}
+
+/// The scalar curvature `R = g^μν R_μν`, with the inverse of the given metric.
+fn contract_ricci<S>(ricci: &CausalTensor<S>, metric: &CausalTensor<S>) -> Result<S, PhysicsError>
+where
+    S: Field + Float + Copy + FromPrimitive + Into<f64>,
+{
+    let inverse = gr_utils::invert_4x4(metric)?;
+    Ok(inverse
+        .iter()
+        .zip(ricci.as_slice())
+        .fold(S::zero(), |sum, (&g, &r)| sum + g * r))
 }

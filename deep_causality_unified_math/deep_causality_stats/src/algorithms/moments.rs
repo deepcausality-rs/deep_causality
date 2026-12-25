@@ -202,18 +202,18 @@ where
     q * scale * scale
 }
 
-/// The square root of `v`, the dispersion of `xs` about `centre`, including where `v` itself has
+/// The square root of `v`, the dispersion of `xs` about its centre, including where `v` itself has
 /// left the type and its root has not.
-fn root<T>(v: T, xs: &[T], centre: (T, T), denominator: T) -> T
+fn root<T>(v: T, xs: &[T], denominator: T) -> Result<T, StatsError>
 where
-    T: RealField,
+    T: RealField + FromPrimitive,
 {
     if is_resolved(v) {
-        return v.sqrt();
+        return Ok(v.sqrt());
     }
-    let (u, factor, scale) = scaled_deviations(xs, centre);
+    let (u, factor, scale) = scaled_deviations(xs, centre(xs)?);
     let q = sum_of_products(&u, &u) / denominator;
-    q.sqrt() * factor * scale
+    Ok(q.sqrt() * factor * scale)
 }
 
 /// The sample variance, with Bessel's correction: `Σ(xᵢ − x̄)² / (n − 1)`.
@@ -252,7 +252,7 @@ where
     T: RealField + FromPrimitive,
 {
     let v = variance(xs)?;
-    Ok(root(v, xs, centre(xs)?, count::<T>(xs.len() - 1)?))
+    root(v, xs, count::<T>(xs.len() - 1)?)
 }
 
 /// The population variance: `Σ(xᵢ − x̄)² / n`.
@@ -293,5 +293,5 @@ where
     T: RealField + FromPrimitive,
 {
     let v = population_variance(xs)?;
-    Ok(root(v, xs, centre(xs)?, count::<T>(xs.len())?))
+    root(v, xs, count::<T>(xs.len())?)
 }

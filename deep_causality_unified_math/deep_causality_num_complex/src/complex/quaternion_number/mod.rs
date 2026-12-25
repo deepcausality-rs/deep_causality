@@ -5,7 +5,7 @@
 
 //! This module defines the Quaternion struct and its core implementations.
 
-use crate::complex::scaling::euclidean_norm;
+use crate::complex::scaling::{direction, euclidean_norm};
 use crate::{RealField, Vector3};
 
 mod algebra;
@@ -122,11 +122,12 @@ where
         if len.is_zero() {
             return Quaternion::identity();
         }
+        let [x, y, z] = direction(axis, len);
         Quaternion {
             w: c,
-            x: axis[0] / len * s,
-            y: axis[1] / len * s,
-            z: axis[2] / len * s,
+            x: x * s,
+            y: y * s,
+            z: z * s,
         }
     }
 

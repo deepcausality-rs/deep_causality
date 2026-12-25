@@ -38,8 +38,9 @@ use deep_causality_num::FromPrimitive;
 /// estimator. That agreement is a property of the arrangement rather than a coincidence: which
 /// partial sum lands in which slot is decided by the count, which both callers share.
 ///
-/// The agreement ends where the sum leaves the type. [`mean`](crate::mean) then reads the slice
-/// again to rescale it, and this holds nothing to read again, so its answer is not finite.
+/// The agreement ends where the sum of finite observations leaves the type. [`mean`](crate::mean)
+/// then reads the slice again to rescale it, and this holds nothing to read again, so its answer is
+/// not finite. A sample with an infinite or `NaN` observation is not rescaled by either.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MeanAccumulator<T> {
     sum: PairwiseSum<T>,

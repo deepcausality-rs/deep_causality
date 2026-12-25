@@ -12,9 +12,10 @@
 // =============================================================================
 
 use crate::{NEWTONIAN_CONSTANT_OF_GRAVITATION, PhysicsError, SPEED_OF_LIGHT};
-use deep_causality_algebra::Field;
+use deep_causality_algebra::{Field, RealField};
 use deep_causality_num::{Float, FromPrimitive, lift};
 use deep_causality_tensor::CausalTensor;
+use deep_causality_topology::LatticeComplex;
 
 /// Represents (Position, Velocity) state vector
 pub type GeodesicState<S> = (Vec<S>, Vec<S>);
@@ -25,7 +26,7 @@ pub type GeodesicState<S> = (Vec<S>, Vec<S>);
 ///
 /// GR is formulated as a gauge theory with the Lorentz group:
 ///
-/// ## Connection (Christoffel Symbols)
+/// ## Connection (Christoffel Symbols, Coordinate Basis)
 /// ```text
 /// Γ^ρ_μν = ½ g^ρσ (∂_μ g_νσ + ∂_ν g_μσ - ∂_σ g_μν)
 /// ```
@@ -34,13 +35,14 @@ pub type GeodesicState<S> = (Vec<S>, Vec<S>);
 /// ```text
 /// R^ρ_σμν = ∂_μ Γ^ρ_νσ - ∂_ν Γ^ρ_μσ + Γ^ρ_μλ Γ^λ_νσ - Γ^ρ_νλ Γ^λ_μσ
 /// ```
-/// Computed via `GaugeFieldOps::compute_field_strength_non_abelian`.
+/// In an orthonormal frame the connection is the spin connection `ω_μ^a`, and the curvature is
+/// computed from it via `GaugeFieldOps::compute_field_strength_non_abelian`.
 ///
 /// ## Geodesic Deviation
 /// ```text
-/// D²ξ^μ/Dτ² = R^μ_νρσ u^ν ξ^ρ u^σ
+/// D²ξ^μ/Dτ² = -R^μ_νρσ u^ν ξ^ρ u^σ
 /// ```
-/// Computed via `CurvatureTensorWitness::curvature` (RiemannMap trait).
+/// Computed via `geodesic_deviation_kernel`.
 pub trait GrOps<S>
 where
     S: Field + Float + Clone + FromPrimitive + Into<f64>,
@@ -71,7 +73,8 @@ where
     /// ```text
     /// G_μν = R_μν - ½ R g_μν
     /// ```
-    /// Uses `einstein_tensor_kernel`.
+    /// Uses `einstein_tensor_kernel` with the metric of the field, and returns an error when that
+    /// metric is singular.
     fn einstein_tensor(&self) -> Result<CausalTensor<S>, PhysicsError>;
 
     /// Computes the Kretschmann scalar K in **geometric units**.
@@ -117,9 +120,9 @@ where
     ///
     /// # Mathematical Definition
     /// ```text
-    /// D²ξ^μ/Dτ² = R^μ_νρσ u^ν ξ^ρ u^σ
+    /// D²ξ^μ/Dτ² = -R^μ_νρσ u^ν ξ^ρ u^σ
     /// ```
-    /// Uses `CurvatureTensorWitness::curvature` via RiemannMap.
+    /// Uses `geodesic_deviation_kernel`.
     ///
     /// # Units
     /// Returns acceleration in **geometric units** (`m⁻²`).
@@ -130,7 +133,7 @@ where
     ///
     /// # Mathematical Definition
     /// ```text
-    /// a^μ = c² × R^μ_νρσ u^ν ξ^ρ u^σ
+    /// a^μ = -c² × R^μ_νρσ u^ν ξ^ρ u^σ
     /// ```
     ///
     /// # Units
@@ -223,24 +226,55 @@ where
         (two * g * mass_kg) / (c * c)
     }
 
-    /// Computes the Riemann tensor from Christoffel symbols using the HKT witness.
+    /// Computes the curvature of the Lorentz connection in the `connection` slot.
     ///
     /// # Mathematical Definition
     ///
-    /// Uses `GaugeFieldOps::compute_field_strength_non_abelian` to compute:
+    /// Uses `GaugeFieldOps::compute_field_strength_non_abelian` with coupling one to compute:
     /// ```text
-    /// R^ρ_σμν = ∂_μ Γ^ρ_νσ - ∂_ν Γ^ρ_μσ + Γ^ρ_μλ Γ^λ_νσ - Γ^ρ_νλ Γ^λ_μσ
+    /// R_μν^a = ∂_μ ω_ν^a - ∂_ν ω_μ^a + f^{bca} ω_μ^b ω_ν^c
     /// ```
+    ///
+    /// `ω_μ^a` is the spin connection: `μ` is a coordinate index and `a` numbers the generators of
+    /// `SO3_1`, the rotations J₁, J₂, J₃ and then the boosts K₁, K₂, K₃. Coordinate-basis Christoffel
+    /// symbols `Γ^ν_μλ` are not a valid input. With a tetrad `e_B^ν` and its inverse `e^A_ν` they
+    /// convert by
+    /// ```text
+    /// ω_μ^A_B = e^A_ν (∂_μ e_B^ν + Γ^ν_μλ e_B^λ)
+    /// ω_μ^{J₁} = ω_μ^3_2,  ω_μ^{J₂} = ω_μ^1_3,  ω_μ^{J₃} = ω_μ^2_1,  ω_μ^{K_i} = ω_μ^i_0
+    /// ```
+    /// where the frame index 0 is time. This method does not perform the conversion.
     ///
     /// # Prerequisites
     ///
     /// For this method to produce meaningful results, the GR field's `connection` slot
-    /// must contain Christoffel symbols (Γ^ρ_μν) rather than the metric tensor.
+    /// must contain `ω_μ^a` in shape `[N, 4, 6]` rather than the metric tensor. The curvature is
+    /// computed at the vertices of the base manifold, whose entries come first in the slot.
+    ///
+    /// # Arguments
+    ///
+    /// * `lattice` - Shape and boundary conditions of the grid the vertices of the base manifold
+    ///   lie on. Vertex `p` of the base manifold is vertex `p` of `lattice.cells(0)`
+    /// * `spacing` - Distance of neighbouring points along each axis
     ///
     /// # Returns
     ///
-    /// The Riemann tensor in Lie-algebra storage form `[N, 4, 4, 6]`.
-    fn compute_riemann_from_christoffel(&self) -> CausalTensor<S>;
+    /// The curvature `R_μν^a` at the `V` vertices, shape `[V, 4, 4, 6]`. The Lie-algebra index
+    /// stands for the frame pair, and the generator order differs from the index pairs that
+    /// `expand_lie_to_riemann` reads, so this tensor is not a `field_strength` for the curvature
+    /// invariants of this trait.
+    ///
+    /// # Errors
+    ///
+    /// Returns `PhysicsError::TopologyError` if the lattice and the base manifold differ in the
+    /// number of vertices, or if a spacing is not positive and finite.
+    fn compute_riemann_from_christoffel(
+        &self,
+        lattice: &LatticeComplex<4, S>,
+        spacing: &[S; 4],
+    ) -> Result<CausalTensor<S>, PhysicsError>
+    where
+        S: RealField;
 
     /// Computes the ADM momentum constraint across all manifold points.
     ///

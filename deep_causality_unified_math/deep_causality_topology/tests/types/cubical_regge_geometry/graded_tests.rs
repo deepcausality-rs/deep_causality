@@ -11,9 +11,12 @@
 //! exactness gate — the Leray projection stays divergence-free under *strong* grading,
 //! because the structure guarantees are combinatorial and metric-independent.
 
+use deep_causality_algebra::{Real, RealField};
+use deep_causality_num::{BFloat16, Float106, FromPrimitive, ToPrimitive, lift, lower};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
-    ChainComplex, CubicalReggeGeometry, HodgeDecomposeOptions, LatticeComplex, Manifold,
+    ChainComplex, CubicalReggeGeometry, HodgeDecomposeOptions, LatticeCell, LatticeComplex,
+    Manifold,
 };
 
 fn random_field(len: usize, seed: u64) -> CausalTensor<f64> {
@@ -40,8 +43,9 @@ fn sup(v: impl IntoIterator<Item = f64>) -> f64 {
 #[test]
 fn geometric_grading_produces_correct_per_edge_lengths() {
     let lattice = LatticeComplex::<3, f64>::cubic_torus(4);
-    let ratio = [1.5, 1.0, 1.0];
-    let geom = CubicalReggeGeometry::from_graded_geometric(&lattice, [1.0; 3], ratio);
+    let base = [0.5, 2.0, 3.0];
+    let ratio = [1.5, 1.0, 1.25];
+    let geom = CubicalReggeGeometry::from_graded_geometric(&lattice, base, ratio);
 
     let lengths = geom
         .edge_lengths()
@@ -56,7 +60,7 @@ fn geometric_grading_produces_correct_per_edge_lengths() {
     for (i, cell) in lattice.iter_cells(1).enumerate() {
         let axis = cell.orientation().trailing_zeros() as usize;
         let pos = cell.position()[axis];
-        let expected = ratio[axis].powi(pos as i32);
+        let expected = base[axis] * ratio[axis].powi(pos as i32);
         assert!(
             (lengths[i] - expected).abs() < 1e-12,
             "edge {i} (axis {axis}, pos {pos}): {} vs expected {expected}",
@@ -118,6 +122,77 @@ fn tanh_grading_clusters_the_graded_axis_and_leaves_others_uniform() {
     );
 }
 
+/// The vertex positions `L/2·(1 + tanh(β(ξ − ½))/tanh(β/2))` evaluated in `Float106`.
+fn tanh_vertices(edges: usize, length: f64, beta: f64) -> Vec<Float106> {
+    let half = lift::<Float106>(0.5);
+    let beta: Float106 = lift(beta);
+    (0..=edges)
+        .map(|j| {
+            let xi = lift::<Float106>(j as f64) / lift::<Float106>(edges as f64);
+            let map = Real::tanh(beta * (xi - half)) / Real::tanh(beta * half);
+            lift::<Float106>(length) * half * (lift::<Float106>(1.0) + map)
+        })
+        .collect()
+}
+
+/// Every edge length matches the difference of the vertex positions to a few ulp of the edge
+/// itself, in each working type and up to a clustering where the wall edge is `1e-9` of the axis.
+#[test]
+fn tanh_edges_keep_their_relative_accuracy() {
+    fn check<R: RealField + FromPrimitive + ToPrimitive>(ulps: f64) {
+        for (edges, beta) in [
+            (1usize, 3.0),
+            (2, 3.0),
+            (5, 0.5),
+            (6, 3.0),
+            (7, 8.0),
+            (4, 24.0),
+        ] {
+            let lattice = LatticeComplex::<2, R>::open([2, edges + 1]);
+            let geom = CubicalReggeGeometry::from_graded_tanh(&lattice, 1, lift(3.0), lift(beta));
+            let lengths = geom.edge_lengths().expect("PerEdge");
+            let vertices = tanh_vertices(edges, 3.0, beta);
+            for (cell, &got) in lattice.iter_cells(1).zip(lengths) {
+                let want = if cell.orientation() == 0b10 {
+                    let j = cell.position()[1];
+                    lower(vertices[j + 1] - vertices[j])
+                } else {
+                    1.0
+                };
+                let relative = (lower(got) / want - 1.0).abs();
+                assert!(
+                    relative <= ulps * lower(R::epsilon()),
+                    "{edges} edges, beta {beta}, {cell:?}: {} vs {want}",
+                    lower(got)
+                );
+            }
+        }
+    }
+    // The hyperbolic functions turn a relative rounding of the argument β/2 = 12 into 12 of the
+    // value, and three of them enter each edge.
+    check::<BFloat16>(24.0);
+    check::<f32>(24.0);
+    check::<f64>(24.0);
+}
+
+#[test]
+fn a_wrapped_tanh_edge_repeats_the_last_spacing() {
+    let lattice = LatticeComplex::<2, f64>::new([5, 2], [true, false]);
+    let geom = CubicalReggeGeometry::from_graded_tanh(&lattice, 0, 2.0, 3.0);
+    let lengths = geom.edge_lengths().expect("PerEdge");
+    let at = |x: usize| {
+        let edge = LatticeCell::edge([x, 1], 0);
+        let index = lattice.iter_cells(1).position(|c| c == edge);
+        lengths[index.expect("a periodic axis has an edge at every vertex")]
+    };
+    let vertices = tanh_vertices(4, 2.0, 3.0);
+    for x in 0..4 {
+        let want: f64 = lower(vertices[x + 1] - vertices[x]);
+        assert!((at(x) - want).abs() < 1e-14, "edge {x}");
+    }
+    assert_eq!(at(4), at(3));
+}
+
 // -- Group A: headline exactness gate ---------------------------------------------
 
 #[test]
@@ -143,4 +218,33 @@ fn leray_projection_stays_divergence_free_under_strong_grading() {
         div < 1e-9,
         "graded-metric Leray projection divergence {div:e} above solve exactness"
     );
+}
+
+/// The edge lengths along the graded axis for `edges` edges.
+fn tanh_edges<R: RealField + FromPrimitive>(edges: usize, length: R, beta: R) -> Vec<R> {
+    let lattice = LatticeComplex::<1, R>::open([edges + 1]);
+    CubicalReggeGeometry::from_graded_tanh(&lattice, 0, length, beta)
+        .edge_lengths()
+        .expect("a graded metric is per edge")
+        .to_vec()
+}
+
+#[test]
+fn tanh_grading_stays_finite_where_the_hyperbolic_functions_overflow() {
+    // `cosh` overflows from about 89 in `f32`; in `f64` the same clustering is in range.
+    for (edges, beta) in [(1, 250.0), (2, 250.0), (3, 280.0), (5, 200.0), (5, -200.0)] {
+        let single = tanh_edges::<f32>(edges, 2.0, beta as f32);
+        let double = tanh_edges::<f64>(edges, 2.0, beta);
+        for (e, (s, d)) in single.iter().zip(&double).enumerate() {
+            // Below the smallest normal number of `f32` only the absolute error is bounded.
+            let tol = 4e-5 * d + f64::from(f32::MIN_POSITIVE);
+            assert!(
+                (f64::from(*s) - d).abs() <= tol,
+                "{edges} edges, {beta}, edge {e}: {s}, {d}"
+            );
+        }
+    }
+    // A vertex sits at the centre of an even number of edges, so the two beside it share the axis.
+    let extreme = tanh_edges::<f64>(4, 3.0, 4000.0);
+    assert_eq!(extreme, [0.0, 1.5, 1.5, 0.0]);
 }

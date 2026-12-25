@@ -19,13 +19,17 @@ use crate::SimplicialTopology;
 /// as a manifold. These checks are crucial for applications in physics
 /// and advanced geometry.
 pub trait ManifoldTopology: SimplicialTopology {
-    /// Checks if the structure satisfies the properties required to be an oriented manifold.
+    /// Checks if the structure can be oriented.
     ///
     /// # Mathematical Definition
     /// An $n$-manifold is orientable if it is possible to make a consistent choice
     /// of orientation for its tangent spaces at every point. For simplicial
     /// complexes, this translates to a consistent orientation of its simplices
     /// such that adjacent $n$-simplices induce opposite orientations on their common $(n-1)$-face.
+    ///
+    /// The answer is a property of the complex. It does not depend on the order in which the
+    /// vertices of a simplex are listed: a Möbius band has no such choice, and every
+    /// triangulation of a cube has one.
     fn is_oriented(&self) -> bool;
 
     /// Checks if the local neighborhood around each point/simplex satisfies the link condition.
@@ -38,6 +42,11 @@ pub trait ManifoldTopology: SimplicialTopology {
     /// must be homeomorphic to an $(n-1)$-sphere (for an interior vertex) or an $(n-1)$-disk
     /// (for a boundary vertex). The link of a vertex $v$ is the set of all simplices $\sigma \in K$
     /// such that $\sigma \cap v = \emptyset$ and $\sigma * v \in K$, where $\sigma * v$ is the join.
+    ///
+    /// # Exactness
+    /// The implementation for `Manifold` decides the condition exactly for $n \le 3$. For
+    /// $n \ge 4$ it compares the homology of the link over ℚ and 𝔽₂ with that of a sphere or a
+    /// disk, which is necessary and not sufficient.
     fn satisfies_link_condition(&self) -> bool;
 
     /// Checks if the manifold has a boundary.

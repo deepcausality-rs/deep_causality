@@ -106,15 +106,18 @@ fn cylinder_through_cell_centre_is_cut() {
 // -- intersection.rs: disk fragment (sphere source) -----------------------------------
 
 #[test]
-fn disk_through_cell_records_arc_fragment() {
-    // A 2D disk cutting the cell records an arc fragment with a Sphere source
-    // and a radial outward normal (the `arc > eps` / `rn > 0` arms of
-    // `from_disk`).
+fn disk_inside_a_cell_records_four_arc_fragments() {
+    // A 2D disk enclosed by the cell records its circle as four arcs with a
+    // Sphere source.
     let prim = Primitive::<2, f64>::ball([0.5, 0.5], 0.3);
     let cell = CutCell::from_box(&prim, [0.0, 0.0], [1.0, 1.0]).unwrap();
     assert_eq!(cell.class(), CellClass::Cut);
-    assert_eq!(cell.fragments().len(), 1);
-    assert_eq!(cell.fragments()[0].source(), SourceGeometry::Sphere);
+    assert_eq!(cell.fragments().len(), 4);
+    assert!(
+        cell.fragments()
+            .iter()
+            .all(|f| f.source() == SourceGeometry::Sphere)
+    );
 }
 
 // -- registry.rs: from_map round-trip -------------------------------------------------

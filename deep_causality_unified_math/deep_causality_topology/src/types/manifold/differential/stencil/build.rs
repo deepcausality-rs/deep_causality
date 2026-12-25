@@ -16,11 +16,22 @@ use deep_causality_num::FromPrimitive;
 use deep_causality_par::MaybeParallel;
 
 use crate::traits::chain_complex::ChainComplex;
+use crate::types::cubical_regge_geometry::has_hodge_star::axis_boundary_clip;
 use crate::types::lattice_complex::{LatticeCell, LatticeComplex};
 use crate::types::manifold::differential::stencil::bilinear_op::BilinearOp;
 use crate::types::manifold::differential::stencil::stencil_op::StencilOp;
 
-/// Extract the diagonal of a (diagonal) Hodge star matrix.
+/// Whether a Hodge star matrix stores no entry off its diagonal.
+pub(in crate::types::manifold::differential) fn is_diagonal<R: RealField>(
+    star: &CsrMatrix<R>,
+) -> bool {
+    let ptr = star.row_indices();
+    (0..star.shape().0).all(|i| {
+        (ptr[i]..ptr[i + 1]).all(|e| star.col_indices()[e] == i || star.values()[e].is_zero())
+    })
+}
+
+/// Extract the diagonal of a Hodge star matrix.
 pub(in crate::types::manifold::differential) fn star_diag<R>(
     star: &CsrMatrix<R>,
     n: usize,
@@ -41,6 +52,22 @@ where
         }
     }
     diag
+}
+
+/// The mass at or below which a cell counts as massless: `1e-12` of the largest mass of the
+/// grade. The bound is relative, so rescaling all lengths leaves the set of massless cells
+/// unchanged.
+pub(in crate::types::manifold::differential) fn zero_mass_tolerance<R>(masses: &[R]) -> R
+where
+    R: RealField + FromPrimitive,
+{
+    let largest = masses.iter().fold(R::zero(), |acc, m| {
+        let m = m.abs();
+        if m > acc { m } else { acc }
+    });
+    let relative =
+        <R as FromPrimitive>::from_f64(1e-12).expect("1e-12 is representable in every RealField");
+    largest * relative
 }
 
 /// Compile the exterior derivative `d_k` from the cached coboundary CSR
@@ -72,8 +99,9 @@ where
 }
 
 /// Compile the codifferential `δ_k = M_{k−1}^{-1} ∂_k M_k` with the
-/// generic path's zero-mass guard folded in (a sub-tolerance mass row
-/// compiles to an empty stencil row, matching the generic zero output).
+/// generic path's zero-mass guard folded in (a row at or below
+/// [`zero_mass_tolerance`] compiles to an empty stencil row, matching the
+/// generic zero output).
 pub(super) fn build_delta<const D: usize, R>(
     complex: &LatticeComplex<D, R>,
     star_k: &[R],
@@ -89,8 +117,7 @@ where
     let ptr = boundary.row_indices();
     let idx = boundary.col_indices();
     let vals = boundary.values();
-    let zero_tol =
-        <R as FromPrimitive>::from_f64(1e-12).expect("1e-12 is representable in every RealField");
+    let zero_tol = zero_mass_tolerance(star_km1);
 
     let mut entries: Vec<Vec<(usize, R)>> = Vec::with_capacity(rows);
     for r in 0..rows {
@@ -98,7 +125,6 @@ where
             entries.push(Vec::new());
             continue;
         }
-        let inv_mass = R::one() / star_km1[r];
         let mut row = Vec::with_capacity(ptr[r + 1] - ptr[r]);
         for e in ptr[r]..ptr[r + 1] {
             let sign = if vals[e] >= 0 {
@@ -106,7 +132,7 @@ where
             } else {
                 R::zero() - R::one()
             };
-            row.push((idx[e], sign * star_k[idx[e]] * inv_mass));
+            row.push((idx[e], sign * star_k[idx[e]] / star_km1[r]));
         }
         entries.push(row);
     }
@@ -155,6 +181,7 @@ where
         // Collect the contributing source indices (≤ 2^D, duplicates
         // merged below for degenerate wraps on tiny periodic extents).
         let mut srcs: Vec<usize> = Vec::with_capacity(1 << D);
+        let mut clip_sum = R::zero();
         for combo in 0..(1u32 << D) {
             let mut pos = *target.position();
             let mut in_range = true;
@@ -191,6 +218,7 @@ where
             let src = LatticeCell::new(pos, a_mask);
             if let Some(i) = complex.cell_index(&src) {
                 srcs.push(i);
+                clip_sum += axis_boundary_clip(complex, &src);
             }
         }
 
@@ -198,9 +226,7 @@ where
             entries.push(Vec::new());
             continue;
         }
-        let count_r =
-            <R as FromPrimitive>::from_usize(srcs.len()).expect("cell count lifts into RealField");
-        let base = R::one() / count_r;
+        let base = R::one() / clip_sum;
         let weight = if negate { R::zero() - base } else { base };
 
         let mut row: Vec<(usize, R)> = Vec::with_capacity(srcs.len());

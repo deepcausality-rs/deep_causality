@@ -3,47 +3,85 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! Tests for CausalMultiField arithmetic operations: Zero, Add, Sub, Neg, Mul, Scale.
+//! Tests for the arithmetic operators of `CausalMultiField` against cell-wise arithmetic on
+//! `CausalMultiVector`, which works on blade coefficients and shares no code with the matrices.
 
 use deep_causality_metric::Metric;
 use deep_causality_multivector::{CausalMultiField, CausalMultiVector};
 use deep_causality_num::Zero;
 
-// =============================================================================
-// Zero trait tests
-// =============================================================================
+const SHAPE: [usize; 3] = [2, 1, 3];
+const DX: [f64; 3] = [0.5, 0.25, 2.0];
 
-#[test]
-fn test_is_zero_on_zeros_field() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    assert!(field.is_zero());
+/// Multivectors with every coefficient set to an integer in `-9..=9`, so sums, products and the
+/// division by the power-of-two matrix dimension are exact.
+fn random_mvs(seed: u64, count: usize, metric: Metric) -> Vec<CausalMultiVector<f64>> {
+    let mut state = seed;
+    let mut next = || {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((state >> 33) % 19) as f64 - 9.0
+    };
+    (0..count)
+        .map(|_| {
+            let data = (0..1 << metric.dimension()).map(|_| next()).collect();
+            CausalMultiVector::new(data, metric).expect("2^n coefficients")
+        })
+        .collect()
 }
 
-#[test]
-fn test_is_zero_on_ones_field() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let field = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    assert!(!field.is_zero());
+/// Two independent operands per algebra whose matrix representation is faithful.
+fn operand_pairs() -> Vec<[Vec<CausalMultiVector<f64>>; 2]> {
+    (0..=3)
+        .map(|n| [11, 23].map(|seed| random_mvs(seed + n as u64, 6, Metric::Euclidean(n))))
+        .collect()
 }
 
-#[test]
-fn test_is_zero_on_nonzero_from_coefficients() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let num_blades = 8;
+fn field(mvs: &[CausalMultiVector<f64>]) -> CausalMultiField<f64> {
+    CausalMultiField::from_coefficients(mvs, SHAPE, DX).unwrap()
+}
 
-    let mut mvs = Vec::with_capacity(8);
-    for i in 0..8 {
-        let mut data = vec![0.0f32; num_blades];
-        data[0] = i as f32;
-        mvs.push(CausalMultiVector::unchecked(data, metric));
+fn cellwise(
+    a: &[CausalMultiVector<f64>],
+    b: &[CausalMultiVector<f64>],
+    op: impl Fn(&CausalMultiVector<f64>, &CausalMultiVector<f64>) -> CausalMultiVector<f64>,
+) -> Vec<CausalMultiVector<f64>> {
+    a.iter().zip(b).map(|(a, b)| op(a, b)).collect()
+}
+
+/// Compares every coefficient and the geometry.
+fn assert_field(actual: &CausalMultiField<f64>, expected: &[CausalMultiVector<f64>]) {
+    assert_eq!(actual.to_coefficients(), expected);
+    assert_eq!(actual.shape(), &SHAPE);
+    assert_eq!(actual.dx(), &DX);
+    assert_eq!(actual.metric(), expected[0].metric());
+}
+
+// =============================================================================
+// Zero
+// =============================================================================
+
+#[test]
+fn test_is_zero_reads_every_coefficient_of_every_cell() {
+    let metric = Metric::Euclidean(2);
+    assert!(
+        CausalMultiField::<f64>::zeros(SHAPE, metric, DX)
+            .unwrap()
+            .is_zero()
+    );
+
+    for cell in 0..6 {
+        for blade in 0..4 {
+            let mvs: Vec<_> = (0..6)
+                .map(|c| {
+                    let data = (0..4).map(|b| if (c, b) == (cell, blade) { 1.0 } else { 0.0 });
+                    CausalMultiVector::new(data.collect(), metric).expect("2^n coefficients")
+                })
+                .collect();
+            assert!(!field(&mvs).is_zero(), "cell {cell}, blade {blade}");
+        }
     }
-
-    let field = CausalMultiField::<f32>::from_coefficients(&mvs, [2, 2, 2], [1.0, 1.0, 1.0]);
-
-    assert!(!field.is_zero());
 }
 
 #[test]
@@ -53,387 +91,86 @@ fn test_zero_trait_panics() {
 }
 
 // =============================================================================
-// Add tests
+// Add, Sub, Neg, Mul
 // =============================================================================
 
 #[test]
-fn test_add_owned_owned() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let a = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-    let b = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    let c = a + b;
-
-    // Result should have doubled diagonal elements
-    let coeffs = c.to_coefficients();
-    // ones() creates identity matrices, summing doubles the scalar
-    assert!(!c.is_zero());
-    assert_eq!(coeffs.len(), 8);
+fn test_add_is_cellwise() {
+    for [a, b] in operand_pairs() {
+        let expected = cellwise(&a, &b, |a, b| a + b);
+        assert_field(&(&field(&a) + &field(&b)), &expected);
+        assert_field(&(field(&a) + field(&b)), &expected);
+    }
 }
 
 #[test]
-fn test_add_owned_ref() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let a = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-    let b = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    let c = a + b;
-
-    assert!(!c.is_zero());
+fn test_sub_is_cellwise() {
+    for [a, b] in operand_pairs() {
+        let expected = cellwise(&a, &b, |a, b| a - b);
+        assert_field(&(&field(&a) - &field(&b)), &expected);
+        assert_field(&(field(&a) - field(&b)), &expected);
+    }
 }
 
 #[test]
-fn test_add_identity_zeros() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let a = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-    let zeros = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
+fn test_neg_is_cellwise() {
+    for [a, _] in operand_pairs() {
+        let expected: Vec<_> = a.iter().map(|a| a * -1.0).collect();
+        assert_field(&-field(&a), &expected);
+    }
+}
 
-    let a_before = a.to_coefficients();
-    let c = a + zeros;
-    let c_after = c.to_coefficients();
+#[test]
+fn test_mul_is_the_cellwise_geometric_product() {
+    for [a, b] in operand_pairs() {
+        let expected = cellwise(&a, &b, |a, b| a * b);
+        assert_field(&(&field(&a) * &field(&b)), &expected);
+        assert_field(&(field(&a) * field(&b)), &expected);
+        assert_field(&(field(&a) * &field(&b)), &expected);
+    }
+}
 
-    // A + 0 = A
-    for (before, after) in a_before.iter().zip(c_after.iter()) {
-        for (b_val, a_val) in before.data().iter().zip(after.data().iter()) {
-            assert!((b_val - a_val).abs() < 1e-5);
+#[test]
+fn test_ones_is_the_two_sided_identity_of_mul() {
+    for [a, _] in operand_pairs() {
+        let one = CausalMultiField::ones(SHAPE, a[0].metric(), DX).unwrap();
+        assert_field(&(&one * &field(&a)), &a);
+        assert_field(&(&field(&a) * &one), &a);
+    }
+}
+
+// =============================================================================
+// Mismatched operands
+// =============================================================================
+
+/// Each operand pair has tensors that would broadcast or match without the check: a single cell
+/// against a grid, and two algebras of the same dimension.
+macro_rules! mismatch_panics {
+    ($($shape_test:ident, $metric_test:ident: |$a:ident, $b:ident| $op:expr;)*) => {$(
+        #[test]
+        #[should_panic(expected = "Shape mismatch")]
+        fn $shape_test() {
+            let $a = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX).unwrap();
+            let $b = CausalMultiField::<f64>::ones([1, 1, 1], Metric::Euclidean(3), DX).unwrap();
+            let _ = $op;
         }
-    }
-}
 
-#[test]
-#[should_panic(expected = "Metric mismatch")]
-fn test_add_metric_mismatch_panics() {
-    let metric1 = Metric::from_signature(3, 0, 0);
-    let metric2 = Metric::from_signature(2, 0, 0);
-
-    let a = CausalMultiField::<f32>::zeros([2, 2, 2], metric1, [1.0, 1.0, 1.0]);
-    let b = CausalMultiField::<f32>::zeros([2, 2, 2], metric2, [1.0, 1.0, 1.0]);
-
-    let _ = a + b;
-}
-
-#[test]
-#[should_panic(expected = "Shape mismatch")]
-fn test_add_shape_mismatch_panics() {
-    let metric = Metric::from_signature(3, 0, 0);
-
-    let a = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-    let b = CausalMultiField::<f32>::zeros([3, 3, 3], metric, [1.0, 1.0, 1.0]);
-
-    let _ = a + b;
-}
-
-// =============================================================================
-// Sub tests
-// =============================================================================
-
-#[test]
-fn test_sub_owned_owned() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let a = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-    let b = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    let c = a - b;
-
-    // A - A = 0
-    assert!(c.is_zero());
-}
-
-#[test]
-fn test_sub_owned_ref() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let a = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-    let b = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    let c = a - b;
-
-    assert!(c.is_zero());
-}
-
-#[test]
-fn test_sub_identity_zeros() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let a = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-    let zeros = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    let a_before = a.to_coefficients();
-    let c = a - zeros;
-    let c_after = c.to_coefficients();
-
-    // A - 0 = A
-    for (before, after) in a_before.iter().zip(c_after.iter()) {
-        for (b_val, a_val) in before.data().iter().zip(after.data().iter()) {
-            assert!((b_val - a_val).abs() < 1e-5);
+        #[test]
+        #[should_panic(expected = "Metric mismatch")]
+        fn $metric_test() {
+            let $a = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX).unwrap();
+            let $b = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(2), DX).unwrap();
+            let _ = $op;
         }
-    }
+    )*};
 }
 
-#[test]
-#[should_panic(expected = "Metric mismatch")]
-fn test_sub_metric_mismatch_panics() {
-    let metric1 = Metric::from_signature(3, 0, 0);
-    let metric2 = Metric::from_signature(2, 0, 0);
-
-    let a = CausalMultiField::<f32>::zeros([2, 2, 2], metric1, [1.0, 1.0, 1.0]);
-    let b = CausalMultiField::<f32>::zeros([2, 2, 2], metric2, [1.0, 1.0, 1.0]);
-
-    let _ = a - b;
-}
-
-#[test]
-#[should_panic(expected = "Shape mismatch")]
-fn test_sub_shape_mismatch_panics() {
-    let metric = Metric::from_signature(3, 0, 0);
-
-    let a = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-    let b = CausalMultiField::<f32>::zeros([3, 3, 3], metric, [1.0, 1.0, 1.0]);
-
-    let _ = a - b;
-}
-
-// =============================================================================
-// Neg tests
-// =============================================================================
-
-#[test]
-fn test_neg_produces_negation() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let num_blades = 8;
-
-    let mut mvs = Vec::with_capacity(8);
-    for i in 0..8 {
-        let mut data = vec![0.0f32; num_blades];
-        data[0] = (i + 1) as f32; // 1, 2, 3, ...
-        mvs.push(CausalMultiVector::unchecked(data, metric));
-    }
-
-    let a = CausalMultiField::<f32>::from_coefficients(&mvs, [2, 2, 2], [1.0, 1.0, 1.0]);
-    let neg_a = -a;
-
-    let neg_coeffs = neg_a.to_coefficients();
-
-    for (i, mv) in neg_coeffs.iter().enumerate() {
-        // Original scalar was (i+1), negated should be -(i+1)
-        let expected = -((i + 1) as f32);
-        assert!(
-            (mv.data()[0] - expected).abs() < 1e-4,
-            "Expected scalar {} at index {}, got {}",
-            expected,
-            i,
-            mv.data()[0]
-        );
-    }
-}
-
-#[test]
-fn test_double_negation() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let num_blades = 8;
-
-    let mut mvs = Vec::with_capacity(8);
-    for i in 0..8 {
-        let mut data = vec![0.0f32; num_blades];
-        data[0] = i as f32;
-        mvs.push(CausalMultiVector::unchecked(data, metric));
-    }
-
-    let a = CausalMultiField::<f32>::from_coefficients(&mvs, [2, 2, 2], [1.0, 1.0, 1.0]);
-    let a_orig = a.to_coefficients();
-
-    let neg_neg_a = -(-a);
-    let a_restored = neg_neg_a.to_coefficients();
-
-    // -(-A) = A
-    for (orig, restored) in a_orig.iter().zip(a_restored.iter()) {
-        for (o, r) in orig.data().iter().zip(restored.data().iter()) {
-            assert!(
-                (o - r).abs() < 1e-4,
-                "Double negation failed: {} != {}",
-                o,
-                r
-            );
-        }
-    }
-}
-
-#[test]
-fn test_neg_zeros() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let zeros = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    let neg_zeros = -zeros;
-
-    // -0 = 0
-    assert!(neg_zeros.is_zero());
-}
-
-// =============================================================================
-// Mul (Geometric Product) tests
-// =============================================================================
-
-#[test]
-fn test_mul_ones_ones() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let a = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-    let b = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    let c = a * b;
-
-    // I * I = I (identity matrices)
-    assert!(!c.is_zero());
-}
-
-#[test]
-fn test_mul_owned_ref() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let a = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-    let b = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    let c = a * &b;
-
-    assert!(!c.is_zero());
-}
-
-#[test]
-fn test_mul_ref_ref() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let a = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-    let b = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    let c = &a * &b;
-
-    assert!(!c.is_zero());
-}
-
-#[test]
-fn test_mul_zeros_annihilates() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let a = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-    let zeros = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    let c = a * zeros;
-
-    // A * 0 = 0
-    assert!(c.is_zero());
-}
-
-#[test]
-#[should_panic(expected = "Metric mismatch")]
-fn test_mul_metric_mismatch_panics() {
-    let metric1 = Metric::from_signature(3, 0, 0);
-    let metric2 = Metric::from_signature(2, 0, 0);
-
-    let a = CausalMultiField::<f32>::ones([2, 2, 2], metric1, [1.0, 1.0, 1.0]);
-    let b = CausalMultiField::<f32>::ones([2, 2, 2], metric2, [1.0, 1.0, 1.0]);
-
-    let _ = a * b;
-}
-
-#[test]
-#[should_panic(expected = "Shape mismatch")]
-fn test_mul_shape_mismatch_panics() {
-    let metric = Metric::from_signature(3, 0, 0);
-
-    let a = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-    let b = CausalMultiField::<f32>::ones([3, 3, 3], metric, [1.0, 1.0, 1.0]);
-
-    let _ = a * b;
-}
-
-// =============================================================================
-// Scale tests
-// =============================================================================
-
-#[test]
-fn test_scale_by_zero() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let a = CausalMultiField::<f32>::ones([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    let scaled = a.scale(0.0);
-
-    assert!(scaled.is_zero());
-}
-
-#[test]
-fn test_scale_by_one() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let num_blades = 8;
-
-    let mut mvs = Vec::with_capacity(8);
-    for i in 0..8 {
-        let mut data = vec![0.0f32; num_blades];
-        data[0] = i as f32;
-        mvs.push(CausalMultiVector::unchecked(data, metric));
-    }
-
-    let a = CausalMultiField::<f32>::from_coefficients(&mvs, [2, 2, 2], [1.0, 1.0, 1.0]);
-    let a_orig = a.to_coefficients();
-
-    let scaled = a.scale(1.0);
-    let scaled_coeffs = scaled.to_coefficients();
-
-    // 1 * A = A
-    for (orig, sc) in a_orig.iter().zip(scaled_coeffs.iter()) {
-        for (o, s) in orig.data().iter().zip(sc.data().iter()) {
-            assert!((o - s).abs() < 1e-4);
-        }
-    }
-}
-
-#[test]
-fn test_scale_by_two() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let num_blades = 8;
-
-    let mut mvs = Vec::with_capacity(8);
-    for i in 0..8 {
-        let mut data = vec![0.0f32; num_blades];
-        data[0] = (i + 1) as f32;
-        mvs.push(CausalMultiVector::unchecked(data, metric));
-    }
-
-    let a = CausalMultiField::<f32>::from_coefficients(&mvs, [2, 2, 2], [1.0, 1.0, 1.0]);
-
-    let scaled = a.scale(2.0);
-    let scaled_coeffs = scaled.to_coefficients();
-
-    for (i, mv) in scaled_coeffs.iter().enumerate() {
-        let expected = ((i + 1) as f32) * 2.0;
-        assert!(
-            (mv.data()[0] - expected).abs() < 1e-4,
-            "Expected {} at index {}, got {}",
-            expected,
-            i,
-            mv.data()[0]
-        );
-    }
-}
-
-#[test]
-fn test_scale_by_negative() {
-    let metric = Metric::from_signature(3, 0, 0);
-    let num_blades = 8;
-
-    let mut mvs = Vec::with_capacity(8);
-    for i in 0..8 {
-        let mut data = vec![0.0f32; num_blades];
-        data[0] = (i + 1) as f32;
-        mvs.push(CausalMultiVector::unchecked(data, metric));
-    }
-
-    let a = CausalMultiField::<f32>::from_coefficients(&mvs, [2, 2, 2], [1.0, 1.0, 1.0]);
-
-    let scaled = a.scale(-1.0);
-    let scaled_coeffs = scaled.to_coefficients();
-
-    for (i, mv) in scaled_coeffs.iter().enumerate() {
-        let expected = -((i + 1) as f32);
-        assert!(
-            (mv.data()[0] - expected).abs() < 1e-4,
-            "Expected {} at index {}, got {}",
-            expected,
-            i,
-            mv.data()[0]
-        );
-    }
+mismatch_panics! {
+    test_add_owned_shape_mismatch, test_add_owned_metric_mismatch: |a, b| a + b;
+    test_add_ref_shape_mismatch, test_add_ref_metric_mismatch: |a, b| &a + &b;
+    test_sub_owned_shape_mismatch, test_sub_owned_metric_mismatch: |a, b| a - b;
+    test_sub_ref_shape_mismatch, test_sub_ref_metric_mismatch: |a, b| &a - &b;
+    test_mul_owned_shape_mismatch, test_mul_owned_metric_mismatch: |a, b| a * b;
+    test_mul_ref_shape_mismatch, test_mul_ref_metric_mismatch: |a, b| &a * &b;
+    test_mul_owned_ref_shape_mismatch, test_mul_owned_ref_metric_mismatch: |a, b| a * &b;
 }

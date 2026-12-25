@@ -243,9 +243,10 @@ impl<const D: usize, R: RealField> LatticeComplex<D, R> {
 
     /// Flat index of `cell` in the canonical `iter_cells(grade)` ordering —
     /// the arithmetic inverse of `LatticeCellIterator` for arbitrary grades,
-    /// O(2^D + D) with no allocation. Returns `None` when the cell's
-    /// position is out of range for its orientation (the open-boundary
-    /// trim), mirroring exactly which cells the iterator visits.
+    /// O(2^D + D) with no allocation. Returns `None` when the orientation
+    /// names an axis outside the lattice or the cell's position is out of
+    /// range for its orientation (the open-boundary trim), mirroring
+    /// exactly which cells the iterator visits.
     ///
     /// The DEC operators — wedge, interior-product transport, de Rham, sharp —
     /// index through this rather than building a `HashMap` per call: on a
@@ -253,6 +254,11 @@ impl<const D: usize, R: RealField> LatticeComplex<D, R> {
     /// and no hashing.
     pub(crate) fn cell_index(&self, cell: &LatticeCell<D>) -> Option<usize> {
         let o = cell.orientation();
+
+        // Every axis of the cell must be an axis of the lattice.
+        if (u32::BITS - o.leading_zeros()) as usize > D {
+            return None;
+        }
 
         // Bounds check against the iterator's valid-position ranges.
         for (d, &p) in cell.position().iter().enumerate() {
@@ -283,6 +289,25 @@ impl<const D: usize, R: RealField> LatticeComplex<D, R> {
             stride *= self.valid_positions(d, o);
         }
         Some(idx + offset)
+    }
+
+    /// Inverse of [`Self::cell_index`]: the `grade`-cell at flat index `id`, or `None` when `id`
+    /// is out of range.
+    pub(crate) fn cell_at(&self, grade: usize, id: usize) -> Option<LatticeCell<D>> {
+        let mut local = id;
+        for o in (0..(1u32 << D)).filter(|o| o.count_ones() as usize == grade) {
+            let count: usize = (0..D).map(|d| self.valid_positions(d, o)).product();
+            if local < count {
+                let position = core::array::from_fn(|d| {
+                    let p = local % self.valid_positions(d, o);
+                    local /= self.valid_positions(d, o);
+                    p
+                });
+                return Some(LatticeCell::new(position, o));
+            }
+            local -= count;
+        }
+        None
     }
 
     /// Number of valid `position[d]` values for a cell with the given `orientation`.
@@ -553,9 +578,9 @@ impl<const D: usize, R: RealField> ChainComplex for LatticeComplex<D, R> {
 
     /// The Betti number by closed form, as a fast path over the general computation.
     ///
-    /// A lattice with `p` periodic dimensions is homotopy equivalent to `T^p`, whose `k`-th Betti
-    /// number is `C(p, k)` over any field. So this reads no boundary matrix and allocates nothing,
-    /// where the trait's default eliminates two of them.
+    /// A non-empty lattice with `p` periodic dimensions is homotopy equivalent to `T^p`, whose
+    /// `k`-th Betti number is `C(p, k)` over any field. So this reads no boundary matrix and
+    /// allocates nothing, where the trait's default eliminates two of them.
     ///
     /// It is a fast path rather than a lookup only because the two are checked against each other.
     /// `betti_agreement_tests` asserts that this override and
@@ -567,6 +592,10 @@ impl<const D: usize, R: RealField> ChainComplex for LatticeComplex<D, R> {
     /// This cannot produce representatives, and nothing derived from it can. A caller that needs
     /// generators rather than a count wants the boundary matrices.
     fn betti_number(&self, k: usize) -> usize {
+        // An axis of extent zero leaves the lattice without cells, so every group is trivial.
+        if self.shape.contains(&0) {
+            return 0;
+        }
         let all_periodic = self.periodic.iter().all(|&p| p);
         if all_periodic {
             if k > D {
@@ -683,5 +712,86 @@ mod edge_index_tests {
             let axis = cell.orientation().trailing_zeros() as usize;
             assert_eq!(l.edge_index(*cell.position(), axis), i);
         }
+    }
+
+    /// Runs `check` on lattices with unequal extents and every kind of boundary condition.
+    fn for_each_mixed_lattice(check: impl Fn(&LatticeComplex<3, f64>)) {
+        for periodic in [
+            [false, false, false],
+            [true, false, true],
+            [false, true, false],
+            [true, true, true],
+        ] {
+            for shape in [[2, 3, 4], [4, 1, 2], [1, 2, 3]] {
+                check(&LatticeComplex::new(shape, periodic));
+            }
+        }
+    }
+
+    #[test]
+    fn edge_index_and_its_inverse_round_trip() {
+        for_each_mixed_lattice(|l| {
+            for (i, cell) in l.iter_cells(1).enumerate() {
+                let axis = cell.orientation().trailing_zeros() as usize;
+                assert_eq!(l.edge_index(*cell.position(), axis), i);
+                assert_eq!(
+                    l.edge_id_to_position_axis(i),
+                    Some((*cell.position(), axis)),
+                    "edge {i} of {:?} {:?}",
+                    l.shape(),
+                    l.periodic()
+                );
+            }
+            let edges = l.num_cells(1);
+            assert_eq!(l.edge_id_to_position_axis(edges), None);
+            assert_eq!(l.edge_id_to_position_axis(edges + 1), None);
+        });
+    }
+
+    #[test]
+    fn cell_index_is_the_position_in_the_iteration_order() {
+        for_each_mixed_lattice(|l| {
+            for k in 0..=3 {
+                for (i, cell) in l.iter_cells(k).enumerate() {
+                    assert_eq!(l.cell_index(&cell), Some(i), "{cell:?} of {:?}", l.shape());
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn cell_index_rejects_exactly_the_cells_outside_the_lattice() {
+        // Positions one step beyond the extents, for every orientation.
+        for_each_mixed_lattice(|l| {
+            let shape = *l.shape();
+            for orientation in 0u32..16 {
+                let k = orientation.count_ones() as usize;
+                let members: Vec<_> = l.iter_cells(k).collect();
+                for x in 0..=shape[0] {
+                    for y in 0..=shape[1] {
+                        for z in 0..=shape[2] {
+                            let cell = LatticeCell::new([x, y, z], orientation);
+                            assert_eq!(
+                                l.cell_index(&cell).is_some(),
+                                members.contains(&cell),
+                                "{cell:?} of {shape:?} {:?}",
+                                l.periodic()
+                            );
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn an_empty_axis_has_no_edges() {
+        let l: LatticeComplex<2, f64> = LatticeComplex::new([0, 3], [false, true]);
+        assert_eq!(l.valid_positions(0, 0b01), 0);
+        assert_eq!(l.valid_positions(0, 0b10), 0);
+        assert_eq!(l.valid_positions(1, 0b10), 3);
+        assert_eq!(l.edges_along(0), 0);
+        assert_eq!(l.edges_along(1), 0);
+        assert_eq!(l.edge_id_to_position_axis(0), None);
     }
 }

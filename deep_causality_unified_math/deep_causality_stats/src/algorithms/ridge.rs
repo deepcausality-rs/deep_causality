@@ -17,14 +17,31 @@ use deep_causality_num::FromPrimitive;
 
 /// Every observation is finite when this is reported, so the overflow is the arithmetic's. Dividing
 /// by an infinite pivot gives a coefficient of zero, which would pass for an estimate.
-const NORMAL_MATRIX_OVERFLOW: &str = "the squares of the design leave the working scalar, so the normal matrix cannot be solved: \
-     rescale the columns";
+const NORMAL_EQUATIONS_OVERFLOW: &str = "the products of the design with itself or with the response leave the working scalar, so the \
+     normal equations cannot be solved: rescale the columns";
+
+/// The normal equations are finite and have non-zero pivots when this is reported.
+const COEFFICIENT_OVERFLOW: &str =
+    "a coefficient leaves the working scalar in the solve: rescale the response or the columns";
+
+/// The coefficients are finite when this is reported.
+const VARIANCE_OVERFLOW: &str = "the squared residuals leave the working scalar, so the fit has no variance: rescale the response";
 
 /// Fits `β = (XᵀX + λI)⁻¹ Xᵀy` over a materialised design.
 ///
 /// At `λ = 0` a rank-deficient design has no unique solution and is refused. The penalty is what
 /// makes the normal equations invertible, so a caller that supplies none is asking for a solution
 /// that may not exist.
+///
+/// # Errors
+///
+/// [`StatsError::EmptyInput`], [`StatsError::DimensionMismatch`] or [`StatsError::NonFiniteInput`]
+/// for an input that states no fit.
+///
+/// [`StatsError::RankDeficient`] when the design has no unique solution at the penalty given.
+///
+/// [`StatsError::Overflow`] when the normal equations, a coefficient or the sum of the squared
+/// residuals leave the working scalar.
 pub fn fit_ridge<T>(
     x: &[alloc::vec::Vec<T>],
     y: &[T],
@@ -141,8 +158,8 @@ where
             xtx[a * p + a] += config.penalty;
         }
     }
-    if xtx.iter().any(|v| !v.is_finite()) {
-        return Err(StatsError::RankDeficient(NORMAL_MATRIX_OVERFLOW));
+    if xtx.iter().chain(&xty).any(|v| !v.is_finite()) {
+        return Err(StatsError::Overflow(NORMAL_EQUATIONS_OVERFLOW));
     }
 
     // The solve goes through `deep_causality_linear` rather than a local elimination. `xtx` is
@@ -165,9 +182,7 @@ where
         .as_slice()
         .to_vec();
     if beta.iter().any(|v| !v.is_finite()) {
-        return Err(StatsError::RankDeficient(
-            "the solve produced a non-finite coefficient: the design is singular at this penalty",
-        ));
+        return Err(StatsError::Overflow(COEFFICIENT_OVERFLOW));
     }
 
     // Residual variance on `max(n − p, 1)` degrees of freedom. The second pass over the rows.
@@ -181,6 +196,9 @@ where
         rss_acc.push(e * e);
     }
     let rss = rss_acc.total();
+    if !rss.is_finite() {
+        return Err(StatsError::Overflow(VARIANCE_OVERFLOW));
+    }
     let dof = T::from_usize(if n > p { n - p } else { 1 }).ok_or_else(|| {
         StatsError::ConversionFailed(
             "a degrees-of-freedom count is not representable in the working scalar",
@@ -221,6 +239,10 @@ fn square(columns: usize) -> Result<usize, StatsError> {
 /// the memory this function exists to avoid.
 ///
 /// A caller that owns its rows already should call [`fit_ridge`], which borrows them.
+///
+/// # Errors
+///
+/// As [`fit_ridge`].
 pub fn fit_ridge_streaming<T, I>(
     rows: I,
     config: &RidgeConfig<T>,
@@ -290,8 +312,8 @@ where
             xtx[a * columns + a] += config.penalty;
         }
     }
-    if xtx.iter().any(|v| !v.is_finite()) {
-        return Err(StatsError::RankDeficient(NORMAL_MATRIX_OVERFLOW));
+    if xtx.iter().chain(&xty).any(|v| !v.is_finite()) {
+        return Err(StatsError::Overflow(NORMAL_EQUATIONS_OVERFLOW));
     }
 
     let normal = DenseMatrix::from_vec(xtx, columns, columns)
@@ -305,9 +327,7 @@ where
         .as_slice()
         .to_vec();
     if beta.iter().any(|v| !v.is_finite()) {
-        return Err(StatsError::RankDeficient(
-            "the solve produced a non-finite coefficient: the design is singular at this penalty",
-        ));
+        return Err(StatsError::Overflow(COEFFICIENT_OVERFLOW));
     }
 
     let mut rss_acc = PairwiseSum::new();
@@ -320,6 +340,9 @@ where
         rss_acc.push(e * e);
     }
     let rss = rss_acc.total();
+    if !rss.is_finite() {
+        return Err(StatsError::Overflow(VARIANCE_OVERFLOW));
+    }
     let dof = T::from_usize(if n > columns { n - columns } else { 1 }).ok_or_else(|| {
         StatsError::ConversionFailed(
             "a degrees-of-freedom count is not representable in the working scalar",

@@ -264,15 +264,17 @@ fn spectral_path_ignores_iteration_budget() {
         tolerance: Some(1e-12),
         max_iterations: Some(1),
     };
-    assert!(manifold.leray_project_opts(&omega, &opts).is_ok());
+    let projection = manifold
+        .leray_project_opts(&omega, &opts)
+        .expect("the direct solve has no iteration budget");
+    let div = manifold.codifferential_of(projection.projected().as_slice(), 1);
+    assert!(sup_norm(div.as_slice()) < 1e-12);
 }
 
 #[test]
 fn mixed_periodicity_takes_direct_neumann_path() {
-    // Since add-walls-and-dec-stencils, mixed-periodicity uniform boxes
-    // take the direct DCT/DFT Neumann solve: a starved CG budget must
-    // not fail (the iteration options are unused on direct paths). CG
-    // error propagation is pinned by the per-edge-metric test below.
+    // Mixed-periodicity uniform boxes take the direct DCT/DFT Neumann
+    // solve, which does not use the iteration options.
     let manifold = manifold_with_metric(
         LatticeComplex::<2, f64>::new([8, 8], [true, false]),
         CubicalReggeGeometry::unit(),
@@ -283,7 +285,11 @@ fn mixed_periodicity_takes_direct_neumann_path() {
         tolerance: Some(1e-12),
         max_iterations: Some(1),
     };
-    assert!(manifold.leray_project_opts(&omega, &opts).is_ok());
+    let projection = manifold
+        .leray_project_opts(&omega, &opts)
+        .expect("the direct solve has no iteration budget");
+    let div = manifold.codifferential_of(projection.projected().as_slice(), 1);
+    assert!(sup_norm(div.as_slice()) < 1e-12);
 }
 
 #[test]

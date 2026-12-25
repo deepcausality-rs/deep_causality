@@ -11,7 +11,9 @@
 
 use crate::FloatType;
 use deep_causality_algebra::Real;
-use deep_causality_multivector::{CausalMultiVector, HopfState, MultiVector};
+use deep_causality_multivector::{
+    CausalMultiVector, CausalMultiVectorError, HopfState, MultiVector,
+};
 use deep_causality_num::{const_scalar_from_int, lift_usize};
 use deep_causality_num_complex::Complex;
 
@@ -94,7 +96,7 @@ pub fn cardinal_states() -> [(&'static str, Complex<FloatType>, Complex<FloatTyp
 }
 
 /// The state the fiber walk starts from: `|+⟩`, an equal superposition on the equator.
-pub fn equatorial_state() -> HopfState<FloatType> {
+pub fn equatorial_state() -> Result<HopfState<FloatType>, CausalMultiVectorError> {
     let s = frac_1_sqrt_2();
     HopfState::from_spinor(Complex::new(s, ZERO), Complex::new(s, ZERO))
 }
@@ -110,8 +112,11 @@ pub fn bloch_axes(vector: &CausalMultiVector<FloatType>) -> [FloatType; 3] {
 }
 
 /// The Bloch vector of a spinor: build the rotor, project it, read the three axes.
-pub fn bloch_vector(alpha: Complex<FloatType>, beta: Complex<FloatType>) -> [FloatType; 3] {
-    bloch_axes(&HopfState::from_spinor(alpha, beta).project())
+pub fn bloch_vector(
+    alpha: Complex<FloatType>,
+    beta: Complex<FloatType>,
+) -> Result<[FloatType; 3], CausalMultiVectorError> {
+    Ok(bloch_axes(&HopfState::from_spinor(alpha, beta)?.project()))
 }
 
 /// How far apart two multivectors are, as a squared length.

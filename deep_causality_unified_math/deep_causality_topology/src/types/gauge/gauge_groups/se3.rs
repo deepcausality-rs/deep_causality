@@ -37,6 +37,8 @@ pub struct SE3;
 impl GaugeGroup for SE3 {
     const LIE_ALGEBRA_DIM: usize = 6;
     const IS_ABELIAN: bool = false;
+    /// A homogeneous matrix with a translation is not unitary.
+    const IS_UNITARY: bool = false;
 
     fn name() -> &'static str {
         "SE(3)"

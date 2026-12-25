@@ -65,7 +65,7 @@ pub use crate::types::cochain::Cochain;
 pub use crate::types::cup_product::{cup_product, cup_product_n};
 pub use crate::types::lattice_complex::dual_lattice_complex::DualLatticeComplex;
 pub use crate::types::lattice_complex::specialized::{
-    HeavyHexLattice, HoneycombLattice, KagomeLattice, TriangularLattice,
+    HeavyHexLattice, HoneycombCell, HoneycombLattice, KagomeLattice, TriangularLattice,
 };
 pub use crate::types::lattice_complex::{LatticeCell, LatticeComplex};
 

@@ -7,7 +7,7 @@
 //!
 //! Covers U1, SU2, SU3, Electroweak, StandardModel, and Lorentz groups.
 
-use deep_causality_metric::Metric;
+use deep_causality_metric::{EastCoastMetric, LorentzianMetric, Metric};
 use deep_causality_topology::{GaugeGroup, SE3, SO3_1, SU2, SU2_U1, SU3, SU3_SU2_U1, U1};
 
 // ============================================================================
@@ -62,13 +62,6 @@ fn test_u1_structure_constant() {
     assert_eq!(U1::structure_constant(0, 0, 0), 0.0);
 }
 
-#[test]
-fn test_u1_clone_debug() {
-    let u1 = U1;
-    let _cloned = u1.clone();
-    let _debug = format!("{:?}", u1);
-}
-
 // ============================================================================
 // SU2 Tests
 // ============================================================================
@@ -118,13 +111,6 @@ fn test_su2_structure_constant_zero_cases() {
     assert_eq!(SU2::structure_constant(0, 0, 2), 0.0);
 }
 
-#[test]
-fn test_su2_clone_debug() {
-    let su2 = SU2;
-    let _cloned = su2.clone();
-    let _debug = format!("{:?}", su2);
-}
-
 // ============================================================================
 // SU3 Tests
 // ============================================================================
@@ -154,20 +140,6 @@ fn test_su3_matrix_dim() {
     assert_eq!(SU3::matrix_dim(), 3);
 }
 
-#[test]
-fn test_su3_structure_constant_default() {
-    // SU3 uses default structure constant (0.0)
-    // Full Gell-Mann structure constants not implemented
-    assert_eq!(SU3::structure_constant(0, 1, 2), 0.0);
-}
-
-#[test]
-fn test_su3_clone_debug() {
-    let su3 = SU3;
-    let _cloned = su3.clone();
-    let _debug = format!("{:?}", su3);
-}
-
 // ============================================================================
 // Electroweak Tests
 // ============================================================================
@@ -191,13 +163,6 @@ fn test_electroweak_name() {
 fn test_electroweak_default_metric() {
     let metric = SU2_U1::default_metric();
     assert!(matches!(metric, Metric::Minkowski(4)));
-}
-
-#[test]
-fn test_electroweak_clone_debug() {
-    let ew = SU2_U1;
-    let _cloned = ew.clone();
-    let _debug = format!("{:?}", ew);
 }
 
 // ============================================================================
@@ -227,13 +192,6 @@ fn test_standard_model_name() {
 fn test_standard_model_default_metric() {
     let metric = SU3_SU2_U1::default_metric();
     assert!(matches!(metric, Metric::Minkowski(4)));
-}
-
-#[test]
-fn test_standard_model_clone_debug() {
-    let sm = SU3_SU2_U1;
-    let _cloned = sm.clone();
-    let _debug = format!("{:?}", sm);
 }
 
 // ============================================================================
@@ -267,8 +225,9 @@ fn test_lorentz_matrix_dim() {
 #[test]
 fn test_lorentz_default_metric_east_coast() {
     let metric = SO3_1::default_metric();
-    // East Coast: p=3 (positive spatial), q=1 (negative time)
-    assert!(matches!(metric, Metric::Generic { p: 3, q: 1, r: 0 }));
+    // Index 0 is time. The physics crate builds its GR fields with the same metric.
+    assert_eq!([0, 1, 2, 3].map(|i| metric.sign_of_sq(i)), [-1, 1, 1, 1]);
+    assert_eq!(metric, EastCoastMetric::minkowski_4d().into_metric());
 }
 
 #[test]
@@ -279,14 +238,6 @@ fn test_lorentz_structure_constant_rotation_rotation() {
     assert_eq!(SO3_1::structure_constant(1, 2, 0), 1.0); // [J1, J2] = J0
     assert_eq!(SO3_1::structure_constant(2, 0, 1), 1.0); // [J2, J0] = J1
     assert_eq!(SO3_1::structure_constant(0, 2, 1), -1.0); // antisymmetry
-}
-
-#[test]
-fn test_lorentz_structure_constant_rotation_boost() {
-    // [Jᵢ, Kⱼ] = εᵢⱼₖ Kₖ (rotation-boost → boost)
-    // K0, K1, K2 are indices 3, 4, 5
-    assert_eq!(SO3_1::structure_constant(0, 3, 5), 0.0); // Need correct indices
-    // More complex due to index mapping
 }
 
 #[test]
@@ -302,13 +253,6 @@ fn test_lorentz_structure_constant_zero_cases() {
     assert_eq!(SO3_1::structure_constant(0, 0, 0), 0.0);
     assert_eq!(SO3_1::structure_constant(3, 3, 3), 0.0);
     assert_eq!(SO3_1::structure_constant(0, 3, 0), 0.0);
-}
-
-#[test]
-fn test_lorentz_clone_debug() {
-    let lorentz = SO3_1;
-    let _cloned = lorentz.clone();
-    let _debug = format!("{:?}", lorentz);
 }
 
 // ============================================================================
@@ -368,16 +312,8 @@ fn test_se3_structure_constant_trans_trans() {
     assert_eq!(SE3::structure_constant(4, 5, 3), 0.0);
 }
 
-#[test]
-fn test_se3_clone_debug() {
-    let se3 = SE3;
-    let _cloned = se3.clone();
-    let _debug = format!("{:?}", se3);
-}
-
 // ============================================================================
 // GaugeGroup Trait Default Implementation Tests
-
 // ============================================================================
 
 #[test]
@@ -399,46 +335,6 @@ fn test_default_matrix_dim_formula() {
     // SU3: sqrt(8+1) = 3 ✓
     assert_eq!(SU2::matrix_dim(), 2);
     assert_eq!(SU3::matrix_dim(), 3);
-}
-
-// ============================================================================
-// PartialEq, Eq, Hash Tests
-// ============================================================================
-
-#[test]
-fn test_gauge_groups_equality() {
-    let u1_a = U1;
-    let u1_b = U1;
-    assert_eq!(u1_a, u1_b);
-
-    let su2_a = SU2;
-    let su2_b = SU2;
-    assert_eq!(su2_a, su2_b);
-}
-
-#[test]
-fn test_gauge_groups_default() {
-    let _u1: U1 = Default::default();
-    let _su2: SU2 = Default::default();
-    let _su3: SU3 = Default::default();
-    let _ew: SU2_U1 = Default::default();
-    let _sm: SU3_SU2_U1 = Default::default();
-    let _lorentz: SO3_1 = Default::default();
-}
-
-#[test]
-fn test_gauge_groups_hash() {
-    use std::collections::HashSet;
-
-    // Test U1 set
-    let mut u1_set = HashSet::new();
-    u1_set.insert(U1);
-    assert!(u1_set.contains(&U1));
-
-    // Test SU2 set
-    let mut su2_set = HashSet::new();
-    su2_set.insert(SU2);
-    assert!(su2_set.contains(&SU2));
 }
 
 // ============================================================================

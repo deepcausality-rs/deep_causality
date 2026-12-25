@@ -2,7 +2,9 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
-use deep_causality_multivector::{HilbertState, HopfState, Metric, MultiVector};
+use deep_causality_multivector::{
+    CausalMultiVectorError, HilbertState, HopfState, Metric, MultiVector,
+};
 use deep_causality_num_complex::Complex;
 use std::f64::consts::PI;
 
@@ -45,7 +47,7 @@ fn test_from_spinor() {
     let alpha = s;
     let beta = s;
 
-    let hopf = HopfState::from_spinor(alpha, beta);
+    let hopf = HopfState::from_spinor(alpha, beta).unwrap();
 
     // A rotor built from a normalized spinor is already a unit rotor, so `from_spinor` returns it
     // with its magnitude untouched.
@@ -106,7 +108,7 @@ fn test_project_bloch_vector_of_the_six_cardinal_states() {
     ];
 
     for (name, alpha, beta, expected) in cardinal {
-        let bloch = HopfState::from_spinor(alpha, beta).project();
+        let bloch = HopfState::from_spinor(alpha, beta).unwrap().project();
         let got = [bloch.data()[E1], bloch.data()[E2], bloch.data()[E3]];
 
         for (axis, (got, want)) in got.iter().zip(expected.iter()).enumerate() {
@@ -136,7 +138,7 @@ fn test_project_bloch_vector_off_axis() {
         phi.sin() * (theta / 2.0).sin(),
     );
 
-    let bloch = HopfState::from_spinor(alpha, beta).project();
+    let bloch = HopfState::from_spinor(alpha, beta).unwrap().project();
 
     let expected = [
         theta.sin() * phi.cos(),
@@ -158,7 +160,7 @@ fn test_project_bloch_vector_off_axis() {
 #[test]
 fn test_fiber_shift_moves_the_state_and_fixes_the_projection() {
     let s = 1.0 / (2.0f64).sqrt();
-    let state = HopfState::from_spinor(Complex::new(s, 0.0), Complex::new(s, 0.0));
+    let state = HopfState::from_spinor(Complex::new(s, 0.0), Complex::new(s, 0.0)).unwrap();
     let before = state.project();
 
     for turns in 1..8 {
@@ -269,12 +271,24 @@ fn test_try_from_hilbert_state_success() {
     assert!((bloch.data()[4] - 0.0).abs() < F64_EPSILON); // e3
 }
 
+/// Two amplitudes, the coefficients of a one-dimensional algebra, are enough for a spinor.
 #[test]
-fn test_new_hilbert_state_error_dimension_mismatch() {
-    // HilbertState with insufficient data for HopfState (needs at least 2 for alpha/beta extraction)
-    let hilbert_data = vec![Complex::new(1.0, 0.0); 1]; // Only 1 element
-    let res = HilbertState::<f64>::new(hilbert_data, Metric::NonEuclidean(1)); // Create a valid HilbertState
-    assert!(res.is_err());
+fn test_try_from_hilbert_state_with_two_amplitudes() {
+    let (alpha, beta) = generic_spinor();
+    let state = HilbertState::<f64>::new(vec![alpha, beta], Metric::Euclidean(1)).unwrap();
+    let hopf = HopfState::try_from(&state).unwrap();
+    assert_spinor_close(spinor_of(&hopf), (alpha, beta));
+}
+
+/// A state with a single amplitude has no beta to read.
+#[test]
+fn test_try_from_hilbert_state_with_one_amplitude_is_an_error() {
+    let state =
+        HilbertState::<f64>::new(vec![Complex::new(1.0, 0.0)], Metric::Euclidean(0)).unwrap();
+    assert_eq!(
+        HopfState::try_from(&state).unwrap_err(),
+        CausalMultiVectorError::dimension_mismatch(2, 1)
+    );
 }
 
 /// The two conversions invert each other: a spinor that goes out to the rotor and back arrives
@@ -291,7 +305,7 @@ fn test_hilbert_hopf_round_trip() {
     ];
 
     for (alpha, beta) in spinors {
-        let hopf = HopfState::from_spinor(alpha, beta);
+        let hopf = HopfState::from_spinor(alpha, beta).unwrap();
         let hilbert = HilbertState::try_from(hopf).unwrap();
         let back = hilbert.as_inner().data();
 
@@ -310,5 +324,111 @@ fn test_hopf_state_display() {
     assert_eq!(
         format!("{}", hopf),
         "HopfState(CausalMultiVector { data: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], metric: Euclidean(3) })"
+    );
+}
+
+/// A normalized spinor with four distinct non-zero parts: 1² + 2² + 4² + 10² = 11².
+fn generic_spinor() -> (Complex<f64>, Complex<f64>) {
+    (
+        Complex::new(1.0 / 11.0, 2.0 / 11.0),
+        Complex::new(-4.0 / 11.0, 10.0 / 11.0),
+    )
+}
+
+/// The spinor read back from the coefficients of the rotor.
+fn spinor_of(state: &HopfState<f64>) -> (Complex<f64>, Complex<f64>) {
+    let d = state.as_inner().data();
+    (Complex::new(d[0], d[3]), Complex::new(d[5], d[6]))
+}
+
+fn assert_spinor_close(got: (Complex<f64>, Complex<f64>), want: (Complex<f64>, Complex<f64>)) {
+    for (g, w) in [(got.0, want.0), (got.1, want.1)] {
+        assert!((g.re - w.re).abs() < F64_EPSILON, "{g:?} against {w:?}");
+        assert!((g.im - w.im).abs() < F64_EPSILON, "{g:?} against {w:?}");
+    }
+}
+
+/// `(2 Re(conj(a) b), 2 Im(conj(a) b), |a|² - |b|²)` for a spinor with a complex alpha:
+/// `conj(a) b = (1 - 2i)(-4 + 10i) / 121 = (16 + 18i) / 121`.
+#[test]
+fn test_project_bloch_vector_with_a_complex_alpha() {
+    let (alpha, beta) = generic_spinor();
+    let bloch = HopfState::from_spinor(alpha, beta).unwrap().project();
+    let expected = [0.0, 32.0, 36.0, 0.0, -111.0, 0.0, 0.0, 0.0];
+    for (got, want) in bloch.data().iter().zip(expected) {
+        assert!((got - want / 121.0).abs() < F64_EPSILON, "{got} {want}");
+    }
+}
+
+/// A fiber shift by `t` multiplies both amplitudes by the phase `exp(-i t / 2)`. It is therefore
+/// additive in the angle, changes the sign of the state after `2 pi`, and returns after `4 pi`.
+#[test]
+fn test_fiber_shift_is_the_global_phase_of_minus_half_the_angle() {
+    let (alpha, beta) = generic_spinor();
+    let state = HopfState::from_spinor(alpha, beta).unwrap();
+    let bloch = state.project();
+
+    for angle in [-2.5, 0.0, 0.3, 1.7, 2.0 * PI, 4.0 * PI] {
+        let phase = Complex::new((angle / 2.0).cos(), -(angle / 2.0).sin());
+        let shifted = state.fiber_shift(angle);
+        assert_spinor_close(spinor_of(&shifted), (alpha * phase, beta * phase));
+        assert_spinor_close(
+            spinor_of(&shifted.fiber_shift(0.9)),
+            spinor_of(&state.fiber_shift(angle + 0.9)),
+        );
+        for (got, want) in shifted.project().data().iter().zip(bloch.data()) {
+            assert!((got - want).abs() < F64_EPSILON, "angle {angle}");
+        }
+    }
+}
+
+/// Both constructors put a state of any scale on the unit sphere.
+#[test]
+fn test_constructors_normalize_at_every_scale() {
+    let (alpha, beta) = generic_spinor();
+    for scale in [1e-300, 1e-9, 1.0, 1e9, 1e300] {
+        let stretch = |c: Complex<f64>| Complex::new(c.re * scale, c.im * scale);
+        let from_spinor = HopfState::from_spinor(stretch(alpha), stretch(beta)).unwrap();
+        assert_spinor_close(spinor_of(&from_spinor), (alpha, beta));
+
+        let raw = [alpha.re, 0.0, 0.0, alpha.im, 0.0, beta.re, beta.im, 0.0];
+        let from_raw = HopfState::new(raw.map(|c| c * scale).to_vec()).unwrap();
+        assert_spinor_close(spinor_of(&from_raw), (alpha, beta));
+    }
+}
+
+/// A point of S³ is a non-zero even multivector.
+#[test]
+fn test_constructors_refuse_what_is_no_point_of_the_sphere() {
+    let zero = HopfState::new(vec![0.0f64; 8]).unwrap_err();
+    assert_eq!(zero, CausalMultiVectorError::zero_magnitude());
+    let zero = Complex::new(0.0f64, -0.0);
+    let err = HopfState::from_spinor(zero, zero).unwrap_err();
+    assert_eq!(err, CausalMultiVectorError::zero_magnitude());
+
+    for blade in [1, 2, 4, 7] {
+        let mut data = vec![0.0f64; 8];
+        data[0] = 1.0;
+        data[blade] = 0.5;
+        let err = HopfState::new(data).unwrap_err();
+        assert_eq!(err, CausalMultiVectorError::odd_grade(blade));
+        assert!(err.to_string().contains(&format!("blade {blade} ")));
+    }
+    for blade in [0, 3, 5, 6] {
+        let mut data = vec![0.0f64; 8];
+        data[blade] = 2.0;
+        let hopf = HopfState::new(data).unwrap();
+        assert_eq!(hopf.as_inner().data()[blade], 1.0);
+    }
+}
+
+#[test]
+fn test_try_from_refuses_the_zero_spinor() {
+    let mut data = vec![Complex::new(0.0f64, 0.0); 1024];
+    data[5] = Complex::new(1.0, 0.0);
+    let state = HilbertState::new_spin10(data).unwrap();
+    assert_eq!(
+        HopfState::try_from(&state).unwrap_err(),
+        CausalMultiVectorError::zero_magnitude()
     );
 }

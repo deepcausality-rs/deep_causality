@@ -6,7 +6,7 @@
 use deep_causality_metric::Metric;
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
-    GaugeField, GaugeGroup, Manifold, Simplex, SimplicialComplexBuilder, SimplicialManifold,
+    GaugeField, GaugeGroup, Manifold, SU2, Simplex, SimplicialComplexBuilder, SimplicialManifold,
     TopologyError, TopologyErrorEnum, U1,
 };
 
@@ -27,8 +27,6 @@ fn create_test_data() -> (SimplicialManifold<f64, f64>, CausalTensor<f64>) {
     let tensor = CausalTensor::zeros(&[1]);
     (manifold, tensor)
 }
-
-// <...>
 
 #[test]
 fn test_gauge_field_new_connection_mismatch() {
@@ -86,39 +84,32 @@ fn test_gauge_group_defaults() {
     assert_eq!(TestGroup::structure_constant(0, 0, 0), 0.0);
 }
 
-// We rely on existing tests for is_west_coast/is_east_coast which use U1 and Lorentz
-// But we can add a specific test for custom metric signatures if needed.
-
+/// Three cells and three generators: the connection holds `3 * 4 * 3` elements and the field
+/// strength `3 * 4 * 4 * 3`.
 #[test]
-fn test_metric_conventions_custom() {
-    // Manually test the logic:
-    // West Coast: (+---)
-    // East Coast: (-+++)
+fn test_expected_sizes_count_points_axes_and_generators() {
+    let edge = || {
+        let mut builder = SimplicialComplexBuilder::new(1);
+        builder
+            .add_simplex(Simplex::new(vec![0, 1]))
+            .expect("Adding simplex");
+        let complex = builder.build::<f64>().expect("Building complex");
+        Manifold::new(complex, CausalTensor::zeros(&[3]), 0).expect("Manifold")
+    };
+    let build = |connection: &[usize], strength: &[usize]| {
+        GaugeField::<SU2, f64, f64>::new(
+            edge(),
+            Metric::Minkowski(4),
+            CausalTensor::zeros(connection),
+            CausalTensor::zeros(strength),
+        )
+    };
 
-    let (manifold, _) = create_test_data();
-    let conn = CausalTensor::zeros(&[1, 4, 1]);
-    let fs = CausalTensor::zeros(&[1, 4, 4, 1]);
-
-    // Construct with Explicit West Coast (+---)
-    // Metric::Minkowski(4) typically defaults to one convention.
-    // Let's rely on what we get and verify consistency.
-    let metric = Metric::Minkowski(4);
-
-    let field = GaugeField::<U1, f64, f64>::new(manifold, metric, conn, fs).expect("Field");
-
-    // Check signatures directly
-    let s0 = field.metric().sign_of_sq(0);
-    let s1 = field.metric().sign_of_sq(1);
-
-    if s0 == 1 && s1 == -1 {
-        assert!(field.is_west_coast());
-        assert!(!field.is_east_coast());
-    } else if s0 == -1 && s1 == 1 {
-        assert!(field.is_east_coast());
-        assert!(!field.is_west_coast());
-    } else {
-        // Unknown or Euclidean
-        assert!(!field.is_east_coast());
-        assert!(!field.is_west_coast());
-    }
+    assert!(build(&[3, 4, 3], &[3, 4, 4, 3]).is_ok());
+    let error = build(&[1, 4, 3], &[3, 4, 4, 3]).unwrap_err().to_string();
+    assert!(error.contains("got [1, 4, 3] (12 elements)"), "{error}");
+    assert!(error.contains("(36 elements)"), "{error}");
+    let error = build(&[3, 4, 3], &[3, 4, 4, 1]).unwrap_err().to_string();
+    assert!(error.contains("got [3, 4, 4, 1] (48 elements)"), "{error}");
+    assert!(error.contains("(144 elements)"), "{error}");
 }

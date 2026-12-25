@@ -88,8 +88,9 @@ impl<const D: usize, R: RealField, S: SignatureMarker> CubicalReggeGeometry<D, R
     /// cubes.
     ///
     /// Under the axis-aligned cubical assumption (see `dihedral_angle`), every dihedral
-    /// equals π/2, so deficit reduces to `(4 − n) · π/2` where `n` is the incident-top-cube
-    /// count. The implementation short-circuits the `n == 4` (interior / fully-surrounded)
+    /// equals π/2, so deficit reduces to `(4 − n) · π/2` where `n` is the number of top-cube
+    /// corners at the hinge. A cube that meets itself around a periodic axis of extent 1 has
+    /// more than one corner there. The implementation short-circuits the `n == 4` (interior / fully-surrounded)
     /// case to return exact `R::zero()`, avoiding floating-point noise from `2π − 2π`.
     /// For `n < 4` (boundary hinges on open lattices), the result is the intrinsic
     /// boundary curvature: positive deficit at corners and edges where less material
@@ -104,12 +105,24 @@ impl<const D: usize, R: RealField, S: SignatureMarker> CubicalReggeGeometry<D, R
         if D < 2 {
             return R::zero();
         }
-        let neighbors = complex.hinge_top_cube_neighbors(hinge_id);
-        let n = neighbors.len();
-        // Interior hinges (n == 4) and out-of-range hinges (n == 0, neighbors is empty)
-        // both short-circuit to zero. The interior case is genuine flatness; the empty
-        // case matches the docstring's tolerant-degenerate contract and avoids returning
-        // a meaningless 2π for a hinge that doesn't exist.
+        let Some(hinge) = complex.cell_at(D - 2, hinge_id) else {
+            return R::zero();
+        };
+        // Across each axis the hinge does not span there is material on both sides, except at
+        // the open ends of the lattice.
+        let n: usize = (0..D)
+            .filter(|&axis| hinge.orientation() & (1 << axis) == 0)
+            .map(|axis| {
+                let (p, len) = (hinge.position()[axis], complex.shape()[axis]);
+                if complex.periodic()[axis] {
+                    2
+                } else {
+                    usize::from(p > 0) + usize::from(p + 1 < len)
+                }
+            })
+            .product();
+        // Interior hinges (n == 4) are flat. A hinge without a top cube (n == 0), on a lattice
+        // of extent 1 along an open axis, has no angle to measure.
         if n == 4 || n == 0 {
             return R::zero();
         }
@@ -179,11 +192,8 @@ impl<const D: usize, R: RealField> CubicalReggeGeometry<D, R, Euclidean> {
 impl<const D: usize, R: RealField> CubicalReggeGeometry<D, R, Lorentzian> {
     /// Discrete Einstein–Hilbert action in the Lorentzian signature, Wick-rotated.
     ///
-    /// Returns `Complex<R>` whose real part equals the Euclidean
-    /// `hinge_action_sum` and whose
-    /// imaginary part carries the Wick-rotation phase. The reduction property
-    /// `regge_action_lorentzian(all-spacelike) == Complex::new(regge_action, 0)` is
-    /// the design.md Decision-3 reduction check.
+    /// Returns a purely imaginary `Complex<R>`: the real part is zero and the imaginary part
+    /// is the Euclidean action of the same edge lengths.
     ///
     /// Phase convention: `S_R^Lorentzian = i · S_R^Euclidean` (Euclidean-to-Lorentzian
     /// Wick rotation `t = −iτ`). This matches the East-Coast signature carried by

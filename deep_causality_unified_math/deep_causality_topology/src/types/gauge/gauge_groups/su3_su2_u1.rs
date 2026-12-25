@@ -8,6 +8,7 @@
 //! The Standard Model group combines all three gauge interactions.
 //! It has 12 generators (8 from SU(3) + 3 from SU(2) + 1 from U(1)).
 
+use super::{SU2, SU3};
 use crate::traits::gauge_group::GaugeGroup;
 
 /// Standard Model SU(3)×SU(2)×U(1) gauge group marker.
@@ -48,5 +49,23 @@ impl GaugeGroup for SU3_SU2_U1 {
     fn matrix_dim() -> usize {
         // SU(3) (3×3), SU(2) (2×2) and U(1) (1×1) block-diagonal → total 6×6
         6
+    }
+
+    fn block_dims() -> impl Iterator<Item = usize> {
+        [3, 2, 1].into_iter()
+    }
+
+    /// Returns the structure constant f^{abc} of su(3) ⊕ su(2) ⊕ u(1).
+    ///
+    /// Generators 0-7 are the SU(3) factor, 8-10 the SU(2) factor and 11 the U(1) hypercharge.
+    /// Generators of different factors commute.
+    fn structure_constant(a: usize, b: usize, c: usize) -> f64 {
+        if a >= 8 && b >= 8 && c >= 8 {
+            // SU(2) returns zero for any index outside 0-2.
+            SU2::structure_constant(a - 8, b - 8, c - 8)
+        } else {
+            // SU(3) returns zero for any index outside 0-7.
+            SU3::structure_constant(a, b, c)
+        }
     }
 }

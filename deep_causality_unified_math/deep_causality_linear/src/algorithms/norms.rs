@@ -50,8 +50,7 @@ pub fn vector_norm_l1<T: Normed>(v: &[T]) -> <T as Normed>::Real {
 /// The squared 2-norm of a vector, `Σ |aᵢ|²`.
 ///
 /// Separate from [`vector_norm_l2`] because the square root is the expensive part and comparisons
-/// rarely need it. `deep_causality_multivector`'s `CausalMultiField::squared_magnitude` is exactly
-/// this quantity and now is exactly this call.
+/// rarely need it.
 pub fn vector_norm_sq<T: Normed>(v: &[T]) -> <T as Normed>::Real {
     let mut acc = <T as Normed>::Real::zero();
     for x in v {

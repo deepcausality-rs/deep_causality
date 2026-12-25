@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
+use super::range::{balanced_product, is_out_of_range, is_value_zero, reciprocal_factors};
 use crate::{Dual, Real};
 use core::iter::{Product, Sum};
 use core::ops::{Add, AddAssign, Div, Mul, MulAssign, Neg, Sub, SubAssign};
@@ -83,7 +84,7 @@ impl<T: Real> Neg for Dual<T> {
 
 // Division (quotient rule): (a+bε)/(c+dε) = q + ((b − q·d)/c)ε with q = a/c, for invertible `c`.
 // Dividing by `c` twice instead of by `c²` keeps the ε channel finite where `c²` would overflow
-// or underflow.
+// or underflow. `slope_out_of_range` takes over where `q` itself does.
 //
 // `Dual` deliberately implements `Div` but **not** `DivAssign`: a dual has no total
 // multiplicative inverse (`ε` is a zero divisor), so it must not be lifted to
@@ -94,8 +95,27 @@ impl<T: Real + Div<Output = T>> Div for Dual<T> {
     #[inline]
     fn div(self, rhs: Self) -> Self {
         let q = self.re / rhs.re;
+        if is_out_of_range(q) && !is_value_zero(self.re) && !is_value_zero(rhs.re) {
+            return Self::new(q, slope_out_of_range(self, rhs));
+        }
         Self::new(q, (self.du - q * rhs.du) / rhs.re)
     }
+}
+
+/// `b/c − a·d/c²`, the slope of `(a+bε)/(c+dε)`, for a quotient `q = a/c` that overflows or loses
+/// digits to underflow. Where a term overflows, `b` and `a·d/c` can still cancel, or `a` can offset
+/// `d/c`: the numerator is then formed before the division, at half its size.
+#[cold]
+fn slope_out_of_range<T: Real + Div<Output = T>>(lhs: Dual<T>, rhs: Dual<T>) -> T {
+    let slope = lhs.du / rhs.re - lhs.re * (rhs.du / rhs.re) / rhs.re;
+    // The product is zero in every channel of a nested dual unless one is not finite.
+    if (slope * T::zero()).is_zero() {
+        return slope;
+    }
+    let two = T::one() + T::one();
+    let [r, s] = reciprocal_factors(rhs.re);
+    let half = lhs.du / two - balanced_product([lhs.re, rhs.du, r, s, T::one() / two]);
+    half / rhs.re * two
 }
 
 // Scalar multiplication by `T` (the `Module<T>` action): (a+bε)·s = (a·s) + (b·s)ε

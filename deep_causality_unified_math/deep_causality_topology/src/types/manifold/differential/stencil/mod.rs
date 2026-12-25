@@ -39,7 +39,7 @@ use crate::types::lattice_complex::LatticeComplex;
 use crate::types::manifold::Manifold;
 use crate::types::manifold::differential::stencil::bilinear_op::BilinearOp;
 use crate::types::manifold::differential::stencil::build::{
-    build_d, build_delta, build_transport, build_wedge_a_1, star_diag,
+    build_d, build_delta, build_transport, build_wedge_a_1, star_diag, zero_mass_tolerance,
 };
 use crate::types::manifold::differential::stencil::stencil_op::StencilOp;
 
@@ -72,7 +72,7 @@ pub struct DecStencilTables<R> {
     conv_wedge_bt: BilinearOp<R>,
     conv_post_t: StencilOp<R>,
     /// Grade-1 star diagonal and its guarded inverse (the M₁ weights of
-    /// the vector-slot adjoint; a sub-tolerance mass inverts to zero,
+    /// the vector-slot adjoint; a massless edge inverts to zero,
     /// mirroring the generic codifferential's guard).
     star1: Vec<R>,
     inv_star1: Vec<R>,
@@ -137,8 +137,7 @@ where
         // (the dec-ns-stability skew fix).
         let conv_wedge_bt = conv_wedge.transpose_b();
         let conv_post_t = conv_post.transpose();
-        let zero_tol = <R as FromPrimitive>::from_f64(1e-12)
-            .expect("1e-12 is representable in every RealField");
+        let zero_tol = zero_mass_tolerance(&s1);
         let inv_star1: Vec<R> = s1
             .iter()
             .map(|&m| {

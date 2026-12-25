@@ -98,7 +98,7 @@ fn test_simplex_volume_squared_2d() {
 
     let vol_sq = manifold.simplex_volume_squared(&s2).unwrap();
     assert!(
-        (vol_sq - 36.0).abs() < 1e-4,
+        (vol_sq - 36.0).abs() < 1e-9,
         "Expected 36.0, got {}",
         vol_sq
     );
@@ -174,45 +174,93 @@ fn test_simplex_volume_squared_degenerate_collinear_returns_zero() {
     assert_eq!(vol_sq, 0.0, "degenerate simplex should clamp to zero");
 }
 
+/// The manifold of one `n`-simplex, with the length of each edge given by `length(u, v)`, `u < v`.
+fn simplex_with_edge_lengths(
+    n: usize,
+    length: impl Fn(usize, usize) -> f64,
+) -> SimplicialManifold<f64, f64> {
+    let mut builder = SimplicialComplexBuilder::new(n);
+    builder
+        .add_simplex(Simplex::new((0..=n).collect()))
+        .expect("one simplex");
+    let built: SimplicialComplex<f64> = builder.build().expect("a closed complex");
+    // The volume reads edge lengths alone, so unit Hodge operators complete the complex.
+    let stars = built
+        .skeletons()
+        .iter()
+        .map(|s| {
+            let m = s.simplices().len();
+            let diagonal: Vec<_> = (0..m).map(|i| (i, i, 1.0)).collect();
+            CsrMatrix::from_triplets(m, m, &diagonal).expect("identity")
+        })
+        .collect();
+    let lengths: Vec<f64> = built.skeletons()[1]
+        .simplices()
+        .iter()
+        .map(|e| length(e.vertices()[0], e.vertices()[1]))
+        .collect();
+    let edges = lengths.len();
+    let regge = ReggeGeometry::new(CausalTensor::new(lengths, vec![edges]).unwrap());
+    let boundaries = (1..=n)
+        .map(|k| built.boundary_matrix(k).into_owned())
+        .collect();
+    let complex = SimplicialComplex::new(built.skeletons().clone(), boundaries, vec![], stars);
+    let total = complex.total_simplices();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    Manifold::with_metric(complex, data, Some(regge), 0).expect("one simplex is a manifold")
+}
+
+/// A regular `n`-simplex of edge `a` has `V² = a²ⁿ (n + 1) / (2ⁿ (n!)²)`
+/// (Coxeter, *Regular Polytopes*, §7.7).
 #[test]
-fn test_simplex_volume_squared_high_dim_exercises_determinant_recursion() {
-    // A 3-simplex (tetrahedron) → 5×5 Cayley-Menger matrix → determinant_impl recurses
-    // through the n=5 → n=4 → n=3 → n=2 base case path, exercising lines 180–181.
-    // Use a regular tetrahedron with all edges length 1.
-    let points = CausalTensor::new(
-        vec![
-            0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.5, 0.866025, 0.0, 0.5, 0.288675, 0.816497,
-        ],
-        vec![4, 3],
-    )
-    .unwrap();
-    let metadata = CausalTensor::new(vec![1.0; 4], vec![4]).unwrap();
-    let pc = PointCloud::new(points, metadata, 0).unwrap();
-    let complex = pc.triangulate(1.1).unwrap();
-
-    let skeleton1 = complex.skeletons().get(1).unwrap();
-    let edge_lengths_vec = vec![1.0_f64; skeleton1.simplices().len()];
-    let regge = ReggeGeometry::new(
-        CausalTensor::new(edge_lengths_vec, vec![skeleton1.simplices().len()]).unwrap(),
-    );
-    let data_len = complex.total_simplices();
-    let data = CausalTensor::new(vec![0.0; data_len], vec![data_len]).unwrap();
-    let manifold = Manifold::with_metric(complex, data, Some(regge), 0).unwrap();
-
-    // Triangulation may or may not give us a 3-skeleton depending on construction.
-    // If it does, compute on a 3-simplex; if not, this test is benign no-op.
-    if let Some(skel3) = manifold.complex().skeletons().get(3)
-        && let Some(s3) = skel3.simplices().first()
-    {
-        let vol_sq = manifold.simplex_volume_squared(s3).unwrap();
-        // Regular tetrahedron with edge 1 has volume = √2/12 ≈ 0.1178511.
-        // vol_sq ≈ 0.01388889 = 1/72.
-        assert!(vol_sq >= 0.0);
+fn test_simplex_volume_squared_of_regular_simplices() {
+    for a in [1.0_f64, 2.0, 0.5] {
+        for (n, unit) in [
+            (1usize, 1.0),
+            (2, 3.0 / 16.0),
+            (3, 1.0 / 72.0),
+            (4, 5.0 / 9216.0),
+            (5, 6.0 / 460_800.0),
+        ] {
+            let m = simplex_with_edge_lengths(n, |_, _| a);
+            let want = unit * a.powi(2 * n as i32);
+            let got = m
+                .simplex_volume_squared(&Simplex::new((0..=n).collect()))
+                .expect("every edge has a length");
+            // Relative rounding of a determinant of size n + 2 with entries of order a².
+            assert!(
+                (got - want).abs() <= 1e-12 * want,
+                "n = {n}, a = {a}: got {got}, want {want}"
+            );
+        }
     }
+}
 
-    // Fallback: at minimum exercise the 2-simplex (4×4 determinant) and 1-simplex paths.
-    let s2 = manifold.complex().skeletons()[2].simplices()[0].clone();
-    let _ = manifold.simplex_volume_squared(&s2).unwrap();
+/// A corner of a box with legs 1, 2 and 3 along the axes has volume `1·2·3 / 6 = 1`, and its
+/// faces are three right triangles and one oblique one with `4 A² = 1·4 + 4·9 + 9·1 = 49`.
+#[test]
+fn test_simplex_volume_squared_of_a_box_corner() {
+    let leg = [0.0, 1.0, 2.0, 3.0];
+    let m = simplex_with_edge_lengths(3, |u, v| {
+        if u == 0 {
+            leg[v]
+        } else {
+            f64::hypot(leg[u], leg[v])
+        }
+    });
+    for (simplex, want) in [
+        (vec![0, 1, 2, 3], 1.0),
+        (vec![0, 1, 2], 1.0),
+        (vec![0, 1, 3], 2.25),
+        (vec![0, 2, 3], 9.0),
+        (vec![1, 2, 3], 12.25),
+        (vec![2, 3], 13.0),
+    ] {
+        let got = m
+            .simplex_volume_squared(&Simplex::new(simplex.clone()))
+            .expect("every edge has a length");
+        assert!((got - want).abs() <= 1e-12 * want, "{simplex:?}: got {got}");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -221,40 +269,21 @@ fn test_simplex_volume_squared_high_dim_exercises_determinant_recursion() {
 // ---------------------------------------------------------------------------
 
 use deep_causality_linear::CsrMatrix;
-use deep_causality_topology::{SimplicialComplex, Skeleton};
+use deep_causality_topology::{
+    ChainComplex, SimplicialComplex, SimplicialComplexBuilder, Skeleton,
+};
 
-/// A repeated vertex makes the two ends of a pair compare equal, so the
-/// edge-length key is built from the second-then-first ordering. It has to name
-/// the same edge as the ordinary case, and a simplex with a repeated vertex has
-/// zero volume.
+/// The edge `[0,0]` has one end, so it is no cell of a manifold and the constructor refuses it.
 #[test]
-fn repeated_vertex_pair_resolves_to_the_same_edge_key() {
+fn a_simplex_with_a_repeated_vertex_is_refused_at_construction() {
     let sk0 = Skeleton::new(0, vec![Simplex::new(vec![0]), Simplex::new(vec![1])]);
-    // The 1-skeleton carries the self-pair [0,0] alongside the ordinary edge.
     let sk1 = Skeleton::new(1, vec![Simplex::new(vec![0, 0]), Simplex::new(vec![0, 1])]);
     let sk2 = Skeleton::new(2, vec![Simplex::new(vec![0, 0, 1])]);
-
-    let stars = vec![
-        CsrMatrix::from_triplets(2, 2, &[(0, 0, 1.0f64), (1, 1, 1.0)]).unwrap(),
-        CsrMatrix::from_triplets(2, 2, &[(0, 0, 1.0f64), (1, 1, 1.0)]).unwrap(),
-        CsrMatrix::from_triplets(1, 1, &[(0, 0, 1.0f64)]).unwrap(),
-    ];
     let complex: SimplicialComplex<f64> =
-        SimplicialComplex::new(vec![sk0, sk1, sk2], vec![], vec![], stars);
-
-    // |0,0| = 0 and |0,1| = 1.
-    let regge = ReggeGeometry::new(CausalTensor::new(vec![0.0f64, 1.0], vec![2]).unwrap());
+        SimplicialComplex::new(vec![sk0, sk1, sk2], vec![], vec![], vec![]);
     let data = CausalTensor::new(vec![0.0f64; 5], vec![5]).unwrap();
-    let m: SimplicialManifold<f64, f64> =
-        Manifold::with_metric(complex, data, Some(regge), 0).unwrap();
-
-    let vol_sq = m
-        .simplex_volume_squared(&Simplex::new(vec![0, 0, 1]))
-        .expect("every pair of the simplex resolves to a stored edge");
-    assert!(
-        vol_sq.abs() < 1e-12,
-        "a simplex with a repeated vertex is degenerate; got {vol_sq}"
-    );
+    let err = Manifold::new(complex, data, 0).expect_err("a repeated vertex");
+    assert!(err.to_string().contains("manifold properties"), "{err}");
 }
 
 /// Edge lengths are read out of the 1-skeleton, so a complex that has none

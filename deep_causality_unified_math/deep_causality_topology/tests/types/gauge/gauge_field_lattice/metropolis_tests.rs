@@ -9,7 +9,7 @@ use deep_causality_topology::GaugeGroup;
 use deep_causality_topology::LatticeComplex;
 use deep_causality_topology::LatticeGaugeField;
 use deep_causality_topology::LinkVariable;
-use deep_causality_topology::SU3;
+use deep_causality_topology::{LatticeCell, SU2, SU3};
 use std::sync::Arc;
 
 // Define a test gauge group (U1 is simplest for testing)
@@ -49,48 +49,6 @@ fn test_metropolis_sweep_empty_lattice() {
     let acceptance = field.try_metropolis_sweep(0.1, &mut rng).unwrap();
 
     assert_eq!(acceptance, 0.0);
-}
-
-#[test]
-fn test_metropolis_update_acceptance() {
-    let shape = [4, 4];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let beta = 1.0;
-
-    let mut field =
-        LatticeGaugeField::<U1, 2, Complex<f64>, f64>::try_identity(lattice.clone(), beta).unwrap();
-    let mut rng = Xoshiro256::new();
-
-    let edge = field.link_cells()[0].clone();
-
-    let accepted = field.try_metropolis_update(&edge, 0.01, &mut rng).unwrap();
-    assert!([true, false].contains(&accepted));
-
-    let mut hot_field =
-        LatticeGaugeField::<U1, 2, Complex<f64>, f64>::try_random(lattice, beta, &mut rng).unwrap();
-    let edge_hot = hot_field.link_cells()[0].clone();
-
-    let _ = hot_field
-        .try_metropolis_update(&edge_hot, 0.1, &mut rng)
-        .unwrap();
-}
-
-#[test]
-fn test_metropolis_sweep_f64_optimization() {
-    let shape = [4, 4];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let beta = 1.0;
-    let mut field =
-        LatticeGaugeField::<U1, 2, Complex<f64>, f64>::try_identity(lattice, beta).unwrap();
-    let mut rng = Xoshiro256::new();
-
-    let rate = field.try_metropolis_sweep(0.1, &mut rng).unwrap();
-    assert!((0.0..=1.0).contains(&rate));
-}
-
-#[test]
-fn test_metropolis_update_nan_handling() {
-    // Basic test to ensure no panic
 }
 
 #[test]
@@ -135,27 +93,11 @@ fn test_metropolis_sweep_empty_field_returns_zero_rate() {
     assert_eq!(rate, 0.0);
 }
 
-#[test]
-fn test_generate_small_su_n_update() {
-    let shape = [2];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true]));
-    let mut field =
-        LatticeGaugeField::<U1, 1, Complex<f64>, f64>::try_identity(lattice, 1.0).unwrap();
-    let mut rng = Xoshiro256::new();
-
-    let edge = field.link_cells()[0].clone();
-
-    for _ in 0..100 {
-        field.try_metropolis_update(&edge, 0.2, &mut rng).unwrap();
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
-// Regression: the proposal has to leave the identity.
+// The proposal has to leave the identity.
 //
-// These run over SU(3) because the proposal is built from a traceless Hermitian generator, and
-// the only traceless Hermitian 1x1 matrix is zero. Over U(1) the proposal is the identity for
-// arithmetic reasons, so the tests above pass whatever the generator does.
+// SU(N) with N >= 2 draws a traceless Hermitian generator, and U(1) draws a phase. The two are
+// covered apart.
 // ---------------------------------------------------------------------------------------------
 
 /// A cold start sits at plaquette exactly 1. One sweep has to move it off that value.
@@ -216,10 +158,10 @@ fn test_metropolis_sweep_thermalizes_a_hot_start() {
 /// `generate_small_su_n_update` builds a traceless Hermitian generator, which is the right Lie
 /// algebra for SU(N) with N >= 2. U(1) is not SU(1): its generator is a phase, so the real Lie
 /// algebra is one-dimensional while the *traceless* Hermitian 1x1 matrices are `{0}`. Imposing
-/// tracelessness at `n = 1` therefore made every proposal the identity, so no update could ever
-/// be rejected and the field never left its starting configuration.
+/// tracelessness at `n = 1` makes every proposal the identity, so no update can be rejected and
+/// the field never leaves its starting configuration.
 ///
-/// This pins both halves of that failure: the acceptance rate must not be exactly 1, and the
+/// This pins both halves: the acceptance rate must not be exactly 1, and the
 /// configuration must actually change.
 #[test]
 fn test_u1_metropolis_sweep_moves_the_field() {
@@ -257,8 +199,8 @@ fn test_u1_metropolis_sweep_moves_the_field() {
     );
 }
 
-/// At strong coupling the U(1) field must order: `<P> -> I_1(beta)/I_0(beta)`, which is above
-/// 0.9 for `beta = 10`. A frozen field started hot would sit near zero instead.
+/// The thermalized U(1) plaquette is `<P> = I_1(beta)/I_0(beta)`, which is above 0.9 for
+/// `beta = 10`. A frozen field started hot would sit near zero instead.
 #[test]
 fn test_u1_metropolis_thermalizes_toward_the_exact_solution() {
     // Two dimensional U(1) has a closed-form average plaquette, <P> = I_1(beta) / I_0(beta),
@@ -351,4 +293,199 @@ fn test_metropolis_sweep_is_reproducible_from_its_seed() {
         plaquette_a, plaquette_b,
         "the same seed must give the same field, bit for bit"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The proposal and the acceptance step, one update at a time.
+// ---------------------------------------------------------------------------------------------
+
+/// The generator `X = (U' U† - 1) / (iε)` of an update that is always accepted, at `beta = 0`.
+fn generators<G: GaugeGroup>(epsilon: f64, draws: usize) -> Vec<Vec<Complex<f64>>> {
+    let lattice = Arc::new(LatticeComplex::new([3, 3], [true, true]));
+    let mut rng = Xoshiro256::from_seed(51);
+    let mut field =
+        LatticeGaugeField::<G, 2, Complex<f64>, f64>::try_random(lattice, 0.0, &mut rng).unwrap();
+    let edge = LatticeCell::edge([1, 2], 1);
+    let n = G::matrix_dim();
+    (0..draws)
+        .map(|_| {
+            let before = field.link(&edge).unwrap().clone();
+            assert!(
+                field
+                    .try_metropolis_update(&edge, epsilon, &mut rng)
+                    .unwrap()
+            );
+            let step = field.link(&edge).unwrap().mul(&before.dagger());
+            step.as_slice()
+                .iter()
+                .enumerate()
+                .map(|(k, z)| {
+                    let one = if k % (n + 1) == 0 { 1.0 } else { 0.0 };
+                    (*z - one) / Complex::new(0.0, epsilon)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// `E|X_ij|²` over the draws, and the largest `|E X_ij|`.
+fn moments(samples: &[Vec<Complex<f64>>]) -> (Vec<f64>, f64) {
+    let count = samples.len() as f64;
+    let entries = samples[0].len();
+    let square = (0..entries)
+        .map(|k| samples.iter().map(|x| x[k].norm().powi(2)).sum::<f64>() / count)
+        .collect();
+    let mean = (0..entries)
+        .map(|k| {
+            let sum = samples
+                .iter()
+                .fold(Complex::new(0.0, 0.0), |acc, x| acc + x[k]);
+            sum.norm() / count
+        })
+        .fold(0.0, f64::max);
+    (square, mean)
+}
+
+/// The proposal is `exp(iεX)` to first order, with `X` Hermitian, traceless for SU(N), centred,
+/// and built from draws `r + is` uniform on `[-1/2, 1/2)²`: off the diagonal `E|X_ij|² = 1/6`, on
+/// it `X_ii = 2r` with `E X_ii² = 1/3`, and the last entry balances the trace with
+/// `E X_NN² = (N-1)/3`.
+#[test]
+fn test_proposal_generator_has_the_moments_of_its_draws() {
+    let epsilon = 1e-6;
+
+    let samples = generators::<SU3>(epsilon, 6000);
+    for x in &samples {
+        for i in 0..3 {
+            for j in 0..3 {
+                let mirrored = Complex::new(x[j * 3 + i].re, -x[j * 3 + i].im);
+                assert!((x[i * 3 + j] - mirrored).norm() < 1e-5, "X is Hermitian");
+            }
+        }
+        assert!((x[0] + x[4] + x[8]).norm() < 1e-5, "X is traceless");
+    }
+    let (square, mean) = moments(&samples);
+    let (off, on, last) = (1.0 / 6.0, 1.0 / 3.0, 2.0 / 3.0);
+    let want = [off + on - off, off, off, off, on, off, off, off, last];
+    for (k, (got, want)) in square.iter().zip(want).enumerate() {
+        assert!(
+            (got - want).abs() < 0.06 * want,
+            "E|X|² entry {k}: {got}, {want}"
+        );
+    }
+    assert!(mean < 0.04, "mean {mean}");
+
+    // U(1) has no trace condition.
+    let (square, mean) = moments(&generators::<U1>(epsilon, 6000));
+    assert!((square[0] - on).abs() < 0.06 * on, "U(1): {}", square[0]);
+    assert!(mean < 0.04, "mean {mean}");
+}
+
+/// The proposal width scales the step: `ε` enters linearly.
+#[test]
+fn test_proposal_scales_with_epsilon() {
+    let narrow = generators::<SU2>(1e-7, 20);
+    let wide = generators::<SU2>(1e-5, 20);
+    for (a, b) in narrow.iter().zip(&wide) {
+        for (x, y) in a.iter().zip(b) {
+            assert!((*x - *y).norm() < 1e-4, "{x} against {y}");
+        }
+    }
+}
+
+/// A proposal that raises the action by hundreds is rejected and leaves the link alone; one that
+/// lowers it is accepted.
+#[test]
+fn test_metropolis_accepts_downhill_and_rejects_steep_uphill() {
+    let lattice = Arc::new(LatticeComplex::new([3, 3], [true, true]));
+    let edge = LatticeCell::edge([1, 2], 1);
+    let mut rng = Xoshiro256::from_seed(52);
+
+    let mut cold = LatticeGaugeField::<SU2, 2, Complex<f64>, f64>::identity(lattice.clone(), 1e8);
+    for _ in 0..50 {
+        assert!(!cold.try_metropolis_update(&edge, 0.5, &mut rng).unwrap());
+        assert_eq!(cold.link(&edge), Some(&LinkVariable::identity()));
+    }
+    assert_eq!(cold.try_metropolis_sweep(0.5, &mut rng).unwrap(), 0.0);
+
+    // From the maximum of the action every proposal is downhill.
+    let mut link = LinkVariable::<SU2, Complex<f64>, f64>::identity();
+    link = link.scale(&Complex::new(-1.0, 0.0));
+    for _ in 0..50 {
+        let mut hot =
+            LatticeGaugeField::<SU2, 2, Complex<f64>, f64>::identity(lattice.clone(), 1e8);
+        hot.set_link(edge.clone(), link.clone());
+        let before = hot.try_wilson_action().unwrap();
+        assert!(hot.try_metropolis_update(&edge, 0.5, &mut rng).unwrap());
+        assert_ne!(hot.link(&edge), Some(&link));
+        assert!(hot.try_wilson_action().unwrap() < before);
+    }
+
+    // At infinite coupling downhill is an action change of minus infinity.
+    let mut frozen =
+        LatticeGaugeField::<SU2, 2, Complex<f64>, f64>::identity(lattice.clone(), f64::INFINITY);
+    frozen.set_link(edge.clone(), link);
+    assert!(frozen.try_metropolis_update(&edge, 0.5, &mut rng).unwrap());
+}
+
+/// Two-dimensional SU(2) has `<P> = I_2(β)/I_1(β)` in infinite volume (D. Gross and E. Witten,
+/// Phys. Rev. D 21 (1980) 446, give the U(N) case; the SU(2) integral is a Bessel ratio). The
+/// periodic 4x4 lattice corrects this by `(I_2/I_1)^16`, below 2e-3 here.
+///
+/// Reference value from Abramowitz and Stegun, table 9.8 and 9.9: `I_1(4) = 9.759465`,
+/// `I_2(4) = 6.422189`.
+#[test]
+fn test_su2_metropolis_thermalizes_toward_the_exact_solution() {
+    let exact = 6.422_189 / 9.759_465;
+    let lattice = Arc::new(LatticeComplex::new([4, 4], [true, true]));
+    let mut rng = Xoshiro256::from_seed(53);
+    let mut field: LatticeGaugeField<SU2, 2, Complex<f64>, f64> =
+        LatticeGaugeField::random(lattice, 4.0, &mut rng);
+    for _ in 0..200 {
+        field.try_metropolis_sweep(0.8, &mut rng).unwrap();
+    }
+    let measurements = 1500;
+    let mut sum = 0.0;
+    for _ in 0..measurements {
+        field.try_metropolis_sweep(0.8, &mut rng).unwrap();
+        sum += field.try_average_plaquette().unwrap();
+    }
+    let mean = sum / f64::from(measurements);
+    assert!((mean - exact).abs() < 0.015, "<P> = {mean}, exact {exact}");
+}
+
+/// The rate of a sweep is the fraction of links whose update is accepted: the same updates made
+/// one at a time from the same seed give the count.
+#[test]
+fn test_sweep_rate_is_the_accepted_fraction() {
+    let lattice = Arc::new(LatticeComplex::new([3, 4], [true, true]));
+    let field = LatticeGaugeField::<SU2, 2, Complex<f64>, f64>::try_random(
+        lattice,
+        6.0,
+        &mut Xoshiro256::from_seed(54),
+    )
+    .unwrap();
+
+    let mut stepwise = field.clone();
+    let mut rng = Xoshiro256::from_seed(55);
+    let mut accepted = 0;
+    for edge in stepwise.link_cells() {
+        if stepwise
+            .try_metropolis_update(&edge, 1.5, &mut rng)
+            .unwrap()
+        {
+            accepted += 1;
+        }
+    }
+    assert!(
+        (2..23).contains(&accepted),
+        "both outcomes occur: {accepted}"
+    );
+
+    let mut swept = field;
+    let rate = swept
+        .try_metropolis_sweep(1.5, &mut Xoshiro256::from_seed(55))
+        .unwrap();
+    assert_eq!(rate, f64::from(accepted) / 24.0);
+    assert!(swept.iter_links().eq(stepwise.iter_links()));
 }

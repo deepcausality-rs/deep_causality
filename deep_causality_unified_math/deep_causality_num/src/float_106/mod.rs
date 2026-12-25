@@ -42,6 +42,7 @@ mod getters;
 mod ops_arithmetic;
 mod ops_comparison;
 mod pi_reduction;
+mod remainder;
 mod traits_algebra;
 mod traits_num;
 
@@ -95,7 +96,8 @@ impl Float106 {
     /// `self · 2^k`, exact unless the result overflows or falls into the subnormal range.
     ///
     /// The factor is applied in two halves, so a `k` whose power of two lies outside `f64` still
-    /// scales a value whose result lies inside it.
+    /// scales a value whose result lies inside it. Both halves must be normal powers of two, which
+    /// holds for `k` in `-2044..=2046`.
     pub(crate) fn scale_binary(self, k: i32) -> Self {
         let half = k / 2;
         self * exp2_int(half) * exp2_int(k - half)
@@ -129,6 +131,7 @@ pub(crate) fn two_sum(a: f64, b: f64) -> (f64, f64) {
 /// `2^k` for a `k` in the normal range `-1022..=1023`, assembled from its bits.
 #[inline]
 fn exp2_int(k: i32) -> f64 {
+    debug_assert!((-1022..=1023).contains(&k), "2^{k} is not a normal f64");
     f64::from_bits(((k + 1023) as u64) << 52)
 }
 

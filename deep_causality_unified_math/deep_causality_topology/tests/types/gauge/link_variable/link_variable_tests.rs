@@ -53,8 +53,7 @@ fn test_link_variable_try_from_matrix_valid() {
 
 #[test]
 fn test_link_variable_try_from_matrix_wrong_shape() {
-    // U(1) is 1x1, so two elements cannot be a link. The element count is the whole of the
-    // shape now that a link stores its elements directly, so `got` reports the length.
+    // U(1) is 1x1, so two elements cannot be a link. `got` reports the element count.
     let link: Result<LinkVariable<U1, Complex<f64>, f64>, _> =
         LinkVariable::try_from_matrix(vec![Complex::new(1.0, 0.0), Complex::new(2.0, 0.0)]);
     assert!(link.is_err());
@@ -107,53 +106,9 @@ fn test_link_variable_lie_dim() {
     assert_eq!(LinkVariable::<SU2, Complex<f64>, f64>::lie_dim(), 3);
 }
 
-#[test]
-fn test_link_variable_as_slice() {
-    let link: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
-    let slice = link.as_slice();
-    assert_eq!(slice.len(), 4);
-}
-
 // ============================================================================
 // Operation Tests
 // ============================================================================
-
-#[test]
-fn test_link_variable_dagger() {
-    // For identity, dagger should equal identity
-    let id: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
-    let id_dag = id.dagger();
-    for (a, b) in id.as_slice().iter().zip(id_dag.as_slice().iter()) {
-        assert!((*a - *b).norm() < 1e-10);
-    }
-}
-
-#[test]
-fn test_link_variable_mul_identity() {
-    // I * I = I
-    let id: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
-    let result = id.mul(&id);
-    // Result should be identity
-    assert!((result.as_slice()[0] - Complex::new(1.0, 0.0)).norm() < 1e-10);
-    assert!((result.as_slice()[3] - Complex::new(1.0, 0.0)).norm() < 1e-10);
-}
-
-#[test]
-fn test_link_variable_add() {
-    let id: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
-    let result = id.add(&id);
-    // 2I = [[2, 0], [0, 2]]
-    assert!((result.as_slice()[0] - Complex::new(2.0, 0.0)).norm() < 1e-10);
-    assert!((result.as_slice()[3] - Complex::new(2.0, 0.0)).norm() < 1e-10);
-}
-
-#[test]
-fn test_link_variable_scale() {
-    let id: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
-    let scaled = id.scale(&Complex::new(3.0, 0.0));
-    assert!((scaled.as_slice()[0] - Complex::new(3.0, 0.0)).norm() < 1e-10);
-    assert!((scaled.as_slice()[3] - Complex::new(3.0, 0.0)).norm() < 1e-10);
-}
 
 #[test]
 fn test_link_variable_ops_on_non_commuting_matrices() {
@@ -199,97 +154,11 @@ fn test_link_variable_ops_on_non_commuting_matrices() {
         Complex::new(9.0, -7.0),
     ];
     assert_eq!(a.scale(&alpha).as_slice(), &scaled);
-}
 
-#[test]
-fn test_link_variable_trace() {
-    let id: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
-    let tr = id.trace();
-    assert!((tr - Complex::new(2.0, 0.0)).norm() < 1e-10); // Tr(I) = N = 2 for SU(2)
-}
-
-#[test]
-fn test_link_variable_re_trace() {
-    let id: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
-    assert!((id.re_trace() - id.trace().re).abs() < 1e-10);
-}
-
-#[test]
-fn test_link_variable_frobenius_norm_sq() {
-    let id: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
-    let norm_sq = id.frobenius_norm_sq();
-    // ||I||²_F = Tr(I² I) = N = 2
-    assert!((norm_sq - 2.0).abs() < 1e-10);
-}
-
-// ============================================================================
-// Projection Tests
-// ============================================================================
-
-#[test]
-fn test_link_variable_project_sun_identity() {
-    // Identity should project to identity
-    let id: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
-    let projected = id.project_sun().expect("Projection should succeed");
-    for (a, b) in id.as_slice().iter().zip(projected.as_slice().iter()) {
-        assert!((*a - *b).norm() < 1e-8, "Identity projection mismatch");
-    }
-}
-
-#[test]
-fn test_link_variable_project_sun_scaled_identity() {
-    // 2*I should project to I (normalize to unitary)
-    let id: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
-    let scaled = id.scale(&Complex::new(2.0, 0.0));
-    let projected = scaled.project_sun().expect("Projection should succeed");
-
-    // After projection, should be close to identity (or -I which is also SU(2))
-    let diag_sum = projected.as_slice()[0] + projected.as_slice()[3];
-    assert!(
-        diag_sum.norm() > 1.5,
-        "Projected diagonal should sum to ~±2"
-    );
-}
-
-#[test]
-fn test_link_variable_project_sun_zero_matrix() {
-    // Zero matrix should project to identity
-    let zero: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::try_zero().unwrap();
-    let projected = zero
-        .project_sun()
-        .expect("Projection of zero should return identity");
-    // Check it's identity
-    assert!((projected.as_slice()[0] - Complex::new(1.0, 0.0)).norm() < 1e-10);
-}
-
-// ============================================================================
-// Display Tests
-// ============================================================================
-
-#[test]
-fn test_link_variable_display() {
-    let id: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
-    let display = format!("{}", id);
-    assert!(display.contains("LinkVariable"));
-    assert!(display.contains("SU(2)"));
-}
-
-// ============================================================================
-// PartialEq Tests
-// ============================================================================
-
-#[test]
-fn test_link_variable_partial_eq() {
-    let id1: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
-    let id2: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
-    assert_eq!(id1, id2);
-}
-
-#[test]
-fn test_link_variable_partial_eq_different() {
-    let id: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
-    let scaled: LinkVariable<SU2, Complex<f64>, f64> = id.scale(&Complex::new(2.0, 0.0));
-    assert_ne!(id, scaled);
+    // Tr A = 6 + i, and |1+2i|² + 9 + 16 + |5-i|² = 56.
+    assert_eq!(a.trace(), Complex::new(6.0, 1.0));
+    assert_eq!(a.re_trace(), 6.0);
+    assert_eq!(a.frobenius_norm_sq(), 56.0);
 }
 
 // ============================================================================
@@ -321,55 +190,8 @@ fn test_link_variable_error_numerical() {
 }
 
 // ============================================================================
-// Random Constructor Tests
-// ============================================================================
-
-#[test]
-fn test_link_variable_try_random_su2() {
-    let mut rng = deep_causality_stats::rng();
-    let link: LinkVariable<SU2, Complex<f64>, f64> =
-        LinkVariable::try_random(&mut rng).expect("Should create random SU2 link");
-
-    // Should have correct size (2x2 = 4 elements)
-    assert_eq!(link.as_slice().len(), 4);
-
-    // Verify it's close to unitary: U * U† ≈ I
-    let u_dag = link.dagger();
-    let product = link.mul(&u_dag);
-
-    // Trace should be close to 2 (identity trace for 2x2)
-    let trace = product.trace();
-    assert!(
-        (trace - Complex::new(2.0, 0.0)).norm() < 0.5,
-        "Random SU2 link should be approximately unitary, got trace = {}",
-        trace
-    );
-}
-
-#[test]
-fn test_link_variable_random_u1() {
-    let mut rng = deep_causality_stats::rng();
-    let link: LinkVariable<U1, Complex<f64>, f64> =
-        LinkVariable::try_random(&mut rng).expect("Should create random U1 link");
-
-    // U1 is 1x1
-    assert_eq!(link.as_slice().len(), 1);
-}
-
-// ============================================================================
 // Coverage Gap Tests
 // ============================================================================
-
-#[test]
-fn test_link_variable_matrix_mut() {
-    let mut link: LinkVariable<U1, Complex<f64>, f64> = LinkVariable::identity();
-    {
-        let _matrix = link.matrix_mut();
-        // Just calling matrix_mut covers the line.
-        // CausalTensor might not expose simple mutable slice access in tests,
-        // but verifying we can call this method is sufficient for line coverage.
-    }
-}
 
 #[test]
 fn test_link_variable_matrix_dim_static() {
@@ -383,23 +205,6 @@ fn test_link_variable_error_conversion() {
     let topo_err: deep_causality_topology::TopologyError = lv_err.into();
     let msg = format!("{}", topo_err);
     assert!(msg.contains("Invalid matrix dimension: 7"));
-}
-
-#[test]
-fn test_gauge_groups_matrix_dim() {
-    use deep_causality_topology::{GaugeGroup, SO3_1, SU3};
-
-    // U1: 1x1
-    assert_eq!(U1::matrix_dim(), 1);
-
-    // SU2: 2x2
-    assert_eq!(SU2::matrix_dim(), 2);
-
-    // SU3: 3x3
-    assert_eq!(SU3::matrix_dim(), 3);
-
-    // Lorentz (SO(3,1)): 4x4
-    assert_eq!(SO3_1::matrix_dim(), 4);
 }
 
 // ============================================================================
@@ -432,11 +237,37 @@ fn test_link_variable_try_from_phase_su2() {
     assert!(s[2].norm() < 1e-10);
 }
 
+/// SU(3) has no U(1) factor: `diag(e^{iφ}, e^{-iφ/2}, e^{-iφ/2})`, of determinant one.
+#[test]
+fn test_link_variable_try_from_phase_su3() {
+    use deep_causality_topology::SU3;
+    let phi = 0.7_f64;
+    let link: LinkVariable<SU3, Complex<f64>, f64> =
+        LinkVariable::try_from_phase(phi).expect("phase su3");
+    for (i, angle) in [phi, -phi / 2.0, -phi / 2.0].into_iter().enumerate() {
+        let got = link.as_slice()[i * 4];
+        assert!((got - Complex::new(angle.cos(), angle.sin())).norm() < 1e-15);
+    }
+    assert!((link.determinant() - Complex::new(1.0, 0.0)).norm() < 1e-15);
+}
+
+/// The phase goes into the U(1) entry of the Standard Model group; both other factors are one.
+#[test]
+fn test_link_variable_try_from_phase_standard_model() {
+    use deep_causality_topology::SU3_SU2_U1;
+    let phi = 0.7_f64;
+    let link: LinkVariable<SU3_SU2_U1, Complex<f64>, f64> =
+        LinkVariable::try_from_phase(phi).expect("phase of the Standard Model group");
+    let mut want: LinkVariable<SU3_SU2_U1, Complex<f64>, f64> = LinkVariable::identity();
+    want.matrix_mut()[35] = Complex::new(phi.cos(), phi.sin());
+    for (got, want) in link.as_slice().iter().zip(want.as_slice()) {
+        assert!((*got - *want).norm() < 1e-15);
+    }
+}
+
 #[test]
 fn test_link_variable_try_from_phase_su2_u1() {
-    // SU2_U1 has name "SU(2)×U(1)" and matrix_dim=3
-    // The name check in source uses "SU2_U1" so it falls through
-    // to the general n=3 branch (identity 2x2 + phase 1x1).
+    // Identity in the 2x2 SU(2) block, the phase in the U(1) entry.
     use deep_causality_topology::SU2_U1;
     let phi = 0.7;
     let link: LinkVariable<SU2_U1, Complex<f64>, f64> =
@@ -450,25 +281,25 @@ fn test_link_variable_try_from_phase_su2_u1() {
     assert!((s[8].im - phi.sin()).abs() < 1e-10);
 }
 
-#[test]
-fn test_link_variable_try_from_phase_su3() {
-    // n=3 branch (SU3 has name "SU(3)", matrix_dim=3): 2x2 identity + phase
-    use deep_causality_topology::SU3;
-    let phi = 0.3;
-    let link: LinkVariable<SU3, Complex<f64>, f64> =
-        LinkVariable::try_from_phase(phi).expect("phase su3");
-    let s = link.as_slice();
-    // Diagonal element [2,2] should be exp(i*phi)
-    assert!((s[8].re - phi.cos()).abs() < 1e-10);
+/// SU(4) with every default of the trait.
+#[derive(Debug, Clone)]
+struct SU4;
+
+impl deep_causality_topology::GaugeGroup for SU4 {
+    const LIE_ALGEBRA_DIM: usize = 15;
+    const IS_ABELIAN: bool = false;
+
+    fn name() -> &'static str {
+        "SU(4)"
+    }
 }
 
 #[test]
 fn test_link_variable_try_from_phase_n4() {
-    // n=4 branch: SO(3,1) general SU(n) diagonal encoding
-    use deep_causality_topology::SO3_1;
+    // n=4 branch: general SU(n) diagonal encoding
     let phi = 0.2;
-    let link: LinkVariable<SO3_1, Complex<f64>, f64> =
-        LinkVariable::try_from_phase(phi).expect("phase so3_1");
+    let link: LinkVariable<SU4, Complex<f64>, f64> =
+        LinkVariable::try_from_phase(phi).expect("phase su4");
     let s = link.as_slice();
     // First diag: exp(i*phi)
     assert!((s[0].re - phi.cos()).abs() < 1e-10);
@@ -477,13 +308,6 @@ fn test_link_variable_try_from_phase_n4() {
     let comp = -phi / 3.0;
     assert!((s[5].re - comp.cos()).abs() < 1e-10);
     assert!((s[5].im - comp.sin()).abs() < 1e-10);
-}
-
-#[test]
-fn test_link_variable_from_phase_convenience() {
-    let link: LinkVariable<U1, Complex<f64>, f64> = LinkVariable::from_phase(0.0);
-    // exp(0) = 1
-    assert!((link.as_slice()[0] - Complex::new(1.0, 0.0)).norm() < 1e-10);
 }
 
 // Custom zero-dim group to hit InvalidDimension branches in try_identity, try_zero,
@@ -566,22 +390,60 @@ fn test_link_variable_dagger_non_trivial() {
     assert!((s[3] - Complex::new(5.0, 1.0)).norm() < 1e-10);
 }
 
-#[test]
-fn test_link_variable_project_sun_general_su3() {
-    use deep_causality_topology::SU3;
-    // Scaled identity 3x3 — should project back to identity (with det=1 phase normalization)
-    let id: LinkVariable<SU3, Complex<f64>, f64> = LinkVariable::identity();
-    let scaled = id.scale(&Complex::new(2.0, 0.0));
-    let projected = scaled.project_sun().expect("projection should succeed");
-    // Trace should be close to 3 (or with phase normalization, det=1 enforced)
-    let tr = projected.trace();
-    assert!(tr.norm() > 2.0);
-}
-
 #[cfg(debug_assertions)]
 #[test]
 #[should_panic(expected = "LinkVariable data length must be N * N")]
 fn test_link_variable_from_matrix_unchecked_asserts_length_in_debug() {
     let _link: LinkVariable<SU2, Complex<f64>, f64> =
         LinkVariable::from_matrix_unchecked(vec![Complex::new(1.0, 0.0); 3]);
+}
+
+#[test]
+fn test_link_variable_project_sun_zero_matrix() {
+    let zero: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::try_zero().unwrap();
+    let projected = zero.project_sun().expect("zero projects to the identity");
+    assert_eq!(projected, LinkVariable::identity());
+}
+
+#[test]
+fn test_link_variable_matrix_mut_writes_the_element() {
+    let mut link: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
+    link.matrix_mut()[2] = Complex::new(0.0, 7.0);
+    let want = [
+        Complex::new(1.0, 0.0),
+        Complex::new(0.0, 0.0),
+        Complex::new(0.0, 7.0),
+        Complex::new(1.0, 0.0),
+    ];
+    assert_eq!(link.matrix(), want);
+    assert_eq!(link.as_slice(), want);
+}
+
+#[test]
+fn test_link_variable_equality_compares_every_element() {
+    let id: LinkVariable<SU2, Complex<f64>, f64> = LinkVariable::identity();
+    assert_eq!(
+        id,
+        LinkVariable::from_matrix_unchecked(id.as_slice().to_vec())
+    );
+    for k in 0..4 {
+        let mut other = id.clone();
+        other.matrix_mut()[k] = Complex::new(0.5, 0.0);
+        assert_ne!(id, other, "element {k}");
+    }
+}
+
+#[test]
+fn test_link_variable_from_phase_is_try_from_phase() {
+    let link: LinkVariable<U1, Complex<f64>, f64> = LinkVariable::from_phase(-1.2);
+    assert_eq!(link, LinkVariable::try_from_phase(-1.2).unwrap());
+    let z = link.as_slice()[0];
+    assert!((z - Complex::new(1.2_f64.cos(), -1.2_f64.sin())).norm() < 1e-15);
+}
+
+#[test]
+fn test_link_variable_display() {
+    let link: LinkVariable<U1, Complex<f64>, f64> = LinkVariable::identity();
+    let want = format!("LinkVariable<U(1)>(N=1, data={:?})", link.as_slice());
+    assert_eq!(link.to_string(), want);
 }

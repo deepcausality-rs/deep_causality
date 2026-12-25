@@ -8,6 +8,7 @@ use deep_causality_topology::GaugeGroup;
 use deep_causality_topology::LatticeComplex;
 use deep_causality_topology::LatticeGaugeField;
 use deep_causality_topology::LinkVariable;
+use deep_causality_topology::TopologyError;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -26,78 +27,6 @@ impl GaugeGroup for U1 {
 }
 
 #[test]
-fn test_wilson_loop_invalid_dirs() {
-    let shape = [4, 4];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field = LatticeGaugeField::<U1, 2, Complex<f64>, f64>::identity(lattice, 1.0);
-
-    let site = [0, 0];
-
-    // r_dir == t_dir
-    let err = field.try_wilson_loop(&site, 0, 0, 1, 1);
-    assert!(err.is_err());
-
-    // dir out of bounds
-    let err = field.try_wilson_loop(&site, 0, 99, 1, 1);
-    assert!(err.is_err());
-}
-
-#[test]
-fn test_wilson_loop_zero_size() {
-    let shape = [4, 4];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field = LatticeGaugeField::<U1, 2, Complex<f64>, f64>::identity(lattice, 1.0);
-
-    let site = [0, 0];
-    let err = field.try_wilson_loop(&site, 0, 1, 0, 1);
-    assert!(err.is_err());
-}
-
-#[test]
-fn test_wilson_loop_identity() {
-    let shape = [4, 4];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field = LatticeGaugeField::<U1, 2, Complex<f64>, f64>::identity(lattice, 1.0);
-
-    let site = [0, 0];
-    let w = field.try_wilson_loop(&site, 0, 1, 2, 2).unwrap();
-    // Identity loop = 1.0 (after normalization 1/N)
-    assert!((w - 1.0).abs() < 1e-10);
-}
-
-#[test]
-fn test_polyakov_loop_invalid_dir() {
-    let shape = [4, 4];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field = LatticeGaugeField::<U1, 2, Complex<f64>, f64>::identity(lattice, 1.0);
-
-    let site = [0, 0];
-    let err = field.try_polyakov_loop(&site, 99);
-    assert!(err.is_err());
-}
-
-#[test]
-fn test_polyakov_loop_identity() {
-    let shape = [4, 4];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field = LatticeGaugeField::<U1, 2, Complex<f64>, f64>::identity(lattice, 1.0);
-
-    let site = [0, 0];
-    let p = field.try_polyakov_loop(&site, 0).unwrap();
-    assert!((p - 1.0).abs() < 1e-10);
-}
-
-#[test]
-fn test_average_polyakov_loop_identity_is_one() {
-    let shape = [4, 4];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field = LatticeGaugeField::<U1, 2, Complex<f64>, f64>::identity(lattice, 1.0);
-
-    let avg = field.try_average_polyakov_loop(0).unwrap();
-    assert!((avg - 1.0).abs() < 1e-10);
-}
-
-#[test]
 fn test_average_polyakov_loop_empty_lattice_returns_zero() {
     // Empty-lattice path through `if count == 0 { return Ok(R::zero()) }`.
     use std::collections::HashMap;
@@ -109,13 +38,47 @@ fn test_average_polyakov_loop_empty_lattice_returns_zero() {
     assert_eq!(avg, 0.0);
 }
 
-#[test]
-fn test_plaquette_action_identity_is_zero() {
-    // Drives try_plaquette_action through its full happy path.
-    let shape = [2, 2];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field = LatticeGaugeField::<U1, 2, Complex<f64>, f64>::identity(lattice, 1.0);
+fn field_2d() -> LatticeGaugeField<U1, 2, Complex<f64>, f64> {
+    LatticeGaugeField::identity(Arc::new(LatticeComplex::new([4, 5], [true, true])), 1.0)
+}
 
-    let s = field.try_plaquette_action(&[0, 0], 0, 1).unwrap();
-    assert!(s.abs() < 1e-10, "identity plaquette action = 0, got {s}");
+fn assert_error_contains<T: std::fmt::Debug>(result: Result<T, TopologyError>, message: &str) {
+    let text = result.expect_err("an invalid argument").to_string();
+    assert!(text.contains(message), "{text}");
+}
+
+#[test]
+fn test_loop_functions_reject_invalid_directions() {
+    let field = field_2d();
+    let site = [1, 2];
+    // Equal directions, and the first direction past the last axis in either place.
+    for (mu, nu) in [(0, 0), (1, 1), (0, 2), (2, 0)] {
+        assert_error_contains(
+            field.try_wilson_loop(&site, mu, nu, 1, 1),
+            "Invalid directions",
+        );
+        assert_error_contains(
+            field.try_plaquette(&site, mu, nu),
+            "Invalid plaquette directions",
+        );
+        assert_error_contains(
+            field.try_rectangle(&site, mu, nu),
+            "Invalid rectangle directions",
+        );
+    }
+    assert_error_contains(
+        field.try_polyakov_loop(&site, 2),
+        "Invalid temporal direction",
+    );
+}
+
+#[test]
+fn test_wilson_loop_rejects_a_zero_side() {
+    let field = field_2d();
+    for (r, t) in [(0, 1), (1, 0), (0, 0)] {
+        assert_error_contains(
+            field.try_wilson_loop(&[0, 0], 0, 1, r, t),
+            "must be positive",
+        );
+    }
 }

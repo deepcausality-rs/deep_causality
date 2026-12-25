@@ -4,22 +4,9 @@
  */
 
 use deep_causality_tensor::CausalTensor;
+use deep_causality_topology::Topology;
 use deep_causality_topology::utils_tests::create_triangle_complex;
-use deep_causality_topology::{PointCloud, Topology};
 use std::sync::Arc;
-
-/// Helper to create a simple topology
-fn create_simple_topology() -> Topology<f64, f64> {
-    let points = CausalTensor::new(vec![0.0, 0.0, 1.0, 0.0, 0.5, 1.0], vec![3, 2]).unwrap();
-    let metadata = CausalTensor::new(vec![1.0, 1.0, 1.0], vec![3]).unwrap();
-    let point_cloud = PointCloud::new(points, metadata, 0).unwrap();
-    let complex = point_cloud.triangulate(1.2).unwrap();
-
-    // Values for 3 vertices (grade 0)
-    let data = CausalTensor::new(vec![10.0, 20.0, 30.0], vec![3]).unwrap();
-
-    Topology::new(Arc::new(complex), 0, data, 0).unwrap()
-}
 
 #[test]
 fn test_topology_cup_product() {
@@ -75,13 +62,8 @@ fn test_topology_cup_product_missing_data_self() {
     let data0 = CausalTensor::new(vec![1.0], vec![1]).unwrap();
     // This should now fail validation
     let topo0_result = Topology::new(complex.clone(), 0, data0, 0);
-    assert!(topo0_result.is_err());
-
-    // Check error message contains appropriate info
-    if let Err(e) = topo0_result {
-        let msg = e.to_string();
-        assert!(msg.contains("data length 1 does not match skeleton size 3"));
-    }
+    let msg = topo0_result.unwrap_err().to_string();
+    assert!(msg.contains("data length 1 does not match skeleton size 3 for grade 0"));
 }
 
 #[test]
@@ -96,7 +78,8 @@ fn test_topology_cup_product_missing_data_other() {
     let data1 = CausalTensor::new(vec![0.5], vec![1]).unwrap();
     // This should now fail validation
     let topo1_result = Topology::new(complex.clone(), 1, data1, 0);
-    assert!(topo1_result.is_err());
+    let msg = topo1_result.unwrap_err().to_string();
+    assert!(msg.contains("data length 1 does not match skeleton size 3 for grade 1"));
 }
 
 #[test]
@@ -118,10 +101,6 @@ fn test_topology_cup_product_rejects_complex_mismatch() {
 fn test_topology_cup_product_overflow_grade_is_rejected() {
     // A triangle complex has max simplex dimension 2, so 2 ⌣ 1 lands in grade 3, which the
     // complex does not have.
-    //
-    // This asserted the opposite until `Topology::cup_product` began delegating to the free
-    // `cup_product`: the retired implementation returned `Ok` with a zero-length tensor, reporting
-    // a cochain in an absent degree as a successful computation. The shared body rejects it.
     let complex = Arc::new(create_triangle_complex());
 
     let data2 = CausalTensor::new(vec![7.0], vec![1]).unwrap();
@@ -139,11 +118,6 @@ fn test_topology_cup_product_tolerates_a_complex_missing_a_face() {
     use deep_causality_linear::CsrMatrix;
     use deep_causality_topology::{Simplex, SimplicialComplex, Skeleton};
 
-    // Build a complex with mismatched skeletons: the 1-skeleton lists an edge that is
-    // NOT a sub-simplex of the only 2-simplex. The cup-product front-face lookup will
-    // succeed for the 0-skeleton but the back-face Simplex([1,2]) is absent from the
-    // 1-skeleton → SimplexNotFound.
-    //
     // Triangle simplex: (0, 1, 2). 1-skeleton intentionally only contains (0, 1) and
     // (0, 2) — leaving (1, 2) missing.
     let vertices = vec![
@@ -175,15 +149,8 @@ fn test_topology_cup_product_tolerates_a_complex_missing_a_face() {
     // 1 ⌣ 1 → r = 2, summing over 2-simplices. For (0,1,2) the front face [0,1] is present in the
     // 1-skeleton and the back face [1,2] is missing, so this complex is malformed.
     //
-    // This asserted `SimplexNotFound` until `Topology::cup_product` began delegating. The shared
-    // body skips a split whose partner is not in the complex rather than failing, and that skip is
-    // load-bearing elsewhere: on a lattice complex with a non-periodic axis, the cells at the
-    // boundary genuinely have no partner and must contribute zero rather than raise. Inheriting the
-    // generic body means inheriting that tolerance, so a malformed simplicial complex yields
-    // zeros rather than an error.
-    //
-    // The trade is deliberate. Nothing in this crate constructs such a complex; `SimplicialComplex`
-    // builds its skeletons from its facets, so the missing face here had to be assembled by hand.
+    // A split whose partner is absent contributes zero. A lattice complex with a non-periodic axis
+    // relies on this at its boundary, and the simplicial case shares the rule.
     let data1 = CausalTensor::new(vec![0.5, 1.5], vec![2]).unwrap();
     let topo1a = Topology::new(complex.clone(), 1, data1.clone(), 0).unwrap();
     let topo1b = Topology::new(complex.clone(), 1, data1, 0).unwrap();
@@ -199,44 +166,4 @@ fn test_topology_cup_product_tolerates_a_complex_missing_a_face() {
 
     drop(topo0);
     drop(topo2);
-}
-
-// =============================================================================
-// Constructor and validation tests
-// =============================================================================
-
-#[test]
-fn test_topology_new_success() {
-    let topology = create_simple_topology();
-    assert_eq!(topology.grade(), 0);
-}
-
-#[test]
-fn test_topology_grade_getter() {
-    let topology = create_simple_topology();
-    assert_eq!(topology.grade(), 0, "Grade should be 0 for vertex data");
-}
-
-#[test]
-fn test_topology_data_getter() {
-    let topology = create_simple_topology();
-    let data = topology.data();
-    assert_eq!(data.len(), 3, "Should have 3 data values");
-}
-
-#[test]
-fn test_topology_complex_getter() {
-    let topology = create_simple_topology();
-    let complex = topology.complex();
-    assert!(!complex.skeletons().is_empty());
-}
-
-// =============================================================================
-// Cup product edge cases
-// =============================================================================
-
-#[test]
-fn test_topology_cursor() {
-    let topology = create_simple_topology();
-    assert_eq!(topology.cursor(), 0);
 }

@@ -101,6 +101,8 @@ impl<G: GaugeGroup, M, R: deep_causality_algebra::RealField> GaugeField<G, M, R>
     #[inline]
     pub fn is_east_coast(&self) -> bool {
         self.metric.sign_of_sq(0) == -1
+            && self.metric.dimension() > 1
+            && self.metric.sign_of_sq(1) == 1
     }
 
     /// Checks if using West Coast convention (+---).
