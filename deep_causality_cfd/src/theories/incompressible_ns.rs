@@ -19,6 +19,9 @@
 //! where `g` is the body-force-per-unit-mass (e.g. gravity). Sign convention:
 //! positive `g_z` accelerates the fluid in `+z`. Errors propagate from
 //! [`pressure_gradient_force_kernel`] when `ρ = 0`.
+//!
+//! # References
+//! * Batchelor, G. K., "An Introduction to Fluid Dynamics," Cambridge University Press (1967), Ch. 3.
 
 use deep_causality_algebra::RealField;
 use deep_causality_physics::PhysicsError;
@@ -42,6 +45,9 @@ use deep_causality_physics::{
 /// - `body_force_per_mass` — body acceleration (m/s²), e.g. gravity
 ///
 /// Returns the Eulerian acceleration `∂u/∂t` at the sample point.
+///
+/// # Errors
+/// [`PhysicsError`] if `ρ = 0`, or if the pressure force or the resulting acceleration is not finite.
 pub fn incompressible_ns_rhs<R>(
     u: &Velocity3<R>,
     grad_u: &VelocityGradient<R>,
@@ -59,9 +65,9 @@ where
     let visc = viscous_diffusion_kernel(nu, laplacian_u).into_inner();
     let g = body_force_per_mass.value();
 
-    Ok(AccelerationVector::new_unchecked([
+    AccelerationVector::new([
         -conv[0] + press[0] + visc[0] + g[0],
         -conv[1] + press[1] + visc[1] + g[1],
         -conv[2] + press[2] + visc[2] + g[2],
-    ]))
+    ])
 }

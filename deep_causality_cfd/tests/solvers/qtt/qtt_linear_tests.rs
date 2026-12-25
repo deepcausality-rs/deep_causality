@@ -105,3 +105,46 @@ fn pure_advection_preserves_the_mean() {
         "mean drifted: {mean0} -> {mean1}"
     );
 }
+
+#[test]
+fn a_fourier_mode_follows_the_amplification_factor_of_the_scheme() {
+    // Explicit Euler with centered differences multiplies exp(iθk) by
+    // G = 1 − i·(cΔt/Δx)·sin θ − (4νΔt/Δx²)·sin²(θ/2), exactly, on every step.
+    let (l, dx, dt, c, nu) = (5usize, 0.25f64, 0.05f64, 0.7f64, 0.1f64);
+    let n = 1usize << l;
+    let theta = TAU * 3.0 / n as f64;
+    let re = 1.0 - 4.0 * nu * dt / (dx * dx) * (theta / 2.0).sin().powi(2);
+    let im = -c * dt / dx * theta.sin();
+    let (amp, phase) = (re.hypot(im), im.atan2(re));
+
+    let trunc = Truncation::<f64>::by_bond(4096).unwrap();
+    let solver = QttLinear1d::new(l, dx, dt, c, nu, trunc).unwrap();
+    let u0 = field((0..n).map(|k| (theta * k as f64).cos()).collect());
+    let steps = 7;
+    let got = solver.run(&u0, steps).unwrap();
+    for (k, &g) in got.as_slice().iter().enumerate() {
+        let want = amp.powi(steps as i32) * (theta * k as f64 + steps as f64 * phase).cos();
+        assert!((g - want).abs() < 1e-12, "k={k}: {g} vs {want}");
+    }
+}
+
+#[test]
+fn new_rejects_parameters_outside_the_envelope() {
+    let t = Truncation::<f64>::by_bond(16).unwrap();
+    let ok = |dx, dt, c, nu| QttLinear1d::<f64>::new(3, dx, dt, c, nu, t).is_ok();
+    // The diffusive limit is dx²/(2ν) = 0.5 here, and the limit itself is stable.
+    assert!(ok(0.5, 0.5, -1.0, 0.25), "dt at the diffusive limit");
+    assert!(!ok(0.5, 0.501, 0.0, 0.25), "dt beyond the diffusive limit");
+    assert!(
+        ok(0.5, 1.0, 1.0, 0.0),
+        "no diffusive limit without diffusion"
+    );
+    for bad in [0.0, -0.5, f64::NAN, f64::INFINITY] {
+        assert!(!ok(bad, 0.01, 0.0, 0.1), "dx = {bad}");
+        assert!(!ok(0.5, bad, 0.0, 0.1), "dt = {bad}");
+    }
+    for bad in [-0.1, f64::NAN, f64::INFINITY] {
+        assert!(!ok(0.5, 0.01, 0.0, bad), "nu = {bad}");
+    }
+    assert!(!ok(0.5, 0.01, f64::NAN, 0.1), "c = NaN");
+}

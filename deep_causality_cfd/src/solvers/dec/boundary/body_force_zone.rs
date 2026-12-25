@@ -5,10 +5,13 @@
 
 //! The body-force boundary zone: a forcing term added to the rate right-hand side.
 
+use alloc::format;
+
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{LatticeComplex, Manifold};
+use deep_causality_topology::{ChainComplex, LatticeComplex, Manifold};
 
 use crate::solvers::dec::DecNsScalar;
+use deep_causality_physics::PhysicsError;
 
 use super::boundary_zone::BoundaryZone;
 
@@ -39,6 +42,17 @@ impl<R: DecNsScalar> BodyForceZone<R> {
 }
 
 impl<const D: usize, R: DecNsScalar> BoundaryZone<D, R> for BodyForceZone<R> {
+    fn validate(&self, manifold: &Manifold<LatticeComplex<D, R>, R>) -> Result<(), PhysicsError> {
+        let edges = manifold.complex().num_cells(1);
+        if self.force.len() != edges {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "BodyForceZone: the force carries {} edge coefficients, the lattice has {edges}",
+                self.force.len()
+            )));
+        }
+        Ok(())
+    }
+
     fn collect_rate_source(&self, _manifold: &Manifold<LatticeComplex<D, R>, R>, acc: &mut [R]) {
         for (a, f) in acc.iter_mut().zip(self.force.as_slice().iter()) {
             *a += *f;

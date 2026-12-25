@@ -8,7 +8,9 @@
 //! the `StepView` it exposes, the steady-state stop, and the centerline diagnostic. The marching
 //! *cases* drive `.run()` directly, so these compositional surfaces are covered here.
 
-use deep_causality_cfd::{CfdConfigBuilder, CfdFlow, MarchConfig, MarchStop, Mesh, Observe, Seed};
+use deep_causality_cfd::{
+    Body, CfdConfigBuilder, CfdFlow, MarchConfig, MarchStop, Mesh, Observe, Seed,
+};
 use deep_causality_physics::PhysicsErrorEnum;
 
 #[test]
@@ -237,4 +239,87 @@ fn test_run_owned_equals_the_explicit_geometry_form() {
         owned.final_field(),
         "run_owned reproduces the explicit materialize-and-on form"
     );
+}
+
+#[test]
+fn the_centerline_runs_through_the_domain_center() {
+    // An open axis of `n` vertices is `n − 1` cells long, a periodic one `n` cells. The probe reads
+    // the same component at a stated point, so it locates the line independently.
+    let n = 9usize;
+    let h = 0.125;
+    for (mesh, center) in [
+        (Mesh::box_domain([n, n]).spacing(h), 4.0 * h),
+        (Mesh::periodic_cube(n).spacing(h), 4.5 * h),
+    ] {
+        for i in [2usize, 5] {
+            let config = CfdConfigBuilder::march::<2, f64>("center")
+                .mesh(mesh.clone())
+                .solver(
+                    CfdConfigBuilder::dec_ns()
+                        .viscosity(0.05)
+                        .time_step(0.005)
+                        .build()
+                        .unwrap(),
+                )
+                .seed(Seed::UniformXPerturbed {
+                    speed: 1.0,
+                    amplitude: 0.5,
+                    center: [0.4, 0.3, 0.0],
+                    sigma: 0.2,
+                })
+                .march_for(2)
+                .observe(
+                    Observe::default()
+                        .centerline(0)
+                        .probe([i as f64 * h, center]),
+                )
+                .build()
+                .unwrap();
+            let manifold = config.materialize().unwrap();
+            let report = CfdFlow::march(&config).on(&manifold).run().unwrap();
+            let line = report.series("centerline").unwrap();
+            let probe = *report.series("probe").unwrap().last().unwrap();
+            assert_eq!(line.len(), n);
+            assert!(probe.abs() > 1e-3, "the probe sees the perturbation");
+            assert_eq!(line[i], probe, "station {i}, center {center}");
+        }
+    }
+}
+
+#[test]
+fn the_force_on_a_body_does_not_depend_on_where_it_sits_on_a_torus() {
+    // The same disk shifted by whole cells, once in the interior and once reaching into the last
+    // column and row, whose upper cell corners are the vertices of index 0.
+    let drag_lift = |cx: f64, cy: f64| {
+        let config = CfdConfigBuilder::march::<2, f64>("torus")
+            .mesh(Mesh::periodic_cube(12).immersed(Body::disk([cx, cy], 1.4).merge_floor(0.25)))
+            .solver(
+                CfdConfigBuilder::dec_ns()
+                    .viscosity(0.1)
+                    .time_step(0.02)
+                    .build()
+                    .unwrap(),
+            )
+            .seed(Seed::UniformX { speed: 1.0 })
+            .march_for(3)
+            .observe(Observe::default().drag(1.0))
+            .build()
+            .unwrap();
+        let manifold = config.materialize().unwrap();
+        let report = CfdFlow::march(&config).on(&manifold).run().unwrap();
+        (
+            report.series("drag").unwrap().to_vec(),
+            report.series("lift").unwrap().to_vec(),
+        )
+    };
+    let (drag, lift) = drag_lift(4.9, 5.2);
+    assert!(drag[3].abs() > 1e-2, "the stream loads the disk: {drag:?}");
+    let (seam_drag, seam_lift) = drag_lift(9.9, 10.2);
+    for (a, b) in drag
+        .iter()
+        .zip(&seam_drag)
+        .chain(lift.iter().zip(&seam_lift))
+    {
+        assert!((a - b).abs() < 1e-6, "{a} in the interior, {b} at the seam");
+    }
 }

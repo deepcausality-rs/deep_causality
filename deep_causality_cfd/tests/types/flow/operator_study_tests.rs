@@ -46,3 +46,52 @@ fn operator_study_requires_at_least_two_resolutions() {
         .run();
     assert!(result.is_err(), "a single resolution has no defined order");
 }
+
+/// On `u = (cos x sin y, −sin x cos y)` the diagonal-Hodge `δd` acts with the five-point eigenvalue
+/// in each axis, so against the exact factor 2 the relative error is `1 − (sin(h/2)/(h/2))²`.
+#[test]
+fn the_error_matches_the_closed_form_and_the_order_is_ladder_independent() {
+    let ladder = [16usize, 24, 40, 32];
+    let report = CfdFlow::operator_study::<f64>("uneven")
+        .resolutions(ladder)
+        .run()
+        .expect("operator study runs");
+    let exact: Vec<f64> = ladder
+        .iter()
+        .map(|&n| {
+            let half_h = std::f64::consts::PI / n as f64;
+            1.0 - (half_h.sin() / half_h).powi(2)
+        })
+        .collect();
+    let errors = report.series("operator_error").unwrap();
+    for (e, x) in errors.iter().zip(&exact) {
+        assert!((e - x).abs() < 1e-10, "{e} against {x}");
+    }
+    let orders = report.series("convergence_order").unwrap();
+    assert_eq!(orders.len(), 3);
+    for order in orders {
+        assert!((order - 2.0).abs() < 0.01, "second order: {orders:?}");
+    }
+}
+
+#[test]
+fn a_ladder_without_a_defined_order_is_refused() {
+    let run = |ladder: [usize; 2]| {
+        CfdFlow::operator_study::<f64>("bad")
+            .resolutions(ladder)
+            .run()
+    };
+    assert!(run([16, 16]).is_err(), "equal resolutions");
+    assert!(run([1, 16]).is_err(), "one cell carries no wave");
+}
+
+#[test]
+fn two_resolutions_give_one_order() {
+    let report = CfdFlow::operator_study::<f32>("pair")
+        .resolutions([8, 16])
+        .run()
+        .expect("two resolutions define an order");
+    let orders = report.series("convergence_order").unwrap();
+    assert_eq!(orders.len(), 1);
+    assert!((orders[0] - 2.0).abs() < 0.05, "{orders:?}");
+}

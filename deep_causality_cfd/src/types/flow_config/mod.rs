@@ -24,6 +24,7 @@ pub(crate) mod qtt_march_config;
 mod seed;
 #[cfg(feature = "std")]
 pub(crate) mod uncertain_march_config;
+mod validate;
 
 pub use body::Body;
 pub use cfd_config_builder::CfdConfigBuilder;

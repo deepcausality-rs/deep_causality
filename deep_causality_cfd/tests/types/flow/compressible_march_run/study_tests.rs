@@ -202,3 +202,43 @@ fn origin_campaign_alternates_from_baseline_and_ensembles_the_draws() {
 
     assert!(verdict.passed(), "{verdict}");
 }
+
+#[test]
+fn a_case_sharing_the_baseline_name_flies_its_own_world() {
+    use deep_causality_cfd::{GateSeq, Report};
+
+    // Same name, faster acoustic envelope: a different numerical dissipation, a different field.
+    let fly = |world: &CompressibleMarchConfig<f64>| {
+        CfdFlow::march(world)
+            .couple(())
+            .trigger(BlackoutTrigger::new(1.0e9))
+            .from_field(field_at_61km())
+            .run_for(3)
+            .unwrap()
+            .final_field()
+            .unwrap()
+            .to_vec()
+    };
+    let own = fly(&world("standard", 6.0, 3));
+    assert_ne!(own, fly(&world("standard", 3.0, 3)));
+
+    CfdFlow::study("same name")
+        .cases(vec![6.0])
+        .baseline(|| Ok(world("standard", 3.0, 3)))
+        .alternate(|&s_ref| Ok(world("standard", s_ref, 3)))
+        .couple(|_, _| ())
+        .march_for(3, field_at_61km)
+        .reduce_ensemble(|_, draws: &[Report<f64>]| {
+            assert_eq!(draws[0].final_field(), Some(own.as_slice()));
+            Ok(EnsRow {
+                marked: draws[0].alternation_applied() == Some(true),
+                draws: draws.len(),
+            })
+        })
+        .gates(GateSeq::new("same name").gate("unmarked", |v| {
+            (!v.rows()[0].marked, String::from("same-named world"))
+        }))
+        .verdict()
+        .map(|verdict| assert!(verdict.passed(), "{verdict}"))
+        .expect("the campaign runs");
+}

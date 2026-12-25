@@ -6,8 +6,10 @@
 //! The `save_log` audit sink: stepwise flush, a completed run matching its in-memory log, and one
 //! file per campaign branch alongside the main spawn/rejoin record.
 
-use super::{EnsRow, field_at_61km, world};
+use super::{EnsRow, budgeted_world, field_at_61km, world};
 use deep_causality_cfd::{BlackoutTrigger, CfdFlow};
+use deep_causality_core::AlternatableContext;
+use deep_causality_tempfile::TempDir;
 
 // ── The save_log audit sink: stepwise flush, completed-run == in-memory log, one file per branch.
 
@@ -270,4 +272,86 @@ fn origin_campaign_verb_errors_short_circuit_and_name_their_verb() {
         format!("{e}").contains("reduce_ensemble"),
         "names the verb: {e}"
     );
+}
+
+#[test]
+fn a_failed_run_leaves_the_failing_step_in_the_audit_file() {
+    // The rebuild cap of zero refuses step 1; the carrier logs why before it returns the error.
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("failed.log");
+    let cfg = budgeted_world("capped", 1.0, 4, 0);
+    let err = CfdFlow::march(&cfg)
+        .save_log(&path)
+        .couple(())
+        .trigger(BlackoutTrigger::new(1.0e9))
+        .from_field(field_at_61km())
+        .run()
+        .expect_err("the budget refuses the first rebuild");
+
+    let file = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        file.contains("carrier rebuild budget exhausted at step 1"),
+        "the carrier's own entry reaches the file: {file}"
+    );
+    let last = file.lines().last().unwrap();
+    assert!(
+        last.contains("march failed at step 1") && last.contains(&err.to_string()),
+        "the tail names the failure: {last}"
+    );
+}
+
+#[test]
+fn a_zero_step_run_still_audits_the_entries_it_starts_with() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("zero.log");
+    let (a, b) = (world("a", 3.0, 0), world("b", 3.0, 0));
+    CfdFlow::march(&a)
+        .alternate_context(&b)
+        .save_log(&path)
+        .couple(())
+        .trigger(BlackoutTrigger::new(1.0e9))
+        .from_field(field_at_61km())
+        .run()
+        .unwrap();
+    let file = std::fs::read_to_string(&path).unwrap();
+    assert!(file.contains("!!ContextAlternation!!"), "{file}");
+}
+
+#[test]
+fn the_main_audit_file_names_the_branch_that_died() {
+    use deep_causality_cfd::Report;
+
+    let dir = TempDir::new().unwrap();
+    let base = dir.path().join("wx.audit");
+    // The middle branch exhausts its rebuild budget at step 1; its siblings complete.
+    let outcome = CfdFlow::study("one casualty")
+        .save_log(&base)
+        .cases(vec!["standard", "doomed", "hot"])
+        .baseline(|| Ok(world("standard", 3.0, 3)))
+        .alternate(|&n| {
+            Ok(if n == "doomed" {
+                budgeted_world(n, 1.0, 3, 0)
+            } else {
+                world(n, 3.0, 3)
+            })
+        })
+        .couple(|_, _| ())
+        .march_for(2, field_at_61km)
+        .reduce_ensemble(|_, _: &[Report<f64>]| {
+            Ok(EnsRow {
+                marked: false,
+                draws: 1,
+            })
+        })
+        .gates(deep_causality_cfd::GateSeq::new("x").gate("two rows", two_rows))
+        .verdict();
+    assert!(outcome.is_err());
+
+    let main = std::fs::read_to_string(dir.path().join("wx.audit.main.log")).unwrap();
+    let rejoin: Vec<&str> = main.lines().filter(|l| l.contains(" rejoin ")).collect();
+    assert_eq!(rejoin.len(), 3, "one outcome per branch: {main}");
+    assert!(rejoin[0].ends_with("standard.draw-0: complete (baseline)"));
+    assert!(rejoin[1].contains("doomed.draw-0: failed:"), "{main}");
+    assert!(rejoin[1].contains("rebuild budget"), "{main}");
+    assert!(rejoin[2].ends_with("hot.draw-0: complete (alternated)"));
 }

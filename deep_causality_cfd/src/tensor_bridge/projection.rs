@@ -11,6 +11,10 @@
 //! despite the singular operator), so the non-uniqueness of `p` is irrelevant. (ARIZ resolution; see
 //! `openspec/notes/archive/cfd-plasma-blackout/gap-1/gap-one-qtt-incompressible-2d-ariz.md`.) Tier-A solves the spectral step on
 //! the dequantized field; a QFT-MPO keeps it in QTT at scale.
+//!
+//! # References
+//! * Chorin, A. J., "Numerical Solution of the Navier-Stokes Equations," Math. Comp. 22(104), 745–762
+//!   (1968) — the projection method.
 
 use super::codec::{dequantize_2d, quantize_2d};
 use super::operators::{gradient_x, gradient_y};
@@ -50,7 +54,8 @@ where
     /// Builds the projector for a `2^Lx × 2^Ly` periodic grid of spacings `dx`/`dy`.
     ///
     /// # Errors
-    /// Propagates operator-assembly errors.
+    /// [`PhysicsError::NumericalInstability`] if `dx²` or `dy²` overflows or vanishes; propagates
+    /// operator-assembly errors.
     pub fn new(
         lx: usize,
         ly: usize,
@@ -59,6 +64,16 @@ where
         trunc: Truncation<R>,
     ) -> Result<Self, PhysicsError> {
         let gx = gradient_x::<R>(lx, ly, dx, &trunc)?;
+        // The Poisson eigenvalues divide by the squared spacings.
+        if [dx, dy]
+            .iter()
+            .any(|&d| !(d * d).is_finite() || d * d <= R::zero())
+        {
+            return Err(PhysicsError::NumericalInstability(format!(
+                "QttProjector2d: the squares of the grid spacings {dx:?}, {dy:?} are out of the range of the \
+                 scalar type"
+            )));
+        }
         let gy = gradient_y::<R>(lx, ly, dy, &trunc)?;
         Ok(Self {
             lx,

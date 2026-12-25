@@ -131,3 +131,91 @@ fn usable_by_static_dispatch() {
     let coord = shell(3);
     assert_eq!(dims_of(&coord), (3, 3, 3));
 }
+
+#[test]
+fn the_metric_inverts_the_position_map_to_second_order() {
+    // The gradient of (x, y, z) is the 3×3 identity. A sector away from every axis on a lattice with
+    // three different mode counts keeps all eight metric entries non-zero.
+    let err = |l: usize| {
+        let (lx, ly, lz) = (l + 1, l, l + 2);
+        let coord =
+            BodyFittedCoordinate3d::<f64>::new(lx, ly, lz, 1.0, 0.8, 0.5, 0.9, 0.3, 1.1, trunc())
+                .unwrap();
+        let (nx, ny, nz) = (1usize << lx, 1usize << ly, 1usize << lz);
+        let mut worst = 0.0f64;
+        for axis in 0..3 {
+            let u = coord
+                .sample(|xi, eta, zeta| {
+                    let p = coord.position(xi, eta, zeta);
+                    [p.0, p.1, p.2][axis]
+                })
+                .unwrap();
+            let (gx, gy, gz) = coord.physical_gradient(&u).unwrap();
+            for (d, train) in [gx, gy, gz].iter().enumerate() {
+                let exact = if d == axis { 1.0 } else { 0.0 };
+                let dense = dequantize_3d(train, lx, ly, lz).unwrap();
+                for i in 1..nx - 1 {
+                    for j in 1..ny - 1 {
+                        for k in 1..nz - 1 {
+                            let v = dense.as_slice()[(i * ny + j) * nz + k];
+                            worst = worst.max((v - exact).abs());
+                        }
+                    }
+                }
+            }
+        }
+        worst
+    };
+    let e = [err(2), err(3), err(4)];
+    // The coarsest grid has two interior rows, so only the finest pair is held to the order closely.
+    assert!(e[1] < 0.4 * e[0], "errors {e:?}");
+    let order = (e[1] / e[2]).log2();
+    assert!((order - 2.0).abs() < 0.3, "order {order}, errors {e:?}");
+}
+
+#[test]
+fn position_uses_the_physics_convention_for_the_angles() {
+    // θ is measured from +z and φ from +x: at θ = π/2, φ = π/2 the point lies on +y.
+    let coord =
+        BodyFittedCoordinate3d::<f64>::new(3, 3, 3, 1.0, 1.0, PI / 4.0, PI / 2.0, 0.0, PI, trunc())
+            .unwrap();
+    let (x, y, z) = coord.position(0.5, 0.5, 0.5);
+    assert!(x.abs() < 1e-15 && (y - 1.5).abs() < 1e-15 && z.abs() < 1e-15);
+}
+
+#[test]
+fn rejects_non_finite_geometry_and_more_than_one_revolution() {
+    let new = |r0, dr, th0, dth, ph0, dph| {
+        BodyFittedCoordinate3d::<f64>::new(2, 2, 2, r0, dr, th0, dth, ph0, dph, trunc()).err()
+    };
+    for bad in [f64::NAN, f64::INFINITY] {
+        for (what, err) in [
+            ("r0", new(bad, 1.0, 0.3, 1.0, 0.0, TAU)),
+            ("dr", new(1.0, bad, 0.3, 1.0, 0.0, TAU)),
+            ("theta0", new(1.0, 1.0, bad, 1.0, 0.0, TAU)),
+            ("dtheta", new(1.0, 1.0, 0.3, bad, 0.0, TAU)),
+            ("phi0", new(1.0, 1.0, 0.3, 1.0, bad, TAU)),
+            ("dphi", new(1.0, 1.0, 0.3, 1.0, 0.0, bad)),
+        ] {
+            let msg = format!("{}", err.expect("non-finite geometry must be refused"));
+            assert!(msg.contains(what), "{what} = {bad}: {msg}");
+        }
+    }
+    assert!(new(1.0, 1.0, 0.3, 1.0, 0.0, 1.05 * TAU).is_some());
+    assert!(new(1.0, 1.0, 0.3, 1.0, 0.0, 0.0).is_some(), "dphi = 0");
+    assert!(new(1.0, 1.0, 0.3, 0.0, 0.0, TAU).is_some(), "dtheta = 0");
+}
+
+#[test]
+fn a_shell_beyond_one_revolution_the_scalar_range_or_the_address_space_is_refused() {
+    let new = |l: usize, r: f64, dphi: f64| {
+        BodyFittedCoordinate3d::<f64>::new(l, 2, 2, r, r, 0.3, 1.0, 0.0, dphi, trunc()).is_ok()
+    };
+    assert!(new(2, 1.0, TAU));
+    assert!(!new(2, 1.0, TAU + 1e-9), "an overlap of 1e-9");
+    assert!(!new(2, 1e150, TAU), "an infinite volume factor");
+    assert!(!new(2, 1e-150, TAU), "a zero volume factor");
+    for l in [57, 64, usize::MAX] {
+        assert!(!new(l, 1.0, TAU), "{l}");
+    }
+}

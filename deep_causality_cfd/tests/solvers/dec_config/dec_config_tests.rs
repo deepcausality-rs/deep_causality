@@ -7,7 +7,7 @@
 //! every `build()` rejection branch. The marching cases only ever exercise the happy path
 //! (`viscosity → time_step → build`), so the validation and the optional tuners are covered here.
 
-use deep_causality_cfd::CfdConfigBuilder;
+use deep_causality_cfd::{CfdConfigBuilder, DecNsConfig};
 use deep_causality_physics::PhysicsErrorEnum;
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
@@ -136,4 +136,51 @@ fn test_non_positive_cfl_factor_breaks_invariant() {
         err.0,
         PhysicsErrorEnum::PhysicalInvariantBroken(_)
     ));
+}
+
+/// Every knob reaches the materialized solver: the CFL factors reject a step the defaults accept, a
+/// one-iteration CG budget fails on a walled lattice, and the spectral option is refused there.
+#[test]
+fn the_configured_knobs_reach_the_solver() {
+    let lattice: LatticeComplex<2, f64> = LatticeComplex::new([6, 6], [true, false]);
+    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let manifold =
+        Manifold::from_cubical_with_metric(lattice, data, CubicalReggeGeometry::unit(), 0);
+    let ready = || {
+        CfdConfigBuilder::dec_ns()
+            .viscosity(0.05_f64)
+            .time_step(0.4)
+    };
+    let n0 = manifold.complex().num_cells(0);
+    let vertex: Vec<f64> = (0..2 * n0).map(|i| ((i * 7) % 5) as f64 * 0.1).collect();
+    let vertex = CausalTensor::new(vertex, vec![2 * n0]).unwrap();
+    // One seed from the default configuration, so a failure comes from the step.
+    let state = ready()
+        .build()
+        .unwrap()
+        .materialize_with_zones(&manifold, ())
+        .unwrap()
+        .seed_from_vertex_vectors(&vertex)
+        .unwrap();
+    let step = |config: DecNsConfig<f64>| {
+        let solver = config.materialize_with_zones(&manifold, ()).unwrap();
+        solver.step(&state).map(|_| ())
+    };
+    assert!(step(ready().build().unwrap()).is_ok());
+    for (advective, diffusive, limit) in [(0.01, 0.9, "advective"), (0.9, 0.01, "diffusive")] {
+        let config = ready().cfl_factors(advective, diffusive).build().unwrap();
+        let err = step(config).unwrap_err();
+        assert!(err.to_string().contains(limit), "{err}");
+    }
+    let starved = HodgeDecomposeOptions {
+        tolerance: None,
+        max_iterations: Some(1),
+    };
+    let config = ready().cg_options(starved).build().unwrap();
+    assert_eq!(config.cg_options().max_iterations, Some(1));
+    let err = step(config).unwrap_err();
+    assert!(err.to_string().contains("projection"), "{err}");
+    let spectral = ready().spectral_diffusion().build().unwrap();
+    assert!(spectral.materialize_with_zones(&manifold, ()).is_err());
 }

@@ -89,10 +89,8 @@ where
     /// the field plus a step index; the incoming leg rebuilds its carrier and re-quantizes the
     /// world's uniform seed, so the evolved conserved state, the inflow strip, any acoustic-envelope
     /// drift the previous leg earned, its rebuild count, and its plume-imprint budget are all
-    /// discarded. That is the design's accepted quasi-steady defense — the layer re-converges within
-    /// a few steps — but it was previously **invisible**: the fork path logs its resume while this
-    /// path logged nothing at all, leaving the most consequential event at a leg seam absent from
-    /// provenance. It is recorded here.
+    /// discarded. That is the design's accepted quasi-steady defense: the layer re-converges within
+    /// a few steps. The re-seed is logged and counted on the field.
     pub fn from(self, state: MarchState<R>) -> ReadyMarch<'c, R, S> {
         let resumed_at = state.step();
         let mut field = state.into_field();
@@ -122,7 +120,8 @@ where
     }
 
     /// Provide the initial field directly (bypassing [`MarchState`]), for a fresh coupled march
-    /// whose field the caller seeded from scratch.
+    /// whose field the caller seeded from scratch. A field left mid-step by a failed march makes
+    /// every terminal return that march's error.
     pub fn from_field(self, field: CoupledField<R>) -> ReadyMarch<'c, R, S> {
         ReadyMarch {
             run: self.run,
@@ -155,7 +154,8 @@ where
     /// March until `predicate` fires (or the horizon is exhausted), yielding a resumable pause.
     ///
     /// # Errors
-    /// Solver-assembly or seed-quantization failures; step errors are captured in the pause.
+    /// The error of the errored pause this march resumes from, and solver-assembly or
+    /// seed-quantization failures; step errors are captured in the pause.
     pub fn until<P>(self, predicate: P) -> Result<CompressiblePause<'c, R, S>, PhysicsError>
     where
         P: Fn(&CoupledField<R>, usize) -> bool,
@@ -172,7 +172,8 @@ where
     /// March to the config's horizon and report (no pause).
     ///
     /// # Errors
-    /// Any assembly, marching, coupling, or reporting failure.
+    /// The error of the errored pause this march resumes from, and any assembly, marching, coupling,
+    /// or reporting failure.
     pub fn run(self) -> Result<Report<R>, PhysicsError> {
         self.run
             .run_coupled(self.coupling, self.field, self.trigger, self.kappa)
@@ -181,7 +182,8 @@ where
     /// March a fixed number of steps and report, overriding the config horizon.
     ///
     /// # Errors
-    /// Any assembly, marching, coupling, or reporting failure.
+    /// The error of the errored pause this march resumes from, and any assembly, marching, coupling,
+    /// or reporting failure.
     pub fn run_for(self, steps: usize) -> Result<Report<R>, PhysicsError> {
         self.run.march_with(MarchStop::Fixed(steps)).run_coupled(
             self.coupling,

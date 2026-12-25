@@ -46,6 +46,29 @@ pub fn ler_step<R: CfdScalar>(x: R, x_eq: R, tau: R, dt: R) -> R {
     x_eq - (x_eq - x) * (-(dt / tau)).exp()
 }
 
+/// Refuse a non-finite or negative sheath residence time.
+pub(super) fn validate_residence_time<R: CfdScalar>(t_res: Option<R>) -> Result<(), PhysicsError> {
+    match t_res {
+        Some(t) if !t.is_finite() || t < R::zero() => Err(PhysicsError::PhysicalInvariantBroken(
+            format!("the sheath residence time must be finite and non-negative, got {t:?}"),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Refuse a carried fraction with a non-finite cell. An absent field is valid.
+pub(super) fn validate_carried<R: CfdScalar>(
+    name: &str,
+    cells: Option<&[R]>,
+) -> Result<(), PhysicsError> {
+    if cells.is_some_and(|c| c.iter().any(|x| !x.is_finite())) {
+        return Err(PhysicsError::PhysicalInvariantBroken(format!(
+            "the carried fraction '{name}' must be finite"
+        )));
+    }
+    Ok(())
+}
+
 /// Relax a named [`CoupledField`] scalar toward per-cell targets with per-cell
 /// timescales, in place, by the closed-form [`ler_step`]. A no-op if the field is
 /// absent; the `targets`/`taus` slices must match the field length.
@@ -108,8 +131,8 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for RecoveryTemperatureSta
             return Ok(());
         };
         let speed = speed.to_vec();
-        // The mandatory post-shock stagnation temperature (uniform from the flight
-        // condition); the spatial structure of T_tr comes from the speed field.
+        // The static post-shock temperature (uniform from the flight condition) serves as the
+        // stagnation temperature of the recovery relation; the spatial structure of T_tr comes from the speed field.
         let t_inf = Temperature::new(self.t_inf)?;
         let t_post = rankine_hugoniot_temperature_kernel(t_inf, self.mach, self.gamma)?;
         let mut t_tr = Vec::with_capacity(speed.len());
@@ -353,10 +376,11 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for IonizationStage<R> {
         })?;
         let cm3_per_m3 = R::from_f64(1.0e6)
             .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(1e6) failed".into()))?;
-        // A frozen-chemistry timescale ≫ dt: when the forward rate vanishes the LER
-        // step leaves α effectively unchanged (no spurious jump to equilibrium).
-        let huge = R::from_f64(1.0e30).unwrap_or_else(R::one);
-        let frozen_tau = ctx.dt() * huge;
+        // The clock of frozen chemistry (1e30 s): when the forward rate vanishes the LER step
+        // leaves α unchanged at every step size, zero included.
+        let frozen_tau = R::from_f64(1.0e30)
+            .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(1e30) failed".into()))?;
+        validate_residence_time(self.sheath_renewal)?;
 
         let mut targets = Vec::with_capacity(n);
         let mut taus = Vec::with_capacity(n);
@@ -416,6 +440,7 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for IonizationStage<R> {
             return Ok(());
         }
 
+        validate_carried(self.alpha_field, field.scalar(self.alpha_field))?;
         // Seed the carried fraction on first contact (cold start at α = 0).
         if field.scalar(self.alpha_field).is_none() {
             field.set_scalar(self.alpha_field, vec![R::zero(); n]);
@@ -476,7 +501,24 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for EosStage<R> {
             PhysicsError::NumericalInstability("R::from_f64(BOLTZMANN_CONSTANT) failed".into())
         })?;
         let n_tot = self.number_density;
-        let pressure: Vec<R> = t_tr.iter().map(|&t| n_tot * kb * t).collect();
+        if !n_tot.is_finite() || n_tot < R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "EosStage: the number density must be finite and non-negative".into(),
+            ));
+        }
+        let pressure = t_tr
+            .iter()
+            .map(|&t| {
+                let p = n_tot * kb * Temperature::new(t)?.value();
+                if p.is_finite() {
+                    Ok(p)
+                } else {
+                    Err(PhysicsError::NumericalInstability(
+                        "EosStage: the pressure is not finite".into(),
+                    ))
+                }
+            })
+            .collect::<Result<Vec<R>, PhysicsError>>()?;
         field.set_scalar(self.pressure_field, pressure);
         Ok(())
     }
@@ -510,7 +552,16 @@ impl<R: CfdScalar> BlackoutTrigger<R> {
 
     /// Classify an electron density into a [`BlackoutState`] (plain `Result`). A non-positive `n_e`
     /// (no plasma) leaves the link available; otherwise the plasma frequency is compared to the band.
+    ///
+    /// # Errors
+    /// [`PhysicsError::PhysicalInvariantBroken`] when the configured comms band is NaN or
+    /// negative. An infinite band never denies the link.
     pub fn evaluate(&self, n_e: ElectronDensity<R>) -> Result<BlackoutState<R>, PhysicsError> {
+        if self.comms_band_rad_s.is_nan() || self.comms_band_rad_s < R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "BlackoutTrigger: the comms band must be non-negative".into(),
+            ));
+        }
         if n_e.value() <= R::zero() {
             return Ok(BlackoutState {
                 plasma_frequency: R::zero(),

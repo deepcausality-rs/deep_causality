@@ -9,6 +9,7 @@
 //! `dec_taylor_green_re1600` and `dec_lid_cavity_re1000` physics through the DSL.
 
 use deep_causality_cfd::{Body, CfdConfigBuilder, Mesh, Observe, Seed};
+use deep_causality_tensor::CausalTensor;
 
 #[test]
 fn taylor_green_periodic_energy_decays() {
@@ -561,5 +562,46 @@ fn the_drag_split_needs_a_body() {
     assert!(
         super::run_march(config).is_err(),
         "drag on a bodyless mesh is an error, split or not"
+    );
+}
+
+#[test]
+fn the_drag_coefficient_is_normalized_by_the_body_diameter() {
+    // C = F / (½ U² d) at unit density, with F the friction force on the final state.
+    use deep_causality_cfd::viscous_surface_force;
+
+    let (radius, u_ref, nu) = (1.7, 3.0, 0.02);
+    let mesh = || {
+        let body = Body::disk([6.0, 6.0], radius).merge_floor(0.25);
+        Mesh::<2, f64>::torus(12).immersed(body)
+    };
+    let config = CfdConfigBuilder::march::<2, f64>("drag-reference")
+        .mesh(mesh())
+        .solver(
+            CfdConfigBuilder::dec_ns()
+                .viscosity(nu)
+                .time_step(0.05)
+                .build()
+                .expect("valid config"),
+        )
+        .seed(Seed::UniformX { speed: 1.0 })
+        .march_for(1)
+        .observe(Observe::default().drag(u_ref).drag_split())
+        .build()
+        .expect("config build");
+    let report = super::run_march(config).expect("march runs");
+
+    let state = report.final_field().expect("final field").to_vec();
+    let edges = CausalTensor::new(state.clone(), vec![state.len()]).unwrap();
+    let manifold = mesh().manifold().expect("geometry");
+    let registry = mesh().cut_registry().expect("cut cells").expect("a body");
+    let force = viscous_surface_force(&manifold, &registry, &edges, nu).unwrap()[0];
+    assert!(force.abs() > 1e-6, "{force}");
+
+    let expected = force / (0.5 * u_ref * u_ref * (radius + radius));
+    let friction = *report.series("drag_friction").unwrap().last().unwrap();
+    assert!(
+        (friction / expected - 1.0).abs() < 1e-12,
+        "{friction} vs {expected}"
     );
 }

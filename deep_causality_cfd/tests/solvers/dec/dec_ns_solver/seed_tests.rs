@@ -165,3 +165,47 @@ fn seed_projection_reports_cg_failure_on_wall_bounded_lattice() {
         "expected a projection CG failure, got: {err}"
     );
 }
+
+/// The lift replaces the seeded value of a moving-wall edge, and a non-finite value there is still
+/// refused, from vertex samples and from edge integrals.
+#[test]
+fn a_non_finite_seed_on_a_lifted_edge_is_refused() {
+    let lattice = LatticeComplex::<2, f64>::new([6, 5], [true, false]);
+    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let m = Manifold::from_cubical_with_metric(lattice, data, CubicalReggeGeometry::unit(), 0);
+    let solver = DecNsSolver::new(&m, 0.01, 0.1, None)
+        .unwrap()
+        .with_moving_wall(1, true, [1.0, 0.0])
+        .unwrap();
+    let lid = |axis: usize, position: &[usize; 2]| axis == 0 && position[1] == 4;
+    let n1 = m.complex().num_cells(1);
+    let integrals = |lid_value: f64| {
+        let values: Vec<f64> = m
+            .complex()
+            .iter_cells(1)
+            .map(|c| {
+                let on_lid = lid(c.orientation().trailing_zeros() as usize, c.position());
+                if on_lid { lid_value } else { 0.0 }
+            })
+            .collect();
+        CausalTensor::new(values, vec![n1]).unwrap()
+    };
+    assert!(solver.seed_from_edge_integrals(&integrals(0.0)).is_ok());
+    for bad in [f64::NAN, f64::INFINITY] {
+        let err = solver
+            .seed_from_edge_integrals(&integrals(bad))
+            .unwrap_err();
+        assert!(err.to_string().contains("finite"), "{bad}: {err}");
+
+        // The x-samples of the lid vertices enter the lid edges only.
+        let samples: Vec<f64> = m
+            .complex()
+            .iter_cells(0)
+            .flat_map(|v| [if v.position()[1] == 4 { bad } else { 0.0 }, 0.0])
+            .collect();
+        let len = samples.len();
+        let samples = CausalTensor::new(samples, vec![len]).unwrap();
+        assert!(solver.seed_from_vertex_vectors(&samples).is_err(), "{bad}");
+    }
+}

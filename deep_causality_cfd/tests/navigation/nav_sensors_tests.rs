@@ -45,3 +45,9 @@ fn zero_bias_imu_passes_the_true_force_through() {
     assert_eq!(imu.accel_bias(), [0.0; 3]);
     assert_eq!(imu.gyro_bias(), [0.0; 3]);
 }
+
+#[test]
+fn sensed_angular_rate_adds_the_gyro_bias() {
+    let imu = ImuModel::<f64>::new([9.0; 3], [0.25, -0.5, 1.0], [0.0; 17]);
+    assert_eq!(imu.sense_angular_rate([1.0, 2.0, 3.0]), [1.25, 1.5, 4.0]);
+}

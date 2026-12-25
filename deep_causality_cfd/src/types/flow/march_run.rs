@@ -503,6 +503,7 @@ fn surface_force_coefficients<const D: usize, R: CfdScalar>(
         .zip(static_p.as_tensor().as_slice().iter())
         .map(|(vertex, &p)| (*vertex.position(), p))
         .collect();
+    let (shape, periodic) = (manifold.complex().shape(), manifold.complex().periodic());
     let cells: Vec<LatticeCell<D>> = manifold.complex().iter_cells(D).collect();
     let inv_corners = R::one()
         / R::from_usize(1usize << D).expect("the corner count lifts into every real field");
@@ -514,6 +515,10 @@ fn surface_force_coefficients<const D: usize, R: CfdScalar>(
             let mut pos = base;
             for (j, p) in pos.iter_mut().enumerate() {
                 *p += (corner >> j) & 1;
+                // The upper corner of the last cell on a periodic axis is the first vertex.
+                if periodic[j] {
+                    *p %= shape[j];
+                }
             }
             if let Some(&pv) = pressure.get(&pos) {
                 sum += pv;
@@ -554,6 +559,7 @@ fn centerline_profile<const D: usize, R: CfdScalar>(
         )));
     }
     let shape = manifold.complex().shape();
+    let periodic = manifold.complex().periodic();
     let dx = manifold
         .metric()
         .and_then(|g| g.axis_lengths())
@@ -572,7 +578,9 @@ fn centerline_profile<const D: usize, R: CfdScalar>(
             *p = if a == axis {
                 R::from_usize(i).expect("a lattice index lifts into every real field") * dx[a]
             } else {
-                R::from_usize(shape[a]).expect("a lattice extent lifts into R") * half * dx[a]
+                // `shape` counts vertices: an open axis spans one cell fewer, a periodic one closes.
+                let cells = if periodic[a] { shape[a] } else { shape[a] - 1 };
+                R::from_usize(cells).expect("a lattice extent lifts into R") * half * dx[a]
             };
         }
         let v = dec_sample_velocity(manifold, u, &point)?;

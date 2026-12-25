@@ -8,7 +8,8 @@
 //! Column vectors here stand in for the weather dispersion columns (onset, exit, dwell, …) the M5
 //! example binds; the keys mirror the committed table's run order (0, +20, −25, −40, −5, +5).
 
-use deep_causality_cfd::KeyedTable;
+use deep_causality_cfd::{CfdScalar, KeyedTable};
+use deep_causality_num::Float106;
 
 /// Rows in the committed weather table's run order (not temperature order), with three stand-in
 /// numeric columns per key.
@@ -123,4 +124,68 @@ fn len_and_is_empty_report_the_row_count() {
     let table = KeyedTable::new(run_order_rows()).expect("valid table");
     assert_eq!(table.len(), 6);
     assert!(!table.is_empty());
+}
+
+#[test]
+fn a_key_between_two_rows_weights_them_by_distance() {
+    // −20 lies a quarter of the way from −25 to −5: [6, 14, 3] + ¼·[3, 4, 1.5].
+    let table = KeyedTable::new(run_order_rows()).expect("valid table");
+    let r = table.interpolate(-20.0);
+    assert_eq!((r.lower(), r.upper()), (1, 2));
+    assert_eq!(r.values(), &[6.75, 15.0, 3.375]);
+}
+
+#[test]
+fn interpolation_reproduces_a_linear_column_in_every_scalar_type() {
+    fn check<R: CfdScalar>(tol: f64) {
+        let lift = |v: f64| R::from_f64(v).expect("a finite f64 lifts into R");
+        let line = |x: f64| lift(3.0) - lift(0.7) * lift(x);
+        let rows = [4.0, -1.0, 0.5, 10.0].map(|k| (lift(k), vec![line(k)]));
+        let table = KeyedTable::new(rows.to_vec()).expect("valid table");
+        for x in [-0.9, 0.0, 0.6, 3.9, 4.1, 9.99] {
+            let got = table.interpolate(lift(x)).values()[0];
+            assert!((got - line(x)).abs() < lift(tol), "{got} at {x}");
+        }
+    }
+    check::<f32>(2e-6);
+    check::<f64>(4e-15);
+    check::<Float106>(1e-29);
+}
+
+#[test]
+fn a_tabulated_key_returns_its_row_to_the_last_bit() {
+    // 1e16 + (1 − 1e16) rounds to 0, so an interpolated end point would lose the value 1.
+    let rows = vec![(0.0, vec![1e16]), (1.0, vec![1.0]), (2.0, vec![5.0])];
+    let table = KeyedTable::new(rows).expect("valid table");
+    let r = table.interpolate(1.0);
+    assert_eq!(r.values(), &[1.0]);
+    assert!(!r.clamped());
+}
+
+#[test]
+fn non_finite_rows_are_rejected() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        assert!(KeyedTable::new(vec![(bad, vec![1.0])]).is_err(), "key");
+        let rows = vec![(0.0, vec![1.0, 2.0]), (1.0, vec![3.0, bad])];
+        assert!(KeyedTable::new(rows).is_err(), "column value {bad}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "key must not be NaN")]
+fn a_nan_key_panics() {
+    let table = KeyedTable::new(run_order_rows()).expect("valid table");
+    table.interpolate(f64::NAN);
+}
+
+#[test]
+fn neighbouring_rows_with_an_overflowing_difference_are_rejected() {
+    let max = f64::MAX;
+    let table = |k: [f64; 2], v: [f64; 2]| {
+        KeyedTable::new(vec![(k[0], vec![0.0, v[0]]), (k[1], vec![0.0, v[1]])])
+    };
+    assert!(table([0.0, 1.0], [-max, max]).is_err(), "columns");
+    assert!(table([-max, max], [1.0, 3.0]).is_err(), "keys");
+    let wide = table([0.0, 1.0], [-0.25 * max, 0.25 * max]).unwrap();
+    assert_eq!(wide.interpolate(0.5).values(), &[0.0, 0.0]);
 }

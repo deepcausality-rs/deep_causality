@@ -12,11 +12,21 @@
 //! **viscous (friction)** term `F_μ = ∮ μ(∇u+∇uᵀ)·n dA`, reconstructed from the velocity field at
 //! the cut cells, plus the drag/lift coefficient helper. Both are read-only on a field snapshot;
 //! neither is on the per-step hot path.
+//!
+//! # References
+//! * G. K. Batchelor, "An Introduction to Fluid Dynamics," Cambridge University Press (1967), for
+//!   the stress on a surface, the force coefficient and the heat flux.
+//! * M. P. Kirkpatrick, S. W. Armfield, J. H. Kent, "A representation of curved boundaries for the
+//!   solution of the Navier–Stokes equations on a staggered three-dimensional Cartesian grid,"
+//!   Journal of Computational Physics 184 (2003), 1–36, for the one-sided wall gradient.
 
 use alloc::collections::BTreeMap;
+use alloc::format;
 
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{CutCellRegistry, LatticeComplex, Manifold};
+use deep_causality_topology::{
+    ChainComplex, CutCellRegistry, CutFaceFragment, LatticeComplex, Manifold,
+};
 
 use crate::solvers::dec::DecNsScalar;
 use deep_causality_physics::PhysicsError;
@@ -63,6 +73,46 @@ pub fn fragment_area_vector<const D: usize, R: DecNsScalar>(
     area_vector
 }
 
+/// Rejects a transport coefficient that is not finite and non-negative.
+fn require_coefficient<R: DecNsScalar>(name: &str, value: R) -> Result<(), PhysicsError> {
+    if !value.is_finite() {
+        return Err(PhysicsError::NumericalInstability(format!(
+            "{name} must be finite, got {value}"
+        )));
+    }
+    if value < R::zero() {
+        return Err(PhysicsError::PhysicalInvariantBroken(format!(
+            "{name} cannot be negative, got {value}"
+        )));
+    }
+    Ok(())
+}
+
+/// The per-axis spacing of an axis-aligned geometry.
+///
+/// # Errors
+/// `PhysicsError::TopologyError` when the manifold's geometry is not axis-aligned (per-edge graded
+/// geometry has no single per-axis spacing) or a spacing is not finite and positive.
+pub(in crate::solvers::dec) fn axis_spacing<const D: usize, R: DecNsScalar>(
+    caller: &str,
+    manifold: &Manifold<LatticeComplex<D, R>, R>,
+) -> Result<[R; D], PhysicsError> {
+    let dx = manifold
+        .metric()
+        .and_then(|g| g.axis_lengths())
+        .ok_or_else(|| {
+            PhysicsError::TopologyError(format!(
+                "{caller} requires an axis-aligned geometry (per-axis spacing)"
+            ))
+        })?;
+    if dx.iter().any(|h| !h.is_finite() || *h <= R::zero()) {
+        return Err(PhysicsError::TopologyError(format!(
+            "{caller} requires a finite and positive spacing on every axis, got {dx:?}"
+        )));
+    }
+    Ok(dx)
+}
+
 /// The **viscous (friction)** surface force on an immersed cut body:
 /// `F_μ = ∮_S μ(∇u + ∇uᵀ)·n dA`, summed over every cut cell's fragments.
 ///
@@ -94,38 +144,23 @@ pub fn fragment_area_vector<const D: usize, R: DecNsScalar>(
 /// the reference drag, not a fast analytic gate.
 ///
 /// # Errors
+/// * `PhysicsError::NumericalInstability` when `mu` or a fragment centroid is not finite.
+/// * `PhysicsError::PhysicalInvariantBroken` when `mu` is negative.
 /// * `PhysicsError::TopologyError` wrapping a `sharp` failure (wrong edge count or missing metric).
 /// * `PhysicsError::TopologyError` when the manifold's geometry is not axis-aligned (per-edge
-///   graded geometry has no single per-axis spacing for the wall-normal step).
+///   graded geometry has no single per-axis spacing for the wall-normal step) or a spacing is not
+///   finite and positive.
 pub fn viscous_surface_force<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
     registry: &CutCellRegistry<D, R>,
     edge_form: &CausalTensor<R>,
     mu: R,
 ) -> Result<[R; D], PhysicsError> {
-    use alloc::format;
-    use deep_causality_topology::ChainComplex;
+    require_coefficient("viscous_surface_force: viscosity", mu)?;
+    let dx = axis_spacing("viscous_surface_force", manifold)?;
 
-    let dx = manifold
-        .metric()
-        .and_then(|g| g.axis_lengths())
-        .ok_or_else(|| {
-            PhysicsError::TopologyError(
-                "viscous_surface_force requires an axis-aligned geometry (per-axis spacing)".into(),
-            )
-        })?;
-
-    // Vertex velocity vectors (layout `vertex * D + axis`), keyed by lattice position.
-    let vertex_vectors = manifold
-        .sharp(edge_form)
-        .map_err(|e| PhysicsError::TopologyError(format!("sharp failed: {e}")))?;
+    let velocity = vertex_velocity(manifold, edge_form)?;
     let complex = manifold.complex();
-    let velocity: BTreeMap<[usize; D], [R; D]> = complex
-        .iter_cells(0)
-        .zip(vertex_vectors.as_slice().as_chunks::<D>().0)
-        .map(|(vertex, v)| (*vertex.position(), *v))
-        .collect();
-
     let num_top_cells = complex.num_cells(D);
 
     let mut force = [R::zero(); D];
@@ -134,37 +169,11 @@ pub fn viscous_surface_force<const D: usize, R: DecNsScalar>(
             continue;
         }
         for fragment in cut.fragments() {
-            let area = fragment.area();
-            let centroid = fragment.centroid();
-            // Unit outward normal (defensively normalised; intersection normals are already unit).
-            let raw_n = fragment.outward_normal();
-            let mut nn = R::zero();
-            for &c in raw_n.iter() {
-                nn += c * c;
-            }
-            if nn <= R::zero() {
+            let Some(wall) = WallSample::new(fragment, &dx) else {
                 continue;
-            }
-            let inv = R::one() / nn.sqrt();
-            let mut n = [R::zero(); D];
-            for (i, ni) in n.iter_mut().enumerate() {
-                *ni = raw_n[i] * inv;
-            }
-
-            // True wall-normal step Δh ≈ one cell projected on the normal, and the sample point one
-            // step into the fluid from the wall anchor (the centroid).
-            let mut delta_h = R::zero();
-            let mut sample = [R::zero(); D];
-            for i in 0..D {
-                delta_h += n[i].abs() * dx[i];
-            }
-            if delta_h <= R::zero() {
-                continue;
-            }
-            for (i, s) in sample.iter_mut().enumerate() {
-                *s = centroid[i] + delta_h * n[i];
-            }
-            let u_sample = sample_velocity(&velocity, &sample, &dx, complex);
+            };
+            let (n, area) = (wall.normal, fragment.area());
+            let u_sample = sample_velocity(&velocity, &wall.point, &dx, complex)?;
 
             // u·n (the wall-normal component of the sampled velocity).
             let mut u_dot_n = R::zero();
@@ -173,7 +182,7 @@ pub fn viscous_surface_force<const D: usize, R: DecNsScalar>(
             }
             // Kirkpatrick rank-one wall traction tᵢ = μ (u_sample,i + nᵢ (u·n)) / Δh.
             for (i, f) in force.iter_mut().enumerate() {
-                let traction_i = mu * (u_sample[i] + n[i] * u_dot_n) / delta_h;
+                let traction_i = mu * (u_sample[i] + n[i] * u_dot_n) / wall.delta_h;
                 *f += traction_i * area;
             }
         }
@@ -181,105 +190,124 @@ pub fn viscous_surface_force<const D: usize, R: DecNsScalar>(
     Ok(force)
 }
 
-/// The per-axis decomposition of a physical point into the multilinear stencil both samplers use:
-/// `lo[j]` is the lattice index of the cell's lower corner along axis `j`, `frac[j]` the fractional
-/// offset within that cell.
+/// The multilinear stencil at the physical point `p` (lattice coordinates `position · dx`): the
+/// `2^D` corners of the enclosing cell with their weights. A corner outside the domain is `None`;
+/// each sampler decides what it contributes.
 ///
-/// Floor of `p[j]/dx[j]`, clamped at zero. `floor` is total on `R`, and `to_usize` truncates a
-/// non-negative value to exactly that floor, so the two together are the constant-time form of the
-/// step-at-a-time search this used to run outward from `base[j]`. A coordinate with no
-/// representable floor — non-finite, or beyond `usize` — falls to the origin cell, which is where
-/// the search also left a negative coordinate.
+/// Along a periodic axis the point is first moved into the domain, and the upper side of the last
+/// cell is the first vertex, so a point on the seam reads the fluid on its other side.
 ///
-/// [`sample_velocity`] and [`sample_scalar`] differ only in what an *absent* corner contributes
-/// (the no-slip zero for the velocity, the wall value for the scalar). Which corners they read must
-/// not differ, so that decision is made here once rather than in each sampler.
-///
-/// Along a periodic axis the point is first moved into the domain, so a body on the seam samples
-/// the fluid on its other side.
-fn cell_and_fraction<const D: usize, R: DecNsScalar>(
+/// # Errors
+/// `PhysicsError::NumericalInstability` when a coordinate is not finite.
+fn stencil<const D: usize, R: DecNsScalar>(
     p: &[R; D],
     dx: &[R; D],
     complex: &LatticeComplex<D, R>,
-) -> ([usize; D], [R; D]) {
-    let mut lo = [0usize; D];
+) -> Result<impl Iterator<Item = (Option<[usize; D]>, R)>, PhysicsError> {
+    let shape = *complex.shape();
+    let periodic = *complex.periodic();
+    // The vertex index of the lower and the upper side per axis, and the offset from the lower.
+    let mut sides = [[None; 2]; D];
     let mut frac = [R::zero(); D];
     for j in 0..D {
         let mut g = p[j] / dx[j];
-        if complex.periodic()[j]
-            && let Some(cells) = R::from_usize(complex.shape()[j])
+        if !g.is_finite() {
+            return Err(PhysicsError::NumericalInstability(format!(
+                "velocity or scalar sample: coordinate {j} of the point is not finite, got {}",
+                p[j]
+            )));
+        }
+        if periodic[j]
+            && let Some(cells) = R::from_usize(shape[j])
         {
             g -= cells * (g / cells).floor();
         }
-        let f = g.floor();
-        let (k, k_r) = if f >= R::zero() {
-            match f.to_usize() {
-                Some(k) => (k, f),
-                None => (0usize, R::zero()),
-            }
-        } else {
-            (0usize, R::zero())
-        };
-        lo[j] = k;
-        frac[j] = g - k_r;
-    }
-    (lo, frac)
-}
-
-/// The vertex at the `corner` of the cell with lower corner `lo`, where bit `j` of `corner` selects
-/// the upper side along axis `j`. The upper side of the last cell along a periodic axis is the
-/// first vertex.
-fn corner_vertex<const D: usize, R: DecNsScalar>(
-    lo: &[usize; D],
-    corner: usize,
-    complex: &LatticeComplex<D, R>,
-) -> [usize; D] {
-    core::array::from_fn(|j| {
-        let k = lo[j] + ((corner >> j) & 1);
-        if complex.periodic()[j] {
-            k % complex.shape()[j]
-        } else {
-            k
+        let lower = g.floor();
+        frac[j] = g - lower;
+        for (side, offset) in sides[j].iter_mut().zip([R::zero(), R::one()]) {
+            let k = lower + offset;
+            *side = if k < R::zero() {
+                None
+            } else if periodic[j] {
+                k.to_usize().map(|k| k % shape[j])
+            } else {
+                k.to_usize().filter(|&k| k < shape[j])
+            };
         }
-    })
+    }
+    Ok((0..(1usize << D)).map(move |corner| {
+        let mut position = Some([0usize; D]);
+        let mut weight = R::one();
+        for j in 0..D {
+            let bit = (corner >> j) & 1;
+            weight *= if bit == 1 {
+                frac[j]
+            } else {
+                R::one() - frac[j]
+            };
+            position = position.zip(sides[j][bit]).map(|(mut position, k)| {
+                position[j] = k;
+                position
+            });
+        }
+        (position, weight)
+    }))
 }
 
-/// Multilinear interpolation of the vertex velocity field at the physical point `p` (lattice
-/// coordinates `position · dx`). Corners outside the domain contribute the no-slip zero.
-fn sample_velocity<const D: usize, R: DecNsScalar>(
+/// The vertex velocity vectors of an edge cochain, keyed by lattice position.
+///
+/// # Errors
+/// `PhysicsError::TopologyError` wrapping a `sharp` failure (wrong edge count or missing metric).
+pub(in crate::solvers::dec) fn vertex_velocity<const D: usize, R: DecNsScalar>(
+    manifold: &Manifold<LatticeComplex<D, R>, R>,
+    edge_form: &CausalTensor<R>,
+) -> Result<BTreeMap<[usize; D], [R; D]>, PhysicsError> {
+    let vertex_vectors = manifold
+        .sharp(edge_form)
+        .map_err(|e| PhysicsError::TopologyError(format!("sharp failed: {e}")))?;
+    Ok(manifold
+        .complex()
+        .iter_cells(0)
+        .zip(vertex_vectors.as_slice().as_chunks::<D>().0)
+        .map(|(vertex, v)| (*vertex.position(), *v))
+        .collect())
+}
+
+/// Multilinear interpolation of the vertex velocity field at the physical point `p`. Corners
+/// outside the domain contribute the no-slip zero.
+///
+/// # Errors
+/// As [`stencil`].
+pub(in crate::solvers::dec) fn sample_velocity<const D: usize, R: DecNsScalar>(
     velocity: &BTreeMap<[usize; D], [R; D]>,
     p: &[R; D],
     dx: &[R; D],
     complex: &LatticeComplex<D, R>,
-) -> [R; D] {
-    let (lo, frac) = cell_and_fraction(p, dx, complex);
-
+) -> Result<[R; D], PhysicsError> {
     let mut out = [R::zero(); D];
-    for corner in 0..(1usize << D) {
-        let pos = corner_vertex(&lo, corner, complex);
-        let mut weight = R::one();
-        for (j, &f) in frac.iter().enumerate() {
-            weight *= if (corner >> j) & 1 == 1 {
-                f
-            } else {
-                R::one() - f
-            };
-        }
-        if let Some(v) = velocity.get(&pos) {
+    for (corner, weight) in stencil(p, dx, complex)? {
+        if let Some(v) = corner.and_then(|position| velocity.get(&position)) {
             for (o, &vi) in out.iter_mut().zip(v.iter()) {
                 *o += weight * vi;
             }
         }
     }
-    out
+    Ok(out)
 }
 
 /// A nondimensional force coefficient `C = F / (½ ρ U² A)` at `ρ = 1` (drag with the streamwise
 /// component, lift with the transverse, given the reference speed `u_ref` and frontal area/length
-/// `reference_area`).
+/// `reference_area`). In two dimensions the force is per unit span and `reference_area` is a length.
+///
+/// The result is not finite when `u_ref` or `reference_area` is zero, and NaN when `½ U² A` is not
+/// finite.
 pub fn force_coefficient<R: DecNsScalar>(force_component: R, u_ref: R, reference_area: R) -> R {
     let half = R::from_f64(0.5).expect("0.5 lifts into every real field");
-    force_component / (half * u_ref * u_ref * reference_area)
+    let reference_force = half * u_ref * u_ref * reference_area;
+    if !reference_force.is_finite() {
+        return R::nan();
+    }
+    force_component / reference_force
 }
 
 /// The **Fourier-law wall heat flux** on an immersed cut body:
@@ -318,9 +346,11 @@ pub fn force_coefficient<R: DecNsScalar>(force_component: R, u_ref: R, reference
 ///
 /// # Errors
 /// * [`PhysicsError::DimensionMismatch`] when `scalar` is not one value per vertex.
-/// * [`PhysicsError::NumericalInstability`] when `k` or `t_wall` is not finite.
+/// * [`PhysicsError::NumericalInstability`] when `k`, `t_wall` or a fragment centroid is not finite.
+/// * [`PhysicsError::PhysicalInvariantBroken`] when `k` is negative.
 /// * [`PhysicsError::TopologyError`] when the manifold's geometry is not axis-aligned (per-edge
-///   graded geometry has no single per-axis spacing for the wall-normal step).
+///   graded geometry has no single per-axis spacing for the wall-normal step) or a spacing is not
+///   finite and positive.
 pub fn wall_heat_flux<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
     registry: &CutCellRegistry<D, R>,
@@ -328,12 +358,10 @@ pub fn wall_heat_flux<const D: usize, R: DecNsScalar>(
     t_wall: R,
     k: R,
 ) -> Result<R, PhysicsError> {
-    use alloc::format;
-    use deep_causality_topology::ChainComplex;
-
-    if !k.is_finite() || !t_wall.is_finite() {
+    require_coefficient("wall_heat_flux: conductivity", k)?;
+    if !t_wall.is_finite() {
         return Err(PhysicsError::NumericalInstability(
-            "wall_heat_flux: conductivity and wall temperature must be finite".into(),
+            "wall_heat_flux: wall temperature must be finite".into(),
         ));
     }
     let complex = manifold.complex();
@@ -346,14 +374,7 @@ pub fn wall_heat_flux<const D: usize, R: DecNsScalar>(
         )));
     }
 
-    let dx = manifold
-        .metric()
-        .and_then(|g| g.axis_lengths())
-        .ok_or_else(|| {
-            PhysicsError::TopologyError(
-                "wall_heat_flux requires an axis-aligned geometry (per-axis spacing)".into(),
-            )
-        })?;
+    let dx = axis_spacing("wall_heat_flux", manifold)?;
 
     // Vertex temperatures keyed by lattice position, for the multilinear sample.
     let temperature: BTreeMap<[usize; D], R> = complex
@@ -370,70 +391,65 @@ pub fn wall_heat_flux<const D: usize, R: DecNsScalar>(
             continue;
         }
         for fragment in cut.fragments() {
-            let area = fragment.area();
-            let centroid = fragment.centroid();
-            let raw_n = fragment.outward_normal();
-            let mut nn = R::zero();
-            for &c in raw_n.iter() {
-                nn += c * c;
-            }
-            if nn <= R::zero() {
+            let Some(wall) = WallSample::new(fragment, &dx) else {
                 continue;
-            }
-            let inv = R::one() / nn.sqrt();
-            let mut n = [R::zero(); D];
-            for (i, ni) in n.iter_mut().enumerate() {
-                *ni = raw_n[i] * inv;
-            }
-
-            // True wall-normal step Δh ≈ one cell projected on the normal.
-            let mut delta_h = R::zero();
-            for i in 0..D {
-                delta_h += n[i].abs() * dx[i];
-            }
-            if delta_h <= R::zero() {
-                continue;
-            }
-            let mut sample = [R::zero(); D];
-            for (i, s) in sample.iter_mut().enumerate() {
-                *s = centroid[i] + delta_h * n[i];
-            }
-            let t_sample = sample_scalar(&temperature, &sample, &dx, complex, t_wall);
+            };
+            let t_sample = sample_scalar(&temperature, &wall.point, &dx, complex, t_wall)?;
 
             // ∂T/∂n from the wall to the first fluid sample, then Fourier's law. With n outward,
             // a fluid colder than the wall gives ∂T/∂n < 0 and hence q > 0 — heat leaving the wall.
-            let dt_dn = (t_sample - t_wall) / delta_h;
-            flux += (R::zero() - k) * dt_dn * area;
+            let dt_dn = (t_sample - t_wall) / wall.delta_h;
+            flux += (R::zero() - k) * dt_dn * fragment.area();
         }
     }
     Ok(flux)
 }
 
 /// Multilinear interpolation of the vertex temperature field at the physical point `p`, over the
-/// same [`cell_and_fraction`] stencil [`sample_velocity`] uses. Corners outside the domain
-/// contribute the wall value rather than zero — for a scalar, zero is a temperature, not a natural
-/// "absent" state, and using it would fabricate a gradient at a domain edge.
+/// same [`stencil`] as [`sample_velocity`]. Corners outside the domain contribute the wall value
+/// `fallback`: zero is a temperature, and using it would fabricate a gradient at a domain edge.
+///
+/// # Errors
+/// As [`stencil`].
 fn sample_scalar<const D: usize, R: DecNsScalar>(
     temperature: &BTreeMap<[usize; D], R>,
     p: &[R; D],
     dx: &[R; D],
     complex: &LatticeComplex<D, R>,
     fallback: R,
-) -> R {
-    let (lo, frac) = cell_and_fraction(p, dx, complex);
-
+) -> Result<R, PhysicsError> {
     let mut out = R::zero();
-    for corner in 0..(1usize << D) {
-        let pos = corner_vertex(&lo, corner, complex);
-        let mut weight = R::one();
-        for (j, &f) in frac.iter().enumerate() {
-            weight *= if (corner >> j) & 1 == 1 {
-                f
-            } else {
-                R::one() - f
-            };
-        }
-        out += weight * temperature.get(&pos).copied().unwrap_or(fallback);
+    for (corner, weight) in stencil(p, dx, complex)? {
+        let value = corner.and_then(|position| temperature.get(&position).copied());
+        out += weight * value.unwrap_or(fallback);
     }
-    out
+    Ok(out)
+}
+
+/// The wall-normal sample of a cut-face fragment: the unit outward normal `n`, the step
+/// `Δh = Σᵢ |nᵢ|·dxᵢ` (the cell projected on the normal), and the point `c + Δh·n` one step into the
+/// fluid from the centroid `c`. `None` for a fragment without a normal.
+struct WallSample<const D: usize, R> {
+    normal: [R; D],
+    delta_h: R,
+    point: [R; D],
+}
+
+impl<const D: usize, R: DecNsScalar> WallSample<D, R> {
+    fn new(fragment: &CutFaceFragment<D, R>, dx: &[R; D]) -> Option<Self> {
+        let raw = fragment.outward_normal();
+        let norm_sq = raw.iter().fold(R::zero(), |acc, &c| acc + c * c);
+        if norm_sq <= R::zero() {
+            return None;
+        }
+        let inv = R::one() / norm_sq.sqrt();
+        let normal: [R; D] = core::array::from_fn(|i| raw[i] * inv);
+        let delta_h = (0..D).fold(R::zero(), |acc, i| acc + normal[i].abs() * dx[i]);
+        let centroid = fragment.centroid();
+        Some(Self {
+            normal,
+            delta_h,
+            point: core::array::from_fn(|i| centroid[i] + delta_h * normal[i]),
+        })
+    }
 }

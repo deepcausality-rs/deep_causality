@@ -120,3 +120,46 @@ fn generic_consumer_accepts_both_providers() {
     assert_eq!(lattice_size(&cart), n);
     assert_eq!(lattice_size(&fitted), n);
 }
+
+#[test]
+fn cartesian_identity_uses_each_axis_spacing() {
+    // The centred difference of sin(2πi/N) is cos(2πi/N)·sin(2π/N)/Δ exactly, so unequal mode counts
+    // and spacings give a closed form for each axis.
+    let (lx, ly, dx, dy) = (4usize, 3usize, 0.25f64, 0.7f64);
+    let (nx, ny) = (1usize << lx, 1usize << ly);
+    let m = CartesianIdentity::<f64>::new(lx, ly, dx, dy, trunc()).unwrap();
+    let u = m
+        .sample(|xi, eta| (TAU * xi).sin() + 2.0 * (TAU * eta).sin())
+        .unwrap();
+    let (gx, gy) = m.physical_gradient(&u).unwrap();
+    let gx = dequantize_2d(&gx, lx, ly).unwrap();
+    let gy = dequantize_2d(&gy, lx, ly).unwrap();
+    for i in 0..nx {
+        for j in 0..ny {
+            let (a, b) = (TAU / nx as f64, TAU / ny as f64);
+            let ex = (a * i as f64).cos() * a.sin() / dx;
+            let ey = 2.0 * (b * j as f64).cos() * b.sin() / dy;
+            assert!((gx.as_slice()[i * ny + j] - ex).abs() < 1e-8);
+            assert!((gy.as_slice()[i * ny + j] - ey).abs() < 1e-8);
+        }
+    }
+}
+
+#[test]
+fn cartesian_identity_rejects_a_spacing_that_is_not_finite_and_positive() {
+    for bad in [0.0, -0.1, f64::NAN, f64::INFINITY] {
+        assert!(CartesianIdentity::<f64>::new(3, 3, bad, 0.1, trunc()).is_err());
+        assert!(CartesianIdentity::<f64>::new(3, 3, 0.1, bad, trunc()).is_err());
+    }
+}
+
+#[test]
+fn cartesian_identity_rejects_a_cell_or_a_lattice_out_of_range() {
+    let new = |lx, ly, h: f64| CartesianIdentity::<f64>::new(lx, ly, h, h, trunc()).is_ok();
+    assert!(new(3, 3, 1e5));
+    assert!(!new(3, 3, 1e160), "an infinite cell area");
+    assert!(!new(3, 3, 1e-170), "a zero cell area");
+    for (lx, ly) in [(64, 1), (1, 64), (31, 31), (usize::MAX, 1)] {
+        assert!(!new(lx, ly, 0.1), "{lx}, {ly}");
+    }
+}

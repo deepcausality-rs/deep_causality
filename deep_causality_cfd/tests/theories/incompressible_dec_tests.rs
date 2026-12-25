@@ -66,3 +66,49 @@ fn test_debug_impl() {
     let theory = DecIncompressible::new(rate, HodgeDecomposeOptions::default());
     assert!(format!("{theory:?}").contains("DecIncompressible"));
 }
+
+#[test]
+fn test_fluid_theory_rate_is_the_projected_rate_at_the_ambient_viscosity() {
+    // A shear wave u_x = sin(2πy/8) is divergence-free with (u·∇)u = 0, and an eigenvector of the
+    // lattice Laplacian, so its rate is −ν·(2 sin(π/8))²·u. The construction viscosity must not appear.
+    let manifold = unit_manifold(8);
+    let k = core::f64::consts::TAU / 8.0;
+    let edges: Vec<f64> = manifold
+        .complex()
+        .iter_cells(1)
+        .map(|cell| {
+            if cell.orientation().trailing_zeros() == 0 {
+                (k * cell.position()[1] as f64).sin()
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let n1 = edges.len();
+    let u = VelocityOneForm::new(
+        CausalTensor::new(edges.clone(), vec![n1]).unwrap(),
+        &manifold,
+    )
+    .unwrap();
+    let rate = DecNsRate::new(&manifold, NU, None).unwrap();
+    let theory = DecIncompressible::new(rate, HodgeDecomposeOptions::default());
+    let result = FluidTheory::rate(&theory, &u, &Ambient::new(0.05, 0.0, None)).unwrap();
+    let decay = 0.05 * (2.0 * (core::f64::consts::PI / 8.0).sin()).powi(2);
+    for (got, u) in result.as_tensor().as_slice().iter().zip(&edges) {
+        assert!((got + decay * u).abs() < 1e-10, "{got} vs {}", -decay * u);
+    }
+}
+
+#[test]
+fn test_fluid_theory_rate_refuses_an_invalid_ambient_viscosity() {
+    let manifold = unit_manifold(4);
+    let rate = DecNsRate::new(&manifold, NU, None).unwrap();
+    let theory = DecIncompressible::new(rate, HodgeDecomposeOptions::default());
+    let u = zero_velocity(&manifold);
+    for bad in [-1e-3, f64::NAN, f64::INFINITY] {
+        assert!(FluidTheory::rate(&theory, &u, &Ambient::new(bad, 0.0, None)).is_err());
+        // The refused value is not stored.
+        assert_eq!(theory.rate().nu(), NU);
+    }
+    assert!(FluidTheory::rate(&theory, &u, &Ambient::new(0.0, 0.0, None)).is_ok());
+}

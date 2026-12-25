@@ -185,7 +185,9 @@ fn repin_engages_and_pins_the_radial_front_to_the_target_band() {
     // A radial density front at ζ-band k0 = 2, off the target band k = 5. The re-pin must roll it back to
     // the target (a rank-preserving relabel) and slide the shell; without re-pin the front stays put.
     // Bands are sized for the 8³ ζ grid (the front locator scans k ∈ 2..Nz-2 = {2,3,4,5}); the full 16³
-    // sweep is the example/verification job.
+    // sweep is the example/verification job. The density jump at the periodic ζ seam is the steepest one
+    // once the first roll moves it inside, so the shell slides inward three times by 3/8·dr; r0 = 2 keeps
+    // its radius positive.
     let l = 3usize;
     let n = 1usize << l;
     let tot = n * n * n;
@@ -213,7 +215,7 @@ fn repin_engages_and_pins_the_radial_front_to_the_target_band() {
     let state: EulerState3d<f64> = [rho, mx, my, mz, e];
 
     let shell =
-        BodyFittedCoordinate3d::<f64>::new(l, l, l, 0.5, 1.0, 0.4, 1.5, 0.0, TAU, tr()).unwrap();
+        BodyFittedCoordinate3d::<f64>::new(l, l, l, 2.0, 1.0, 0.4, 1.5, 0.0, TAU, tr()).unwrap();
     let dx = 1.0 / n as f64;
     let marcher = CompressibleMarcher3dFitted::new(shell, dx, GAMMA, 0.0005, 2.0, tr()).unwrap();
 
@@ -432,4 +434,88 @@ fn non_positive_pressure_is_rejected() {
         ),
         "a non-hyperbolic cell must be refused in fitted 3-D: {err:?}"
     );
+}
+
+/// A radial density profile whose steepest central difference is at band 4, with uniform pressure and a
+/// small radial-axis momentum, on the 2 × 2 × 8 shell.
+fn front_state() -> EulerState3d<f64> {
+    const PROFILE: [f64; 8] = [1.1, 1.2, 1.3, 1.4, 1.0, 1.02, 1.05, 1.07];
+    let rho: Vec<f64> = (0..32).map(|i| PROFILE[i % 8]).collect();
+    let mz = rho.iter().map(|d| 0.05 * d).collect();
+    let e = rho.iter().map(|d| 2.5 + 0.5 * d * 0.05 * 0.05).collect();
+    [rho, vec![0.0; 32], vec![0.0; 32], mz, e]
+}
+
+/// The marcher on the 2 × 2 × 8 shell with inner radius `r0` and radial extent 1.
+fn shell_marcher(r0: f64) -> CompressibleMarcher3dFitted<f64, BodyFittedCoordinate3d<f64>> {
+    let shell =
+        BodyFittedCoordinate3d::<f64>::new(1, 1, 3, r0, 1.0, 0.4, 1.5, 0.0, TAU, tr()).unwrap();
+    CompressibleMarcher3dFitted::new(shell, 0.125, GAMMA, 0.0005, 2.0, tr()).unwrap()
+}
+
+#[test]
+fn a_repin_is_a_step_then_a_roll_then_a_slide_of_the_shell() {
+    // The front leaves band 4 for the target 5: roll by one band and move r0 by (4 − 5)/8, so that the
+    // band's physical radius r0 + k/8 stays. The next step runs on the slid shell and does not re-pin.
+    let state = front_state();
+    let (first, _) = shell_marcher(2.0).run(&state, 1).unwrap();
+    let rolled: EulerState3d<f64> =
+        first.map(|c| (0..32).map(|i| c[(i / 8) * 8 + (i + 7) % 8]).collect());
+    let (want, _) = shell_marcher(1.875).run(&rolled, 1).unwrap();
+    let (got, _, n_repin) = shell_marcher(2.0).run_repinned(&state, 2, 5).unwrap();
+    assert_eq!(n_repin, 1);
+    for (c, (a, b)) in got.iter().zip(&want).enumerate() {
+        for (k, (x, y)) in a.iter().zip(b).enumerate() {
+            assert!((x - y).abs() < 1e-9, "U{c}[{k}]: {x} vs {y}");
+        }
+    }
+    // On target already: no re-pin, the plain march.
+    let (same, _, none) = shell_marcher(2.0).run_repinned(&state, 1, 4).unwrap();
+    assert_eq!(none, 0);
+    for (x, y) in same[0].iter().zip(&first_density(&state)) {
+        assert!((x - y).abs() < 1e-14, "{x} vs {y}");
+    }
+}
+
+/// Density after one plain step on the shell with inner radius 2.
+fn first_density(state: &EulerState3d<f64>) -> Vec<f64> {
+    shell_marcher(2.0).run(state, 1).unwrap().0[0].clone()
+}
+
+#[test]
+fn a_uniform_field_has_no_front_to_repin() {
+    // The steepest difference of a marched uniform density is round-off, not a front.
+    let state: EulerState3d<f64> = [
+        vec![1.2; 32],
+        vec![0.1; 32],
+        vec![0.0; 32],
+        vec![0.05; 32],
+        vec![2.5; 32],
+    ];
+    let (_, _, n_repin) = shell_marcher(2.0).run_repinned(&state, 3, 5).unwrap();
+    assert_eq!(n_repin, 0);
+}
+
+#[test]
+fn run_repinned_rejects_an_unreachable_target_and_a_vanishing_radius() {
+    let state = front_state();
+    for target in [0, 1, 6, 9] {
+        let err = shell_marcher(2.0)
+            .run_repinned(&state, 1, target)
+            .unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::DimensionMismatch(_)),
+            "{target}: {err:?}"
+        );
+    }
+    // The slide by −1/8 takes r0 = 0.1 below zero.
+    let err = shell_marcher(0.1).run_repinned(&state, 1, 5).unwrap_err();
+    assert!(
+        matches!(err.0, PhysicsErrorEnum::PhysicalInvariantBroken(_)),
+        "{err:?}"
+    );
+    // The returned state is checked as in `run`.
+    let mut bad = front_state();
+    bad[4][3] = -1.0;
+    assert!(shell_marcher(2.0).run_repinned(&bad, 0, 5).is_err());
 }

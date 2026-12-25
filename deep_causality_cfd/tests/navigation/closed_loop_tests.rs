@@ -123,3 +123,27 @@ fn through_plasma_optical_aid_bounds_the_blackout_drift() {
         "the through-plasma optical aid bounds the drift: aided {max_aided} m vs unaided {max_unaided} m"
     );
 }
+
+#[test]
+fn position_fixes_identify_the_accelerometer_bias() {
+    // The sensed force is truth plus bias, and δv̇ = −b, so the estimate converges to +b on each axis.
+    // A flipped bias sign in the filter or the IMU drives it to −b.
+    let (mut eng, truth, _) = setup();
+    let bias = [2.0e-2, -1.0e-2, 3.0e-2];
+    let imu = ImuModel::new(bias, [0.0; 3], [1.0e-10; 17]);
+    for _ in 0..300 {
+        eng.predict(
+            1.0,
+            imu.sense_specific_force([0.0; 3]),
+            imu.sense_angular_rate([0.0; 3]),
+            imu.process_noise(),
+        )
+        .unwrap();
+        let (rt, _) = truth.propagate(eng.elapsed_time()).unwrap();
+        eng.correct_position(rt, 0.01).unwrap();
+    }
+    let estimate = eng.filter().state().accel_bias();
+    for (e, b) in estimate.iter().zip(bias) {
+        assert!((e - b).abs() < 0.05 * b.abs(), "{e} vs {b}");
+    }
+}

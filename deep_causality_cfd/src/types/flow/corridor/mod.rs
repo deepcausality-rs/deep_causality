@@ -46,20 +46,18 @@ pub use trajectory_nav::TrajectoryNav;
 use crate::CfdScalar;
 use deep_causality_linear::{dot_n, vector_norm_l2};
 
-/// The peak (maximum) of a scalar field, or `0` for an empty field.
+/// The peak (maximum) of a scalar field, or `0` when no entry is positive. A NaN entry makes the
+/// peak NaN, so a consumer sees the invalid reading instead of a zero.
 pub(crate) fn peak<R: CfdScalar>(xs: &[R]) -> R {
     xs.iter()
         .copied()
-        .fold(R::zero(), |a, x| if x > a { x } else { a })
+        .fold(R::zero(), |a, x| if x > a || x.is_nan() { x } else { a })
 }
 
 /// The Euclidean norm of a 3-vector.
 ///
-/// Dispatches to `deep_causality_linear::vector_norm_l2` (`unified-math-next` task 6.7). It was
-/// `dot3(x, x).sqrt()`, which is the unscaled form: it squares before it takes the root, so a
-/// component near `R::MAX` returns `inf` for a norm that is representable and one near
-/// `R::MIN_POSITIVE` flushes to zero for a norm that is not. The crate's form factors the largest
-/// modulus out first and does neither.
+/// Dispatches to `deep_causality_linear::vector_norm_l2`, which factors out the largest modulus, so
+/// a representable norm neither overflows nor underflows.
 pub(crate) fn norm3<R: CfdScalar>(x: [R; 3]) -> R {
     vector_norm_l2(&x)
 }

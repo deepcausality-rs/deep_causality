@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! The periodic DEC-native incompressible Navier–Stokes solver: owns the
+//! The DEC-native incompressible Navier–Stokes solver: owns the
 //! physics configuration, borrows the manifold, and exposes the projected
 //! step, the run loops, initial-condition seeding, and the opt-in
 //! pressure diagnostic. See the parent module doc for the formulation.
@@ -15,14 +15,16 @@ mod seed;
 mod step;
 
 use alloc::format;
-use deep_causality_topology::{ChainComplex, HodgeDecomposeOptions, LatticeComplex, Manifold};
+use deep_causality_topology::{
+    ChainComplex, HodgeDecomposeOptions, LatticeCell, LatticeComplex, Manifold,
+};
 
 use crate::solvers::dec::DecNsScalar;
-use crate::solvers::dec::dec_ns_rate::DecNsRate;
+use crate::solvers::dec::dec_ns_rate::{DecNsRate, require_metric};
 use deep_causality_physics::BodyForceOneForm;
 use deep_causality_physics::PhysicsError;
 
-/// The DEC Navier–Stokes solver on a periodic lattice manifold.
+/// The DEC Navier–Stokes solver on a lattice manifold, periodic or wall-bounded.
 ///
 /// Constructed once per (manifold, ν, dt, forcing) configuration; the
 /// constructor validates every per-step operator precondition through
@@ -38,9 +40,10 @@ pub struct DecNsSolver<'m, const D: usize, R: DecNsScalar> {
     pub(super) cfl_advective: R,
     pub(super) cfl_diffusive: R,
     pub(super) dx_min: R,
-    /// Prescribed tangential wall values (edge index → edge integral): the
+    /// Prescribed edge values (edge index → edge integral): the
     /// inhomogeneous no-slip lift of a moving wall (Couette, the cavity
-    /// lid). Empty by default; populated by [`Self::with_moving_wall`].
+    /// lid) and the wall-normal values of an inflow. Empty by default;
+    /// populated by [`Self::with_zones`] and [`Self::with_moving_wall`].
     /// Re-applied after every projection — the constrained projector
     /// ignores constrained-edge input values, so `P(u) = P(u − lift)`
     /// exactly and no subtraction is needed.
@@ -119,7 +122,12 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
     /// the composed body force and applying the composed moving-wall lift.
     ///
     /// # Errors
-    /// As [`Self::new`], plus any failure validating the composed body force.
+    /// * As [`Self::new`], plus every rejection of
+    ///   [`crate::solvers::dec::boundary::BoundaryZone::validate`] and any failure validating the
+    ///   composed body force.
+    /// * `PhysicsError::DimensionMismatch` when a zone collects an edge or vertex index outside the
+    ///   lattice.
+    /// * `PhysicsError::NumericalInstability` when a prescribed edge value is not finite.
     pub fn with_zones<Z>(
         manifold: &'m Manifold<LatticeComplex<D, R>, R>,
         nu: R,
@@ -129,6 +137,9 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
     where
         Z: crate::solvers::dec::boundary::BoundaryZone<D, R>,
     {
+        // The zones read edge lengths from the metric.
+        require_metric("DecNsSolver", manifold)?;
+        zones.validate(manifold)?;
         let n1 = manifold.complex().num_cells(1);
 
         // Fold the rate source (body force) over the zone set.
@@ -147,31 +158,86 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
         // Fold the prescribed lift (static zones evaluate at step 0).
         let mut lift = alloc::vec::Vec::new();
         zones.collect_lift(manifold, 0, &mut lift);
+        require_cells("prescribed value", "edge", lift.iter().map(|l| l.0), n1)?;
+        require_finite_lift(&lift)?;
         solver.lift = lift;
 
         // Fold the free-slip un-pin first (it shrinks the no-slip set), then the open-boundary
         // sets (inflow prescribed edges, outflow reference vertices) recompute the rate constraint.
         let mut slip = alloc::vec::Vec::new();
         zones.collect_slip_edges(manifold, &mut slip);
+        require_cells("free-slip set", "edge", slip.iter().copied(), n1)?;
+
+        // An edge on two wall faces (3D) lies on both walls, so it is freed only when both faces
+        // are free-slip, that is when `slip` holds all their tangential edges.
+        let edge_faces: alloc::vec::Vec<_> = manifold
+            .complex()
+            .iter_cells(1)
+            .map(|cell| Self::wall_faces(manifold.complex(), &cell))
+            .collect();
+        slip.sort_unstable();
+        let no_slip_faces: alloc::collections::BTreeSet<(usize, bool)> = edge_faces
+            .iter()
+            .enumerate()
+            .filter(|(edge, _)| slip.binary_search(edge).is_err())
+            .flat_map(|(_, faces)| faces.iter().copied())
+            .collect();
+        let no_slip_count = |edge: usize| {
+            edge_faces.get(edge).map_or(0, |faces| {
+                faces.iter().filter(|f| no_slip_faces.contains(f)).count()
+            })
+        };
+        slip.retain(|&edge| {
+            edge_faces.get(edge).is_some_and(|faces| faces.len() < 2) || no_slip_count(edge) == 0
+        });
         solver.rate.apply_slip(&slip);
 
         // Fold the zone-supplied constrained edges. After the slip un-pin, so an explicitly
         // supplied constraint is not removed by a free-slip zone (union, per `recompute_rate_constrained`).
         let mut constrained = alloc::vec::Vec::new();
         zones.collect_constrained_edges(manifold, &mut constrained);
+        require_cells("constrained set", "edge", constrained.iter().copied(), n1)?;
         if !constrained.is_empty() {
             solver.rate.set_zone_constrained(constrained);
         }
 
         let mut prescribed = alloc::vec::Vec::new();
         zones.collect_prescribed_edges(manifold, &mut prescribed);
+        require_cells("inflow set", "edge", prescribed.iter().copied(), n1)?;
+        // Where two no-slip walls meet (3D), every edge that could carry an inflow away from the
+        // face is pinned, so the inflow edge on that line keeps the wall value.
+        prescribed.retain(|&edge| {
+            let free = no_slip_count(edge) < 2;
+            if !free {
+                solver.lift.retain(|&(lifted, _)| lifted != edge);
+            }
+            free
+        });
         let mut reference = alloc::vec::Vec::new();
         zones.collect_reference_vertices(manifold, &mut reference);
+        let n0 = manifold.complex().num_cells(0);
+        require_cells("outflow reference", "vertex", reference.iter().copied(), n0)?;
         if !prescribed.is_empty() || !reference.is_empty() {
             solver.rate.set_open_boundary(prescribed, reference);
         }
 
         Ok(solver)
+    }
+
+    /// The lattice wall faces `cell` (an edge) is tangential to, as `(wall axis, max side)`.
+    fn wall_faces(
+        complex: &LatticeComplex<D, R>,
+        cell: &LatticeCell<D>,
+    ) -> alloc::vec::Vec<(usize, bool)> {
+        let axis = cell.orientation().trailing_zeros() as usize;
+        (0..D)
+            .filter(|&w| w != axis && !complex.periodic()[w])
+            .filter_map(|w| match cell.position()[w] {
+                0 => Some((w, false)),
+                p if p + 1 == complex.shape()[w] => Some((w, true)),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Prescribes a moving wall: the wall perpendicular to `wall_axis` (the
@@ -182,24 +248,67 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
     /// edges; they are held exactly at every step boundary while the
     /// remaining wall edges stay pinned to zero.
     ///
+    /// The call sets the velocity of this wall only: a second call for the
+    /// same wall replaces the first, and the prescribed values of every
+    /// other boundary stay in place. An edge shared by two walls (3D) takes
+    /// the value of the later call.
+    ///
     /// # Errors
     /// * `PhysicsError::DimensionMismatch` when `wall_axis ≥ D`.
     /// * `PhysicsError::PhysicalInvariantBroken` when `wall_axis` is
-    ///   periodic (no wall to move), when the velocity has a non-zero
-    ///   wall-normal component, or when it is not finite.
+    ///   periodic (no wall to move) or when the velocity has a non-zero
+    ///   wall-normal component.
+    /// * `PhysicsError::NumericalInstability` when the velocity or its integral
+    ///   along an edge is not finite.
     pub fn with_moving_wall(
         mut self,
         wall_axis: usize,
         max_side: bool,
         velocity: [R; D],
     ) -> Result<Self, PhysicsError> {
+        let complex = self.manifold.complex();
+        Self::validate_moving_wall(complex.periodic(), wall_axis, &velocity)?;
+
+        let metric = self
+            .manifold
+            .metric()
+            // Coverage exemption: metric presence validated by DecNsRate::new.
+            .expect("metric presence validated by DecNsRate::new");
+        let shape = complex.shape();
+        let wall_pos = if max_side { shape[wall_axis] - 1 } else { 0 };
+        // Ascending, so the membership test below is a binary search.
+        let mut wall_edges = alloc::vec::Vec::new();
+        let mut wall_lift = alloc::vec::Vec::new();
+        for (idx, cell) in complex.iter_cells(1).enumerate() {
+            let axis = cell.orientation().trailing_zeros() as usize;
+            if axis == wall_axis || cell.position()[wall_axis] != wall_pos {
+                continue;
+            }
+            wall_edges.push(idx);
+            if velocity[axis] != R::zero() {
+                let length = metric.cell_volume(complex, &cell);
+                wall_lift.push((idx, velocity[axis] * length));
+            }
+        }
+        require_finite_lift(&wall_lift)?;
+        self.lift
+            .retain(|(edge, _)| wall_edges.binary_search(edge).is_err());
+        self.lift.extend(wall_lift);
+        Ok(self)
+    }
+
+    /// The checks of [`Self::with_moving_wall`] that need only the periodicity of the lattice.
+    pub(crate) fn validate_moving_wall(
+        periodic: &[bool; D],
+        wall_axis: usize,
+        velocity: &[R; D],
+    ) -> Result<(), PhysicsError> {
         if wall_axis >= D {
             return Err(PhysicsError::DimensionMismatch(format!(
                 "with_moving_wall: wall axis {wall_axis} out of range for D = {D}"
             )));
         }
-        let complex = self.manifold.complex();
-        if complex.periodic()[wall_axis] {
+        if periodic[wall_axis] {
             return Err(PhysicsError::PhysicalInvariantBroken(format!(
                 "with_moving_wall: axis {wall_axis} is periodic — there is no wall to move"
             )));
@@ -215,28 +324,7 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
                  must be zero — wall-normal flux is the projection's Neumann condition"
             )));
         }
-
-        let metric = self
-            .manifold
-            .metric()
-            // Coverage exemption: metric presence validated by DecNsRate::new.
-            .expect("metric presence validated by DecNsRate::new");
-        let shape = complex.shape();
-        let wall_pos = if max_side { shape[wall_axis] - 1 } else { 0 };
-        let mut lift = alloc::vec::Vec::new();
-        for (idx, cell) in complex.iter_cells(1).enumerate() {
-            let axis = cell.orientation().trailing_zeros() as usize;
-            if axis == wall_axis
-                || velocity[axis] == R::zero()
-                || cell.position()[wall_axis] != wall_pos
-            {
-                continue;
-            }
-            let length = metric.cell_volume(complex, &cell);
-            lift.push((idx, velocity[axis] * length));
-        }
-        self.lift = lift;
-        Ok(self)
+        Ok(())
     }
 
     /// Replaces the projection CG options (tolerance, iteration budget).
@@ -257,8 +345,11 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
     /// Use the **staircase** immersed no-slip instead of the (default) aperture-resolved cut-face
     /// rows — the validation-comparison / fallback path. The body geometry (cut volumes, apertures,
     /// cut star) is unchanged; only the no-slip mechanism flips, so a side-by-side run isolates the
-    /// effect of the aperture-resolved wall on shedding / Strouhal / drag. A no-op without an
-    /// immersed body or `Cut` cells.
+    /// effect of the aperture-resolved wall on shedding / Strouhal / drag.
+    ///
+    /// The call rebuilds the no-slip set from the lattice and the body. Edges that a zone set
+    /// released ([`Self::with_zones`]: free-slip and outflow faces, inflow edges) are pinned again.
+    /// Without such zones and without `Cut` cells the call changes nothing.
     pub fn with_staircase_noslip(mut self) -> Self {
         self.rate.set_staircase_noslip();
         self
@@ -317,5 +408,30 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
     /// The rate field (for direct RHS evaluation, e.g. cross-validation).
     pub fn rate(&self) -> &DecNsRate<'m, D, R> {
         &self.rate
+    }
+}
+
+/// Refuses a cell index a boundary zone collected outside the lattice.
+fn require_cells(
+    what: &str,
+    cell: &str,
+    indices: impl IntoIterator<Item = usize>,
+    count: usize,
+) -> Result<(), PhysicsError> {
+    match indices.into_iter().find(|&i| i >= count) {
+        Some(i) => Err(PhysicsError::DimensionMismatch(format!(
+            "DecNsSolver: the {what} names {cell} {i}, the lattice has {count}"
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Refuses a prescribed edge value that is not finite.
+fn require_finite_lift<R: DecNsScalar>(lift: &[(usize, R)]) -> Result<(), PhysicsError> {
+    match lift.iter().find(|(_, value)| !value.is_finite()) {
+        Some((edge, value)) => Err(PhysicsError::NumericalInstability(format!(
+            "DecNsSolver: the prescribed value of edge {edge} is not finite, got {value}"
+        ))),
+        None => Ok(()),
     }
 }

@@ -151,3 +151,20 @@ fn test_verify_builder_build_succeeds_with_sample_point() {
         .build();
     assert!(config.is_ok());
 }
+
+#[test]
+fn test_verify_builder_refuses_unusable_settings() {
+    let build = |x: f64, t: f64, dt: f64| {
+        CfdConfigBuilder::verify::<f64, _>("settings", TaylorGreen::new(NU, RHO))
+            .sample_at([1.0, x, 0.0], t)
+            .amplitude_march(dt, 10)
+            .build()
+            .is_ok()
+    };
+    assert!(build(0.5, 0.0, 0.01));
+    assert!(!build(f64::NAN, 0.0, 0.01));
+    assert!(!build(0.5, f64::INFINITY, 0.01));
+    for dt in [0.0, -0.01, f64::NAN] {
+        assert!(!build(0.5, 0.0, dt), "dt = {dt}");
+    }
+}

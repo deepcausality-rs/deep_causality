@@ -23,6 +23,11 @@ use deep_causality_physics::PhysicsError;
 /// on an unrecoverable breach — logs it and returns `Err`, short-circuiting the coupling (the design's
 /// "return Entropy `E`, emit no unsafe action"). The desired bank is the field's current control
 /// action (a prior guidance stage's raw command) or `0` if none; the gate only ever *bounds* it.
+///
+/// An absent sensor reads as zero, and an infinite ceiling disables its axis. A NaN limit, a NaN
+/// reading and a non-finite command are breaches. While the envelope carries burn axes this holds
+/// for their limits and readings on every step, whether or not a throttle is commanded, and an
+/// infinite burn reading is a breach too.
 #[derive(Debug, Clone, Copy)]
 pub struct CyberneticCorrect<R: CfdScalar> {
     heat_flux_field: &'static str,
@@ -122,7 +127,9 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for CyberneticCorrect<R> {
                 g_margin: c.max_g_load - s.g_load,
             },
             |b: MarginBelief<R>, c: &SafetyEnvelope<R>| {
-                if b.thermal_margin < R::zero() || b.g_margin < R::zero() {
+                let within = b.thermal_margin >= R::zero() && b.g_margin >= R::zero();
+                let bounded = c.max_bank_rad >= R::zero() && desired_bank.is_finite();
+                if !within || !bounded {
                     BankCorrection::NoSafeAction
                 } else {
                     BankCorrection::Clamped(clamp(
@@ -156,6 +163,44 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for CyberneticCorrect<R> {
         //    the corridor gate is bit-identical without them. ──
         let mut bounded_throttle = None;
         if let Some(burn) = self.envelope.burn {
+            // Every limit and every present reading must be a number, also on the steps where the
+            // axis it belongs to is not evaluated below.
+            let limits = [
+                burn.throttle_floor,
+                burn.throttle_ceiling,
+                burn.max_ct,
+                burn.q_min,
+                burn.q_max,
+                burn.propellant_floor,
+                burn.max_descent_rate,
+                self.thrust_ref,
+                self.s_ref,
+            ];
+            if limits.iter().any(|x| x.is_nan()) {
+                breaches.push((
+                    "safety-envelope breach: a burn limit is not a number".into(),
+                    "cybernetic gate: a burn limit is not a number".into(),
+                ));
+            }
+            for name in [
+                self.q_field,
+                self.propellant_field,
+                self.descent_rate_field,
+                self.ignited_field,
+            ] {
+                if field
+                    .scalar(name)
+                    .is_some_and(|cells| cells.iter().any(|x| !x.is_finite()))
+                {
+                    breaches.push((
+                        format!(
+                            "safety-envelope breach: the burn reading \"{name}\" is not finite"
+                        ),
+                        format!("cybernetic gate: the burn reading \"{name}\" is not finite"),
+                    ));
+                }
+            }
+
             let commanded_channel = field.throttle_action();
 
             // The gate senses the channel alone, while the propulsion stages honour the channel OR
@@ -170,7 +215,7 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for CyberneticCorrect<R> {
                     .scalar(COMMANDED_THROTTLE_FIELD)
                     .and_then(|s| s.first().copied())
                     .unwrap_or_else(R::zero);
-                if published > R::zero() {
+                if published > R::zero() || published.is_nan() {
                     breaches.push((
                         format!(
                             "safety-envelope breach: throttle {} commanded through the published \
@@ -192,7 +237,8 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for CyberneticCorrect<R> {
                 // enforcing. An axis that reports as enforcing while unable to fire is the failure
                 // this change exists to remove, so the misconfiguration is refused rather than
                 // carried.
-                if self.thrust_ref <= R::zero() || self.s_ref <= R::zero() {
+                let usable = |x: R| x.is_finite() && x > R::zero();
+                if !usable(self.thrust_ref) || !usable(self.s_ref) {
                     breaches.push((
                         format!(
                             "safety-envelope misconfiguration: burn axes attached with thrust reference {} \
@@ -210,7 +256,8 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for CyberneticCorrect<R> {
                     .scalar(self.propellant_field)
                     .map(peak)
                     .unwrap_or_else(R::zero);
-                if commanded > R::zero() && propellant <= burn.propellant_floor {
+                let fuelled = propellant > burn.propellant_floor;
+                if commanded > R::zero() && !fuelled {
                     breaches.push((
                         format!(
                             "safety-envelope breach: propellant {} at/below floor {} under commanded thrust",
@@ -225,7 +272,8 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for CyberneticCorrect<R> {
                     .scalar(self.descent_rate_field)
                     .map(peak)
                     .unwrap_or_else(R::zero);
-                if descent_rate > burn.max_descent_rate {
+                let within_rate = descent_rate <= burn.max_descent_rate;
+                if !within_rate {
                     breaches.push((
                         format!(
                             "safety-envelope breach: descent rate {} exceeds bound {}",
@@ -252,7 +300,7 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for CyberneticCorrect<R> {
                 if commanded > R::zero()
                     && !under_way
                     && let Some(q_inf) = sensed_q
-                    && (q_inf < burn.q_min || q_inf > burn.q_max)
+                    && !(burn.q_min..=burn.q_max).contains(&q_inf)
                 {
                     breaches.push((
                         format!(
@@ -271,16 +319,20 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for CyberneticCorrect<R> {
                 // zero that is the *only* axis that silently degrades, which `with_burn_sensing`
                 // exists to prevent.
                 let q_inf = sensed_q.unwrap_or_else(R::zero);
-                let ceiling = if self.thrust_ref > R::zero() && q_inf > R::zero() {
-                    let ct_ceiling = burn.max_ct * q_inf * self.s_ref / self.thrust_ref;
-                    if ct_ceiling < burn.throttle_ceiling {
-                        ct_ceiling
+                let ceiling =
+                    if self.thrust_ref > R::zero() && (q_inf > R::zero() || q_inf.is_nan()) {
+                        let ct_ceiling = burn.max_ct * q_inf * self.s_ref / self.thrust_ref;
+                        // Ordered so that a NaN cap is kept and closes the window below.
+                        if burn.throttle_ceiling < ct_ceiling {
+                            burn.throttle_ceiling
+                        } else {
+                            ct_ceiling
+                        }
                     } else {
                         burn.throttle_ceiling
-                    }
-                } else {
-                    burn.throttle_ceiling
-                };
+                    };
+                let window_open =
+                    ceiling >= burn.throttle_floor && burn.throttle_ceiling >= burn.throttle_floor;
 
                 // A crossed window admits no throttle at all. The clamp helper carries no ordering
                 // precondition and tests its lower bound first, so a command between the two bounds
@@ -289,7 +341,12 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for CyberneticCorrect<R> {
                 // chosen by the command rather than by any rule. Neither is admissible, and neither
                 // is reordering the helper: that satisfies "never below the floor" while silently
                 // violating the cap instead.
-                if commanded <= R::zero() {
+                if !commanded.is_finite() {
+                    breaches.push((
+                        "safety-envelope breach: the commanded throttle is not finite".into(),
+                        "cybernetic gate: the commanded throttle is not finite".into(),
+                    ));
+                } else if commanded <= R::zero() {
                     // Engine off is always admissible. The throttle floor is a *stability*
                     // constraint for a running engine — below it the jet-penetration flow is
                     // unsteady — so it bounds how softly a burn may run, not whether one must run at
@@ -297,7 +354,7 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for CyberneticCorrect<R> {
                     // the next step, which is exactly what a guidance stage commanding zero before
                     // its ignition corridor commits is asking not to happen.
                     bounded_throttle = Some(commanded);
-                } else if ceiling < burn.throttle_floor {
+                } else if !window_open {
                     breaches.push((
                         format!(
                             "safety-envelope breach: throttle window crossed — ceiling {} below floor {}, no admissible throttle",

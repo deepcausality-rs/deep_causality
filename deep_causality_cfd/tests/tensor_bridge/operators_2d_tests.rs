@@ -99,3 +99,43 @@ fn laplacian_2d_matches_five_point_stencil() {
         }
     }
 }
+
+#[test]
+fn operators_match_the_stencil_matrix_on_a_non_square_grid() {
+    // Every matrix entry for lx != ly and dx != dy: column (a, b) is the action on the unit field there.
+    let (lx, ly) = (2usize, 3usize);
+    let (nx, ny) = (1usize << lx, 1usize << ly);
+    let (dx, dy) = (0.5f64, 0.2f64);
+    let gx = gradient_x::<f64>(lx, ly, dx, &full()).unwrap();
+    let gy = gradient_y::<f64>(lx, ly, dy, &full()).unwrap();
+    let lap = laplacian_2d::<f64>(lx, ly, dx, dy, &full()).unwrap();
+    for a in 0..nx {
+        for b in 0..ny {
+            let hit = |i: usize, j: usize| f64::from(u8::from(i % nx == a && j % ny == b));
+            let e = field2d(nx, ny, hit);
+            let (cx, cy, cl) = (
+                apply_2d(&gx, &e, lx, ly),
+                apply_2d(&gy, &e, lx, ly),
+                apply_2d(&lap, &e, lx, ly),
+            );
+            for i in 0..nx {
+                for j in 0..ny {
+                    let (e1, w1) = (hit(i + 1, j), hit(i + nx - 1, j));
+                    let (n1, s1) = (hit(i, j + 1), hit(i, j + ny - 1));
+                    let c = 2.0 * hit(i, j);
+                    let k = i * ny + j;
+                    let want_l = (e1 + w1 - c) / (dx * dx) + (n1 + s1 - c) / (dy * dy);
+                    assert!(
+                        (cx[k] - (e1 - w1) / (2.0 * dx)).abs() < 1e-12,
+                        "Dx {i},{j}|{a},{b}"
+                    );
+                    assert!(
+                        (cy[k] - (n1 - s1) / (2.0 * dy)).abs() < 1e-12,
+                        "Dy {i},{j}|{a},{b}"
+                    );
+                    assert!((cl[k] - want_l).abs() < 1e-11, "L {i},{j}|{a},{b}");
+                }
+            }
+        }
+    }
+}

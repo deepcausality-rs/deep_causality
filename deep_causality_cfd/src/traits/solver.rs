@@ -7,11 +7,10 @@ use crate::CfdScalar;
 use crate::types::flow::Report;
 use deep_causality_physics::PhysicsError;
 
-/// The shared seam of the three CfdFlow solver kinds — the marching solver, the
-/// MMS-verification solver, and the operator-accuracy solver. Each consumes its
-/// fully-owned case (materializing any borrows as locals) and yields a common
-/// [`Report`]. Adding a fourth kind is an implementation of this trait, not a
-/// change to the DSL core (design D2).
+/// The shared seam of the `CfdFlow` cases that run in one call: the MMS verification
+/// (`MmsCase`) and the operator-accuracy study (`OperatorStudyCase`). Each consumes its
+/// fully-owned case (materializing any borrows as locals) and yields a common [`Report`].
+/// The marching runs carry their own `run` methods and do not implement this trait.
 pub trait Solver<R: CfdScalar> {
     /// Run the case to completion and return its owned report.
     ///

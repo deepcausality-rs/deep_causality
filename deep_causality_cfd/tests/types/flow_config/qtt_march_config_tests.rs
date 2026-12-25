@@ -4,7 +4,8 @@
  */
 
 use deep_causality_cfd::{CfdConfigBuilder, MarchStop, QttObserve};
-use deep_causality_tensor::{CausalTensor, Truncation};
+use deep_causality_physics::PhysicsError;
+use deep_causality_tensor::{CausalTensor, CausalTensorTrain, Truncation};
 
 const TAU: f64 = core::f64::consts::TAU;
 
@@ -182,4 +183,115 @@ fn blackout_observe_flags_chain_and_build() {
         .build()
         .unwrap();
     assert_eq!(cfg.modes(), (2, 2));
+}
+
+// ── Refused settings ──
+
+/// The scalar settings of an immersed case: `[dx, dy, dt, nu, tol, seed_u, seed_v, ubx, uby, eta,
+/// u_ref, d_ref, t_wall]`.
+fn immersed_case_builds(a: [f64; 13]) -> bool {
+    let trunc = Truncation::<f64>::by_tol(1e-9).unwrap();
+    let mask = CausalTensorTrain::from_dense(
+        &CausalTensor::new(vec![0.5; 16], vec![2, 2, 2, 2]).unwrap(),
+        &trunc,
+    )
+    .unwrap();
+    CfdConfigBuilder::qtt_march::<f64>("settings")
+        .grid(2, 2, a[0], a[1])
+        .solver(a[2], a[3], trunc)
+        .stop(MarchStop::Steady {
+            tol: a[4],
+            max_steps: 5,
+        })
+        .seed_fn(|_, _| (a[5], a[6]))
+        .unwrap()
+        .body(mask, a[7], a[8], a[9], a[10], a[11])
+        .wall_temperature(a[12])
+        .build()
+        .is_ok()
+}
+
+#[test]
+fn build_refuses_each_unusable_setting() {
+    let valid = [
+        0.1, 0.1, 0.01, 0.05, 1e-8, 1.0, 0.0, 0.0, 0.0, 0.02, 1.0, 1.0, 300.0,
+    ];
+    assert!(immersed_case_builds(valid));
+    for i in 0..valid.len() {
+        for x in [f64::NAN, f64::INFINITY] {
+            let mut a = valid;
+            a[i] = x;
+            assert!(!immersed_case_builds(a), "setting {i} = {x}");
+        }
+    }
+    for i in [0, 1, 2, 9, 10, 11] {
+        for x in [0.0, -1.0] {
+            let mut a = valid;
+            a[i] = x;
+            assert!(!immersed_case_builds(a), "setting {i} = {x}");
+        }
+    }
+    let mut inviscid = valid;
+    inviscid[3] = 0.0;
+    assert!(immersed_case_builds(inviscid));
+    inviscid[3] = -0.05;
+    assert!(!immersed_case_builds(inviscid));
+}
+
+#[test]
+fn a_grid_beyond_the_address_space_is_refused() {
+    for (lx, ly) in [(64, 2), (32, 32), (31, 31), (usize::MAX, 1)] {
+        let seeded = CfdConfigBuilder::qtt_march::<f64>("huge")
+            .grid(lx, ly, 0.1, 0.1)
+            .seed_fn(|_, _| (0.0, 0.0));
+        assert!(seeded.is_err(), "{lx}, {ly}");
+    }
+}
+
+/// An immersed case on a `4 × 2` grid with the given dense mask and drag references.
+fn masked_case(mask: CausalTensorTrain<f64>, u_ref: f64, d_ref: f64) -> Result<(), PhysicsError> {
+    CfdConfigBuilder::qtt_march::<f64>("mask")
+        .grid(2, 1, 0.1, 0.1)
+        .solver(0.01, 0.05, Truncation::by_tol(1e-9).unwrap())
+        .seed_fn(|_, _| (0.0, 0.0))
+        .unwrap()
+        .body(mask, 0.0, 0.0, 0.02, u_ref, d_ref)
+        .build()
+        .map(|_| ())
+}
+
+/// The rank-one mask with `chi` in the first cell and zero in every other.
+fn one_cell_mask(modes: usize, chi: f64) -> CausalTensorTrain<f64> {
+    let core = |x: f64| CausalTensor::new(vec![x, 0.0], vec![1, 2, 1]).unwrap();
+    let mut cores = vec![core(1.0); modes];
+    cores[0] = core(chi);
+    CausalTensorTrain::from_cores(cores).unwrap()
+}
+
+#[test]
+fn build_refuses_a_mask_that_is_no_volume_fraction_on_the_grid() {
+    // The constructors of a quantized mask admit an excursion of 5 % of the range.
+    for chi in [0.0, 0.5, 1.0, -0.04, 1.04] {
+        assert!(
+            masked_case(one_cell_mask(3, chi), 1.0, 1.0).is_ok(),
+            "{chi}"
+        );
+    }
+    for chi in [f64::NAN, f64::INFINITY, -0.06, 1.06, 2.0] {
+        let err = masked_case(one_cell_mask(3, chi), 1.0, 1.0).unwrap_err();
+        assert!(err.to_string().contains("volume fraction"), "{chi}: {err}");
+    }
+    for modes in [2, 4] {
+        let err = masked_case(one_cell_mask(modes, 1.0), 1.0, 1.0).unwrap_err();
+        assert!(err.to_string().contains("grid"), "{modes} modes: {err}");
+    }
+}
+
+#[test]
+fn build_refuses_a_drag_reference_beyond_the_scalar_range() {
+    // Each reference is finite and positive; ½·u²·d overflows or rounds to zero.
+    for (u_ref, d_ref) in [(1e200, 1.0), (1e100, 1e200), (1e-200, 1.0)] {
+        let built = masked_case(one_cell_mask(3, 1.0), u_ref, d_ref);
+        assert!(built.is_err(), "{u_ref}, {d_ref}");
+    }
 }

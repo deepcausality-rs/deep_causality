@@ -126,3 +126,31 @@ fn forced_state_stays_under_a_bond_cap() {
         assert!(bond <= cap, "component {k} bond {bond} exceeds cap {cap}");
     }
 }
+
+#[test]
+fn constructor_rejects_a_target_without_internal_energy() {
+    // ½|m|²/ρ = ½(9 + 16)/2 = 6.25: the pressure is positive only for E above it.
+    let target = |e| [2.0, 3.0, 4.0, e];
+    assert!(ForcingRegion::new(plume_mask(), target(6.26), 0.01).is_ok());
+    assert!(ForcingRegion::new(plume_mask(), target(6.25), 0.01).is_err());
+    assert!(ForcingRegion::new(plume_mask(), target(1.0), 0.01).is_err());
+}
+
+#[test]
+fn the_blend_weight_is_capped_at_one_and_dt_is_checked() {
+    // χ = 1 everywhere and η = Δt/3: the weight is min(3, 1), so one step lands on the target.
+    let n = 1usize << L;
+    let ones = CausalTensor::new(vec![1.0; n * n], vec![n, n]).unwrap();
+    let target = [0.5, -0.4, 0.2, 3.0];
+    let region = ForcingRegion::new(quantize_2d(&ones, &trunc()).unwrap(), target, 0.01).unwrap();
+    let state = uniform_state(1.0, 2.0, 1.0);
+    let out = region.apply(&state, 0.03, &trunc()).unwrap();
+    for (train, t) in out.iter().zip(target) {
+        for v in dequantize_2d(train, L, L).unwrap().as_slice() {
+            assert!((v - t).abs() < 1e-12, "{v} vs {t}");
+        }
+    }
+    for dt in [0.0, -0.01, f64::NAN, f64::INFINITY] {
+        assert!(region.apply(&state, dt, &trunc()).is_err(), "dt = {dt}");
+    }
+}

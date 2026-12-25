@@ -293,3 +293,183 @@ fn non_positive_pressure_is_rejected() {
         "a non-hyperbolic cell must be refused: {err:?}"
     );
 }
+
+/// A smooth 2-D state without symmetry: `(ρ, u, v, p)` all vary along both axes.
+fn varied_state(nx: usize, ny: usize) -> EulerState2d<f64> {
+    let mut s: EulerState2d<f64> = Default::default();
+    for i in 0..nx {
+        for j in 0..ny {
+            let (x, y) = (TAU * i as f64 / nx as f64, TAU * j as f64 / ny as f64);
+            let (rho, p) = (1.0 + 0.2 * (x + y).sin(), 1.0 + 0.1 * (x - 2.0 * y).cos());
+            let (u, v) = (0.3 + 0.1 * y.sin(), -0.2 + 0.1 * x.cos());
+            s[0].push(rho);
+            s[1].push(rho * u);
+            s[2].push(rho * v);
+            s[3].push(p / (GAMMA - 1.0) + 0.5 * rho * (u * u + v * v));
+        }
+    }
+    s
+}
+
+#[test]
+fn one_step_solves_the_factored_system_on_a_non_square_grid() {
+    // (1 − β∂ₓ²)(1 − β∂ᵧ²)Uⁿ⁺¹ = Uⁿ − Δt(∂ₓF + ∂ᵧG), β = Δt·½·s_ref·Δx on the unit square, with both
+    // sides evaluated densely: Δx = 1/8 and Δy = 1/4. The step also conserves every component.
+    let (lx, ly) = (3usize, 2usize);
+    let (nx, ny) = (1usize << lx, 1usize << ly);
+    let (dx, dy, dt, s_ref) = (0.125f64, 0.25f64, 0.01f64, 1.7f64);
+    let state = varied_state(nx, ny);
+    let cart = CartesianIdentity::<f64>::new(lx, ly, dx, dy, tr()).unwrap();
+    let marcher = CompressibleMarcher2d::new(cart, GAMMA, dt, s_ref, tr()).unwrap();
+    let (out, _) = marcher.run(&state, 1).unwrap();
+
+    let (mut f, mut g): (EulerState2d<f64>, EulerState2d<f64>) = Default::default();
+    for k in 0..nx * ny {
+        let (r, u, v) = (
+            state[0][k],
+            state[1][k] / state[0][k],
+            state[2][k] / state[0][k],
+        );
+        let e = state[3][k];
+        let p = (GAMMA - 1.0) * (e - 0.5 * r * (u * u + v * v));
+        for (c, (a, b)) in [
+            (r * u, r * v),
+            (r * u * u + p, r * u * v),
+            (r * u * v, r * v * v + p),
+            (u * (e + p), v * (e + p)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            f[c].push(a);
+            g[c].push(b);
+        }
+    }
+    let beta = dt * 0.5 * s_ref * dx;
+    let at = |i: usize, j: usize| (i % nx) * ny + j % ny;
+    for c in 0..4 {
+        let w = &out[c];
+        let y_factor: Vec<f64> = (0..nx * ny)
+            .map(|k| {
+                let (i, j) = (k / ny, k % ny);
+                let d2 = w[at(i, j + 1)] + w[at(i, j + ny - 1)] - 2.0 * w[k];
+                w[k] - beta / (dy * dy) * d2
+            })
+            .collect();
+        for k in 0..nx * ny {
+            let (i, j) = (k / ny, k % ny);
+            let (e, ww) = (at(i + 1, j), at(i + nx - 1, j));
+            let lhs =
+                y_factor[k] - beta / (dx * dx) * (y_factor[e] + y_factor[ww] - 2.0 * y_factor[k]);
+            let div = (f[c][e] - f[c][ww]) / (2.0 * dx)
+                + (g[c][at(i, j + 1)] - g[c][at(i, j + ny - 1)]) / (2.0 * dy);
+            let rhs = state[c][k] - dt * div;
+            assert!((lhs - rhs).abs() < 1e-8, "U{c} at {i},{j}: {lhs} vs {rhs}");
+        }
+        let sum = |v: &[f64]| v.iter().sum::<f64>();
+        assert!(
+            (sum(w) - sum(&state[c])).abs() < 1e-8,
+            "component {c} is not conserved"
+        );
+    }
+}
+
+#[test]
+fn a_flow_along_either_axis_agrees_with_the_1d_marcher() {
+    // On 1-D data the 2-D step is the 1-D step with the dissipation taken implicitly: the two differ by
+    // O(Δt²) per step, so halving Δt quarters the difference. A flow along y is the same flow transposed.
+    let l = 3usize;
+    let n = 1usize << l;
+    let dx = 1.0 / n as f64;
+    let line = varied_state(n, 1);
+    let mut e1 = line[3].clone();
+    let mut s_max = 0.0f64;
+    for k in 0..n {
+        // Drop v from the state: the 1-D system carries u alone.
+        e1[k] -= 0.5 * line[2][k] * line[2][k] / line[0][k];
+        let p = deep_causality_cfd::ideal_gas_pressure(line[0][k], line[1][k], e1[k], GAMMA);
+        s_max = s_max.max((line[1][k] / line[0][k]).abs() + (GAMMA * p / line[0][k]).sqrt());
+    }
+    let one_d =
+        deep_causality_cfd::CompressibleEuler1d::<f64>::new(l, dx, GAMMA, 1.0, tr()).unwrap();
+    let spread = |v: &[f64], along_x: bool| -> Vec<f64> {
+        (0..n * n)
+            .map(|k| if along_x { v[k / n] } else { v[k % n] })
+            .collect()
+    };
+    let zero = vec![0.0; n * n];
+    let gap = |dt: f64| -> f64 {
+        let (r1, m1, en1) = one_d
+            .run(&(line[0].clone(), line[1].clone(), e1.clone()), dt)
+            .unwrap();
+        let mut worst = 0.0f64;
+        for along_x in [true, false] {
+            let (r, m, e) = (
+                spread(&line[0], along_x),
+                spread(&line[1], along_x),
+                spread(&e1, along_x),
+            );
+            let s = if along_x {
+                [r, m, zero.clone(), e]
+            } else {
+                [r, zero.clone(), m, e]
+            };
+            let cart = CartesianIdentity::<f64>::new(l, l, dx, dx, tr()).unwrap();
+            let marcher = CompressibleMarcher2d::new(cart, GAMMA, dt, s_max, tr()).unwrap();
+            let (out, _) = marcher.run(&s, 1).unwrap();
+            let (along, across) = if along_x { (1, 2) } else { (2, 1) };
+            for (c, want) in [(0, &r1), (along, &m1), (3, &en1)] {
+                for (a, b) in out[c].iter().zip(spread(want, along_x)) {
+                    worst = worst.max((a - b).abs());
+                }
+            }
+            assert!(
+                out[across].iter().all(|v| v.abs() < 1e-10),
+                "cross-flow appeared"
+            );
+        }
+        worst
+    };
+    let (coarse, fine) = (gap(0.004), gap(0.002));
+    assert!(coarse < 1e-3, "2-D and 1-D differ by {coarse}");
+    assert!(
+        (3.5..4.5).contains(&(coarse / fine)),
+        "ratio {}",
+        coarse / fine
+    );
+}
+
+#[test]
+fn new_rejects_gamma_and_dt_outside_their_range() {
+    let new = |gamma, dt| {
+        let cart = CartesianIdentity::<f64>::new(2, 2, 0.25, 0.25, tr()).unwrap();
+        CompressibleMarcher2d::new(cart, gamma, dt, 1.3, tr()).map(|_| ())
+    };
+    assert!(new(1.4, 0.01).is_ok());
+    let refused = |gamma, dt| {
+        let err = new(gamma, dt).unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::PhysicalInvariantBroken(_)),
+            "gamma = {gamma}, dt = {dt}: {err:?}"
+        );
+    };
+    for gamma in [1.0, 0.6, f64::NAN, f64::INFINITY] {
+        refused(gamma, 0.01);
+    }
+    for dt in [0.0, -0.01, f64::NAN, f64::INFINITY] {
+        refused(1.4, dt);
+    }
+}
+
+#[test]
+fn run_never_returns_a_non_physical_state() {
+    // A valid state whose single step at a hundred times the CFL limit leaves the physical range.
+    let state = varied_state(4, 4);
+    let cart = CartesianIdentity::<f64>::new(2, 2, 0.25, 0.25, tr()).unwrap();
+    let marcher = CompressibleMarcher2d::new(cart, GAMMA, 20.0, 0.01, tr()).unwrap();
+    let err = marcher.run(&state, 1).unwrap_err();
+    assert!(
+        matches!(err.0, PhysicsErrorEnum::PhysicalInvariantBroken(_)),
+        "{err:?}"
+    );
+}

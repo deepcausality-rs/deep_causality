@@ -16,7 +16,10 @@
 //!
 //! # References
 //! * Groves, P. D., *Principles of GNSS, Inertial, and Multisensor Integrated Navigation Systems*,
-//!   2nd ed., Artech House (2013), §14 (error-state / sequential Kalman update).
+//!   2nd ed., Artech House (2013), §3.2.7 (sequential measurement update) and Ch. 14 (INS/GNSS
+//!   integration).
+//! * Bucy, R. S., & Joseph, P. D., *Filtering for Stochastic Processes with Applications to Guidance*,
+//!   Interscience (1968) (Joseph form of the covariance update).
 
 use super::ins_error_state::InsErrorState;
 use alloc::format;
@@ -102,14 +105,11 @@ pub fn nav_transition_matrix<R: RealField>(dt: R, f: [R; 3]) -> [[R; NAV_STATES]
 /// Validate that `cov` is a covariance before it enters a filter: every entry finite, the matrix
 /// symmetric to a `√ε` relative tolerance, and every diagonal entry (a variance) non-negative.
 ///
-/// **Symmetry tolerance.** Exact equality `cov[i][j] == cov[j][i]` is the wrong test for a restored
-/// float covariance: a matrix that has round-tripped through serialisation, or been assembled outside
-/// the filter's own symmetrised Joseph update, carries float-level asymmetry that is not a defect. The
-/// admitted band is `|cov[i][j] − cov[j][i]| ≤ √ε · (1 + max(|cov[i][j]|, |cov[j][i]|))` — scale-relative
-/// (the diagonal spans `2500` down to `1e-14` across the 17 states), with the `1 +` an absolute floor so
-/// a near-zero off-diagonal is not held to a relative test against zero. `√ε` (≈ 1.5e-8 for `f64`,
-/// 3.4e-4 for `f32`) is the conventional "half the significant digits" tolerance and scales with the
-/// scalar's precision.
+/// **Symmetry tolerance.** A covariance that has been propagated or serialised carries float-level
+/// asymmetry that is not a defect. The admitted band is
+/// `|cov[i][j] − cov[j][i]| ≤ √ε · √(cov[i][i]·cov[j][j])`, relative to the largest magnitude a
+/// covariance allows for that entry. The diagonal spans `2500` down to `1e-14` across the 17 states, so
+/// each block is held to its own scale. `√ε` is 1.5e-8 for `f64` and 3.4e-4 for `f32`.
 ///
 /// This is the necessary-condition covariance check at the construction/restoration chokepoint (design
 /// D3); the sufficient PSD guarantee against round-off drift during a run is maintained by the guarded
@@ -127,20 +127,7 @@ fn validate_covariance<R: RealField>(
             }
         }
     }
-    // 2. Symmetric to the √ε relative tolerance documented above.
-    let tol = R::epsilon().sqrt();
-    for (i, row) in cov.iter().enumerate() {
-        for (j, &a) in row.iter().enumerate().skip(i + 1) {
-            let b = cov[j][i];
-            let scale = R::one() + max_abs(a, b);
-            if (a - b).abs() > tol * scale {
-                return Err(PhysicsError::PhysicalInvariantBroken(format!(
-                    "navigation covariance is not symmetric: [{i}][{j}] and [{j}][{i}] differ beyond tolerance"
-                )));
-            }
-        }
-    }
-    // 3. Every diagonal entry is a variance: non-negative.
+    // 2. Every diagonal entry is a variance: non-negative.
     for (i, row) in cov.iter().enumerate() {
         if row[i] < R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(format!(
@@ -148,13 +135,29 @@ fn validate_covariance<R: RealField>(
             )));
         }
     }
+    // 3. Symmetric to the tolerance documented above.
+    let tol = R::epsilon().sqrt();
+    for (i, row) in cov.iter().enumerate() {
+        for (j, &a) in row.iter().enumerate().skip(i + 1) {
+            let scale = row[i].sqrt() * cov[j][j].sqrt();
+            if (a - cov[j][i]).abs() > tol * scale {
+                return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                    "navigation covariance is not symmetric: [{i}][{j}] and [{j}][{i}] differ beyond tolerance"
+                )));
+            }
+        }
+    }
     Ok(())
 }
 
-/// The larger of `|a|`, `|b|` — the scale a symmetry residual is measured relative to.
-fn max_abs<R: RealField>(a: R, b: R) -> R {
-    let (a, b) = (a.abs(), b.abs());
-    if a > b { a } else { b }
+/// Refuse an error-state estimate with a non-finite component.
+fn validate_state<R: RealField>(state: &InsErrorState<R>) -> Result<(), PhysicsError> {
+    match state.to_array().iter().position(|x| !x.is_finite()) {
+        Some(i) => Err(PhysicsError::PhysicalInvariantBroken(format!(
+            "navigation error state [{i}] is not finite"
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// A 17-state error-state Kalman filter: the error-state estimate + its covariance.
@@ -172,11 +175,12 @@ impl<R: RealField> NavFilter<R> {
     /// [`InsErrorState::to_array`] packs. Entry `i` is the initial variance of state `i`.
     ///
     /// # Errors
-    /// Rejects a `cov_diag` that is not a covariance diagonal: a non-finite entry, or a negative
-    /// variance. A diagonal is symmetric by construction, so only finiteness and non-negativity are
-    /// checked here (see `validate_covariance`). Admitting a zero or negative variance here is what
+    /// Rejects a `state` with a non-finite component, and a `cov_diag` that is not a covariance
+    /// diagonal: a non-finite entry, or a negative variance. A diagonal is symmetric by construction, so
+    /// only finiteness and non-negativity are checked here (see `validate_covariance`). Admitting a zero or negative variance here is what
     /// makes the degenerate measurement-update path reachable, so it is refused at the entry point.
     pub fn new(state: InsErrorState<R>, cov_diag: [R; NAV_STATES]) -> Result<Self, PhysicsError> {
+        validate_state(&state)?;
         let cov = diag(&cov_diag);
         validate_covariance(&cov)?;
         Ok(Self { state, cov })
@@ -194,12 +198,10 @@ impl<R: RealField> NavFilter<R> {
     /// per-step covariance. Scaling it by `dt` is what makes the accumulated covariance a function of
     /// **elapsed time** rather than step count: over a fixed horizon `T = N·dt`, the additive noise is
     /// `N·(Q_c·dt) = T·Q_c`, independent of `dt`, so the filter's tuning survives a change of step size.
-    /// Without the `dt` factor (the pre-2026-07-24 behaviour) halving `dt` over a fixed horizon doubled
-    /// the accumulated process noise and silently re-tuned the filter.
     ///
     /// `Q_d = Q_c·dt` is the standard first-order (Euler–Maruyama) discretisation of the random-walk and
     /// white-noise terms this filter carries — IMU bias random walk and clock noise (Groves 2013,
-    /// §14.2.4). The within-step cross-coupling the transition matrix induces (a Van Loan discretisation
+    /// §14.2.6). The within-step cross-coupling the transition matrix induces (a Van Loan discretisation
     /// would capture it) is deliberately not modelled here: it buys accuracy the filter's other Tier-A
     /// approximations (`C ≈ I`, no Earth rotation) do not warrant.
     ///
@@ -211,11 +213,13 @@ impl<R: RealField> NavFilter<R> {
     ///   leaving negative variances that no later check inside the filter looks at; `dt = 0` is a step
     ///   that does not advance and adds nothing, so it is refused as a caller error rather than
     ///   silently absorbed.
+    /// * a non-finite `specific_force`, which enters `F`.
     /// * a negative or non-finite process-noise entry. A spectral density is non-negative by
     ///   definition, and a negative one shrinks the covariance on a *predict* — uncertainty falling
     ///   while dead-reckoning is the wrong direction to be wrong for a GNSS-denied estimate.
+    /// * a step whose propagated state or covariance overflows.
     ///
-    /// Rejection is **atomic**: both checks precede any mutation, so a refused predict leaves the
+    /// Rejection is **atomic**: every check precedes any mutation, so a refused predict leaves the
     /// state and covariance exactly as they were and the caller can retry the step. The
     /// [`ReentryNavEngine::predict`](crate::ReentryNavEngine::predict) that drives this filter already
     /// returns a `Result`, so the refusal reaches the marcher.
@@ -232,6 +236,11 @@ impl<R: RealField> NavFilter<R> {
                 dt.is_finite()
             )));
         }
+        if !specific_force.iter().all(|f| f.is_finite()) {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "navigation predict needs a finite specific force".into(),
+            ));
+        }
         // Guard the spectral density: a variance rate is non-negative and finite.
         for (i, &q) in process_noise_diag.iter().enumerate() {
             if q < R::zero() || !q.is_finite() {
@@ -241,14 +250,22 @@ impl<R: RealField> NavFilter<R> {
                 )));
             }
         }
-        // All guards passed — from here every write is committed, so the predict is atomic.
-        self.state = self.state.propagate(dt, specific_force);
+        let state = self.state.propagate(dt, specific_force);
+        validate_state(&state)?;
         let f = nav_transition_matrix(dt, specific_force);
         let fp = mat_mul(&f, &self.cov);
         let fpft = mat_mul(&fp, &mat_transpose(&f));
         // Q_d = Q_c · dt : discretise the continuous-time spectral density onto this step.
         let q_d: [R; NAV_STATES] = core::array::from_fn(|i| process_noise_diag[i] * dt);
-        self.cov = mat_add(&fpft, &diag(&q_d));
+        let cov = mat_add(&fpft, &diag(&q_d));
+        if !cov.iter().flatten().all(|c| c.is_finite()) {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "navigation predict overflows the covariance".into(),
+            ));
+        }
+        // All guards passed: commit both, so the predict is atomic.
+        self.state = state;
+        self.cov = cov;
         Ok(())
     }
 
@@ -265,7 +282,7 @@ impl<R: RealField> NavFilter<R> {
     /// re-symmetrization. The simple form `P − K⊗(h·P)` loses symmetry and positive-definiteness
     /// under long sequences of near-unity-gain folds (a precise receiver folded every step), after
     /// which the cross-term gains change sign and the injected corrections diverge; Joseph is
-    /// PSD-preserving unconditionally (Groves 2013, §3.4.3).
+    /// PSD-preserving unconditionally in exact arithmetic (Bucy & Joseph 1968).
     ///
     /// **What the re-symmetrization guarantees, and what it does not.** Entries `[i][j]` and
     /// `[j][i]` are written from the same two summands, so `P` is symmetric when this method
@@ -277,16 +294,6 @@ impl<R: RealField> NavFilter<R> {
     /// the robust form, not a proof. The standing checks are the guards below (a refused update
     /// mutates nothing) and the `validate_covariance` screen, which runs only at construction and
     /// restore.
-    ///
-    /// **What is measured, and what is still unpinned.** The *predict* half now is: a 5000-step
-    /// predict-only coast is held against the `√ε` band `restore` admits, and the measured residual sits
-    /// around `3e-7` of it — sub-linear in step count (10× the steps moved it by 2.6×, the signature of a
-    /// random walk rather than amplification), so a snapshot taken after a long dead-reckoning coast is
-    /// not a rejection hazard. The *fold* half is not: the longest sequence in the suite is 60 position
-    /// fixes (`closed_loop_tests`), and those tests assert position error and variance collapse; none
-    /// reads [`covariance`](Self::covariance) after a long near-unity-gain sequence to bound
-    /// `max|P[i][j] − P[j][i]|` or to check `vᵀPv ≥ 0`. A refactor back to the simple form would still
-    /// pass CI.
     ///
     /// # Errors
     /// Refuses a measurement it cannot fold, rather than writing a `NaN` into the state and covariance:
@@ -364,14 +371,15 @@ impl<R: RealField> NavFilter<R> {
     /// state-snapshot resume path.
     ///
     /// # Errors
-    /// Rejects a `cov` that is not a covariance: a non-finite entry, an asymmetry beyond the
-    /// `validate_covariance` tolerance, or a negative variance on the diagonal. A snapshot carrying
+    /// Rejects a `state` with a non-finite component, and a `cov` that is not a covariance: a non-finite
+    /// entry, an asymmetry beyond the `validate_covariance` tolerance, or a negative variance on the diagonal. A snapshot carrying
     /// such a matrix was already broken; failing loudly at restore is better than continuing from it
     /// (a non-symmetric or negative-variance covariance drives the measurement update to a `NaN`).
     pub fn restore(
         state: InsErrorState<R>,
         cov: [[R; NAV_STATES]; NAV_STATES],
     ) -> Result<Self, PhysicsError> {
+        validate_state(&state)?;
         validate_covariance(&cov)?;
         Ok(Self { state, cov })
     }

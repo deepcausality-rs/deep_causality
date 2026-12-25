@@ -331,3 +331,105 @@ fn an_in_envelope_configuration_constructs() {
         "an in-envelope configuration must construct"
     );
 }
+
+#[test]
+fn a_solid_box_relaxes_by_one_minus_dt_over_eta_per_step() {
+    // With χ = 1 everywhere and uniform fields, convection, diffusion and projection all vanish and one
+    // explicit step is a − a_b ← (1 − Δt/η)(a − a_b), for each velocity component and the scalar.
+    let t = Truncation::<f64>::by_bond(64).unwrap();
+    let (lx, ly, dt, eta) = (2usize, 3usize, 0.01f64, 0.04f64);
+    let uni = |v: f64| CausalTensor::new(vec![v; 32], vec![4, 8]).unwrap();
+    let mask = quantize_2d(&uni(1.0), &t).unwrap();
+    let (ubx, uby) = (0.3, -0.2);
+    let solver = QttImmersed2d::new(lx, ly, 0.5, 0.4, dt, 0.05, mask, ubx, uby, eta, t).unwrap();
+    let (u, v) = solver.run(&uni(1.0), &uni(0.5), 3).unwrap();
+    let g = 0.75f64.powi(3);
+    for (a, b) in u.as_slice().iter().zip(v.as_slice()) {
+        assert!((a - (ubx + g * (1.0 - ubx))).abs() < 1e-12, "u = {a}");
+        assert!((b - (uby + g * (0.5 - uby))).abs() < 1e-12, "v = {b}");
+    }
+    let q = |v: f64| quantize_2d(&uni(v), &t).unwrap();
+    let s = solver
+        .advance_scalar(&q(5.0), &q(1.0), &q(0.5), 2.0, 0.1)
+        .unwrap();
+    for a in dequantize_2d(&s, lx, ly).unwrap().as_slice() {
+        assert!((a - (2.0 + 0.75 * 3.0)).abs() < 1e-12, "T = {a}");
+    }
+}
+
+#[test]
+fn a_scalar_diffusivity_outside_the_envelope_is_refused() {
+    // The scalar steps with the solver's dt, so its diffusivity obeys the same limit as the viscosity:
+    // min(dx, dy)²/(4·dt) = 0.25/(4·0.01) = 6.25.
+    let t = Truncation::<f64>::by_bond(16).unwrap();
+    let q = quantize_2d(&uniform(1.0), &t).unwrap();
+    let solver =
+        QttImmersed2d::new(L, L, 0.5, 1.0, 0.01, 0.05, q.clone(), 0.0, 0.0, 0.04, t).unwrap();
+    let ok = |kappa| solver.advance_scalar(&q, &q, &q, 0.0, kappa).is_ok();
+    assert!(ok(0.0) && ok(6.24));
+    for bad in [6.26, -0.1, f64::NAN] {
+        assert!(!ok(bad), "kappa = {bad}");
+    }
+}
+
+#[test]
+fn a_mismatched_mask_or_non_finite_body_velocity_is_refused() {
+    let t = Truncation::<f64>::by_bond(16).unwrap();
+    let mask = quantize_2d(&uniform(1.0), &t).unwrap();
+    let new = |ly, ubx, uby| {
+        QttImmersed2d::new(L, ly, 0.5, 0.5, 0.01, 0.05, mask.clone(), ubx, uby, 0.04, t)
+    };
+    assert!(new(L, 0.0, 0.0).is_ok());
+    let err = new(L + 1, 0.0, 0.0).err().expect("a mask of another grid");
+    assert!(
+        matches!(err.0, PhysicsErrorEnum::DimensionMismatch(_)),
+        "{err:?}"
+    );
+    assert!(new(L, f64::NAN, 0.0).is_err());
+    assert!(new(L, 0.0, f64::INFINITY).is_err());
+}
+
+#[test]
+fn dt_at_twice_eta_is_the_last_accepted_step() {
+    let t = Truncation::<f64>::by_bond(16).unwrap();
+    let mask = quantize_2d(&uniform(1.0), &t).unwrap();
+    let ok =
+        |dt| QttImmersed2d::new(L, L, 1.0, 1.0, dt, 0.05, mask.clone(), 0.0, 0.0, 0.25, t).is_ok();
+    assert!(ok(0.5));
+    assert!(!ok(0.5001));
+}
+
+#[test]
+fn a_non_binary_mask_core_an_overflowing_rate_and_a_non_finite_wall_temperature_are_refused() {
+    let t = Truncation::<f64>::by_bond(16).unwrap();
+    let mask = quantize_2d(&uniform(1.0), &t).unwrap();
+    // The right number of cores, but the last one has three entries per mode.
+    let mut shape = vec![2usize; 2 * L];
+    shape[2 * L - 1] = 3;
+    let len = shape.iter().product();
+    let ternary =
+        CausalTensorTrain::from_dense(&CausalTensor::new(vec![1.0; len], shape).unwrap(), &t)
+            .unwrap();
+    let err = QttImmersed2d::new(L, L, 0.5, 0.5, 0.01, 0.05, ternary, 0.0, 0.0, 0.04, t)
+        .err()
+        .expect("a ternary mask core");
+    assert!(
+        matches!(err.0, PhysicsErrorEnum::DimensionMismatch(_)),
+        "{err:?}"
+    );
+    // 1/eta overflows although dt <= 2·eta.
+    let tiny = 1e-310;
+    assert!(
+        QttImmersed2d::new(L, L, 0.5, 0.5, tiny, 0.0, mask.clone(), 0.0, 0.0, tiny, t).is_err()
+    );
+    let solver =
+        QttImmersed2d::new(L, L, 0.5, 0.5, 0.01, 0.05, mask.clone(), 0.0, 0.0, 0.04, t).unwrap();
+    for bad in [f64::NAN, f64::INFINITY] {
+        assert!(
+            solver
+                .advance_scalar(&mask, &mask, &mask, bad, 0.1)
+                .is_err(),
+            "t_wall = {bad}"
+        );
+    }
+}

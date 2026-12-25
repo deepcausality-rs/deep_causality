@@ -15,6 +15,7 @@ use deep_causality_file::{
     BitCodec, SnapshotPackage, SnapshotSection, SnapshotTier, fingerprint64,
 };
 use deep_causality_haft::LogAddEntry;
+use deep_causality_num::Float106;
 use deep_causality_tempfile::TempDir;
 use deep_causality_tensor::{CausalTensor, Truncation};
 
@@ -290,4 +291,130 @@ fn tt_fields_round_trip_with_bit_exact_cores() {
             assert_eq!(x.to_bits(), y.to_bits(), "core values bit-identical");
         }
     }
+}
+
+// ── Refusals: scalar type, length, truncation ────────────────────────────────────────────────────
+
+/// `package` with the bytes of section `name` replaced by `edit` of them.
+fn edited(
+    package: &SnapshotPackage,
+    name: &str,
+    edit: impl Fn(&[u8]) -> Vec<u8>,
+) -> SnapshotPackage {
+    let sections = package
+        .sections()
+        .iter()
+        .map(|s| {
+            let bytes = if s.name() == name {
+                edit(s.bytes())
+            } else {
+                s.bytes().to_vec()
+            };
+            SnapshotSection::new(s.name(), s.version(), bytes)
+        })
+        .collect();
+    SnapshotPackage::new(
+        package.scalar(),
+        package.tier(),
+        package.fingerprint(),
+        sections,
+    )
+}
+
+fn tt_package() -> SnapshotPackage {
+    let trunc = Truncation::<f64>::by_tol(1e-12).expect("truncation");
+    let dense = CausalTensor::new(vec![1.0_f64; 16], vec![4, 4]).expect("tensor");
+    let tt = quantize_2d(&dense, &trunc).expect("quantizes");
+    pack_tt_fields(&[("rho".to_string(), tt)], (4, 4), WORLD)
+}
+
+#[test]
+fn a_package_of_another_scalar_type_is_refused() {
+    // Two f32 values are as long as one f64, so an f64 package can decode at f32 to garbage.
+    let mut field = CoupledField::new(Ambient::new(0.01_f64, 0.0, None));
+    field.set_scalar("empty", vec![]);
+    let resume = pack_resume(&field, 3, WORLD).expect("packs");
+    let err = unpack_resume::<f32>(&resume).expect_err("f64 package, f32 reader");
+    assert!(
+        err.to_string().contains("f64") && err.to_string().contains("f32"),
+        "{err}"
+    );
+    let err = unpack_tt_fields::<f32>(&tt_package()).expect_err("f64 package, f32 reader");
+    assert!(err.to_string().contains("f64"), "{err}");
+}
+
+#[test]
+fn a_section_that_is_short_or_over_long_is_refused_by_name() {
+    let resume = pack_resume(&populated_field(), 3, WORLD).expect("packs");
+    unpack_resume::<f64>(&edited(&resume, "none", <[u8]>::to_vec)).expect("the copy is faithful");
+    for name in ["scalars", "channels", "ambient", "nav", "log", "step"] {
+        for edit in [
+            |b: &[u8]| b[..b.len() - 1].to_vec(),
+            |b: &[u8]| [b, &[0]].concat(),
+        ] {
+            let err = unpack_resume::<f64>(&edited(&resume, name, edit))
+                .expect_err("a section of the wrong length");
+            assert!(err.to_string().contains(name), "{name}: {err}");
+        }
+    }
+    let tt = tt_package();
+    unpack_tt_fields::<f64>(&edited(&tt, "none", <[u8]>::to_vec)).expect("the copy is faithful");
+    for edit in [
+        |b: &[u8]| b[..b.len() - 1].to_vec(),
+        |b: &[u8]| [b, &[0]].concat(),
+    ] {
+        let err = unpack_tt_fields::<f64>(&edited(&tt, "tt_fields", edit))
+            .expect_err("a section of the wrong length");
+        assert!(err.to_string().contains("tt_fields"), "{err}");
+    }
+}
+
+#[test]
+fn a_huge_count_in_the_file_is_refused_without_allocating_for_it() {
+    // The field count sits behind the two u64 grid extents; the core count behind the name.
+    let tt = tt_package();
+    for offset in [16, 16 + 4 + 4 + "rho".len()] {
+        let huge = edited(&tt, "tt_fields", |b| {
+            let mut b = b.to_vec();
+            b[offset..offset + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+            b
+        });
+        assert!(unpack_tt_fields::<f64>(&huge).is_err(), "offset {offset}");
+    }
+}
+
+/// Every channel and value type round-trips at each scalar the codec stores.
+fn round_trip_at<R>(third: R)
+where
+    R: deep_causality_cfd::CfdScalar + BitCodec,
+{
+    let mut field = CoupledField::new(Ambient::new(third, third * third, None));
+    field.set_scalar("x", vec![third, -third, R::zero()]);
+    field.set_throttle_action(third);
+    let (back, step) =
+        unpack_resume::<R>(&pack_resume(&field, 9, WORLD).expect("packs")).expect("unpacks");
+    assert_eq!(step, 9);
+    assert_eq!(back.scalars(), field.scalars());
+    assert_eq!(back.ambient().nu(), field.ambient().nu());
+    assert_eq!(back.ambient().freestream(), field.ambient().freestream());
+    assert_eq!(back.throttle_action(), Some(third));
+    assert_eq!(back.control_action(), None);
+    assert_eq!(back.aero_force(), None);
+}
+
+#[test]
+fn the_resume_package_round_trips_at_every_stored_scalar() {
+    round_trip_at(1.0_f32 / 3.0);
+    round_trip_at(1.0_f64 / 3.0);
+    round_trip_at(Float106::new(1.0, 0.0) / Float106::new(3.0, 0.0));
+}
+
+#[test]
+fn an_empty_scalar_at_the_end_of_its_section_round_trips() {
+    let mut field = CoupledField::new(Ambient::new(0.01_f64, 0.0, None));
+    field.set_scalar("x", vec![1.0]);
+    field.set_scalar("empty", vec![]);
+    let package = pack_resume(&field, 0, WORLD).expect("packs");
+    let (back, _) = unpack_resume::<f64>(&package).expect("unpacks");
+    assert_eq!(back.scalars(), field.scalars());
 }

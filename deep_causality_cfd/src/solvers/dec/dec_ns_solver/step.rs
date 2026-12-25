@@ -47,6 +47,10 @@ impl<const D: usize, R: DecNsScalar> DecNsSolver<'_, D, R> {
     /// public path that marches an unprojected field.
     ///
     /// # Errors
+    /// * `PhysicsError::DimensionMismatch` when `state` belongs to a lattice
+    ///   with another edge count.
+    /// * `PhysicsError::NumericalInstability` when the advanced field is not
+    ///   finite.
     /// * `PhysicsError::TopologyError` when a stage's (or the re-entry's)
     ///   projection CG does not converge within its budget; a stage
     ///   failure is recorded in a deferred slot during the arrow run and

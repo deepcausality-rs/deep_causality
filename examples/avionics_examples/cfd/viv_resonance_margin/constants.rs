@@ -63,7 +63,7 @@ pub const CG_TOL: f64 = 1e-6;
 // ── Gates
 
 /// Acceptance band for the extracted Strouhal number over the swept Re 100 to 160 range.
-/// Measured on this grid: St 0.1818 to 0.1909 across the four scheduled airspeeds, sitting on
+/// Measured on this grid: St 0.1727 to 0.1909 across the four scheduled airspeeds, sitting on
 /// the unconfined laminar reference (Williamson: St rises from about 0.164 at Re 100 to about
 /// 0.185 at Re 160), with the coarse grid and the domain blockage pushing the low-Re end
 /// slightly high. The band brackets the measured values and the reference with room for

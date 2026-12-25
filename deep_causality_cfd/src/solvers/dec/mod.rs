@@ -67,10 +67,23 @@
 //! - [`wrappers`]: the `PropagatingEffect` surface in the crate's existing
 //!   kernel-wrapper tradition.
 //!
-//! Method reference: Mohamed, Hirani & Samtaney, "Discrete exterior calculus discretization of
-//! incompressible Navier–Stokes equations over surface simplicial meshes", Journal of Computational
-//! Physics 312:175–191, 2016 (`deep_causality_cfd/papers/mohamed2016.pdf`). This solver follows that
-//! DEC formulation on a periodic lattice complex rather than a surface simplicial mesh.
+//! The spatial operators are the discrete exterior calculus of Hirani; the rotational form follows
+//! Mohamed et al., on a cubical lattice complex rather than a surface simplicial mesh and with the
+//! projected velocity as the unknown rather than a stream function. The skew-symmetrized convective
+//! term keeps the kinetic energy of the inviscid semi-discrete flow, the principle of Verstappen and
+//! Veldman. The integrator is the classical four-stage Runge–Kutta method.
+//!
+//! # References
+//! * M. S. Mohamed, A. N. Hirani, R. Samtaney, "Discrete exterior calculus discretization of
+//!   incompressible Navier–Stokes equations over surface simplicial meshes," Journal of
+//!   Computational Physics 312 (2016), 175–191 (`deep_causality_cfd/papers/mohamed2016.pdf`).
+//! * A. N. Hirani, "Discrete Exterior Calculus," PhD thesis, California Institute of Technology
+//!   (2003).
+//! * R. W. C. P. Verstappen, A. E. P. Veldman, "Symmetry-preserving discretization of turbulent
+//!   flow," Journal of Computational Physics 187 (2003), 343–368.
+//! * M. Dröge, R. Verstappen, "A new symmetry-preserving Cartesian-grid method for computing flow
+//!   past arbitrarily shaped objects," International Journal for Numerical Methods in Fluids 47
+//!   (2005), 979–985 (`deep_causality_cfd/papers/Droege2005.pdf`).
 
 use core::fmt::{Debug, Display};
 use deep_causality_algebra::RealField;

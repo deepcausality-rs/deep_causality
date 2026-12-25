@@ -23,6 +23,10 @@
 //! finite-difference MPOs. The angular direction is a full annulus (`Δθ = 2π`), so the periodic §0
 //! operators are exact in `ξ`; non-periodic radial boundary stencils are a Stage-2 refinement (the
 //! interior gradient is correct to scheme order).
+//!
+//! # References
+//! * Thompson, J. F., Warsi, Z. U. A., & Mastin, C. W., "Numerical Grid Generation: Foundations and
+//!   Applications," North-Holland (1985) (metric and Jacobian of a curvilinear coordinate map).
 
 mod blended;
 mod body_fitted_3d;
@@ -69,6 +73,65 @@ where
     // The Jacobian determinant |J| = r·Δθ·Δr (the conservative volume factor).
     jacobian: CausalTensorTrain<R>,
     trunc: Truncation<R>,
+}
+
+/// Refuse a named length or angle that is not finite and positive.
+pub(crate) fn require_positive<R: CfdScalar>(
+    chart: &str,
+    values: &[(&str, R)],
+) -> Result<(), PhysicsError> {
+    match values
+        .iter()
+        .find(|(_, v)| !v.is_finite() || *v <= R::zero())
+    {
+        Some((name, _)) => Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+            "{chart} requires a finite {name} > 0"
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Whether a `2^l₀ × 2^l₁ × …` lattice of scalars fits the address space.
+pub(crate) fn lattice_is_addressable<R>(modes: &[usize]) -> bool {
+    modes
+        .iter()
+        .try_fold(0usize, |sum, &l| sum.checked_add(l))
+        .filter(|&sum| sum < usize::BITS as usize)
+        .and_then(|sum| (1usize << sum).checked_mul(size_of::<R>()))
+        .is_some_and(|bytes| bytes <= isize::MAX as usize)
+}
+
+/// Refuse a `2^l₀ × 2^l₁ × …` lattice whose cells do not fit the address space.
+pub(crate) fn require_lattice<R>(chart: &str, modes: &[usize]) -> Result<(), PhysicsError> {
+    if lattice_is_addressable::<R>(modes) {
+        Ok(())
+    } else {
+        Err(PhysicsError::DimensionMismatch(alloc::format!(
+            "{chart}: a lattice of mode counts {modes:?} exceeds the address space"
+        )))
+    }
+}
+
+/// Refuse a periodic angular range whose start is not finite or whose span exceeds one revolution,
+/// where the chart would cover points twice. The bound admits the rounding of a computed `2π`.
+pub(crate) fn require_single_cover<R: CfdScalar>(
+    chart: &str,
+    (start_name, start): (&str, R),
+    (span_name, span): (&str, R),
+) -> Result<(), PhysicsError> {
+    if !start.is_finite() {
+        return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+            "{chart} requires a finite {start_name}"
+        )));
+    }
+    let turn = R::pi() + R::pi();
+    let two = R::one() + R::one();
+    if span > turn * (R::one() + two * two * R::epsilon()) {
+        return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+            "{chart} requires {span_name} of at most one revolution (2π)"
+        )));
+    }
+    Ok(())
 }
 
 /// Sample `f(ξ, η)` on the `2^lx × 2^ly` computational lattice (`ξ_i = i/Nx`, `η_j = j/Ny`).
@@ -139,7 +202,10 @@ where
     /// on a `2^lx × 2^ly` lattice. Use `dtheta = 2π` for a full annulus (periodic `ξ`).
     ///
     /// # Errors
-    /// [`PhysicsError`] if `dr`/`dtheta`/`r0` are non-positive, or on codec/operator failures.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `r0`, `dr` or `dtheta` is not finite and positive,
+    /// if `theta0` is not finite, if `dtheta` exceeds one revolution, or if the volume factor
+    /// `r·Δθ·Δr` is not finite and positive; [`PhysicsError::DimensionMismatch`] if the lattice exceeds
+    /// the address space; codec/operator failures.
     pub fn new(
         lx: usize,
         ly: usize,
@@ -149,11 +215,17 @@ where
         dtheta: R,
         trunc: Truncation<R>,
     ) -> Result<Self, PhysicsError> {
-        if r0 <= R::zero() || dr <= R::zero() || dtheta <= R::zero() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "BodyFittedCoordinate requires r0 > 0, dr > 0, dtheta > 0".into(),
-            ));
-        }
+        const CHART: &str = "BodyFittedCoordinate";
+        require_positive(CHART, &[("r0", r0), ("dr", dr), ("dtheta", dtheta)])?;
+        require_single_cover(CHART, ("theta0", theta0), ("dtheta", dtheta))?;
+        require_positive(
+            CHART,
+            &[
+                ("inner volume factor", r0 * dtheta * dr),
+                ("outer volume factor", (r0 + dr) * dtheta * dr),
+            ],
+        )?;
+        require_lattice::<R>(CHART, &[lx, ly])?;
         let nx = 1usize << lx;
         let ny = 1usize << ly;
         let dxi = R::one()

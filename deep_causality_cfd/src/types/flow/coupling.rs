@@ -28,7 +28,7 @@ use crate::CfdScalar;
 use crate::navigation::ReentryNavEngine;
 use crate::solvers::dec::diagnostics::dec_sample_velocity;
 use crate::types::Ambient;
-use crate::types::flow::corridor::RegimeClass;
+use crate::types::flow::corridor::{RegimeClass, peak};
 use deep_causality_core::EffectLog;
 use deep_causality_physics::{PhysicsError, SolenoidalField};
 use deep_causality_topology::{LatticeComplex, Manifold};
@@ -152,6 +152,8 @@ pub struct CoupledField<R: CfdScalar> {
     regime: Option<RegimeClass<R>>,
     nav: Option<ReentryNavEngine<R>>,
     log: EffectLog,
+    /// The step error of the march that left this field at its mid-step content.
+    error: Option<PhysicsError>,
 }
 
 impl<R: CfdScalar> CoupledField<R> {
@@ -166,7 +168,26 @@ impl<R: CfdScalar> CoupledField<R> {
             regime: None,
             nav: None,
             log: EffectLog::new(),
+            error: None,
         }
+    }
+
+    /// The step error of the march that left this field at its mid-step content, if any.
+    pub(crate) fn error(&self) -> Option<&PhysicsError> {
+        self.error.as_ref()
+    }
+
+    /// Mark this field as left mid-step by a march that broke on `error`.
+    pub(crate) fn set_error(&mut self, error: PhysicsError) {
+        self.error = Some(error);
+    }
+
+    /// Refuse a field left mid-step by a failed march.
+    ///
+    /// # Errors
+    /// The error that march broke on.
+    pub(crate) fn ensure_resumable(&self) -> Result<(), PhysicsError> {
+        self.error.clone().map_or(Ok(()), Err)
     }
 
     /// The per-step ambient (read by the marcher after the coupling runs).
@@ -413,6 +434,11 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for ThermalRelax<R> {
         let factor = self.rate * ctx.dt();
         let wall = self.wall_temperature;
         if let Some(temp) = field.scalar_mut(self.field) {
+            if !factor.is_finite() || !wall.is_finite() {
+                return Err(PhysicsError::PhysicalInvariantBroken(
+                    "ThermalRelax: the rate and the wall temperature must be finite".into(),
+                ));
+            }
             for t in temp.iter_mut() {
                 *t += factor * (wall - *t);
             }
@@ -454,18 +480,35 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for ViscosityArrhenius<R> 
         let Some(temp) = field.scalar(self.field) else {
             return Ok(());
         };
-        if temp.is_empty() || self.t_ref <= R::zero() {
+        if temp.is_empty() {
             return Ok(());
+        }
+        if !self.t_ref.is_finite() || self.t_ref <= R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "ViscosityArrhenius: the reference temperature must be finite and positive".into(),
+            ));
+        }
+        if !self.nu_ref.is_finite() || self.nu_ref < R::zero() || !self.beta.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "ViscosityArrhenius: the reference viscosity must be finite and non-negative, and \
+                 the sensitivity finite"
+                    .into(),
+            ));
         }
         let n = R::from_usize(temp.len()).expect("the cell count lifts into every real field");
         let mean = temp.iter().fold(R::zero(), |acc, &t| acc + t) / n;
-        if mean <= R::zero() {
+        if !mean.is_finite() || mean <= R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
-                "ViscosityArrhenius: mean temperature must be positive".into(),
+                "ViscosityArrhenius: mean temperature must be finite and positive".into(),
             ));
         }
         // ν(T) = ν_ref · exp(β·(T_ref/T − 1)).
         let nu = self.nu_ref * (self.beta * (self.t_ref / mean - R::one())).exp();
+        if !nu.is_finite() {
+            return Err(PhysicsError::NumericalInstability(
+                "ViscosityArrhenius: the viscosity is not finite".into(),
+            ));
+        }
         field.ambient_mut().set_nu(nu);
         Ok(())
     }
@@ -560,10 +603,7 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for AeroForceCoupling<R> {
         let Some(speed) = field.scalar(self.speed_field) else {
             return Ok(());
         };
-        let u_max = speed
-            .iter()
-            .copied()
-            .fold(R::zero(), |a, x| if x > a { x } else { a });
+        let u_max = peak(speed);
         let half = R::from_f64(0.5).unwrap_or_else(R::one);
         let q = half * self.rho_ref * u_max * u_max;
         let a_drag = self.cd_area_over_mass * q;

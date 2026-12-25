@@ -61,11 +61,8 @@ impl ForkEconomics {
 
     /// Holders of the paused marched tensor at the fork, **before** any branch was set up.
     ///
-    /// A baseline, not evidence. The count this used to carry was read immediately after the branch's
-    /// own `Arc::clone`, so it was at least two by construction and could not distinguish a shared
-    /// fork from any other outcome; under the `parallel` feature it also varied between runs, because
-    /// sibling branches were changing it concurrently. It is sampled once before the fan-out now, so
-    /// it is reproducible and says what it means.
+    /// A baseline, not evidence: it is sampled once before the fan-out, so concurrent siblings do not
+    /// change it and it is reproducible.
     pub fn fluid_refs(&self) -> usize {
         self.fluid_refs
     }
@@ -172,11 +169,20 @@ impl<R: CfdScalar> Report<R> {
         self.alternation_applied = Some(applied);
     }
 
+    /// Record that the run flew a world swapped in by a context alternation. An unalternated run
+    /// keeps the absent flag.
+    pub(crate) fn with_context_alternation(mut self, alternated: bool) -> Self {
+        if alternated {
+            self.set_alternation_applied(true);
+        }
+        self
+    }
+
     pub(crate) fn set_peak_bond(&mut self, bond: usize) {
         self.peak_bond = Some(bond);
     }
 
-    /// Whether a context alternation was **applied** to this branch: `Some(true)` when the branch
+    /// Whether a context alternation was **applied** to this run or branch: `Some(true)` when it
     /// genuinely flew an alternated world, `Some(false)` when the carrier recorded that it refused to
     /// apply one, `None` when the report was never alternated.
     ///

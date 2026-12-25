@@ -103,7 +103,7 @@ fn present_but_non_finite_mean_is_a_dropout() {
 }
 
 // Opt-in QMC collapse: a present sample resolves to its (variance-reduced) mean, and the collapse
-// is reproducible — the Sobol shift `base ⊕ present.id()` is fixed for a given sample.
+// is reproducible: the Sobol shift is `base + step`.
 #[test]
 fn qmc_collapse_resolves_present_sample_reproducibly() {
     let source = UncertainBoundarySource::new(0.0)
@@ -158,4 +158,45 @@ fn qmc_collapse_of_ineligible_sample_returns_error() {
             || format!("{err}").to_lowercase().contains("qmc"),
         "expected a QMC static-structure error, got: {err}"
     );
+}
+
+/// The QMC shift is `base + step`: moving one unit from the seed to the step gives the same value, and
+/// another step gives another realization. The sample count matters too.
+#[test]
+fn the_qmc_shift_is_the_base_seed_plus_the_step() {
+    let collapse = |samples: usize, base: u64, step: u64| {
+        let sample = MaybeUncertain::<f64>::from_uncertain(Uncertain::normal(3.0, 0.5));
+        UncertainBoundarySource::new(0.0)
+            .with_presence_gate(0.5, 0.9, 0.1, 64)
+            .with_collapse_samples(samples)
+            .with_qmc_collapse(base)
+            .resolve(&sample, &mut 0.0, step)
+            .unwrap()
+            .0
+    };
+    assert_eq!(collapse(16, 40, 2), collapse(16, 41, 1));
+    assert_eq!(collapse(16, u64::MAX, 3), collapse(16, 0, 2));
+    assert_ne!(collapse(16, 40, 2), collapse(16, 40, 3));
+    assert_ne!(collapse(16, 40, 2), collapse(32, 40, 2));
+}
+
+/// With a gate seed the decision on a half-present sample replays, and depends on the step.
+#[test]
+fn a_seeded_gate_replays_its_decisions() {
+    let decisions = |seed: u64| -> Vec<bool> {
+        let source = fast_source(0.0).with_gate_seed(seed);
+        (0..64)
+            .map(|step| {
+                let sample = MaybeUncertain::<f64>::from_bernoulli_and_uncertain(
+                    0.5,
+                    Uncertain::normal(3.0, 0.01),
+                );
+                source.resolve(&sample, &mut 0.0, step).unwrap().1
+            })
+            .collect()
+    };
+    let first = decisions(7);
+    assert_eq!(first, decisions(7));
+    assert!(first.contains(&true) && first.contains(&false), "{first:?}");
+    assert_ne!(first, decisions(1_000));
 }

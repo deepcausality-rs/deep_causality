@@ -9,8 +9,9 @@
 //! limit, per-cell evolved inputs, and the renewal toggle.
 
 use deep_causality_cfd::{
-    Ambient, CoupledField, FiniteRateIonizationStage, PhysicsStage, StepContext,
+    Ambient, CfdScalar, CoupledField, FiniteRateIonizationStage, PhysicsStage, StepContext,
 };
+use deep_causality_num::{BFloat16, Float106};
 use deep_causality_physics::{Temperature, park2t_ionization_surrogate_kernel};
 
 fn ctx(step: usize) -> StepContext<'static, 2, f64> {
@@ -262,4 +263,148 @@ fn electron_temperature_field_falls_back_to_the_controller() {
         same.scalar("n_e").unwrap()[0],
         "an absent electron-temperature field means the controller value"
     );
+}
+
+#[test]
+fn a_residence_time_that_is_not_one_is_refused() {
+    for t_res in [f64::NAN, f64::INFINITY, -2.0e-5] {
+        let stage = FiniteRateIonizationStage::new(N_PEAK).with_sheath_renewal(t_res);
+        let mut f = field_at(8_000.0, 7_000.0);
+        assert!(stage.apply(&ctx(1), &mut f).is_err(), "t_res = {t_res}");
+        assert!(f.scalar("n_e").is_none());
+    }
+}
+
+#[test]
+fn an_invalid_density_is_refused() {
+    for n in [f64::NAN, -1.0e22, 0.0] {
+        let mut f = field_at(8_000.0, 7_000.0);
+        let result = FiniteRateIonizationStage::new(n).apply(&ctx(1), &mut f);
+        assert!(result.is_err(), "n = {n}: {:?}", f.scalar("n_e"));
+    }
+}
+
+#[test]
+fn a_zero_step_leaves_a_frozen_cell_unchanged() {
+    // At 1 K every rate vanishes and no time passes.
+    let frozen = StepContext::<2, f64>::qtt(0.0, 1);
+    let mut f = field_at(1.0, 1.0);
+    f.set_scalar("atom_frac_o", vec![0.5]);
+    f.set_scalar("atom_frac_n", vec![0.25]);
+    FiniteRateIonizationStage::new(N_PEAK)
+        .apply(&frozen, &mut f)
+        .expect("applies");
+    assert_eq!(f.scalar("atom_frac_o"), Some(&[0.5][..]));
+    assert_eq!(f.scalar("atom_frac_n"), Some(&[0.25][..]));
+}
+
+/// The renewed electron density of one hot cell in the scalar type `R`, as `f64`.
+fn renewed_density<R: CfdScalar + Into<f64>>() -> f64 {
+    let lift = |x: f64| R::from_f64(x).expect("lifts");
+    let mut f = CoupledField::new(Ambient::new(lift(0.01), R::zero(), None));
+    f.set_scalar("T_tr", vec![lift(9_000.0)]);
+    f.set_scalar("T_ve", vec![lift(7_000.0)]);
+    let stage = FiniteRateIonizationStage::new(lift(N_PEAK)).with_sheath_renewal(lift(2.0e-5));
+    stage
+        .apply(&StepContext::<2, R>::qtt(lift(2.0e-5), 1), &mut f)
+        .expect("applies");
+    f.scalar("n_e").expect("n_e")[0].into()
+}
+
+#[test]
+fn every_scalar_type_agrees_on_the_renewed_density() {
+    let reference = renewed_density::<Float106>();
+    let gap = |x: f64| ((x - reference) / reference).abs();
+    assert!(reference > 0.0);
+    assert!(gap(renewed_density::<f64>()) < 1e-12);
+    assert!(gap(renewed_density::<f32>()) < 1e-4);
+    // BFloat16 carries 8 significant bits and the rate exponents reach -E/T of about 14.
+    assert!(gap(renewed_density::<BFloat16>()) < 0.5);
+}
+
+/// One cell of the network worked out from NASA RP-1232 Table II (cm³, mol, s) over the time `t`:
+/// `[alpha, N share, O share]`. `carried` holds the three at the start, `None` for fresh gas.
+fn table_two(t_tr: f64, t_ve: f64, n_tot: f64, t: f64, carried: Option<[f64; 3]>) -> [f64; 3] {
+    let rate = |c: f64, power: f64, theta: f64, t: f64| c * t.powf(power) * (-theta / t).exp();
+    let relax = |x: f64, target: f64, clock: f64| target + (x - target) * (-t * clock).exp();
+    // The atom share x of a diatomic pool: 2 n x² + K x - K = 0.
+    let share = |k: f64, n: f64| 2.0 * k / (k + (k * k + 8.0 * n * k).sqrt());
+    let [alpha, x_n, x_o] = carried.unwrap_or([0.0; 3]);
+
+    let m = n_tot / 6.022_140_76e29;
+    let (nuclei_n, nuclei_o) = (1.58 * m, 0.42 * m);
+    let t_q = t_tr.powf(0.7) * t_ve.powf(0.3);
+    let split_o2 = rate(3.61e18, -1.0, 5.94e4, t_q);
+    let split_n2 = rate(1.92e17, -0.5, 1.131e5, t_q);
+    let share_o = share(split_o2 / rate(3.01e15, -0.5, 0.0, t_q), nuclei_o);
+    let share_n = share(split_n2 / rate(1.09e16, -0.5, 0.0, t_q), nuclei_n);
+    let x_o = relax(x_o, share_o, split_o2 * m);
+    let o = x_o * nuclei_o;
+    let exchange = rate(6.75e13, 0.0, 3.75e4, t_q);
+    let x_n = relax(x_n, share_n, split_n2 * m + exchange * o);
+    let n = x_n * nuclei_n;
+
+    // Electrons: P + L e - B e² = 0, at most one per heavy particle.
+    let k_f = rate(9.03e9, 0.5, 3.24e4, (t_tr * t_ve).sqrt());
+    let l = rate(3.6e31, -2.91, 1.58e5, t_ve) * o + rate(1.1e32, -314.0 / 100.0, 1.69e5, t_ve) * n;
+    let b = rate(1.80e19, -1.0, 0.0, t_ve);
+    let e = (l + (l * l + 4.0 * b * k_f * n * o).sqrt()) / (2.0 * b);
+    let target = (e / m).min(1.0);
+    let e_clock = carried.map_or(target, |_| alpha) * m;
+    [relax(alpha, target, k_f * m + b * e_clock), x_n, x_o]
+}
+
+fn assert_network(f: &CoupledField<f64>, expected: [f64; 3]) {
+    let [alpha, x_n, x_o] = expected;
+    let ne = alpha * N_PEAK;
+    let named = [
+        ("alpha", alpha),
+        ("atom_frac_n", x_n),
+        ("atom_frac_o", x_o),
+        ("n_e", ne),
+    ];
+    for (name, want) in named {
+        let got = f.scalar(name).unwrap()[0];
+        assert!((got / want - 1.0).abs() < 1e-9, "{name}: {got} vs {want}");
+    }
+}
+
+#[test]
+fn the_renewed_cell_follows_the_table_two_rates() {
+    // The second state is far above the range of the rates. There electron impact alone calls for
+    // more electrons than heavy particles, which exercises the cap.
+    for (t_tr, t_ve, t_res) in [(9_000.0, 7_000.0, 2.0e-5), (6.0e4, 6.0e4, 1.0e-7)] {
+        let stage = FiniteRateIonizationStage::new(N_PEAK).with_sheath_renewal(t_res);
+        let mut f = field_at(t_tr, t_ve);
+        stage.apply(&ctx(1), &mut f).expect("applies");
+        assert_network(&f, table_two(t_tr, t_ve, N_PEAK, t_res, None));
+    }
+}
+
+#[test]
+fn the_carried_cell_follows_the_table_two_rates() {
+    let carried = [0.1, 0.3, 0.4];
+    let mut f = field_at(9_000.0, 7_000.0);
+    for (name, x) in ["alpha", "atom_frac_n", "atom_frac_o"].iter().zip(carried) {
+        f.set_scalar(*name, vec![x]);
+    }
+    FiniteRateIonizationStage::new(N_PEAK)
+        .apply(&StepContext::<2, f64>::qtt(1.0e-7, 1), &mut f)
+        .expect("applies");
+    let expected = table_two(9_000.0, 7_000.0, N_PEAK, 1.0e-7, Some(carried));
+    assert!(expected[0] < 0.09, "the step must move alpha: {expected:?}");
+    assert_network(&f, expected);
+}
+
+#[test]
+fn a_carried_fraction_that_is_not_finite_is_refused() {
+    for name in ["alpha", "atom_frac_n", "atom_frac_o"] {
+        for value in [f64::NAN, f64::INFINITY] {
+            let mut f = field_at(8_000.0, 7_000.0);
+            f.set_scalar(name, vec![value]);
+            let result = FiniteRateIonizationStage::new(N_PEAK).apply(&ctx(1), &mut f);
+            assert!(result.is_err(), "{name} = {value}");
+            assert!(f.scalar("n_e").is_none(), "{name} = {value}");
+        }
+    }
 }

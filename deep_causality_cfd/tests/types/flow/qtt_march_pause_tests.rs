@@ -218,6 +218,13 @@ fn a_step_error_is_captured_into_the_pause() {
     assert_eq!(pause.step(), 0, "no step completed");
     let log = format!("{}", pause.field().log());
     assert!(log.contains("march error captured at step 1"), "log: {log}");
+
+    // The field left mid-step starts no further march.
+    let broken = || pause.state().into_field();
+    let run = CfdFlow::march(&cfg).run_coupled((), broken(), trigger(), 0.01);
+    assert_eq!(run.err().as_ref(), pause.error());
+    let until = CfdFlow::march(&cfg).run_until((), broken(), trigger(), 0.01, |_, _| true);
+    assert_eq!(until.err().as_ref(), pause.error());
 }
 
 #[test]
@@ -244,4 +251,60 @@ fn alternation_on_an_errored_fork_is_a_noop_with_only_the_audit_entry() {
 
     // And the broken chain propagates its error on continue.
     assert!(fork.continue_march(2).is_err());
+}
+
+#[test]
+fn a_resumed_fork_reproduces_the_uninterrupted_march() {
+    // The stub's window [2, 5) reads the step number, so a leg that restarted its count would open
+    // and close the blackout at other steps.
+    let cfg = world("nominal_reentry", 0.05, 8);
+    let whole = CfdFlow::march(&cfg)
+        .run_coupled(stub(), initial(), trigger(), 0.01)
+        .unwrap();
+    let n_e = whole.series("n_e").unwrap();
+    for k in [1usize, 3, 7] {
+        let resumed = CfdFlow::march(&cfg)
+            .run_until(stub(), initial(), trigger(), 0.01, |_, s| s >= k)
+            .unwrap()
+            .fork()
+            .continue_march(8 - k)
+            .unwrap();
+        assert_eq!(resumed.final_field(), whole.final_field(), "u, k = {k}");
+        assert_eq!(resumed.series("final_v"), whole.series("final_v"));
+        assert_eq!(resumed.series("final_alpha"), whole.series("final_alpha"));
+        assert_eq!(resumed.series("n_e").unwrap(), &n_e[k..], "n_e, k = {k}");
+    }
+}
+
+#[test]
+fn a_pre_run_alternation_is_flagged_on_both_run_paths() {
+    let (nominal, steep) = (world("nominal", 0.05, 1), world("steep", 0.09, 1));
+    let run = || CfdFlow::march(&nominal).alternate_context(&steep);
+    let coupled = run().run_coupled((), initial(), trigger(), 0.01).unwrap();
+    assert_eq!(coupled.alternation_applied(), Some(true));
+    assert_eq!(run().run().unwrap().alternation_applied(), Some(true));
+    let plain = CfdFlow::march(&nominal).run().unwrap();
+    assert_eq!(plain.alternation_applied(), None);
+}
+
+#[test]
+fn the_dwell_is_the_denied_time() {
+    // The band lies between the plasma frequencies of the nominal (1.8e10 rad/s) and the blackout
+    // density (5.6e11 rad/s), so only steps 2, 3 and 4 are denied, at dt = 0.005.
+    let cfg = world("nominal_reentry", 0.05, 10);
+    let report = CfdFlow::march(&cfg)
+        .run_coupled(stub(), initial(), BlackoutTrigger::new(1.0e11), 0.01)
+        .unwrap();
+    let dwell = report.series("blackout_dwell").unwrap();
+    assert_eq!(dwell.len(), 1);
+    assert!((dwell[0] - 0.015).abs() < 1e-15, "dwell {}", dwell[0]);
+}
+
+#[test]
+fn a_carrier_that_never_rebuilds_reports_none() {
+    let cfg = world("nominal_reentry", 0.05, 3);
+    let pause = CfdFlow::march(&cfg)
+        .run_until(stub(), initial(), trigger(), 0.01, |_, _| false)
+        .unwrap();
+    assert_eq!(pause.rebuilds(), 0);
 }

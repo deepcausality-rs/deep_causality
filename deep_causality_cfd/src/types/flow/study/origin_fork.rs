@@ -13,10 +13,9 @@ use crate::types::flow::Report;
 use crate::types::flow::coupling::{CoupledField, PhysicsStage};
 use crate::types::flow::study_effect::StudyEffect;
 use crate::types::flow::study_error::StudyError;
-use crate::types::flow::sweep::sweep;
 use crate::types::flow_config::CompressibleMarchConfig;
 use deep_causality_core::AlternatableContext;
-use deep_causality_par::MaybeParallel;
+use deep_causality_par::{MaybeParallel, scoped_map};
 use deep_causality_physics::PhysicsError;
 use std::path::{Path, PathBuf};
 
@@ -176,7 +175,8 @@ where
     /// concurrently under `parallel`, reports in case-major then draw order. Each case whose world
     /// differs from the baseline is alternated into its world (the `!!ContextAlternation!!` marker);
     /// the fresh initial field `field` is built per run (the F2 seam — it lives in neither the
-    /// config nor the stack). First-error-wins.
+    /// config nor the stack). First-error-wins; the main audit file names every branch's outcome,
+    /// a failed one included.
     pub fn march_for(
         self,
         steps: usize,
@@ -202,51 +202,51 @@ where
                 }
             }
             let idx: Vec<usize> = (0..c.cases.len() * draws).collect();
-            let out = sweep(&idx, |&k| {
+            let outcomes = scoped_map(&idx, |&k| {
                 let (i, draw) = (k / draws, k % draws);
                 let world = &c.worlds[i];
                 let stack = (c.coupling)(&c.cases[i], draw);
-                let mut run = CfdFlow::march(&c.baseline);
-                if world.name() != c.baseline.name() {
-                    run = run.alternate_context(world);
-                }
+                // The case always flies its own world; a differing name marks it as alternated.
+                let mut run = if world.name() == c.baseline.name() {
+                    CfdFlow::march(world)
+                } else {
+                    CfdFlow::march(&c.baseline).alternate_context(world)
+                };
                 // One thread, one file: this branch flushes its own audit file, named by world+draw.
                 if let Some(base) = &c.audit {
                     run = run.save_log(audit_branch_path(base, i, world.name(), draw));
                 }
                 run.couple(stack).from_field(field()).run_for(steps)
             });
-            match out {
-                Ok(reports) => {
-                    if let Some(base) = &c.audit {
-                        let mut rejoin = String::from("rejoin sweep-1: branch outcomes");
-                        for (k, report) in reports.iter().enumerate() {
-                            let (i, d) = (k / draws, k % draws);
-                            let marked = report
-                                .effect_log()
-                                .map(|l| alloc::format!("{l}").contains("!!ContextAlternation!!"))
-                                .unwrap_or(false);
-                            rejoin.push_str(&alloc::format!(
-                                "\n  rejoin {}.draw-{d}: complete ({})",
-                                c.worlds[i].name(),
-                                if marked { "alternated" } else { "baseline" },
-                            ));
+            if let Some(base) = &c.audit {
+                let mut rejoin = String::from("rejoin sweep-1: branch outcomes");
+                for (k, outcome) in outcomes.iter().enumerate() {
+                    let (i, d) = (k / draws, k % draws);
+                    let outcome = match outcome {
+                        Ok(r) if r.alternation_applied() == Some(true) => {
+                            String::from("complete (alternated)")
                         }
-                        if let Err(e) =
-                            crate::types::flow::audit::append_line(audit_main_path(base), &rejoin)
-                        {
-                            return StudyEffect::from_result(Err(StudyError::in_stage(
-                                "save_log", e,
-                            )));
-                        }
-                    }
-                    StudyEffect::pure(EnsembleMarched {
-                        title: c.title,
-                        cases: c.cases,
-                        draws,
-                        reports,
-                    })
+                        Ok(_) => String::from("complete (baseline)"),
+                        Err(e) => alloc::format!("failed: {e}"),
+                    };
+                    rejoin.push_str(&alloc::format!(
+                        "\n  rejoin {}.draw-{d}: {outcome}",
+                        c.worlds[i].name(),
+                    ));
                 }
+                if let Err(e) =
+                    crate::types::flow::audit::append_line(audit_main_path(base), &rejoin)
+                {
+                    return StudyEffect::from_result(Err(StudyError::in_stage("save_log", e)));
+                }
+            }
+            match outcomes.into_iter().collect::<Result<Vec<_>, _>>() {
+                Ok(reports) => StudyEffect::pure(EnsembleMarched {
+                    title: c.title,
+                    cases: c.cases,
+                    draws,
+                    reports,
+                }),
                 Err(e) => StudyEffect::from_result(Err(StudyError::in_stage("march_for", e))),
             }
         })

@@ -223,9 +223,8 @@ where
         let vf = dequantize_2d(&state.1, self.lx, self.ly)?;
         report.set_final_field(uf.as_slice().to_vec());
         report.add_series("final_v", vf.as_slice().to_vec());
-        // Record the reference the penalization heat integral is defined against. The quantity is a
-        // difference from `T_w`, so a series of it means nothing without the value it was taken
-        // against — and `T_w` was hardcoded to zero and invisible before it became configurable.
+        // Record the reference the penalization heat integral is defined against: the quantity is a
+        // difference from `T_w`, so it is readable only next to that value.
         if let Some((_, _, t_wall)) = &self.wall {
             report.add_series("t_wall", Vec::from([*t_wall]));
         }
@@ -390,7 +389,8 @@ where
     /// `scalar_kappa` is the passive-scalar diffusivity used to transport the carried fraction.
     ///
     /// # Errors
-    /// Any solver-assembly, quantization, marching, coupling, or observable-extraction failure.
+    /// The step error of an `initial` field left mid-step by a failed march, and any
+    /// solver-assembly, quantization, marching, coupling, or observable-extraction failure.
     pub fn run_coupled<S>(
         self,
         coupling: S,
@@ -401,10 +401,12 @@ where
     where
         S: PhysicsStage<2, R>,
     {
+        initial.ensure_resumable()?;
         let cfg = self.effective_config();
         let observe = self.observe_ov.unwrap_or(cfg.observe);
         let stop = self.stop_ov.unwrap_or(cfg.stop);
 
+        let alternated = self.context_ov.is_some();
         let mut carrier = QttCarrier::build(cfg)?;
         let state = match self.seed_ov {
             Some(seed) => carrier.encode_seed(&seed)?,
@@ -421,7 +423,7 @@ where
             MarchStop::Steady { max_steps, .. } => max_steps,
         };
 
-        run_coupled_driver(
+        let report = run_coupled_driver(
             &mut carrier,
             cfg,
             CoupledLoopSpec {
@@ -434,7 +436,8 @@ where
             state,
             &observe,
             &mut crate::types::flow::carrier::NoAudit,
-        )
+        )?;
+        Ok(report.with_context_alternation(alternated))
     }
 
     /// March the coupled loop **until a predicate pauses it** (or the stop horizon is exhausted),
@@ -450,7 +453,8 @@ where
     /// quantization) fail fast with `Err` — there is no state to pause.
     ///
     /// # Errors
-    /// Solver-assembly or seed-quantization failures only; step errors are captured in the pause.
+    /// The step error of an `initial` field left mid-step by a failed march, and solver-assembly or
+    /// seed-quantization failures; step errors are captured in the pause.
     pub fn run_until<S, P>(
         self,
         coupling: S,
@@ -463,6 +467,7 @@ where
         S: PhysicsStage<2, R>,
         P: Fn(&CoupledField<R>, usize) -> bool,
     {
+        initial.ensure_resumable()?;
         let cfg = self.effective_config();
         let stop = self.stop_ov.unwrap_or(cfg.stop);
 
@@ -504,6 +509,7 @@ where
         let cfg = self.effective_config();
         let observe = self.observe_ov.unwrap_or(cfg.observe);
         let stop = self.stop_ov.unwrap_or(cfg.stop);
+        let alternated = self.context_ov.is_some();
         let pre_log = self.log;
         let (u0, v0) = match self.seed_ov {
             Some(seed) => seed,
@@ -572,7 +578,7 @@ where
         if !pre_log.is_empty() {
             report.set_effect_log(pre_log);
         }
-        Ok(report)
+        Ok(report.with_context_alternation(alternated))
     }
 }
 

@@ -83,7 +83,8 @@ impl<R: CfdScalar> DuctConfigBuilder<R> {
     ///
     /// # Errors
     /// [`PhysicsError::PhysicalInvariantBroken`] when a required section is missing; on a table
-    /// with fewer than two points, non-ascending `x`, or a non-positive or non-finite area; on an
+    /// with fewer than two points, non-ascending `x`, neighbouring `x` whose
+    /// difference is not finite, or a non-positive or non-finite area; on an
     /// analytic profile whose throat is not the strict minimum or whose length is not positive; on
     /// a `p0`, `t0`, or `back_pressure` that is not finite and positive; on
     /// `back_pressure >= p0` (nothing drives the flow); on `gamma` not finite and `> 1`; on
@@ -115,6 +116,13 @@ impl<R: CfdScalar> DuctConfigBuilder<R> {
                 if points.iter().any(|&(x, a)| !x.is_finite() || !positive(a)) {
                     return Err(PhysicsError::PhysicalInvariantBroken(
                         "DuctConfig area table needs finite x and finite, positive areas".into(),
+                    ));
+                }
+                // The area interpolation divides by the difference of neighbouring positions.
+                if points.windows(2).any(|w| !(w[1].0 - w[0].0).is_finite()) {
+                    return Err(PhysicsError::PhysicalInvariantBroken(
+                        "DuctConfig area table needs finite differences between neighbouring x"
+                            .into(),
                     ));
                 }
                 if points.windows(2).any(|w| w[1].0 <= w[0].0) {

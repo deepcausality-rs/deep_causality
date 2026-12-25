@@ -13,7 +13,7 @@ use deep_causality_topology::{LatticeComplex, Manifold};
 use crate::solvers::dec::DecNsScalar;
 use deep_causality_physics::PhysicsError;
 
-use super::boundary_zone::BoundaryZone;
+use super::boundary_zone::{BoundaryZone, require_wall_axis};
 
 /// An outflow boundary: the face perpendicular to `wall_axis` (the `max_side` face when true, the
 /// zero face otherwise) is the open-boundary **pressure reference**. Its vertices pin `φ = 0` in
@@ -50,6 +50,10 @@ impl<const D: usize> Outflow<D> {
 }
 
 impl<const D: usize, R: DecNsScalar> BoundaryZone<D, R> for Outflow<D> {
+    fn validate(&self, manifold: &Manifold<LatticeComplex<D, R>, R>) -> Result<(), PhysicsError> {
+        require_wall_axis("Outflow", manifold, self.wall_axis)
+    }
+
     fn collect_reference_vertices(
         &self,
         manifold: &Manifold<LatticeComplex<D, R>, R>,
@@ -73,9 +77,9 @@ impl<const D: usize, R: DecNsScalar> BoundaryZone<D, R> for Outflow<D> {
         manifold: &Manifold<LatticeComplex<D, R>, R>,
         out: &mut Vec<usize>,
     ) {
-        // A zero-gradient outflow frees its face's wall-tangential edges (they are otherwise
-        // auto-pinned to zero by the no-slip derivation on the non-periodic outflow axis, which
-        // would reflect the wake). The outflow velocity is then determined by the projection.
+        // The outflow frees its face's wall-tangential edges (they are otherwise auto-pinned to
+        // zero by the no-slip derivation on the non-periodic outflow axis, which would reflect the
+        // wake). The outflow velocity is then determined by the projection.
         let complex = manifold.complex();
         let pos = if self.max_side {
             complex.shape()[self.wall_axis] - 1

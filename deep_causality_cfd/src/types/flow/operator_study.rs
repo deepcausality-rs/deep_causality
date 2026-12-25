@@ -8,7 +8,8 @@
 //!
 //! The study evaluates a DEC operator on the analytic 2D Taylor–Green field (a Laplacian
 //! eigenfield) at each resolution of a periodic torus, measures the relative `L²` error against
-//! the operator's exact action, and reports the observed convergence orders `log₂(eₙ / e₂ₙ)`.
+//! the operator's exact action, and reports the observed convergence orders
+//! `ln(e_a / e_b) / ln(n_b / n_a)` between consecutive resolutions `n_a`, `n_b`.
 //! The **viscous** operator is the 1-form Hodge Laplacian `δd` (for the divergence-free field
 //! `δu = 0`, so `Δu♭ = δd u♭`); its exact action on the `k = 1` Taylor–Green field is `2 u♭`
 //! (the vector Laplacian `∇²u = −2u`, and `Δ = −∇²` on the flat torus). The diagonal-Hodge DEC
@@ -71,8 +72,10 @@ impl<R: CfdScalar> OperatorStudyBuilder<R> {
     /// Assemble and run the study.
     ///
     /// # Errors
-    /// `PhysicsError::DimensionMismatch` when fewer than two resolutions are given (no order is
-    /// defined), plus any materialization or operator failure.
+    /// `PhysicsError::DimensionMismatch` when fewer than two resolutions are given or two
+    /// consecutive ones are equal (no order is defined);
+    /// `PhysicsError::NumericalInstability` when an error is zero or not finite, as on a torus too
+    /// coarse to carry the field; plus any materialization or operator failure.
     pub fn run(self) -> Result<Report<R>, PhysicsError> {
         OperatorStudyCase {
             name: self.name,
@@ -101,23 +104,30 @@ impl<R: CfdScalar> Solver<R> for OperatorStudyCase<R> {
             ));
         }
 
-        let mut errors: Vec<R> = Vec::with_capacity(self.resolutions.len());
-        for &n in &self.resolutions {
-            errors.push(operator_error::<R>(self.operator, n)?);
+        if self.resolutions.windows(2).any(|w| w[0] == w[1]) {
+            return Err(PhysicsError::DimensionMismatch(
+                "operator_study: consecutive resolutions must differ".into(),
+            ));
         }
 
-        // Observed order between consecutive resolutions: log₂(eₙ / e₂ₙ).
-        let two = R::from_f64(2.0).expect("2.0 lifts into every real field");
-        let ln2 = two.ln();
-        let mut orders: Vec<R> = Vec::with_capacity(errors.len() - 1);
-        for w in errors.windows(2) {
-            let order = if w[1] > R::zero() {
-                (w[0] / w[1]).ln() / ln2
-            } else {
-                R::zero()
-            };
-            orders.push(order);
+        let mut errors: Vec<R> = Vec::with_capacity(self.resolutions.len());
+        for &n in &self.resolutions {
+            let error = operator_error::<R>(self.operator, n)?;
+            if !(error > R::zero() && error.is_finite()) {
+                return Err(PhysicsError::NumericalInstability(format!(
+                    "operator_study: error {error} at resolution {n} defines no convergence order"
+                )));
+            }
+            errors.push(error);
         }
+
+        // Observed order between consecutive resolutions: ln(e_a / e_b) / ln(n_b / n_a).
+        let lift = |n: usize| R::from_usize(n).expect("a resolution lifts into R");
+        let orders: Vec<R> = errors
+            .windows(2)
+            .zip(self.resolutions.windows(2))
+            .map(|(e, n)| (e[0] / e[1]).ln() / (lift(n[1]) / lift(n[0])).ln())
+            .collect();
 
         let mut report = Report::new(self.name);
         report.add_series("operator_error", errors);
@@ -173,7 +183,7 @@ fn taylor_green_2d<R: CfdScalar>(
     CausalTensor::new(v, vec![2 * n0]).expect("a 1-D vertex tensor cannot fail to allocate")
 }
 
-/// `‖computed − scale·reference‖₂ / ‖scale·reference‖₂`.
+/// `‖computed − scale·reference‖₂ / ‖scale·reference‖₂`, NaN for a zero reference.
 fn relative_l2_against_scaled<R: CfdScalar>(computed: &[R], reference: &[R], scale: R) -> R {
     let mut num = R::zero();
     let mut den = R::zero();
@@ -183,9 +193,5 @@ fn relative_l2_against_scaled<R: CfdScalar>(computed: &[R], reference: &[R], sca
         num += d * d;
         den += target * target;
     }
-    if den > R::zero() {
-        (num / den).sqrt()
-    } else {
-        R::zero()
-    }
+    (num / den).sqrt()
 }

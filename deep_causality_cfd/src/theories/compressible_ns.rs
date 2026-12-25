@@ -10,8 +10,7 @@
 //! closure is provided or checked here: the equation of state `p(ρ, e)` that ties pressure to the
 //! conserved variables is the **caller's responsibility**, and nothing in this module verifies that the
 //! `p` passed in is consistent with the `ρ` and `ρE` passed in. `deep_causality_physics` ships
-//! `speed_of_sound_ideal_gas_kernel` and the ideal-gas pressure kernels if an ideal-gas closure is
-//! wanted; a real-gas or reacting closure is the caller's to supply.
+//! `speed_of_sound_ideal_gas_kernel`, which gives the ideal-gas sound speed from the temperature.
 //!
 //! Three pointwise RHS kernels for the compressible NS system:
 //!
@@ -34,6 +33,11 @@
 //! Caller computes the spatial divergences (`∇·τ`, `∇·q`, `∇·(p u)`,
 //! `∇·(τ·u)`, `∇·(ρ u E)`) at the sample point; these kernels do not
 //! discretise space.
+//!
+//! # References
+//! * Batchelor, G. K., "An Introduction to Fluid Dynamics," Cambridge University Press (1967), Ch. 3.
+//! * Anderson, J. D., "Computational Fluid Dynamics: The Basics with Applications," McGraw-Hill (1995),
+//!   Ch. 2 (total-energy equation in conservation form).
 
 use deep_causality_algebra::RealField;
 use deep_causality_physics::PhysicsError;
@@ -45,7 +49,7 @@ use deep_causality_physics::{
 /// Continuity equation RHS: `∂ρ/∂t = − u·∇ρ − ρ ∇·u`.
 ///
 /// Reduces to `0` for incompressible divergence-free flow. Returned as a
-/// scalar in kg/(m³·s).
+/// scalar in kg/(m³·s). A non-finite input or an overflow gives a non-finite result.
 pub fn compressible_ns_continuity_rhs<R>(
     rho: &Density<R>,
     u: &Velocity3<R>,
@@ -65,7 +69,9 @@ where
 /// divergence equals `ρ ν ∇²u` (constant `μ`, divergence-free flow).
 ///
 /// - `div_tau`      — divergence of the viscous stress tensor (Pa/m)
-/// - errors when `ρ = 0` (inherited from `pressure_gradient_force_kernel`)
+///
+/// # Errors
+/// [`PhysicsError`] if `ρ = 0`, or if the pressure force or the resulting acceleration is not finite.
 pub fn compressible_ns_momentum_rhs<R>(
     u: &Velocity3<R>,
     grad_u: &VelocityGradient<R>,
@@ -85,18 +91,19 @@ where
     let inv_rho = R::one() / rho.value();
     let g = body_force_per_mass.value();
 
-    Ok(AccelerationVector::new_unchecked([
+    AccelerationVector::new([
         -conv[0] + press[0] + inv_rho * div_tau[0] + g[0],
         -conv[1] + press[1] + inv_rho * div_tau[1] + g[1],
         -conv[2] + press[2] + inv_rho * div_tau[2] + g[2],
-    ]))
+    ])
 }
 
 /// Total-energy equation RHS in conservative form:
 ///
 /// `∂(ρE)/∂t = − ∇·(ρ u E) − ∇·(p u) + ∇·(τ·u) − ∇·q + ρ (u·g)`
 ///
-/// All four divergences are supplied by the caller at the sample point.
+/// All four divergences are supplied by the caller at the sample point. A non-finite input or an
+/// overflow gives a non-finite result.
 ///
 /// **`div_q` sign convention, which this function cannot check.** It takes `∇·q` where `q` is the
 /// Fourier heat flux `q = −k∇T`, pointing down-gradient. The term enters as `−∇·q`, so `−∇·q > 0` is

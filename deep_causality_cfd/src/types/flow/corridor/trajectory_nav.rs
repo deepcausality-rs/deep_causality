@@ -7,7 +7,8 @@
 
 use super::super::coupling::{CoupledField, PhysicsStage, StepContext};
 use crate::CfdScalar;
-use crate::navigation::ImuModel;
+use crate::navigation::{ImuModel, ReentryNavEngine};
+use alloc::format;
 use alloc::vec::Vec;
 use deep_causality_haft::LogAddEntry;
 use deep_causality_physics::PhysicsError;
@@ -28,6 +29,8 @@ use deep_causality_physics::PhysicsError;
 ///   flag on the field (no classifier ⇒ available). This is the ④ blackout gating of the
 ///   corridor. A denied-step fix is consumed unread.
 /// * `"optical_fix"` (3 cells) — the through-plasma optical fix, folded regardless of denial.
+///
+/// A usable fix that does not carry exactly 3 cells is a [`PhysicsError::DimensionMismatch`].
 ///
 /// Each step it publishes `"nav_position"` (3 cells) and `"nav_position_variance"` (1 cell) — the
 /// dead-reckoning drift / reacquisition-collapse witnesses — and logs the transition between aided
@@ -66,11 +69,23 @@ impl<R: CfdScalar> TrajectoryNav<R> {
     }
 }
 
-/// Read a 3-cell fix field, if present and well-formed.
-fn fix3<R: CfdScalar>(xs: Option<&[R]>) -> Option<[R; 3]> {
-    match xs {
-        Some([x, y, z]) => Some([*x, *y, *z]),
-        _ => None,
+/// Fold the consumed 3-cell fix `cells` published under `name` into `engine`; `false` when no fix
+/// was published.
+fn fold_fix<R: CfdScalar>(
+    engine: &mut ReentryNavEngine<R>,
+    name: &str,
+    cells: Option<Vec<R>>,
+    variance: R,
+) -> Result<bool, PhysicsError> {
+    match cells.as_deref() {
+        None => Ok(false),
+        Some([x, y, z]) => engine
+            .correct_position([*x, *y, *z], variance)
+            .map(|_| true),
+        Some(other) => Err(PhysicsError::DimensionMismatch(format!(
+            "TrajectoryNav: \"{name}\" must carry 3 cells, found {}",
+            other.len()
+        ))),
     }
 }
 
@@ -110,14 +125,16 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for TrajectoryNav<R> {
         let gnss = field.take_scalar("gnss_fix");
         let denied = field.regime().map(|r| r.gnss_denied).unwrap_or(false);
         let mut aided = false;
-        if !denied && let Some(fix) = fix3(gnss.as_deref()) {
+        if !denied {
             // A refused fix is a hard failure, not a silent no-op: thread the engine back (so the
             // pause/fork state stays whole) and surface it, rather than continuing as if it folded.
-            if let Err(e) = engine.correct_position(fix, self.gnss_variance) {
-                field.set_nav(engine);
-                return Err(e);
+            match fold_fix(&mut engine, "gnss_fix", gnss, self.gnss_variance) {
+                Ok(folded) => aided |= folded,
+                Err(e) => {
+                    field.set_nav(engine);
+                    return Err(e);
+                }
             }
-            aided = true;
         }
         // The optical fix is taken **after** the GNSS fold, not alongside it. Consuming both up front
         // means a GNSS refusal returns with the optical measurement already out of the field and only
@@ -125,12 +142,12 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for TrajectoryNav<R> {
         // plasma, discarded because a different sensor's fold failed. Taking it here leaves it in the
         // field for the caller's retry whenever the step short-circuits above.
         let optical = field.take_scalar("optical_fix");
-        if let Some(fix) = fix3(optical.as_deref()) {
-            if let Err(e) = engine.correct_position(fix, self.optical_variance) {
+        match fold_fix(&mut engine, "optical_fix", optical, self.optical_variance) {
+            Ok(folded) => aided |= folded,
+            Err(e) => {
                 field.set_nav(engine);
                 return Err(e);
             }
-            aided = true;
         }
 
         // Log aided <-> dead-reckoning transitions only (the mode is carried on the field).

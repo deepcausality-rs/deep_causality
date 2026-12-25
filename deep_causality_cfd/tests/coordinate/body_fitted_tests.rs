@@ -7,7 +7,9 @@
 //! free-stream preservation, low-rank Jacobian, and the rank-lever gate (fitted `χ ~ O(10)`
 //! resolution-independent vs Cartesian `χ ~ √side`).
 
-use deep_causality_cfd::{BodyFittedCoordinate, dequantize_2d, quantize_2d};
+use deep_causality_algebra::ConjugateScalar;
+use deep_causality_cfd::{BodyFittedCoordinate, CfdScalar, dequantize_2d, quantize_2d};
+use deep_causality_num::Float106;
 use deep_causality_physics::PhysicsErrorEnum;
 use deep_causality_tensor::{CausalTensor, Truncation};
 
@@ -167,4 +169,105 @@ fn rank_lever_fitted_bounded_cartesian_grows() {
         c7 > f7,
         "no rank lever: cartesian {c7} should exceed fitted {f7}"
     );
+}
+
+#[test]
+fn the_metric_inverts_the_position_map_to_second_order() {
+    // The gradient of the physical coordinates is the identity: ∇x = (1, 0), ∇y = (0, 1). A partial
+    // annulus with θ0 ≠ 0 on an unequal lattice keeps every metric entry non-zero.
+    let err = |lx: usize| {
+        let ly = lx + 1;
+        let coord = BodyFittedCoordinate::<f64>::new(lx, ly, 0.6, 1.6, 0.3, 1.1, full()).unwrap();
+        let x = coord.sample(|xi, eta| coord.position(xi, eta).0).unwrap();
+        let y = coord.sample(|xi, eta| coord.position(xi, eta).1).unwrap();
+        let (xx, xy) = coord.physical_gradient(&x).unwrap();
+        let (yx, yy) = coord.physical_gradient(&y).unwrap();
+        let (nx, ny) = (1usize << lx, 1usize << ly);
+        let mut worst = 0.0f64;
+        for (train, exact) in [(xx, 1.0), (xy, 0.0), (yx, 0.0), (yy, 1.0)] {
+            let dense = dequantize_2d(&train, lx, ly).unwrap();
+            for i in 1..nx - 1 {
+                for j in 1..ny - 1 {
+                    worst = worst.max((dense.as_slice()[i * ny + j] - exact).abs());
+                }
+            }
+        }
+        worst
+    };
+    let e = [err(4), err(5), err(6)];
+    for w in e.windows(2) {
+        let order = (w[0] / w[1]).log2();
+        assert!((order - 2.0).abs() < 0.2, "order {order}, errors {e:?}");
+    }
+}
+
+#[test]
+fn the_jacobian_integrates_to_the_area_of_the_annulus() {
+    // |J| is linear in η, so the trapezoidal rule over η is exact; the η = 1 row is the linear
+    // extrapolation. Area of the sector: ½·(2.2² − 0.6²)·1.1 = 2.464.
+    let (lx, ly) = (3usize, 4usize);
+    let coord = BodyFittedCoordinate::<f64>::new(lx, ly, 0.6, 1.6, 0.3, 1.1, full()).unwrap();
+    let jac = dequantize_2d(coord.jacobian(), lx, ly).unwrap();
+    let (nx, ny) = (1usize << lx, 1usize << ly);
+    for i in 0..nx {
+        let row = &jac.as_slice()[i * ny..(i + 1) * ny];
+        let last = 2.0 * row[ny - 1] - row[ny - 2];
+        let area = (row.iter().sum::<f64>() + 0.5 * (last - row[0])) / ny as f64;
+        assert!((area - 2.464).abs() < 1e-9, "row {i}: {area}");
+    }
+}
+
+#[test]
+fn rejects_non_finite_geometry_and_more_than_one_revolution() {
+    let new =
+        |r0, dr, th0, dth| BodyFittedCoordinate::<f64>::new(3, 3, r0, dr, th0, dth, full()).err();
+    for bad in [f64::NAN, f64::INFINITY] {
+        for (what, err) in [
+            ("r0", new(bad, 1.6, 0.0, TAU)),
+            ("dr", new(0.6, bad, 0.0, TAU)),
+            ("theta0", new(0.6, 1.6, bad, TAU)),
+            ("dtheta", new(0.6, 1.6, 0.0, bad)),
+        ] {
+            let msg = format!("{}", err.expect("non-finite geometry must be refused"));
+            assert!(msg.contains(what), "{what} = {bad}: {msg}");
+        }
+    }
+    assert!(new(0.6, 1.6, 0.0, 1.05 * TAU).is_some(), "1.05 revolutions");
+    assert!(new(0.6, 1.6, 0.0, TAU).is_none(), "one revolution");
+}
+
+/// One revolution is accepted as each scalar type computes it; a wider span is refused in proportion
+/// to the type's epsilon.
+#[test]
+fn the_revolution_bound_follows_the_scalar_type() {
+    fn check<R: CfdScalar + ConjugateScalar<Real = R>>() {
+        let new = |dtheta: R| {
+            let one = R::one();
+            let trunc = Truncation::by_bond(8).unwrap();
+            BodyFittedCoordinate::<R>::new(2, 2, one, one, R::zero(), dtheta, trunc).is_ok()
+        };
+        let turn = R::pi() + R::pi();
+        let eps = R::epsilon();
+        let sixteen = R::from_f64(16.0).unwrap();
+        assert!(new(turn));
+        assert!(new(turn * (R::one() + eps)));
+        assert!(new(R::from_f64(TAU).unwrap()));
+        assert!(!new(turn * (R::one() + sixteen * eps)));
+    }
+    check::<f32>();
+    check::<f64>();
+    check::<Float106>();
+}
+
+#[test]
+fn a_chart_beyond_the_scalar_range_or_the_address_space_is_refused() {
+    let new = |l: (usize, usize), r0: f64, dr: f64| {
+        BodyFittedCoordinate::<f64>::new(l.0, l.1, r0, dr, 0.0, 1.0, full()).is_ok()
+    };
+    assert!(new((2, 2), 1.0, 1.0));
+    assert!(!new((2, 2), 1e200, 1e200), "an infinite volume factor");
+    assert!(!new((2, 2), 1e-200, 1e-200), "a zero volume factor");
+    for l in [(64, 1), (1, 64), (31, 31), (usize::MAX, 1)] {
+        assert!(!new(l, 1.0, 1.0), "{l:?}");
+    }
 }

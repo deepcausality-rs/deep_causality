@@ -9,8 +9,8 @@
 //! What lives where, precisely:
 //!
 //! * **The four pointwise regime evaluators live here**, as free functions
-//!   (`incompressible_ns_rhs`, `compressible_ns_*_rhs`, `euler_*_rhs`,
-//!   `stokes_rhs`), each with a causal `PropagatingEffect` wrapper
+//!   (`incompressible_ns_rhs`, `compressible_ns_*_rhs`, `euler_momentum_rhs`,
+//!   `stokes_momentum_rhs`), each with a causal `PropagatingEffect` wrapper
 //!   (`*_rhs_effect`) in [`wrappers`].
 //! * **The shared sub-kernels stay in `deep_causality_physics`**:
 //!   `convective_acceleration_kernel`, `pressure_gradient_force_kernel`,

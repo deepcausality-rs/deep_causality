@@ -16,6 +16,11 @@
 //! smeared over a few cells `δ`; the smoothing both lowers the bond dimension and regularizes the
 //! penalization. The resulting bond is inspectable on the returned train (its cores), so `δ` can be tuned
 //! against rank.
+//!
+//! # References
+//! * Angot, P., Bruneau, C.-H. & Fabrie, P., "A penalization method to take into account obstacles in
+//!   incompressible viscous flows," Numer. Math. 81(4), 497–520 (1999) — the penalization the mask
+//!   enters. The `tanh` smoothing is this crate's choice.
 
 use super::codec::{dequantize_2d, quantize_2d};
 use crate::CfdScalar;
@@ -58,7 +63,8 @@ const MASK_GROSS_EXCURSION: f64 = 0.05;
 ///
 /// # Errors
 /// [`PhysicsError::PhysicalInvariantBroken`] if the mask leaves `[0, 1]` by more than
-/// [`MASK_GROSS_EXCURSION`] — a mask that wrong is a modelling error, not truncation.
+/// [`MASK_GROSS_EXCURSION`] or holds a value that is not finite — a mask that wrong is a modelling
+/// error, not truncation.
 fn clamp_mask_to_unit_interval<R>(
     mask: CausalTensorTrain<R>,
     lx: usize,
@@ -77,6 +83,11 @@ where
     let mut worst_above = R::zero();
     let mut clamped = vec::Vec::with_capacity(nx * ny);
     for &v in dense.as_slice() {
+        if !v.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+                "body mask holds the non-finite value {v:?}"
+            )));
+        }
         if v < R::zero() && (R::zero() - v) > worst_below {
             worst_below = R::zero() - v;
         }
@@ -106,12 +117,36 @@ where
     quantize_2d(&field, trunc)
 }
 
+/// Refuses a mask length that is not finite and positive.
+fn require_positive_lengths<R: CfdScalar>(lengths: &[(&str, R)]) -> Result<(), PhysicsError> {
+    for (name, v) in lengths {
+        if !v.is_finite() || *v <= R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+                "mask: {name} must be finite and positive, got {v:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a mask center that is not finite.
+fn require_finite_center<R: CfdScalar>(cx: R, cy: R) -> Result<(), PhysicsError> {
+    if !cx.is_finite() || !cy.is_finite() {
+        return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+            "mask: center must be finite, got ({cx:?}, {cy:?})"
+        )));
+    }
+    Ok(())
+}
+
 /// Samples a scalar field `f(x, y)` over the `2^Lx × 2^Ly` grid of spacings `dx`/`dy` (node `(i, j)` at
 /// `(i·dx, j·dy)`, row-major `[Nx, Ny]`) and quantizes it to a rounded tensor train — the generic mask
 /// constructor (any smoothed indicator).
 ///
 /// # Errors
-/// Propagates codec errors.
+/// [`PhysicsError::PhysicalInvariantBroken`] if a spacing is not finite and positive, if `f` returns a
+/// non-finite value, or if the quantized mask leaves `[0, 1]` by more than 5 % of the range; propagates
+/// codec errors.
 pub fn mask_from_fn<R, F>(
     lx: usize,
     ly: usize,
@@ -124,6 +159,7 @@ where
     R: CfdScalar + ConjugateScalar<Real = R>,
     F: Fn(R, R) -> R,
 {
+    require_positive_lengths(&[("dx", dx), ("dy", dy)])?;
     let (nx, ny) = (1usize << lx, 1usize << ly);
     let mut data = vec![R::zero(); nx * ny];
     for i in 0..nx {
@@ -153,7 +189,8 @@ where
 /// propulsion kernels is the caller's job — this constructor is pure geometry.
 ///
 /// # Errors
-/// Propagates codec errors.
+/// [`PhysicsError::PhysicalInvariantBroken`] if a semi-axis or `smoothing` is not finite and positive or
+/// the center is not finite; otherwise as [`mask_from_fn`].
 #[allow(clippy::too_many_arguments)]
 pub fn plume_mask_2d<R>(
     lx: usize,
@@ -171,6 +208,12 @@ where
     R: CfdScalar + ConjugateScalar<Real = R>,
 {
     let half = R::from_f64(0.5).expect("0.5 lifts into every real field");
+    require_positive_lengths(&[
+        ("half_length", half_length),
+        ("max_radius", max_radius),
+        ("smoothing", smoothing),
+    ])?;
+    require_finite_center(cx, cy)?;
     let scale = if half_length < max_radius {
         half_length
     } else {
@@ -196,7 +239,8 @@ where
 /// the body (`d < 0`) `χ → 1`; outside `χ → 0`; on the surface `χ = ½`. Larger `smoothing` → lower bond.
 ///
 /// # Errors
-/// Propagates codec errors.
+/// [`PhysicsError::PhysicalInvariantBroken`] if `radius` or `smoothing` is not finite and positive or the
+/// center is not finite; otherwise as [`mask_from_fn`].
 #[allow(clippy::too_many_arguments)]
 pub fn body_mask_2d<R>(
     lx: usize,
@@ -213,6 +257,8 @@ where
     R: CfdScalar + ConjugateScalar<Real = R>,
 {
     let half = R::from_f64(0.5).expect("0.5 lifts into every real field");
+    require_positive_lengths(&[("radius", radius), ("smoothing", smoothing)])?;
+    require_finite_center(cx, cy)?;
     mask_from_fn(
         lx,
         ly,

@@ -14,6 +14,47 @@ use deep_causality_tensor::{
     Truncation,
 };
 
+/// Refuses a grid spacing that is not finite and positive.
+fn require_positive_spacing<R: CfdScalar>(name: &str, dx: R) -> Result<(), PhysicsError> {
+    if !dx.is_finite() || dx <= R::zero() {
+        return Err(PhysicsError::PhysicalInvariantBroken(format!(
+            "{name}: grid spacing must be finite and positive, got {dx:?}"
+        )));
+    }
+    Ok(())
+}
+
+/// Scales a unit-spacing stencil by `factor` and rounds it.
+///
+/// # Errors
+/// [`PhysicsError::NumericalInstability`] if `factor` is not finite and positive or an operator entry is
+/// not finite: the spacing `dx` is then outside the range of the scalar type. Propagates rounding errors.
+fn scaled_stencil<R>(
+    name: &str,
+    dx: R,
+    stencil: CausalTensorTrainOperator<R>,
+    factor: R,
+    trunc: &Truncation<R>,
+) -> Result<CausalTensorTrainOperator<R>, PhysicsError>
+where
+    R: CfdScalar + ConjugateScalar<Real = R>,
+{
+    let out_of_range = || {
+        PhysicsError::NumericalInstability(format!(
+            "{name}: grid spacing {dx:?} takes the operator out of the range of the scalar type"
+        ))
+    };
+    if !factor.is_finite() || factor <= R::zero() {
+        return Err(out_of_range());
+    }
+    let op = stencil.scale(factor).round(trunc)?;
+    let finite = |c: &CausalTensor<R>| c.as_slice().iter().all(|v| v.is_finite());
+    if !op.cores().iter().all(finite) {
+        return Err(out_of_range());
+    }
+    Ok(op)
+}
+
 /// Builds a rank-4 MPO core `[rl, 2, 2, rr]` (row-major `[carry_left, out, in, carry_right]`) by
 /// setting `1` where the boolean `fill` holds.
 fn build_core<R, F>(rl: usize, rr: usize, fill: F) -> CausalTensor<R>
@@ -88,10 +129,13 @@ where
 /// Centered first-difference operator `∂ₓ ≈ (u[k+1] − u[k−1])/(2Δx)` on a periodic `2^L` grid.
 ///
 /// With the index-shift convention `(S₊·u)[k] = u[k−1]` (and `(S₋·u)[k] = u[k+1]`), the forward
-/// centered difference is `(S₋ − S₊)/(2Δx)`.
+/// centered difference is `(S₋ − S₊)/(2Δx)`. On the two-point grid (`l = 1`) both neighbours coincide
+/// and the operator is zero.
 ///
 /// # Errors
-/// Propagates shift-build and rounding errors.
+/// [`PhysicsError::PhysicalInvariantBroken`] if `dx` is not finite and positive;
+/// [`PhysicsError::NumericalInstability`] if `1/(2Δx)` is out of range; propagates shift-build and rounding
+/// errors.
 pub fn gradient<R>(
     l: usize,
     dx: R,
@@ -100,18 +144,19 @@ pub fn gradient<R>(
 where
     R: CfdScalar + ConjugateScalar<Real = R>,
 {
+    require_positive_spacing("gradient", dx)?;
     let two = R::one() + R::one();
     let half_inv_dx = R::one() / (two * dx);
-    let g = shift_minus::<R>(l)?
-        .sub(&shift_plus::<R>(l)?)?
-        .scale(half_inv_dx);
-    Ok(g.round(trunc)?)
+    let g = shift_minus::<R>(l)?.sub(&shift_plus::<R>(l)?)?;
+    scaled_stencil("gradient", dx, g, half_inv_dx, trunc)
 }
 
 /// Second-difference (Laplacian) operator `∂²ₓ ≈ (S₊ + S₋ − 2·I)/Δx²` on a periodic `2^L` grid.
 ///
 /// # Errors
-/// Propagates shift-build and rounding errors.
+/// [`PhysicsError::PhysicalInvariantBroken`] if `dx` is not finite and positive;
+/// [`PhysicsError::NumericalInstability`] if `1/Δx²` is out of range; propagates shift-build and rounding
+/// errors.
 pub fn laplacian<R>(
     l: usize,
     dx: R,
@@ -120,14 +165,14 @@ pub fn laplacian<R>(
 where
     R: CfdScalar + ConjugateScalar<Real = R>,
 {
+    require_positive_spacing("laplacian", dx)?;
     let two = R::one() + R::one();
     let inv_dx2 = R::one() / (dx * dx);
     let id = CausalTensorTrainOperator::<R>::identity(&vec![2usize; l]);
     let lap = shift_plus::<R>(l)?
         .add(&shift_minus::<R>(l)?)?
-        .sub(&id.scale(two))?
-        .scale(inv_dx2);
-    Ok(lap.round(trunc)?)
+        .sub(&id.scale(two))?;
+    scaled_stencil("laplacian", dx, lap, inv_dx2, trunc)
 }
 
 /// A single identity MPO core `[1, 2, 2, 1]` (`out == in`).

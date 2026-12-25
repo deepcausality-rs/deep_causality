@@ -269,3 +269,22 @@ fn a_refused_gnss_fold_does_not_discard_the_unread_optical_fix() {
         "and is consumed once folded"
     );
 }
+
+#[test]
+fn a_fix_without_three_cells_is_a_dimension_error() {
+    for name in ["gnss_fix", "optical_fix"] {
+        let mut f = field();
+        f.set_nav(nav_engine());
+        f.set_scalar(name, vec![7.0e6, 1.0e6]);
+        let err = nav_stage().apply(&ctx(1), &mut f).unwrap_err();
+        assert!(format!("{err:?}").contains(name), "{err:?}");
+        assert!(f.nav().is_some(), "the engine threads back");
+    }
+    // A denied fix is discarded unread, whatever its shape.
+    let mut f = field();
+    f.set_nav(nav_engine());
+    f.set_regime(denied_regime());
+    f.set_scalar("gnss_fix", vec![7.0e6]);
+    nav_stage().apply(&ctx(1), &mut f).expect("discarded");
+    assert!(f.scalar("gnss_fix").is_none());
+}

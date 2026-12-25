@@ -11,18 +11,25 @@
 //! [`deep_causality_physics::VelocityOneForm`]. The `dec_` prefix keeps the names disjoint
 //! from the pointwise kernel vocabulary (`kinetic_energy`,
 //! `enstrophy_density_kernel`, …) at the crate root.
+//!
+//! # References
+//! * P. A. Davidson, "Turbulence: An Introduction for Scientists and Engineers," Oxford University
+//!   Press (2004), for energy and enstrophy.
+//! * H. K. Moffatt, "The degree of knottedness of tangled vortex lines," Journal of Fluid Mechanics
+//!   35 (1969), 117–129, for helicity.
 
-use alloc::collections::BTreeMap;
 use alloc::format;
 
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{ChainComplex, LatticeComplex, Manifold};
 
 use crate::solvers::dec::DecNsScalar;
+use crate::solvers::dec::dec_ns_rate::require_metric;
+use crate::solvers::dec::surface_force::{axis_spacing, sample_velocity, vertex_velocity};
 use deep_causality_physics::PhysicsError;
 
-/// Validates a grade-`k` field against the manifold (length and metric
-/// presence) before the `_of` operators evaluate it directly — no scratch
+/// Validates a grade-`k` field against the manifold (length and metric)
+/// before the `_of` operators evaluate it directly — no scratch
 /// manifold and no data-slab copy.
 fn validate_field<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
@@ -36,12 +43,7 @@ fn validate_field<const D: usize, R: DecNsScalar>(
             field.len()
         )));
     }
-    if manifold.metric().is_none() {
-        return Err(PhysicsError::TopologyError(
-            "dec diagnostics require a metric-bearing manifold".into(),
-        ));
-    }
-    Ok(())
+    require_metric("dec diagnostics", manifold).map(|_| ())
 }
 
 /// Kinetic energy `E = ½ Σ_e u_e (⋆u)_e` — the discrete `½ ∫ u♭ ∧ ⋆u♭`
@@ -49,7 +51,8 @@ fn validate_field<const D: usize, R: DecNsScalar>(
 ///
 /// # Errors
 /// `PhysicsError::DimensionMismatch` on a wrong edge count;
-/// `PhysicsError::TopologyError` when the manifold has no metric.
+/// `PhysicsError::TopologyError` when the manifold has no metric or the
+/// metric does not hold one length per edge.
 pub fn dec_kinetic_energy<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
     edge_form: &CausalTensor<R>,
@@ -96,7 +99,8 @@ pub fn dec_enstrophy<const D: usize, R: DecNsScalar>(
 ///
 /// # Errors
 /// `PhysicsError::DimensionMismatch` when `D != 3` or on a wrong edge
-/// count; `PhysicsError::TopologyError` when the manifold has no metric.
+/// count; `PhysicsError::TopologyError` when the manifold has no metric or
+/// the metric does not hold one length per edge.
 pub fn dec_helicity<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
     edge_form: &CausalTensor<R>,
@@ -118,12 +122,16 @@ pub fn dec_helicity<const D: usize, R: DecNsScalar>(
 /// (layout `vertex * D + axis`), the maximum Euclidean norm is returned.
 ///
 /// # Errors
-/// `PhysicsError::TopologyError` wrapping a `sharp` failure (wrong edge
-/// count or missing metric).
+/// * `PhysicsError::TopologyError` wrapping a `sharp` failure (wrong edge
+///   count), when the manifold has no metric, or when the metric does not
+///   hold one length per edge.
+/// * `PhysicsError::NumericalInstability` when a squared speed is not
+///   finite.
 pub fn dec_max_speed<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
     edge_form: &CausalTensor<R>,
 ) -> Result<R, PhysicsError> {
+    require_metric("dec_max_speed", manifold)?;
     let vertex_vectors = manifold
         .sharp(edge_form)
         .map_err(|e| PhysicsError::TopologyError(format!("sharp failed: {e}")))?;
@@ -131,6 +139,11 @@ pub fn dec_max_speed<const D: usize, R: DecNsScalar>(
     let mut max_sq = R::zero();
     for chunk in v.as_chunks::<D>().0 {
         let norm_sq = chunk.iter().fold(R::zero(), |acc, x| acc + *x * *x);
+        if !norm_sq.is_finite() {
+            return Err(PhysicsError::NumericalInstability(
+                "dec_max_speed: the velocity field is not finite".into(),
+            ));
+        }
         if norm_sq > max_sq {
             max_sq = norm_sq;
         }
@@ -141,81 +154,43 @@ pub fn dec_max_speed<const D: usize, R: DecNsScalar>(
 /// The velocity vector at the physical point `p` (in spacing units), by `sharp`-
 /// reconstructing the vertex vector field and multilinearly interpolating. Used by the
 /// CfdFlow wake-probe (Strouhal signal) and centerline (Ghia profile) observations; a
-/// read-only point query, not on the step hot path. Corners outside the domain
-/// contribute zero (the wall / no-slip value at a boundary line).
+/// read-only point query, not on the step hot path. Along a periodic axis the point is
+/// moved into the domain. Along an open axis, corners outside the domain contribute zero
+/// (the wall / no-slip value at a boundary line).
 ///
 /// # Errors
-/// `PhysicsError::TopologyError` wrapping a `sharp` failure, or when the manifold's
-/// geometry is not axis-aligned (no single per-axis spacing).
+/// * `PhysicsError::NumericalInstability` when a coordinate of `p` is not finite.
+/// * `PhysicsError::TopologyError` wrapping a `sharp` failure, or when the manifold's
+///   geometry is not axis-aligned (no single per-axis spacing) or a spacing is not finite
+///   and positive.
 pub fn dec_sample_velocity<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
     edge_form: &CausalTensor<R>,
     p: &[R; D],
 ) -> Result<[R; D], PhysicsError> {
-    let dx = manifold
-        .metric()
-        .and_then(|g| g.axis_lengths())
-        .ok_or_else(|| {
-            PhysicsError::TopologyError(
-                "dec_sample_velocity requires an axis-aligned geometry (per-axis spacing)".into(),
-            )
-        })?;
-    let vertex_vectors = manifold
-        .sharp(edge_form)
-        .map_err(|e| PhysicsError::TopologyError(format!("sharp failed: {e}")))?;
-    let velocity: BTreeMap<[usize; D], [R; D]> = manifold
-        .complex()
-        .iter_cells(0)
-        .zip(vertex_vectors.as_slice().as_chunks::<D>().0)
-        .map(|(vertex, v)| (*vertex.position(), *v))
-        .collect();
-
-    let mut lo = [0usize; D];
-    let mut frac = [R::zero(); D];
-    for j in 0..D {
-        let g = p[j] / dx[j];
-        let mut k = 0usize;
-        while R::from_usize(k + 1).unwrap_or_else(R::one) <= g {
-            k += 1;
-        }
-        lo[j] = k;
-        frac[j] = g - R::from_usize(k).unwrap_or_else(R::zero);
-    }
-    let mut out = [R::zero(); D];
-    for corner in 0..(1usize << D) {
-        let mut pos = [0usize; D];
-        let mut weight = R::one();
-        for j in 0..D {
-            let bit = (corner >> j) & 1;
-            pos[j] = lo[j] + bit;
-            weight *= if bit == 1 {
-                frac[j]
-            } else {
-                R::one() - frac[j]
-            };
-        }
-        if let Some(v) = velocity.get(&pos) {
-            for (o, &vi) in out.iter_mut().zip(v.iter()) {
-                *o += weight * vi;
-            }
-        }
-    }
-    Ok(out)
+    let dx = axis_spacing("dec_sample_velocity", manifold)?;
+    let velocity = vertex_velocity(manifold, edge_form)?;
+    sample_velocity(&velocity, p, &dx, manifold.complex())
 }
 
 /// Post-projection divergence residual `‖δu♭‖_∞` — the projection-
 /// exactness witness.
 ///
 /// # Errors
-/// As [`dec_kinetic_energy`].
+/// As [`dec_kinetic_energy`], and `PhysicsError::NumericalInstability` when
+/// the divergence is not finite.
 pub fn dec_divergence_residual<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
     edge_form: &CausalTensor<R>,
 ) -> Result<R, PhysicsError> {
     validate_field(manifold, edge_form.as_slice(), 1)?;
     let div = manifold.codifferential_of(edge_form.as_slice(), 1);
-    Ok(div.as_slice().iter().fold(
-        R::zero(),
-        |acc, x| if x.abs() > acc { x.abs() } else { acc },
-    ))
+    div.as_slice().iter().try_fold(R::zero(), |acc, x| {
+        if !x.is_finite() {
+            return Err(PhysicsError::NumericalInstability(
+                "dec_divergence_residual: the divergence is not finite".into(),
+            ));
+        }
+        Ok(if x.abs() > acc { x.abs() } else { acc })
+    })
 }

@@ -8,7 +8,7 @@
 //! their messages, and the residual-consistency contract.
 
 use deep_causality_algebra::RealField;
-use deep_causality_cfd::{DecNsSolver, dec_divergence_residual};
+use deep_causality_cfd::{Ambient, DecNsSolver, Marcher, VelocityOneForm, dec_divergence_residual};
 use deep_causality_num::{Float106, FromPrimitive};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
@@ -215,4 +215,80 @@ fn reported_residual_matches_direct_evaluation() {
     let output = solver.step(&state).unwrap();
     let direct = dec_divergence_residual(&manifold, output.state().as_one_form()).unwrap();
     assert_eq!(output.divergence_residual(), direct);
+}
+
+/// A state seeded on another lattice is refused by the step, the rate and the energy budget.
+#[test]
+fn a_state_of_another_lattice_is_refused() {
+    let (small, large) = (unit_manifold::<f64>(4), unit_manifold::<f64>(6));
+    let solver = DecNsSolver::new(&small, 0.01, 0.1, None).unwrap();
+    let foreign = DecNsSolver::new(&large, 0.01, 0.1, None)
+        .unwrap()
+        .seed_from_vertex_vectors(&tg_vertex_tensor(&large, 6))
+        .unwrap();
+    let err = solver.step(&foreign).unwrap_err();
+    assert!(
+        err.to_string().contains("72") && err.to_string().contains("32"),
+        "{err}"
+    );
+
+    let u = VelocityOneForm::new(foreign.as_one_form().clone(), &large).unwrap();
+    let opts = HodgeDecomposeOptions::default();
+    assert!(solver.rate().eval_projected(&u, &opts).is_err());
+    assert!(solver.rate().energy_budget(&u, &opts).is_err());
+}
+
+/// A shear mode decays by the RK4 factor of `−ν·λ·dt`, with `λ = 2 − 2cos k` on the unit lattice, at
+/// the viscosity the ambient carries.
+#[test]
+fn the_ambient_viscosity_drives_the_step() {
+    let n = 8usize;
+    let manifold = unit_manifold::<f64>(n);
+    let k = std::f64::consts::TAU / n as f64;
+    let vertex: Vec<f64> = manifold
+        .complex()
+        .iter_cells(0)
+        .flat_map(|v| [0.1 * (k * v.position()[1] as f64).sin(), 0.0])
+        .collect();
+    let len = vertex.len();
+    let dt = 0.5;
+    let solver = DecNsSolver::new(&manifold, 0.05, dt, None).unwrap();
+    let state = solver
+        .seed_from_vertex_vectors(&CausalTensor::new(vertex, vec![len]).unwrap())
+        .unwrap();
+    for nu in [0.0, 0.05, 0.3] {
+        let out = solver
+            .advance(&state, &Ambient::new(nu, 0.0, None))
+            .unwrap();
+        let z = -nu * (2.0 - 2.0 * k.cos()) * dt;
+        let factor = 1.0 + z + z * z / 2.0 + z.powi(3) / 6.0 + z.powi(4) / 24.0;
+        for (new, old) in out
+            .state()
+            .as_one_form()
+            .as_slice()
+            .iter()
+            .zip(state.as_one_form().as_slice())
+        {
+            assert!((new - factor * old).abs() < 1e-14, "nu {nu}: {new}, {old}");
+        }
+    }
+}
+
+#[test]
+fn an_unphysical_ambient_viscosity_is_refused() {
+    let n = 6usize;
+    let manifold = unit_manifold::<f64>(n);
+    let solver = DecNsSolver::new(&manifold, 0.01, 0.1, None).unwrap();
+    let state = solver
+        .seed_from_vertex_vectors(&tg_vertex_tensor(&manifold, n))
+        .unwrap();
+    for nu in [f64::NAN, f64::INFINITY, -1e-3] {
+        assert!(
+            solver
+                .advance(&state, &Ambient::new(nu, 0.0, None))
+                .is_err(),
+            "{nu}"
+        );
+        assert_eq!(solver.nu(), 0.01, "a refused viscosity must not be kept");
+    }
 }

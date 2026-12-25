@@ -5,11 +5,13 @@
 
 //! The `BoundaryZone` trait: a first-class, composable boundary condition with layered dispatch.
 
+use alloc::format;
 use alloc::vec::Vec;
 
 use deep_causality_topology::{LatticeComplex, Manifold};
 
 use crate::solvers::dec::DecNsScalar;
+use deep_causality_physics::PhysicsError;
 
 /// A composable boundary condition for the DEC Navier–Stokes solver.
 ///
@@ -30,6 +32,8 @@ use crate::solvers::dec::DecNsScalar;
 /// * `collect_slip_edges` — edges *removed* from the structural no-slip set, freeing them for a
 ///   free-slip wall.
 ///
+/// `validate` runs before the hooks and rejects a zone that does not fit the lattice.
+///
 /// The list above is the whole set, and every entry is folded by
 /// [`DecNsSolver::with_zones`](crate::solvers::dec::DecNsSolver::with_zones) — a hook documented
 /// here but never read would be a promise the solver does not keep.
@@ -42,6 +46,15 @@ use crate::solvers::dec::DecNsScalar;
 /// `CutCellRegistry` on the geometry) — are derived automatically at the topology/metric layer and
 /// are not part of the zone set; the zone set carries the explicit boundary **actuators**.
 pub trait BoundaryZone<const D: usize, R: DecNsScalar> {
+    /// Checks that the zone fits the lattice. The default accepts every lattice.
+    ///
+    /// # Errors
+    /// Implementor-defined: the shipped zones reject a face on a periodic axis and a body force
+    /// whose length is not the edge count.
+    fn validate(&self, _manifold: &Manifold<LatticeComplex<D, R>, R>) -> Result<(), PhysicsError> {
+        Ok(())
+    }
+
     /// Add this zone's forcing term to the rate source accumulator (edge cochain).
     fn collect_rate_source(&self, _manifold: &Manifold<LatticeComplex<D, R>, R>, _acc: &mut [R]) {}
 
@@ -52,10 +65,8 @@ pub trait BoundaryZone<const D: usize, R: DecNsScalar> {
     /// `collect_slip_edges` has un-pinned its edges, so a constraint supplied here outranks a
     /// free-slip relaxation.
     ///
-    /// No shipped zone implements this hook, and it currently has **no known consumer**. An earlier
-    /// note here named `aperture-resolved-noslip` as its intended user; that was incorrect — that
-    /// capability is already implemented, is the default wall treatment, and derives its constraints
-    /// through `CutCellRegistry::cut_face_constraints` rather than through a zone.
+    /// The pin acts on the rate only: the edge keeps the value the seed projection gives it. No
+    /// shipped zone implements this hook.
     fn collect_constrained_edges(
         &self,
         _manifold: &Manifold<LatticeComplex<D, R>, R>,
@@ -96,13 +107,28 @@ pub trait BoundaryZone<const D: usize, R: DecNsScalar> {
 
     /// Add this zone's **un-pinned** (free-slip) edges: edges the auto-derived no-slip set would
     /// pin, but which this zone frees (a free-slip wall's tangential edges, zero shear). The solver
-    /// removes them from the no-slip set.
+    /// removes them from the no-slip set. An edge that also lies on a second wall face (3D) stays
+    /// pinned unless both faces are free-slip.
     fn collect_slip_edges(
         &self,
         _manifold: &Manifold<LatticeComplex<D, R>, R>,
         _out: &mut Vec<usize>,
     ) {
     }
+}
+
+/// Rejects a zone face on a periodic axis, which has no boundary face.
+pub(super) fn require_wall_axis<const D: usize, R: DecNsScalar>(
+    zone: &str,
+    manifold: &Manifold<LatticeComplex<D, R>, R>,
+    wall_axis: usize,
+) -> Result<(), PhysicsError> {
+    if manifold.complex().periodic()[wall_axis] {
+        return Err(PhysicsError::PhysicalInvariantBroken(format!(
+            "{zone}: axis {wall_axis} is periodic and has no boundary face"
+        )));
+    }
+    Ok(())
 }
 
 /// The identity zone: no boundary contribution (the closed-domain default).
@@ -114,6 +140,11 @@ where
     A: BoundaryZone<D, R>,
     B: BoundaryZone<D, R>,
 {
+    fn validate(&self, manifold: &Manifold<LatticeComplex<D, R>, R>) -> Result<(), PhysicsError> {
+        self.0.validate(manifold)?;
+        self.1.validate(manifold)
+    }
+
     fn collect_rate_source(&self, manifold: &Manifold<LatticeComplex<D, R>, R>, acc: &mut [R]) {
         self.0.collect_rate_source(manifold, acc);
         self.1.collect_rate_source(manifold, acc);

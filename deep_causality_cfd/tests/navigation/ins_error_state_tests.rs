@@ -93,3 +93,53 @@ fn getters_round_trip_the_error_state() {
     assert_eq!(s.velocity_error(), [0.0; 3]);
     assert_eq!(s.attitude_error(), [0.0; 3]);
 }
+
+#[test]
+fn the_drift_has_the_sign_and_size_of_the_error_dynamics() {
+    // After n Euler steps: δp = −b_a·dt²·n(n−1)/2 for an accelerometer bias. A gyro bias b along z tilts
+    // the frame by −b·t, and δv̇ = δψ × f with f along x points to −y, so
+    // δp_y = −f·b·dt³·n(n−1)(n−2)/6. With dt = 0.5 and n = 10: 45·0.25 = 11.25 and 120·0.125 = 15.
+    let mut s = InsErrorState::<f64>::from_biases([1e-3, -2e-3, 3e-3], [0.0; 3]);
+    let mut g = InsErrorState::<f64>::from_biases([0.0; 3], [0.0, 0.0, 1e-4]);
+    for _ in 0..10 {
+        s = s.propagate(0.5, [0.0; 3]);
+        g = g.propagate(0.5, [8.0, 0.0, 0.0]);
+    }
+    let expected = [-11.25e-3, 22.5e-3, -33.75e-3];
+    for (got, want) in s.position_error().iter().zip(expected) {
+        assert!((got - want).abs() < 1e-15, "{got} vs {want}");
+    }
+    let p = g.position_error();
+    assert!((p[1] + 8.0 * 1e-4 * 15.0).abs() < 1e-15, "δp_y = {}", p[1]);
+    assert_eq!([p[0], p[2]], [0.0, 0.0]);
+    assert!((g.attitude_error()[2] + 5e-4).abs() < 1e-18);
+}
+
+#[test]
+fn the_array_form_keeps_the_documented_order() {
+    let a: [f64; 17] = core::array::from_fn(|i| (i + 1) as f64);
+    let s = InsErrorState::from_array(a);
+    assert_eq!(s.position_error(), [1.0, 2.0, 3.0]);
+    assert_eq!(s.velocity_error(), [4.0, 5.0, 6.0]);
+    assert_eq!(s.attitude_error(), [7.0, 8.0, 9.0]);
+    assert_eq!(s.accel_bias(), [10.0, 11.0, 12.0]);
+    assert_eq!(s.gyro_bias(), [13.0, 14.0, 15.0]);
+    assert_eq!((s.clock_bias(), s.clock_drift()), (16.0, 17.0));
+    assert_eq!(s.to_array(), a);
+}
+
+#[test]
+fn the_reset_clears_the_navigation_error_and_keeps_the_learned_states() {
+    let a: [f64; 17] = core::array::from_fn(|i| (i + 1) as f64);
+    let expected: [f64; 17] = core::array::from_fn(|i| if i < 9 { 0.0 } else { a[i] });
+    let reset = InsErrorState::from_array(a).reset_navigation();
+    assert_eq!(reset.to_array(), expected);
+}
+
+#[test]
+fn the_position_error_norm_uses_every_component() {
+    let mut a = [0.0f64; 17];
+    a[..3].copy_from_slice(&[3.0, -4.0, 12.0]);
+    let norm = InsErrorState::from_array(a).position_error_norm();
+    assert!((norm - 13.0).abs() < 1e-14);
+}

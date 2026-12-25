@@ -14,29 +14,38 @@
 //!
 //! `A₀` factors exactly through the cyclic shift,
 //! ```text
-//! A₀ = (s/ρ)·(I − ρ·S₊)·(I − ρ·S₋),   ρ = (1 + 2s − √(1+4s)) / (2s) ∈ (0, 1),
+//! A₀ = (s/ρ)·(I − ρ·S₊)·(I − ρ·S₋),   ρ = 2s / (1 + 2s + √(1+4s)) ∈ (0, 1),
 //! ```
-//! (the quadratic `s·ρ² − (1+2s)·ρ + s = 0` makes the `I`-coefficient `s(1+ρ²)/ρ = 1+2s`). Hence
+//! (the contracting root in its cancellation-free form;
+//! the quadratic `s·ρ² − (1+2s)·ρ + s = 0` makes the `I`-coefficient `s(1+ρ²)/ρ = 1+2s`). Hence
 //! ```text
 //! A₀⁻¹ = (ρ/s)·(I − ρ·S₋)⁻¹·(I − ρ·S₊)⁻¹,   (I − ρ·S₊)⁻¹ = Σ_{k≥0} ρ^k S₊^k.
 //! ```
 //! The geometric resolvent is evaluated by **binary doubling** — a finite, exact product, not an
-//! iteration:
+//! iteration. With `N = 2^l` and `S₊^N = I`,
 //! ```text
-//! Σ_{k=0}^{2^l−1} ρ^k S₊^k = Π_{j=0}^{l−1} (I + ρ^{2^j}·S₊^{2^j}),
+//! (1 − ρ^N)·(I − ρ·S₊)⁻¹ = Σ_{k=0}^{N−1} ρ^k S₊^k = Π_{j=0}^{l−1} (I + ρ^{2^j}·S₊^{2^j}),
 //! ```
-//! so each resolvent costs `l` shift-applies. The cyclic tail dropped by the finite sum is `ρ^{2^l}`
-//! (`< 10⁻³⁰` for the working `l`), i.e. exact to roundoff: `(I − ρ·S₊)·Σ_{k<N} ρ^k S₊^k = (1 − ρ^N)·I`.
+//! so each resolvent costs `l` shift-applies, and the factor `1 − ρ^N` is divided out in the prefactor.
 //! Crucially `S₊^{2^j}` needs no new operator — incrementing the high `l−j` bits by one *is* adding `2^j`,
 //! so `S₊^{2^j} = lift_leading(shift_plus(l−j), j)`.
 //!
 //! **Free-stream-exact.** `S±·const = const`, so each resolvent maps a uniform field by the gain
-//! `Σ_{k<N} ρ^k = (1−ρ^N)/(1−ρ)`; the prefactor `ρ/s` cancels both gains exactly because `s·(1−ρ)² = ρ`
-//! (again the quadratic), giving `A₀⁻¹·const = const` to roundoff. An AMEn-per-step solve loses this to
+//! `Π_j (1 + ρ^{2^j}) = (1−ρ^N)/(1−ρ)`. The full prefactor `(ρ/s)/(1−ρ^N)²` is the inverse square of that
+//! gain because `s·(1−ρ)² = ρ` (again the quadratic), giving `A₀⁻¹·const = const` to roundoff. An AMEn-per-step solve
+//! loses this to
 //! its residual tolerance — which is why it was rank-fragile on a captured curved field. The whole
 //! construction is verified end-to-end by the `A₀·A₀⁻¹ = I` round-off gate
 //! (`tests/tensor_bridge/acoustic_inverse_tests.rs::closed_form_inverse_solves_to_roundoff_and_is_resolution_stable`,
 //! with `inverse_is_free_stream_exact` covering the uniform-field gain).
+//!
+//! # References
+//! * Kazeev, V. A. & Khoromskij, B. N., "Low-Rank Explicit QTT Representation of the Laplace Operator
+//!   and Its Inverse," SIAM J. Matrix Anal. Appl. 33(3), 742–758 (2012) — low-rank QTT form of the
+//!   inverse of the one-dimensional operator.
+//! * Beam, R. M. & Warming, R. F., "An Implicit Finite-Difference Algorithm for Hyperbolic Systems in
+//!   Conservation-Law Form," J. Comput. Phys. 22(1), 87–110 (1976) — approximate factorization of a
+//!   multi-dimensional implicit operator into one-dimensional factors.
 
 use crate::CfdScalar;
 use crate::tensor_bridge::operators::{lift_block, lift_leading, lift_trailing};
@@ -57,7 +66,7 @@ where
 {
     /// `ρ^{2^j}` for `j = 0..l` (the doubling weights).
     rho_pow: Vec<R>,
-    /// `ρ/s`, the prefactor that makes the inverse free-stream-exact.
+    /// `(ρ/s)/(1−ρ^N)²`, the prefactor that makes the inverse free-stream-exact.
     pre_scale: R,
     /// `S₊^{2^j}` for `j = 0..l`, lifted to the field's mode layout.
     sp_pow: Vec<CausalTensorTrainOperator<R>>,
@@ -75,7 +84,7 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::DimensionMismatch`] if `l == 0`; [`PhysicsError::NumericalInstability`] if `s` is
-    /// not finite and positive; propagates shift-operator and lift errors.
+    /// not finite and positive, or so large that `ρ` rounds to 1; propagates shift-operator and lift errors.
     pub fn new_1d(l: usize, s: R, trunc: Truncation<R>) -> Result<Self, PhysicsError> {
         if l == 0 {
             return Err(PhysicsError::DimensionMismatch(
@@ -97,7 +106,8 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::DimensionMismatch`] on empty or mismatched shift-power lists;
-    /// [`PhysicsError::NumericalInstability`] if `s` is not finite and positive.
+    /// [`PhysicsError::NumericalInstability`] if `s` is not finite and positive, or so large that `ρ`
+    /// rounds to 1.
     pub fn from_shift_pows(
         s: R,
         sp_pow: Vec<CausalTensorTrainOperator<R>>,
@@ -112,29 +122,34 @@ where
                 sm_pow.len()
             )));
         }
-        if !s.is_finite() || s <= R::zero() {
+        let one = R::one();
+        let two = one + one;
+        let four_s = (two + two) * s;
+        if !four_s.is_finite() || s <= R::zero() {
             return Err(PhysicsError::NumericalInstability(
                 "acoustic stiffness s must be finite and positive".into(),
             ));
         }
-        let one = R::one();
-        let two = one + one;
-        let four = two + two;
-        // ρ = (1 + 2s − √(1+4s)) / (2s) ∈ (0,1), the contracting root of s·ρ² − (1+2s)·ρ + s = 0.
-        let rho = (one + two * s - (one + four * s).sqrt()) / (two * s);
+        // ρ ∈ (0,1), the contracting root of s·ρ² − (1+2s)·ρ + s = 0. The rationalized form keeps full
+        // relative accuracy for small s, where 1 + 2s − √(1+4s) cancels.
+        let rho = two * s / (one + two * s + (one + four_s).sqrt());
+        if rho <= R::zero() || rho >= one {
+            return Err(PhysicsError::NumericalInstability(format!(
+                "acoustic stiffness s {s:?} is out of range: the contracting root rounds to {rho:?}, outside \
+                 (0, 1)"
+            )));
+        }
         let mut rho_pow = Vec::with_capacity(l);
+        // Gain of one resolvent product on a uniform field: Π_j (1 + ρ^{2^j}) = (1−ρ^N)/(1−ρ).
+        let mut gain = one;
         let mut p = rho;
         for _ in 0..l {
             rho_pow.push(p);
+            gain *= one + p;
             p = p * p; // ρ^{2^{j+1}} = (ρ^{2^j})²
         }
-        // After the loop `p = ρ^{2^l} = ρ^N`. The binary-doubling product is the **finite** geometric sum
-        // `Σ_{k<N} ρ^k Sᵏ = (1−ρ^N)·(I−ρS)⁻¹`, so each of the two resolvents carries a `(1−ρ^N)` factor.
-        // Folding `1/(1−ρ^N)²` into the prefactor makes `A₀⁻¹` exact (and free-stream-exact) at **all** N,
-        // not just in the large-N limit where `ρ^N → 0`. (`s·(1−ρ)² = ρ` gives `(ρ/s)/(1−ρ)² = 1`.)
-        let rho_n = p;
-        let gain = (one - rho_n) * (one - rho_n);
-        let pre_scale = (rho / s) / gain;
+        // (ρ/s)/(1−ρ^N)² with ρ/s = (1−ρ)².
+        let pre_scale = one / (gain * gain);
         Ok(Self {
             rho_pow,
             pre_scale,
@@ -144,7 +159,7 @@ where
         })
     }
 
-    /// Apply `A₀⁻¹` to a right-hand side `b`: `(ρ/s)·R₋·R₊·b`, each resolvent a binary-doubling product.
+    /// Apply `A₀⁻¹` to a right-hand side `b`: `(ρ/s)/(1−ρ^N)²·R₋·R₊·b`, each resolvent a binary-doubling product.
     ///
     /// # Errors
     /// Propagates apply / rounding errors.
@@ -167,6 +182,16 @@ where
     pub fn rho(&self) -> R {
         self.rho_pow[0]
     }
+}
+
+/// Refuses a cell size that is not finite and positive: the stiffness `β/Δ²` hides its sign.
+fn require_positive_cells<R: CfdScalar>(cells: &[R]) -> Result<(), PhysicsError> {
+    if cells.iter().any(|d| !d.is_finite() || *d <= R::zero()) {
+        return Err(PhysicsError::NumericalInstability(format!(
+            "acoustic inverse: cell sizes must be finite and positive, got {cells:?}"
+        )));
+    }
+    Ok(())
 }
 
 /// Closed-form inverse of the 2-D constant-coefficient acoustic core `A₀ = I − β·∇²` on a periodic
@@ -192,7 +217,8 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::DimensionMismatch`] if `lx == 0` or `ly == 0`;
-    /// [`PhysicsError::NumericalInstability`] if `β`, `dx`, or `dy` is not finite and positive.
+    /// [`PhysicsError::NumericalInstability`] if `β`, `dx`, or `dy` is not finite and positive,
+    /// or a per-axis stiffness is outside the range of [`AcousticCoreInverse::new_1d`].
     pub fn new(
         lx: usize,
         ly: usize,
@@ -206,6 +232,7 @@ where
                 "2-D acoustic inverse requires lx,ly >= 1 (got {lx},{ly})"
             )));
         }
+        require_positive_cells(&[dx, dy])?;
         // x-axis: S±^{2^j} = increment the high `lx−j` x-bits by one, identity on the low `j` x-bits and
         // on all `ly` y-bits → lift_leading(shift(lx−j), j + ly).
         let mut xp = Vec::with_capacity(lx);
@@ -267,7 +294,8 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::DimensionMismatch`] if any of `lx, ly, lz` is zero;
-    /// [`PhysicsError::NumericalInstability`] if `β`, `dx`, `dy`, or `dz` is not finite and positive.
+    /// [`PhysicsError::NumericalInstability`] if `β`, `dx`, `dy`, or `dz` is not finite and positive,
+    /// or a per-axis stiffness is outside the range of [`AcousticCoreInverse::new_1d`].
     pub fn new(
         dims: (usize, usize, usize),
         cells: (R, R, R),
@@ -281,6 +309,7 @@ where
                 "3-D acoustic inverse requires lx,ly,lz >= 1 (got {lx},{ly},{lz})"
             )));
         }
+        require_positive_cells(&[dx, dy, dz])?;
         // S±^{2^j} along an axis = the 1-D shift on the high `l−j` bits of that axis's block, identity on
         // the `j` low bits of the block and on every mode of the other two axes.
         let mut xp = Vec::with_capacity(lx);

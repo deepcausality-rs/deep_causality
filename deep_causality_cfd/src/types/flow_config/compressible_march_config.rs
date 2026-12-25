@@ -17,7 +17,7 @@
 
 use crate::CfdScalar;
 use crate::solvers::ForcingRegion;
-use crate::types::flow_config::{MarchStop, QttObserve};
+use crate::types::flow_config::{MarchStop, QttObserve, validate};
 use deep_causality_algebra::ConjugateScalar;
 use deep_causality_physics::{EARTH_RADIUS, PhysicsError};
 use deep_causality_tensor::{CausalTensor, Truncation};
@@ -64,7 +64,8 @@ impl<R: CfdScalar> DescentSchedule<R> {
     /// a 20% rebuild tolerance.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] on a short or unsorted table, on a
+    /// [`PhysicsError::PhysicalInvariantBroken`] on a short or unsorted table, on
+    /// neighbouring altitudes whose difference is not finite, on a
     /// `gamma_eff` that is not finite and `> 1` (the Rankine-Hugoniot jump divides by
     /// `gamma_eff − 1`), or on a row whose `n_tot`, `temperature`, or `sound_speed` is not
     /// finite and positive (each later feeds a division or a Mach/post-shock input).
@@ -77,6 +78,15 @@ impl<R: CfdScalar> DescentSchedule<R> {
         if table.windows(2).any(|w| w[1].altitude_m <= w[0].altitude_m) {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "DescentSchedule table must be sorted by ascending altitude".into(),
+            ));
+        }
+        // `sample` divides by the altitude difference of neighbouring rows.
+        if table
+            .windows(2)
+            .any(|w| !(w[1].altitude_m - w[0].altitude_m).is_finite())
+        {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "DescentSchedule altitudes must be finite, and so must their differences".into(),
             ));
         }
         if !gamma_eff.is_finite() || gamma_eff <= R::one() {
@@ -137,6 +147,21 @@ impl<R: CfdScalar> DescentSchedule<R> {
     pub fn with_rebuild_budget(mut self, max_rebuilds: usize) -> Self {
         self.max_rebuilds = Some(max_rebuilds);
         self
+    }
+
+    /// The checks on the settings the infallible setters accept.
+    fn validate(&self) -> Result<(), PhysicsError> {
+        validate::positive(
+            "DescentSchedule: the reference radius",
+            self.reference_radius,
+        )?;
+        validate::positive("DescentSchedule: the rebuild tolerance", self.rebuild_tol)?;
+        if self.strip_cols == 0 {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "DescentSchedule: the inflow strip needs at least one column".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// The configured rebuild budget for one leg, if any.
@@ -455,7 +480,8 @@ where
     grid: Option<(usize, usize, R, R)>,
     solver: Option<(R, R, R, Truncation<R>)>,
     dt_flight: Option<R>,
-    seed: Option<[CausalTensor<R>; 4]>,
+    /// The seed state and the `gamma` its energy was formed with.
+    seed: Option<(R, [CausalTensor<R>; 4])>,
     stop: Option<MarchStop<R>>,
     observe: QttObserve,
     schedule: Option<DescentSchedule<R>>,
@@ -511,7 +537,9 @@ where
     /// Call after [`grid`](Self::grid) and [`solver`](Self::solver).
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] if `grid`/`solver` are unset; tensor errors.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `grid`/`solver` are unset, `gamma` is not above
+    /// 1, the closure returns a density or pressure that is not positive or a velocity that is not
+    /// finite, or the momentum or energy formed from them is not finite; [`PhysicsError::DimensionMismatch`] if the grid exceeds the address space.
     pub fn seed_fn(mut self, f: impl Fn(R, R) -> (R, R, R, R)) -> Result<Self, PhysicsError> {
         let (lx, ly, _, _) = self.grid.ok_or_else(|| {
             PhysicsError::PhysicalInvariantBroken("seed_fn requires grid(..) first".into())
@@ -519,7 +547,12 @@ where
         let (_, _, gamma, _) = self.solver.ok_or_else(|| {
             PhysicsError::PhysicalInvariantBroken("seed_fn requires solver(..) first".into())
         })?;
-        let (nx, ny) = (1usize << lx, 1usize << ly);
+        let [nx, ny] = validate::grid_extents::<R>(lx, ly)?;
+        if !gamma.is_finite() || gamma <= R::one() {
+            return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                "compressible_march: gamma must be finite and above 1, got {gamma:?}"
+            )));
+        }
         let tot = nx * ny;
         let mut rho = Vec::with_capacity(tot);
         let mut mx = Vec::with_capacity(tot);
@@ -540,19 +573,31 @@ where
                         PhysicsError::NumericalInstability("usize lift failed".into())
                     })?;
                 let (d, u, v, p) = f(x, y);
+                validate::positive("compressible_march: the seed density", d)?;
+                validate::positive("compressible_march: the seed pressure", p)?;
+                validate::finite("compressible_march: the seed velocity u", u)?;
+                validate::finite("compressible_march: the seed velocity v", v)?;
+                let (px, py) = (d * u, d * v);
+                let energy = p / (gamma - R::one()) + half * d * (u * u + v * v);
+                validate::finite("compressible_march: the seed momentum x", px)?;
+                validate::finite("compressible_march: the seed momentum y", py)?;
+                validate::finite("compressible_march: the seed energy", energy)?;
                 rho.push(d);
-                mx.push(d * u);
-                my.push(d * v);
-                e.push(p / (gamma - R::one()) + half * d * (u * u + v * v));
+                mx.push(px);
+                my.push(py);
+                e.push(energy);
             }
         }
         let shape = vec![nx, ny];
-        self.seed = Some([
-            CausalTensor::new(rho, shape.clone())?,
-            CausalTensor::new(mx, shape.clone())?,
-            CausalTensor::new(my, shape.clone())?,
-            CausalTensor::new(e, shape)?,
-        ]);
+        self.seed = Some((
+            gamma,
+            [
+                CausalTensor::new(rho, shape.clone())?,
+                CausalTensor::new(mx, shape.clone())?,
+                CausalTensor::new(my, shape.clone())?,
+                CausalTensor::new(e, shape)?,
+            ],
+        ));
         Ok(self)
     }
 
@@ -615,12 +660,54 @@ where
     /// Finish the builder.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] on any missing required section.
+    /// [`PhysicsError::PhysicalInvariantBroken`] on any missing required section; if a spacing, a time
+    /// step, `s_ref` or a reference scale is not finite and positive; if a published constant is not
+    /// finite; if the steady-state tolerance is not finite and non-negative; if the schedule's
+    /// reference radius or rebuild tolerance is not finite and positive or its strip has no column;
+    /// or if `solver` changed `gamma` after [`seed_fn`](Self::seed_fn).
+    /// [`PhysicsError::DimensionMismatch`] if `grid` changed after `seed_fn`.
     pub fn build(self) -> Result<CompressibleMarchConfig<R>, PhysicsError> {
         let missing =
             |what: &str| PhysicsError::PhysicalInvariantBroken(format!("builder missing {what}"));
         let (lx, ly, dx, dy) = self.grid.ok_or_else(|| missing("grid"))?;
         let (dt_solver, s_ref, gamma, trunc) = self.solver.ok_or_else(|| missing("solver"))?;
+        let dt_flight = self.dt_flight.ok_or_else(|| missing("flight_dt"))?;
+        let (seed_gamma, seed) = self.seed.ok_or_else(|| missing("seed_fn"))?;
+        let stop = self.stop.ok_or_else(|| missing("stop"))?;
+        let reference = self.reference.ok_or_else(|| missing("reference"))?;
+
+        validate::positive("compressible_march: dx", dx)?;
+        validate::positive("compressible_march: dy", dy)?;
+        validate::positive("compressible_march: dt_solver", dt_solver)?;
+        validate::positive("compressible_march: s_ref", s_ref)?;
+        validate::positive("compressible_march: dt_flight", dt_flight)?;
+        validate::positive("compressible_march: t_ref", reference.t_ref)?;
+        validate::positive("compressible_march: n_ref", reference.n_ref)?;
+        validate::positive("compressible_march: u_ref", reference.u_ref)?;
+        validate::march_stop(&stop)?;
+        for (name, value) in &self.constants {
+            validate::finite(&format!("compressible_march: \"{name}\""), *value)?;
+        }
+        if let Some(schedule) = &self.schedule {
+            schedule.validate()?;
+        }
+        // `seed_fn` samples the grid and forms the energy with `gamma`, so both settings must still
+        // be the ones it saw.
+        let extents = validate::grid_extents::<R>(lx, ly)?;
+        if seed[0].shape() != extents {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "compressible_march: the seed has shape {:?} and the grid {extents:?}; call \
+                 seed_fn after grid",
+                seed[0].shape()
+            )));
+        }
+        if seed_gamma != gamma {
+            return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                "compressible_march: the seed energy uses gamma {seed_gamma:?} and the solver \
+                 {gamma:?}; call seed_fn after solver"
+            )));
+        }
+
         Ok(CompressibleMarchConfig {
             name: self.name,
             lx,
@@ -629,14 +716,14 @@ where
             dy,
             gamma,
             dt_solver,
-            dt_flight: self.dt_flight.ok_or_else(|| missing("flight_dt"))?,
+            dt_flight,
             s_ref,
             trunc,
-            seed: self.seed.ok_or_else(|| missing("seed_fn"))?,
-            stop: self.stop.ok_or_else(|| missing("stop"))?,
+            seed,
+            stop,
             observe: self.observe,
             schedule: self.schedule,
-            reference: self.reference.ok_or_else(|| missing("reference"))?,
+            reference,
             constants: self.constants,
             forcing: self.forcing,
             imprint: self.imprint,

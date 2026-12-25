@@ -97,11 +97,19 @@ fn non_positive_wall_masses_are_rejected() {
     );
 }
 
-/// Fully periodic lattices skip the wall validation entirely — the
-/// periodic construction path is unchanged (its behavioral regression
-/// gate is the whole pre-existing periodic suite).
+/// A zero-length edge is rejected on a fully periodic lattice as well.
 #[test]
-fn periodic_construction_skips_wall_validation() {
-    let m = manifold_2d([6, 6], [true, true], CubicalReggeGeometry::unit());
-    assert!(DecNsSolver::new(&m, 0.05, 0.05, None).is_ok());
+fn a_zero_length_edge_is_rejected_on_a_periodic_lattice() {
+    let unit = manifold_2d([6, 6], [true, true], CubicalReggeGeometry::unit());
+    assert!(DecNsSolver::new(&unit, 0.05, 0.05, None).is_ok());
+
+    let mut lengths = vec![1.0; 72];
+    lengths[5] = 0.0;
+    let m = manifold_2d(
+        [6, 6],
+        [true, true],
+        CubicalReggeGeometry::from_edge_lengths(lengths),
+    );
+    let err = DecNsSolver::new(&m, 0.05, 0.05, None).unwrap_err();
+    assert!(err.to_string().contains("edge 5"), "{err}");
 }

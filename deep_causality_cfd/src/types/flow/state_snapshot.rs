@@ -16,8 +16,8 @@
 //!   ambient, the navigation engine (nominal state, filter vector, full covariance, carried
 //!   clock offset, elapsed time), and the provenance log's message sequence. The classified
 //!   regime is deliberately not serialized: it is re-decided from the evolved state every
-//!   coupled step. Log entries are re-stamped on restore; `EffectLog` value equality ignores
-//!   timestamps by its own contract.
+//!   coupled step, and the first decision after a load counts as a regime transition. Log entries
+//!   are re-stamped on restore; `EffectLog` value equality ignores timestamps by its own contract.
 //!
 //! Values are stored as raw bit patterns via the file crate's [`BitCodec`], so a resumed state
 //! is bit-identical to the suspended one. The world fingerprint is caller-supplied bytes (an
@@ -43,19 +43,10 @@ const SECTION_V1: u8 = 1;
 
 /// The `"nav"` section's layout version written by this build.
 ///
-/// **v1** packed `position(3), velocity(3), gm, tau, elapsed, state(17), cov(17×17)`. **v2** inserts
+/// **v1** packs `position(3), velocity(3), gm, tau, elapsed, state(17), cov(17×17)`. **v2** inserts
 /// the four nominal-attitude floats `(w, x, y, z)` after `elapsed` and before the filter state, so the
-/// resumed engine keeps its heading.
-///
-/// The version byte is what keeps the two layouts apart, and it has to be read in both directions.
-/// Without it a v1 package hits this build's reader four values short and fails as "truncated" at the
-/// end of the covariance, naming the wrong cause; worse, a v2 package handed to a build that predates
-/// the attitude reads the quaternion as the first four filter-state entries and shifts every value
-/// after it, restoring a plausible-looking engine from misaligned data. Bumping the section closes both
-/// directions: [`section`] already refuses a version it does not know, so an older build now rejects a
-/// v2 package loudly instead of misparsing it, and the reader below decodes a v1 package correctly with
-/// the identity attitude — which is exactly the attitude the writing build modelled (`C ≈ I`), so no
-/// resumable state is thrown away.
+/// resumed engine keeps its heading. A v1 section is read with the identity attitude, which is the
+/// attitude its engine modelled (`C ≈ I`).
 const NAV_SECTION_V2: u8 = 2;
 
 /// Named tensor-train fields, as a field-tier snapshot stores them.
@@ -106,6 +97,39 @@ fn read_u64(bytes: &[u8], o: &mut usize, section: &str) -> Result<u64, PhysicsEr
     ]))
 }
 
+/// Read a `u64` count or extent, refusing one that does not fit this platform's `usize`.
+fn read_len(bytes: &[u8], o: &mut usize, section: &str) -> Result<usize, PhysicsError> {
+    let v = read_u64(bytes, o, section)?;
+    usize::try_from(v).map_err(|_| {
+        PhysicsError::CalculationError(format!(
+            "snapshot section '{section}': {v} exceeds this platform's usize"
+        ))
+    })
+}
+
+/// Refuse a section whose bytes continue past its last decoded value.
+fn fully_read(bytes: &[u8], o: usize, section: &str) -> Result<(), PhysicsError> {
+    if o == bytes.len() {
+        return Ok(());
+    }
+    Err(PhysicsError::CalculationError(format!(
+        "snapshot section '{section}' has {} trailing bytes",
+        bytes.len() - o
+    )))
+}
+
+/// Refuse a package whose values were stored at another scalar type than `R`.
+fn same_scalar<R: BitCodec>(package: &SnapshotPackage) -> Result<(), PhysicsError> {
+    if package.scalar() == R::SCALAR_TAG {
+        return Ok(());
+    }
+    Err(PhysicsError::CalculationError(format!(
+        "snapshot: the package stores {} values, the caller reads {}",
+        package.scalar().name(),
+        R::SCALAR_TAG.name()
+    )))
+}
+
 fn read_str(bytes: &[u8], o: &mut usize, section: &str) -> Result<String, PhysicsError> {
     let len = read_u32(bytes, o, section)? as usize;
     let s = bytes.get(*o..*o + len).ok_or_else(|| short(section))?;
@@ -153,8 +177,9 @@ fn read_values<R: BitCodec>(
 /// Pack a coupled field and its step index into a full resume package.
 ///
 /// # Errors
-/// A body-forced ambient is refused (section v1 does not serialize body forces), and a field
-/// carrying no state at all still packs (empty sections are valid).
+/// The step error of a field left mid-step by a failed march. A body-forced ambient is refused
+/// (section v1 does not serialize body forces), and a field carrying no state at all still packs
+/// (empty sections are valid).
 pub fn pack_resume<R>(
     field: &CoupledField<R>,
     step: usize,
@@ -163,6 +188,7 @@ pub fn pack_resume<R>(
 where
     R: CfdScalar + BitCodec,
 {
+    field.ensure_resumable()?;
     if field.ambient().body_force().is_some() {
         return Err(PhysicsError::CalculationError(
             "snapshot: a body-forced ambient is not serializable (section v1)".into(),
@@ -299,8 +325,9 @@ fn section<'a>(package: &'a SnapshotPackage, name: &str) -> Result<&'a [u8], Phy
 /// Unpack a full resume package into the coupled field and the suspended step index.
 ///
 /// # Errors
-/// A field-tier package is refused (it has no state passengers to resume from); truncated or
-/// missing sections surface as calculation errors naming the section.
+/// A field-tier package is refused (it has no state passengers to resume from), and so is a package
+/// stored at another scalar type; truncated, over-long or missing sections surface as calculation
+/// errors naming the section.
 pub fn unpack_resume<R>(package: &SnapshotPackage) -> Result<(CoupledField<R>, usize), PhysicsError>
 where
     R: CfdScalar + BitCodec + FromPrimitive,
@@ -310,12 +337,14 @@ where
             "snapshot: a field-tier package cannot resume a run; save a full resume package".into(),
         ));
     }
+    same_scalar::<R>(package)?;
 
     // "ambient" first: the field is constructed around it.
     let bytes = section(package, "ambient")?;
     let mut o = 0;
     let nu: R = read_value(bytes, &mut o, "ambient")?;
     let freestream: R = read_value(bytes, &mut o, "ambient")?;
+    fully_read(bytes, o, "ambient")?;
     let mut field = CoupledField::new(Ambient::new(nu, freestream, None));
 
     // "scalars".
@@ -324,10 +353,11 @@ where
     let count = read_u32(bytes, &mut o, "scalars")?;
     for _ in 0..count {
         let name = read_str(bytes, &mut o, "scalars")?;
-        let len = read_u64(bytes, &mut o, "scalars")? as usize;
+        let len = read_len(bytes, &mut o, "scalars")?;
         let values = read_values::<R>(bytes, &mut o, len, "scalars")?;
         field.set_scalar(name, values);
     }
+    fully_read(bytes, o, "scalars")?;
 
     // "channels".
     let bytes = section(package, "channels")?;
@@ -353,6 +383,7 @@ where
         let a: R = read_value(bytes, &mut o, "channels")?;
         field.set_throttle_action(a);
     }
+    fully_read(bytes, o, "channels")?;
 
     // "nav" — v2 carries the nominal attitude, v1 predates it (see `NAV_SECTION_V2`).
     let (bytes, nav_version) = versioned_section(package, "nav", &[SECTION_V1, NAV_SECTION_V2])?;
@@ -365,10 +396,7 @@ where
         let gm: R = read_value(bytes, &mut o, "nav")?;
         let tau: R = read_value(bytes, &mut o, "nav")?;
         let elapsed: R = read_value(bytes, &mut o, "nav")?;
-        // Nominal attitude (w, x, y, z), in the order `pack_resume` wrote it. A v1 section has no
-        // attitude floats to read: the build that wrote it carried no nominal attitude and propagated
-        // the specific force under `C ≈ I`, which is the identity quaternion exactly, so resuming at
-        // identity reproduces the suspended engine rather than inventing a heading for it.
+        // Nominal attitude (w, x, y, z), in the order `pack_resume` wrote it; identity for v1.
         let attitude = if nav_version >= NAV_SECTION_V2 {
             let qw: R = read_value(bytes, &mut o, "nav")?;
             let qx: R = read_value(bytes, &mut o, "nav")?;
@@ -397,6 +425,7 @@ where
             elapsed,
         ));
     }
+    fully_read(bytes, o, "nav")?;
 
     // "log": re-log the message sequence (entries re-stamp; value equality ignores timestamps).
     let bytes = section(package, "log")?;
@@ -407,19 +436,14 @@ where
         let message = read_str(bytes, &mut o, "log")?;
         log.add_entry(&message);
     }
+    fully_read(bytes, o, "log")?;
     *field.log_mut() = log;
 
     // "step".
     let bytes = section(package, "step")?;
     let mut o = 0;
-    let step_u64 = read_u64(bytes, &mut o, "step")?;
-    // Checked conversion: a `u64` step index that does not fit this platform's `usize` (e.g. on
-    // a 32-bit target) is refused rather than silently truncated to a wrong resume point.
-    let step = usize::try_from(step_u64).map_err(|_| {
-        PhysicsError::CalculationError(format!(
-            "snapshot section 'step': step index {step_u64} exceeds this platform's usize"
-        ))
-    })?;
+    let step = read_len(bytes, &mut o, "step")?;
+    fully_read(bytes, o, "step")?;
 
     Ok((field, step))
 }
@@ -469,8 +493,8 @@ where
 /// Unpack a field-tier package into its named tensor trains and grid shape.
 ///
 /// # Errors
-/// A resume-tier package is refused (use [`unpack_resume`]); malformed cores surface as
-/// calculation errors.
+/// A resume-tier package is refused (use [`unpack_resume`]), and so is a package stored at another
+/// scalar type; malformed cores and trailing bytes surface as calculation errors.
 pub fn unpack_tt_fields<R>(
     package: &SnapshotPackage,
 ) -> Result<(NamedTtFields<R>, (usize, usize)), PhysicsError>
@@ -482,23 +506,24 @@ where
             "snapshot: a resume-tier package holds a full state; use unpack_resume".into(),
         ));
     }
+    same_scalar::<R>(package)?;
     let bytes = section(package, "tt_fields")?;
     let mut o = 0;
-    let nx = read_u64(bytes, &mut o, "tt_fields")? as usize;
-    let ny = read_u64(bytes, &mut o, "tt_fields")? as usize;
+    let nx = read_len(bytes, &mut o, "tt_fields")?;
+    let ny = read_len(bytes, &mut o, "tt_fields")?;
     let count = read_u32(bytes, &mut o, "tt_fields")?;
-    let mut fields = Vec::with_capacity(count as usize);
+    let mut fields = Vec::new();
     for _ in 0..count {
         let name = read_str(bytes, &mut o, "tt_fields")?;
         let core_count = read_u32(bytes, &mut o, "tt_fields")?;
-        let mut cores = Vec::with_capacity(core_count as usize);
+        let mut cores = Vec::new();
         for _ in 0..core_count {
             let ndims = read_u32(bytes, &mut o, "tt_fields")?;
-            let mut shape = Vec::with_capacity(ndims as usize);
+            let mut shape = Vec::new();
             for _ in 0..ndims {
-                shape.push(read_u64(bytes, &mut o, "tt_fields")? as usize);
+                shape.push(read_len(bytes, &mut o, "tt_fields")?);
             }
-            let len = read_u64(bytes, &mut o, "tt_fields")? as usize;
+            let len = read_len(bytes, &mut o, "tt_fields")?;
             let data = read_values::<R>(bytes, &mut o, len, "tt_fields")?;
             let core = CausalTensor::new(data, shape).map_err(|e| {
                 PhysicsError::CalculationError(format!("snapshot: invalid core: {e}"))
@@ -510,6 +535,7 @@ where
         })?;
         fields.push((name, train));
     }
+    fully_read(bytes, o, "tt_fields")?;
     Ok((fields, (nx, ny)))
 }
 

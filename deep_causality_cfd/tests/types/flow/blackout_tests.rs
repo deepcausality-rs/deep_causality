@@ -35,9 +35,13 @@ fn empty_context() -> (Manifold<LatticeComplex<2, f64>, f64>, SolenoidalField<f6
 
 #[test]
 fn test_ler_step_exact_on_linear_relaxation() {
-    let (x, x_eq, tau, dt) = (300.0_f64, 7000.0_f64, 0.01_f64, 0.003_f64);
-    let expected = x_eq - (x_eq - x) * (-(dt / tau)).exp();
-    assert_eq!(ler_step(x, x_eq, tau, dt), expected);
+    let (x, x_eq, tau) = (300.0_f64, 7000.0_f64, 0.01_f64);
+    // One half-life covers half the distance to the target.
+    let half_life = tau * core::f64::consts::LN_2;
+    assert!((ler_step(x, x_eq, tau, half_life) - 3650.0).abs() < 1e-9);
+    // The exact flow is a semigroup: two steps equal one step of their sum.
+    let two = ler_step(ler_step(x, x_eq, tau, 0.003), x_eq, tau, 0.004);
+    assert!((two - ler_step(x, x_eq, tau, 0.007)).abs() < 1e-9);
 }
 
 #[test]
@@ -142,12 +146,14 @@ fn test_ionization_lags_then_catches_up() {
 fn test_eos_stage_writes_pressure() {
     let (manifold, state) = empty_context();
     let ctx = StepContext::new(&manifold, &state, 1.0e-6, 1);
-    let stage = EosStage::new(1.0e22_f64);
+    // The Loschmidt constant (CODATA 2018): 2.686 780 111e25 m^-3 at 273.15 K and 101 325 Pa.
+    let stage = EosStage::new(2.686_780_111e25_f64);
     let mut field = CoupledField::new(Ambient::new(0.01_f64, 0.0, None));
-    field.set_scalar("T_tr", vec![7000.0]);
+    field.set_scalar("T_tr", vec![273.15, 546.3]);
     stage.apply(&ctx, &mut field).unwrap();
     let p = field.scalar("pressure").expect("pressure written");
-    assert!(p[0] > 0.0);
+    assert!((p[0] - 101_325.0).abs() < 1e-3, "{}", p[0]);
+    assert!((p[1] - 202_650.0).abs() < 1e-3, "{}", p[1]);
 }
 
 // ── Static composition (no dyn) ──────────────────────────────────────────
@@ -558,5 +564,125 @@ fn ionization_density_field_matches_the_scalar_config_when_equal() {
             evolved.scalar("n_e").unwrap()[i],
             "the broadcast field reproduces the scalar config"
         );
+    }
+}
+
+// ── Known values and refused settings ────────────────────────────────────
+
+fn qtt_ctx(dt: f64) -> StepContext<'static, 2, f64> {
+    StepContext::<2, f64>::qtt(dt, 1)
+}
+
+fn field_with(name: &str, cells: Vec<f64>) -> CoupledField<f64> {
+    let mut field = CoupledField::new(Ambient::new(0.01_f64, 0.0, None));
+    field.set_scalar(name, cells);
+    field
+}
+
+#[test]
+fn recovery_temperature_reproduces_the_normal_shock_table() {
+    // NACA Report 1135, gamma = 1.4, M = 2: T2/T1 = 1.6875 (tabulated 1.688). The flow energy then
+    // removes u^2 / (2 c_p) = 100^2 / 2000 = 5 K.
+    let stage = RecoveryTemperatureStage::new(2.0, 1.4, 200.0, 1000.0);
+    let mut field = field_with("speed", vec![0.0, 100.0]);
+    stage.apply(&qtt_ctx(1.0e-6), &mut field).expect("applies");
+    let t = field.scalar("T_tr").expect("T_tr");
+    assert!((t[0] - 337.5).abs() < 1e-9, "{}", t[0]);
+    assert!((t[1] - 332.5).abs() < 1e-9, "{}", t[1]);
+}
+
+#[test]
+fn ionization_refuses_a_residence_time_that_is_not_one() {
+    for t_res in [f64::NAN, f64::INFINITY, -1.0e-5] {
+        let stage = IonizationStage::new(1.0e22).with_sheath_renewal(t_res);
+        let mut field = field_with("T_tr", vec![8000.0]);
+        assert!(stage.apply(&qtt_ctx(1.0e-6), &mut field).is_err());
+        assert!(field.scalar("n_e").is_none(), "t_res = {t_res}");
+    }
+    // A zero residence time leaves the parcel un-ionized.
+    let stage = IonizationStage::new(1.0e22).with_sheath_renewal(0.0);
+    let mut field = field_with("T_tr", vec![8000.0]);
+    stage.apply(&qtt_ctx(1.0e-6), &mut field).expect("applies");
+    assert_eq!(field.scalar("n_e"), Some(&[0.0][..]));
+}
+
+#[test]
+fn a_zero_step_holds_a_frozen_fraction() {
+    // At 1 K the forward rate vanishes. No time passes, so the carried fraction stays.
+    let mut field = field_with("T_tr", vec![1.0]);
+    field.set_scalar("alpha", vec![0.25]);
+    IonizationStage::new(1.0e22)
+        .apply(&qtt_ctx(0.0), &mut field)
+        .expect("applies");
+    assert_eq!(field.scalar("alpha"), Some(&[0.25][..]));
+}
+
+#[test]
+fn eos_refuses_an_invalid_state() {
+    for (n, t) in [
+        (f64::NAN, 300.0),
+        (-1.0, 300.0),
+        (f64::INFINITY, 300.0),
+        (1.0e22, -5.0),
+        (1.0e22, f64::NAN),
+        (1.0e300, 1.0e40), // the pressure overflows
+    ] {
+        let mut field = field_with("T_tr", vec![t]);
+        assert!(EosStage::new(n).apply(&qtt_ctx(0.1), &mut field).is_err());
+        assert!(field.scalar("pressure").is_none());
+    }
+}
+
+#[test]
+fn an_invalid_comms_band_is_refused_and_an_infinite_one_never_denies() {
+    let dense = ElectronDensity::new(1.0e20).expect("density");
+    let none = ElectronDensity::new(0.0).expect("density");
+    for band in [f64::NAN, -1.0, f64::NEG_INFINITY] {
+        let trigger = BlackoutTrigger::new(band);
+        assert!(trigger.evaluate(dense).is_err(), "{band}");
+        assert!(trigger.evaluate(none).is_err(), "{band}");
+    }
+    let open = BlackoutTrigger::new(f64::INFINITY);
+    assert!(!open.evaluate(dense).expect("evaluates").denied);
+}
+
+#[test]
+fn the_link_is_denied_above_the_critical_density() {
+    // The plasma cutoff f_c = 8.978 sqrt(n_e) Hz (n_e in m^-3) puts the critical density of GPS L1
+    // (1575.42 MHz) at 3.079e16 m^-3.
+    let l1 = BlackoutTrigger::new(core::f64::consts::TAU * 1.575_42e9);
+    let denied = |n: f64| {
+        let n_e = ElectronDensity::new(n).expect("density");
+        l1.evaluate(n_e).expect("evaluates").denied
+    };
+    assert!(!denied(3.06e16));
+    assert!(denied(3.10e16));
+}
+
+#[test]
+fn a_single_pressure_cell_broadcasts_to_every_cell() {
+    let relaxed = |pressure: Vec<f64>| {
+        let mut f = CoupledField::new(Ambient::new(0.01_f64, 0.0, None));
+        f.set_scalar("T_tr", vec![7_000.0, 9_000.0]);
+        f.set_scalar("p", pressure);
+        VibrationalLagStage::new(250.0_f64, 1.0e-3, 7.0, 3393.0, 1.0e-5)
+            .with_pressure_field("p")
+            .apply(&StepContext::<2, f64>::qtt(0.1, 1), &mut f)
+            .expect("applies");
+        f.scalar("T_ve").unwrap().to_vec()
+    };
+    let broadcast = relaxed(vec![0.04]);
+    assert_eq!(broadcast, relaxed(vec![0.04, 0.04]));
+    assert_ne!(broadcast, relaxed(vec![1.0e-3, 1.0e-3]));
+}
+
+#[test]
+fn ionization_refuses_a_carried_fraction_that_is_not_finite() {
+    for alpha in [f64::NAN, f64::INFINITY] {
+        let mut field = field_with("T_tr", vec![8_000.0]);
+        field.set_scalar("alpha", vec![alpha]);
+        let result = IonizationStage::new(1.0e22).apply(&qtt_ctx(1.0e-6), &mut field);
+        assert!(result.is_err(), "alpha = {alpha}");
+        assert!(field.scalar("n_e").is_none(), "alpha = {alpha}");
     }
 }

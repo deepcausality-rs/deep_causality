@@ -4,6 +4,12 @@
  */
 
 //! Periodic 2-D incompressible Navier–Stokes in quantized-tensor-train form.
+//!
+//! # References
+//! * Peddinti et al. (2024), cited in full in `tensor_bridge` — the tensor-train Navier–Stokes
+//!   construction.
+//! * Chorin, A. J., "Numerical Solution of the Navier-Stokes Equations," Math. Comp. 22(104), 745–762
+//!   (1968) — the projection step.
 
 use crate::CfdScalar;
 use crate::tensor_bridge::{
@@ -30,6 +36,8 @@ where
 {
     lx: usize,
     ly: usize,
+    dx: R,
+    dy: R,
     dt: R,
     nu: R,
     gx: CausalTensorTrainOperator<R>,
@@ -48,7 +56,8 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::PhysicalInvariantBroken`] when the configuration is outside the solver's
-    /// numerical envelope: non-finite or non-positive `dx`/`dy`/`dt`, negative or non-finite `nu`, or
+    /// numerical envelope: non-finite or non-positive `dx`/`dy`/`dt`, a squared spacing that overflows or
+    /// vanishes, negative or non-finite `nu`, or
     /// a `dt` beyond the diffusive explicit-stability limit `min(dx, dy)² / (4ν)` (this solver
     /// advances by explicit Euler). The diagnostic names the limit and both the configured and the
     /// limiting value, matching the DEC family's `cfl_check`. Propagates operator-assembly errors.
@@ -66,6 +75,8 @@ where
         Ok(Self {
             lx,
             ly,
+            dx,
+            dy,
             dt,
             nu,
             gx: gradient_x::<R>(lx, ly, dx, &trunc)?,
@@ -79,6 +90,11 @@ where
     /// The grid mode counts `(Lx, Ly)` (the grid is `2^Lx × 2^Ly`).
     pub fn modes(&self) -> (usize, usize) {
         (self.lx, self.ly)
+    }
+
+    /// Checks a passive scalar's diffusivity against this solver's grid and time step.
+    pub(super) fn check_diffusivity(&self, kappa: R) -> Result<(), PhysicsError> {
+        validate_qtt_envelope(self.dx, self.dy, self.dt, kappa)
     }
 
     /// The Leray projector — exposed so a driver can read the divergence residual off the same
@@ -221,30 +237,27 @@ where
     }
 }
 
-/// Validate the QTT solver's shared numerical envelope: grid spacings, time step, viscosity, and the
-/// diffusive explicit-stability limit. Shared by [`QttIncompressible2d::new`] and, through it,
-/// [`QttImmersed2d::new`](super::QttImmersed2d) — the contract the DEC family enforces in
-/// `dec_ns_solver::cfl_check`, which this crate's QTT family previously lacked at any layer.
-///
-/// The diagnostic names the violated limit and reports both the configured value and the limiting
-/// value, so a caller can act without reading the solver source.
+/// Validate the parameters every explicit QTT solver shares: spacings, time step and diffusivity.
 ///
 /// # Errors
-/// [`PhysicsError::PhysicalInvariantBroken`] on any envelope violation.
-pub(crate) fn validate_qtt_envelope<R: CfdScalar>(
-    dx: R,
-    dy: R,
+/// [`PhysicsError::PhysicalInvariantBroken`] naming the parameter and its value.
+pub(super) fn validate_parameters<R: CfdScalar>(
+    spacings: &[R],
     dt: R,
     nu: R,
 ) -> Result<(), PhysicsError> {
-    if !dx.is_finite() || dx <= R::zero() {
+    if let Some(d) = spacings.iter().find(|d| !d.is_finite() || **d <= R::zero()) {
         return Err(PhysicsError::PhysicalInvariantBroken(format!(
-            "QTT solver: dx must be positive and finite, got {dx:?}"
+            "QTT solver: grid spacing must be positive and finite, got {d:?}"
         )));
     }
-    if !dy.is_finite() || dy <= R::zero() {
+    // The stability limits and the Laplacian divide by the squared spacing.
+    if let Some(d) = spacings
+        .iter()
+        .find(|&&d| !(d * d).is_finite() || d * d <= R::zero())
+    {
         return Err(PhysicsError::PhysicalInvariantBroken(format!(
-            "QTT solver: dy must be positive and finite, got {dy:?}"
+            "QTT solver: the square of the grid spacing {d:?} is out of the range of the scalar type"
         )));
     }
     if !dt.is_finite() || dt <= R::zero() {
@@ -254,9 +267,29 @@ pub(crate) fn validate_qtt_envelope<R: CfdScalar>(
     }
     if !nu.is_finite() || nu < R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(format!(
-            "QTT solver: kinematic viscosity nu must be non-negative and finite, got {nu:?}"
+            "QTT solver: diffusivity nu must be non-negative and finite, got {nu:?}"
         )));
     }
+    Ok(())
+}
+
+/// Validate the 2-D QTT solvers' numerical envelope: [`validate_parameters`] and the diffusive
+/// explicit-stability limit. [`QttIncompressible2d::new`] and, through it,
+/// [`QttImmersed2d::new`](super::QttImmersed2d) apply it to the viscosity, and
+/// [`QttImmersed2d::advance_scalar`](super::QttImmersed2d::advance_scalar) to the scalar diffusivity.
+///
+/// The diagnostic names the violated limit and reports both the configured value and the limiting
+/// value, so a caller can act without reading the solver source.
+///
+/// # Errors
+/// [`PhysicsError::PhysicalInvariantBroken`] on any envelope violation.
+pub(super) fn validate_qtt_envelope<R: CfdScalar>(
+    dx: R,
+    dy: R,
+    dt: R,
+    nu: R,
+) -> Result<(), PhysicsError> {
+    validate_parameters(&[dx, dy], dt, nu)?;
     // Diffusive explicit-stability limit (FTCS, explicit Euler): dt ≤ min(dx, dy)² / (4ν). Only
     // binds for a viscous flow; an inviscid solve (ν = 0) has no diffusive limit.
     if nu > R::zero() {

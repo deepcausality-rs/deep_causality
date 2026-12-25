@@ -13,7 +13,7 @@ use deep_causality_topology::{LatticeComplex, Manifold};
 use crate::solvers::dec::DecNsScalar;
 use deep_causality_physics::PhysicsError;
 
-use super::boundary_zone::BoundaryZone;
+use super::boundary_zone::{BoundaryZone, require_wall_axis};
 
 /// A free-slip (far-field) wall on the face perpendicular to `wall_axis` (the `max_side` face when
 /// true, the zero face otherwise): **no penetration** (zero wall-normal flux — already the
@@ -46,6 +46,10 @@ impl<const D: usize> SlipWall<D> {
 }
 
 impl<const D: usize, R: DecNsScalar> BoundaryZone<D, R> for SlipWall<D> {
+    fn validate(&self, manifold: &Manifold<LatticeComplex<D, R>, R>) -> Result<(), PhysicsError> {
+        require_wall_axis("SlipWall", manifold, self.wall_axis)
+    }
+
     fn collect_slip_edges(
         &self,
         manifold: &Manifold<LatticeComplex<D, R>, R>,

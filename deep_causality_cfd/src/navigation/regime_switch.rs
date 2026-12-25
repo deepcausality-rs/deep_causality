@@ -15,6 +15,10 @@
 //! The switch carries **hysteresis** (a Schmitt trigger — separate enter/exit thresholds) so it does not
 //! chatter near `ε_switch`. In the overlap band the two integrators agree (the KS Strang split is
 //! 2nd-order against a direct solve), so the handover is seamless.
+//!
+//! # References
+//! * Vallado, D. A., "Fundamentals of Astrodynamics and Applications," 3rd ed., Microcosm Press / Springer
+//!   (2007), Ch. 8 (Encke's and Cowell's formulations).
 
 use deep_causality_algebra::RealField;
 use deep_causality_physics::PhysicsError;
@@ -31,7 +35,9 @@ pub enum IntegratorRegime {
 /// The regime indicator `ε = a_aero / a_grav = |a_aero| / (GM/r²)` — the g-load, computed from state.
 ///
 /// # Errors
-/// [`PhysicsError::Singularity`] on a non-positive radius.
+/// * [`PhysicsError::Singularity`] if `radius` is not positive, or if `GM/r²` is not finite and positive.
+/// * [`PhysicsError::NumericalInstability`] if the ratio is not finite (a non-finite `aero_accel` or an
+///   overflow).
 pub fn aero_gravity_ratio<R: RealField>(
     aero_accel: [R; 3],
     radius: R,
@@ -47,7 +53,18 @@ pub fn aero_gravity_ratio<R: RealField>(
         + aero_accel[2] * aero_accel[2])
         .sqrt();
     let a_grav = gm / (radius * radius);
-    Ok(a_aero / a_grav)
+    if !a_grav.is_finite() || a_grav <= R::zero() {
+        return Err(PhysicsError::Singularity(
+            "aero/gravity ratio needs a finite positive gravitational acceleration".into(),
+        ));
+    }
+    let ratio = a_aero / a_grav;
+    if !ratio.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "aero/gravity ratio is not finite".into(),
+        ));
+    }
+    Ok(ratio)
 }
 
 /// A hysteresis (Schmitt-trigger) integrator switch: it flips to [`IntegratorRegime::Direct`] when the

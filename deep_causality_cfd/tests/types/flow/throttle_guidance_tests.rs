@@ -514,3 +514,209 @@ fn the_witnesses_record_the_committing_step_not_a_later_one() {
     assert_eq!(first(IGNITION_COMMIT_STEP_FIELD), Some(11.0));
     assert_eq!(first(IGNITION_COMMIT_MACH_FIELD), Some(2.0));
 }
+
+// ── Unusable sensing and settings ──
+
+fn step(stage: &ThrottleGuidance<f64>, field: &mut CoupledField<f64>) -> Result<(), String> {
+    PhysicsStage::<2, f64>::apply(stage, &StepContext::qtt(DT, 1), field)
+        .map_err(|e| format!("{e:?}"))
+}
+
+#[test]
+fn a_nan_sensor_admits_no_commit() {
+    for name in ["flight_mach", "q_inf", "nav_mode", "nav_position_variance"] {
+        let mut field = committed_field();
+        field.set_scalar(name, vec![f64::NAN]);
+        step(&guidance(), &mut field).expect("applies");
+        assert!(field.scalar(IGNITION_LATCH_FIELD).is_none(), "{name}");
+        assert_eq!(field.throttle_action(), Some(0.0), "{name}");
+    }
+    // A NaN corridor limit admits none either.
+    let nan = f64::NAN;
+    for c in [
+        IgnitionCorridor::new(nan, 3.0, 1_000.0, 6_000.0, 50.0),
+        IgnitionCorridor::new(1.5, nan, 1_000.0, 6_000.0, 50.0),
+        IgnitionCorridor::new(1.5, 3.0, nan, 6_000.0, 50.0),
+        IgnitionCorridor::new(1.5, 3.0, 1_000.0, nan, 50.0),
+        IgnitionCorridor::new(1.5, 3.0, 1_000.0, 6_000.0, nan),
+    ] {
+        let mut field = committed_field();
+        let stage = ThrottleGuidance::new(THRUST, GRAVITY).with_corridor(c);
+        step(&stage, &mut field).expect("applies");
+        assert!(field.scalar(IGNITION_LATCH_FIELD).is_none(), "{c:?}");
+    }
+}
+
+#[test]
+fn the_corridor_edges_are_inclusive() {
+    for (name, edge) in [
+        ("flight_mach", 1.5),
+        ("flight_mach", 3.0),
+        ("q_inf", 1_000.0),
+        ("q_inf", 6_000.0),
+        ("nav_position_variance", 2_500.0), // sigma = 50 m, the margin
+        ("nav_position_variance", 0.0),
+    ] {
+        let mut field = committed_field();
+        field.set_scalar(name, vec![edge]);
+        step(&guidance(), &mut field).expect("applies");
+        assert!(
+            field.scalar(IGNITION_LATCH_FIELD).is_some(),
+            "{name} = {edge}"
+        );
+    }
+}
+
+#[test]
+fn a_committed_burn_names_the_scalar_it_cannot_read() {
+    for name in ["flight_speed", "flight_altitude", "mass"] {
+        let mut absent = committed_field();
+        let _ = absent.take_scalar(name);
+        assert!(step(&guidance(), &mut absent).unwrap_err().contains(name));
+
+        let mut nan = committed_field();
+        nan.set_scalar(name, vec![f64::NAN]);
+        assert!(step(&guidance(), &mut nan).unwrap_err().contains(name));
+        assert_eq!(nan.throttle_action(), None, "{name}");
+    }
+    let mut massless = committed_field();
+    massless.set_scalar("mass", vec![0.0]);
+    assert!(step(&guidance(), &mut massless).is_err());
+}
+
+#[test]
+fn a_non_finite_published_throttle_is_refused() {
+    for published in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut field = committed_field();
+        field.set_scalar("commanded_throttle", vec![published]);
+        assert!(step(&guidance(), &mut field).is_err(), "{published}");
+        assert_eq!(field.throttle_action(), None, "{published}");
+    }
+}
+
+#[test]
+fn unusable_settings_are_refused_on_the_committed_step() {
+    let with = |thrust: f64, gravity: f64| {
+        ThrottleGuidance::new(thrust, gravity).with_corridor(corridor())
+    };
+    let bad = [
+        with(0.0, GRAVITY),
+        with(f64::NAN, GRAVITY),
+        with(f64::INFINITY, GRAVITY),
+        // Also ahead of the stopping burn's coast test, which divides by the thrust.
+        with(0.0, GRAVITY).with_stopping_burn(0.0),
+        guidance().with_target_altitude(f64::NAN),
+        guidance().with_contact_speed(f64::NAN),
+        // Below the target plane the command is the gravity itself.
+        with(THRUST, f64::NAN).with_target_altitude(40_000.0),
+        with(THRUST, 0.0).with_target_altitude(40_000.0),
+        with(THRUST, -GRAVITY).with_target_altitude(40_000.0),
+        guidance()
+            .with_target_altitude(40_000.0)
+            .with_contact_speed(f64::NAN),
+        guidance().with_contact_speed(f64::INFINITY),
+        guidance().with_contact_speed(-5.0),
+    ];
+    for stage in bad {
+        let mut field = committed_field();
+        assert!(step(&stage, &mut field).is_err(), "{stage:?}");
+        assert_eq!(field.throttle_action(), None, "{stage:?}");
+    }
+}
+
+#[test]
+fn a_latch_carried_as_zero_is_not_set() {
+    // Neither latch has fired: the vehicle coasts above the ignition altitude, and a guidance
+    // without a corridor commands nothing.
+    let mut coasting = terminal_field(400.0, 50.0);
+    coasting.set_scalar("stopping_burn", vec![0.0]);
+    step(&guidance().with_stopping_burn(0.0), &mut coasting).unwrap();
+    assert_eq!(coasting.throttle_action(), Some(0.0));
+
+    let mut uncommitted = committed_field();
+    uncommitted.set_scalar(IGNITION_LATCH_FIELD, vec![0.0]);
+    step(&ThrottleGuidance::new(THRUST, GRAVITY), &mut uncommitted).unwrap();
+    assert_eq!(uncommitted.throttle_action(), Some(0.0));
+}
+
+#[test]
+fn a_published_throttle_is_clamped_to_the_unit_interval() {
+    for (published, commanded) in [(-0.5, 0.0), (0.0, 0.0), (0.4, 0.4), (1.0, 1.0), (1.5, 1.0)] {
+        let mut field = committed_field();
+        field.set_scalar("commanded_throttle", vec![published]);
+        step(&guidance(), &mut field).unwrap();
+        assert_eq!(field.throttle_action(), Some(commanded), "{published}");
+    }
+}
+
+#[test]
+fn a_thrust_to_weight_of_exactly_one_burns() {
+    // 10 kN on 1000 kg against 10 m/s^2: no net deceleration, so no ignition altitude exists.
+    let mut field = terminal_field(400.0, 50.0);
+    let stage = ThrottleGuidance::new(10_000.0, 10.0)
+        .with_corridor(corridor())
+        .with_stopping_burn(0.0);
+    step(&stage, &mut field).unwrap();
+    assert_eq!(field.throttle_action(), Some(1.0));
+}
+
+#[test]
+fn the_ignition_altitude_is_measured_above_the_target_plane() {
+    // 50 m/s against a net 50.2 m/s^2 stops in 24.9 m.
+    let stage = guidance()
+        .with_stopping_burn(0.0)
+        .with_target_altitude(100.0);
+    let mut above = terminal_field(130.0, 50.0);
+    step(&stage, &mut above).unwrap();
+    assert_eq!(above.throttle_action(), Some(0.0));
+    let mut below = terminal_field(120.0, 50.0);
+    step(&stage, &mut below).unwrap();
+    assert!(below.throttle_action().unwrap() > 0.0);
+}
+
+#[test]
+fn a_negative_flight_speed_is_refused_below_the_target_plane_too() {
+    for target in [0.0, 40_000.0] {
+        let mut field = committed_field();
+        field.set_scalar("flight_speed", vec![-600.0]);
+        let stage = guidance().with_target_altitude(target);
+        assert!(step(&stage, &mut field).is_err(), "target {target}");
+        assert_eq!(field.throttle_action(), None, "target {target}");
+    }
+}
+
+#[test]
+fn a_refused_step_neither_commits_nor_starts_the_stopping_burn() {
+    // On the ground the law has no solution; the corridor holds and the stopping burn would start.
+    let mut field = committed_field();
+    field.set_scalar("flight_altitude", vec![0.0]);
+    let stage = guidance().with_stopping_burn(0.0);
+    assert!(step(&stage, &mut field).is_err());
+    for name in [
+        IGNITION_LATCH_FIELD,
+        IGNITION_COMMIT_STEP_FIELD,
+        IGNITION_COMMIT_MACH_FIELD,
+        "stopping_burn",
+        "stopping_burn_altitude",
+    ] {
+        assert!(field.scalar(name).is_none(), "{name}");
+    }
+    assert_eq!(field.log().messages().count(), 0);
+}
+
+#[test]
+fn an_infinite_reading_admits_no_commit_under_an_open_corridor() {
+    let inf = f64::INFINITY;
+    let open = IgnitionCorridor::new(0.0, inf, 0.0, inf, inf);
+    let stage = ThrottleGuidance::new(THRUST, GRAVITY).with_corridor(open);
+    let mut valid = committed_field();
+    step(&stage, &mut valid).expect("applies");
+    assert!(valid.scalar(IGNITION_LATCH_FIELD).is_some());
+
+    for name in ["flight_mach", "q_inf", "nav_mode", "nav_position_variance"] {
+        let mut field = committed_field();
+        field.set_scalar(name, vec![inf]);
+        step(&stage, &mut field).expect("applies");
+        assert!(field.scalar(IGNITION_LATCH_FIELD).is_none(), "{name}");
+    }
+}

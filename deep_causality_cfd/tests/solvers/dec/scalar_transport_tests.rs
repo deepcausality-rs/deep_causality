@@ -8,7 +8,7 @@
 //! The references are analytic: a Fourier mode decays as `exp(−κk²t)`, a uniform advection translates
 //! without diffusing, and a constant field is stationary because both `dT` and `Δ_dR T` vanish.
 
-use deep_causality_cfd::DecScalarRate;
+use deep_causality_cfd::{DecNsSolver, DecScalarRate};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{ChainComplex, CubicalReggeGeometry, LatticeComplex, Manifold};
 
@@ -277,4 +277,201 @@ fn a_non_finite_wall_temperature_is_refused() {
     let (m, reg) = body_manifold(8, &[[3, 3]]);
     let rate = DecScalarRate::new(&m, 0.1).unwrap();
     assert!(rate.with_isothermal_body(&reg, f64::NAN).is_err());
+}
+
+fn box_of<const D: usize>(
+    shape: [usize; D],
+    periodic: [bool; D],
+    metric: CubicalReggeGeometry<D, f64>,
+) -> Manifold<LatticeComplex<D, f64>, f64> {
+    let lattice = LatticeComplex::<D, f64>::new(shape, periodic);
+    let total: usize = (0..=D).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    Manifold::from_cubical_with_metric(lattice, data, metric, 0)
+}
+
+fn flat(values: Vec<f64>) -> CausalTensor<f64> {
+    let len = values.len();
+    CausalTensor::new(values, vec![len]).unwrap()
+}
+
+/// `T = x² + 2y² − 2z² + xy` under a uniform stream: central differences are exact on a quadratic, so
+/// the interior rate is `κ(2 + 4 − 4) − u·∇T` to rounding on unequal spacings. The
+/// advective term is first order at a wall and at the vertex next to it, which are left out.
+#[test]
+fn the_rate_of_a_quadratic_field_is_exact_in_the_interior_3d() {
+    let (shape, dx) = ([6, 7, 8], [0.5, 0.4, 0.25]);
+    let m = box_of(shape, [false; 3], CubicalReggeGeometry::per_axis(dx));
+    let (kappa, stream) = (0.3, [1.0, -2.0, 0.5]);
+    let place = |p: &[usize; 3]| [0, 1, 2].map(|a: usize| p[a] as f64 * dx[a]);
+    let t = m.complex().iter_cells(0).map(|v| {
+        let [x, y, z] = place(v.position());
+        x * x + 2.0 * y * y - 2.0 * z * z + x * y
+    });
+    let u = m.complex().iter_cells(1).map(|c| {
+        let axis = c.orientation().trailing_zeros() as usize;
+        stream[axis] * dx[axis]
+    });
+    let rate = DecScalarRate::new(&m, kappa)
+        .unwrap()
+        .eval(&flat(t.collect()), &flat(u.collect()))
+        .unwrap();
+    let mut checked = 0;
+    for (v, r) in m.complex().iter_cells(0).zip(rate.as_slice()) {
+        let p = v.position();
+        if (0..3).any(|a| p[a] < 2 || p[a] + 2 >= shape[a]) {
+            continue;
+        }
+        let [x, y, z] = place(p);
+        let gradient = [2.0 * x + y, 4.0 * y + x, -4.0 * z];
+        let advection: f64 = (0..3).map(|a| stream[a] * gradient[a]).sum();
+        let expected = kappa * (2.0 + 4.0 - 4.0) - advection;
+        assert!(
+            (r - expected).abs() < 1e-11,
+            "{p:?}: {r}, expected {expected}"
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, 2 * 3 * 4);
+}
+
+/// Diffusion between insulated walls conserves the heat content `Σ ⋆T`.
+#[test]
+fn diffusion_between_walls_conserves_the_heat_content() {
+    let m = box_of(
+        [6, 5],
+        [false, true],
+        CubicalReggeGeometry::per_axis([0.5, 0.25]),
+    );
+    let n0 = m.complex().num_cells(0);
+    let t = flat((0..n0).map(|i| ((i * 7) % 11) as f64).collect());
+    let rate = DecScalarRate::new(&m, 0.2).unwrap();
+    let r = rate
+        .eval(&t, &flat(vec![0.0; m.complex().num_cells(1)]))
+        .unwrap();
+    let largest = r.as_slice().iter().fold(0.0f64, |a, x| a.max(x.abs()));
+    let content: f64 = m.hodge_star_of(r.as_slice(), 0).as_slice().iter().sum();
+    assert!(largest > 1.0);
+    assert!(
+        content.abs() < 1e-11,
+        "heat content changes at rate {content}"
+    );
+}
+
+/// A solid and a cut cell on the periodic corner pin their eight corners across the seam; a fluid
+/// entry and an entry outside the lattice pin nothing. The pinned vertices hold the wall value.
+#[test]
+fn a_body_across_the_seam_pins_the_wrapped_corners() {
+    let m = box_of(
+        [5, 4],
+        [true, true],
+        CubicalReggeGeometry::per_axis([0.5, 0.25]),
+    );
+    let cell = |p: [usize; 2]| {
+        m.complex()
+            .iter_cells(2)
+            .position(|c| *c.position() == p)
+            .unwrap()
+    };
+    let mut registry = CutCellRegistry::<2, f64>::new();
+    registry.insert(cell([4, 3]), CutCell::solid(0.125));
+    registry.insert(
+        cell([1, 1]),
+        CutCell::cut(0.125, 0.05, [[0.5; 2]; 2], vec![]),
+    );
+    registry.insert(cell([2, 2]), CutCell::fluid(0.125));
+    registry.insert(10_000, CutCell::solid(0.125));
+    let rate = DecScalarRate::new(&m, 0.1)
+        .unwrap()
+        .with_isothermal_body(&registry, 7.0)
+        .unwrap();
+    assert_eq!(rate.wall_temperature(), 7.0);
+
+    let corners = [
+        [4, 3],
+        [0, 3],
+        [4, 0],
+        [0, 0],
+        [1, 1],
+        [2, 1],
+        [1, 2],
+        [2, 2],
+    ];
+    let expected: Vec<usize> = m
+        .complex()
+        .iter_cells(0)
+        .enumerate()
+        .filter(|(_, v)| corners.contains(v.position()))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(rate.pinned_vertices(), expected);
+
+    let n0 = m.complex().num_cells(0);
+    let start = flat((0..n0).map(|i| i as f64).collect());
+    let u = flat(vec![0.1; m.complex().num_cells(1)]);
+    let r = rate.eval(&start, &u).unwrap();
+    let dt = 0.01;
+    let next = rate.step(&start, &u, dt).unwrap();
+    for i in 0..n0 {
+        if expected.contains(&i) {
+            assert_eq!(r.as_slice()[i], 0.0, "vertex {i}");
+            assert_eq!(next.as_slice()[i], 7.0, "vertex {i}");
+        } else {
+            let euler = start.as_slice()[i] + dt * r.as_slice()[i];
+            assert_eq!(next.as_slice()[i], euler, "vertex {i}");
+            assert_ne!(r.as_slice()[i], 0.0, "vertex {i}");
+        }
+    }
+    let mut short = vec![1.0; expected[2] + 1];
+    rate.apply_wall(&mut short);
+    assert_eq!(short.iter().filter(|v| **v == 7.0).count(), 3);
+}
+
+#[test]
+fn a_step_refuses_a_non_positive_or_non_finite_time_step() {
+    let (m, _) = torus(8);
+    let rate = DecScalarRate::new(&m, 0.1).unwrap();
+    let t = flat(vec![1.0; m.complex().num_cells(0)]);
+    for dt in [0.0, -0.1, f64::NAN, f64::INFINITY] {
+        assert!(rate.step(&t, &zero_velocity(&m), dt).is_err(), "{dt}");
+    }
+}
+
+#[test]
+fn a_zero_length_edge_is_refused() {
+    let edges = 2 * 5 * 4;
+    let mut lengths = vec![1.0; edges];
+    lengths[3] = 0.0;
+    let m = box_of(
+        [5, 4],
+        [true, true],
+        CubicalReggeGeometry::from_edge_lengths(lengths),
+    );
+    let err = DecScalarRate::new(&m, 0.1).unwrap_err();
+    assert!(err.to_string().contains("edge 3"), "{err}");
+}
+
+#[test]
+fn a_metric_without_one_positive_length_per_edge_is_refused() {
+    let edges = 2 * 5 * 4;
+    let per_edge = |n: usize, h: f64| CubicalReggeGeometry::from_edge_lengths(vec![h; n]);
+    for (what, metric) in [
+        ("0 edge lengths", per_edge(0, 1.0)),
+        ("39 edge lengths", per_edge(edges - 1, 1.0)),
+        ("41 edge lengths", per_edge(edges + 1, 1.0)),
+        // Two negative lengths give the positive mass ⋆₁ = h/h.
+        ("positive edge lengths", per_edge(edges, -1.0)),
+        ("positive edge lengths", CubicalReggeGeometry::uniform(-1.0)),
+        (
+            "positive edge lengths",
+            CubicalReggeGeometry::per_axis([-1.0, -2.0]),
+        ),
+    ] {
+        let m = box_of([5, 4], [true, true], metric);
+        let err = DecScalarRate::new(&m, 0.1).unwrap_err();
+        assert!(err.to_string().contains(what), "{what}: {err}");
+        assert!(DecNsSolver::new(&m, 0.1, 0.01, None).is_err(), "{what}");
+    }
+    let m = box_of([5, 4], [true, true], per_edge(edges, 0.5));
+    assert!(DecScalarRate::new(&m, 0.1).is_ok());
 }

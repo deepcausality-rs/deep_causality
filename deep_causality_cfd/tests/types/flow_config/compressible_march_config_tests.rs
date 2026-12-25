@@ -225,3 +225,110 @@ fn imprint_construction_refuses_a_nonphysical_target_state() {
         PlumeImprint::new(a.0, a.1, a.2, a.3, a.4, a.5, [1.0, f64::NAN, 0.0, 2.0], a.7).is_err()
     );
 }
+
+// ── Refused settings ──
+
+/// The scalar settings of a descent case: `[dx, dy, dt_solver, s_ref, dt_flight, t_ref, n_ref,
+/// u_ref, tol, constant, radius, rebuild_tol]`.
+fn descent_case_builds(a: [f64; 12], strip_cols: usize) -> bool {
+    let trunc = Truncation::<f64>::by_bond(16).unwrap();
+    let schedule = DescentSchedule::new(rows(), 1.1)
+        .unwrap()
+        .with_reference_radius(a[10])
+        .with_rebuild_tolerance(a[11])
+        .with_strip_cols(strip_cols);
+    CfdConfigBuilder::compressible_march::<f64>("settings")
+        .grid(3, 2, a[0], a[1])
+        .solver(a[2], a[3], 1.1, trunc)
+        .flight_dt(a[4])
+        .seed_fn(|_, _| (1.0, 0.1, 0.0, 1.0))
+        .unwrap()
+        .stop(MarchStop::Steady {
+            tol: a[8],
+            max_steps: 5,
+        })
+        .reference(a[5], a[6], a[7])
+        .publish_constant("mass", a[9])
+        .schedule(schedule)
+        .build()
+        .is_ok()
+}
+
+#[test]
+fn build_refuses_each_unusable_setting() {
+    let valid = [
+        0.125, 0.25, 0.002, 2.0, 0.05, 8_044.0, 2.645e22, 376.0, 1e-8, 1_000.0, 6.371e6, 0.2,
+    ];
+    assert!(descent_case_builds(valid, 2));
+    assert!(!descent_case_builds(valid, 0), "an empty inflow strip");
+    for i in 0..valid.len() {
+        for x in [f64::NAN, f64::INFINITY] {
+            let mut a = valid;
+            a[i] = x;
+            assert!(!descent_case_builds(a, 2), "setting {i} = {x}");
+        }
+        // The published constant is the one setting without a sign.
+        let mut a = valid;
+        a[i] = -a[i];
+        assert_eq!(descent_case_builds(a, 2), i == 9, "setting {i} negated");
+    }
+}
+
+#[test]
+fn seed_fn_refuses_a_state_that_is_no_gas() {
+    let nan = f64::NAN;
+    let seeded = |gamma: f64, s: (f64, f64, f64, f64)| {
+        CfdConfigBuilder::compressible_march::<f64>("seed")
+            .grid(2, 2, 0.25, 0.25)
+            .solver(0.002, 2.0, gamma, Truncation::by_bond(16).unwrap())
+            .seed_fn(|_, _| s)
+            .is_ok()
+    };
+    assert!(seeded(1.4, (1.0, 0.1, 0.0, 1.0)));
+    for gamma in [1.0, 0.5, nan, f64::INFINITY] {
+        assert!(!seeded(gamma, (1.0, 0.1, 0.0, 1.0)), "gamma = {gamma}");
+    }
+    for s in [
+        (0.0, 0.1, 0.0, 1.0),
+        (nan, 0.1, 0.0, 1.0),
+        (1.0, nan, 0.0, 1.0),
+        (1.0, 0.1, nan, 1.0),
+        (1.0, 0.1, 0.0, 0.0),
+        (1.0, 0.1, 0.0, -1.0),
+        // Each primitive is finite; the momentum x, the momentum y and the energy are not.
+        (1e200, 1e200, 0.0, 1.0),
+        (1e200, 0.0, 1e200, 1.0),
+        (1.0, 1e200, 0.0, 1.0),
+        (1.0, 0.1, 0.0, f64::MAX),
+    ] {
+        assert!(!seeded(1.4, s), "{s:?}");
+    }
+}
+
+#[test]
+fn a_seed_from_another_grid_or_gamma_is_refused() {
+    let trunc = Truncation::<f64>::by_bond(16).unwrap();
+    let seeded = || {
+        CfdConfigBuilder::compressible_march::<f64>("order")
+            .grid(3, 2, 0.125, 0.25)
+            .solver(0.002, 2.0, 1.4, trunc)
+            .flight_dt(0.05)
+            .stop(MarchStop::Fixed(1))
+            .reference(REFERENCE.0, REFERENCE.1, REFERENCE.2)
+            .seed_fn(|_, _| (1.0, 0.1, 0.0, 1.0))
+            .unwrap()
+    };
+    assert!(seeded().build().is_ok());
+    assert!(seeded().grid(2, 3, 0.25, 0.125).build().is_err());
+    assert!(seeded().solver(0.002, 2.0, 1.1, trunc).build().is_err());
+    // A change that leaves the seed valid is accepted.
+    assert!(seeded().solver(0.001, 3.0, 1.4, trunc).build().is_ok());
+}
+
+#[test]
+fn schedule_rejects_altitudes_with_an_overflowing_difference() {
+    let mut wide = rows()[..2].to_vec();
+    wide[0].altitude_m = -f64::MAX;
+    wide[1].altitude_m = f64::MAX;
+    assert!(DescentSchedule::new(wide, 1.1).is_err());
+}

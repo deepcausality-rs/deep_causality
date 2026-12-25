@@ -48,7 +48,8 @@ fn wrapper_lifts_success_to_pure() {
         .unwrap();
 
     let effect = dec_ns_step(&solver, &state);
-    assert!(effect.is_ok());
+    let stepped = solver.step(&state).unwrap().into_state();
+    assert_eq!(effect.value(), Some(stepped.as_one_form()));
 }
 
 #[test]
@@ -65,5 +66,6 @@ fn wrapper_converts_failure_to_causality_error() {
         .unwrap();
 
     let effect = dec_ns_step(&solver, &state);
-    assert!(effect.is_err());
+    let error = effect.error().expect("the step fails");
+    assert!(format!("{error}").contains("advective"), "{error}");
 }
