@@ -47,13 +47,13 @@ where
         for i in 0..num_points {
             let offset = i * 16;
 
-            let ex = e_data.get(offset + 2).cloned().unwrap_or_else(S::zero);
-            let ey = e_data.get(offset + 3).cloned().unwrap_or_else(S::zero);
-            let ez = e_data.get(offset + 4).cloned().unwrap_or_else(S::zero);
+            let ex = e_data.get(2).cloned().unwrap_or_else(S::zero);
+            let ey = e_data.get(3).cloned().unwrap_or_else(S::zero);
+            let ez = e_data.get(4).cloned().unwrap_or_else(S::zero);
 
-            let bx = b_data.get(offset + 2).cloned().unwrap_or_else(S::zero);
-            let by = b_data.get(offset + 3).cloned().unwrap_or_else(S::zero);
-            let bz = b_data.get(offset + 4).cloned().unwrap_or_else(S::zero);
+            let bx = b_data.get(2).cloned().unwrap_or_else(S::zero);
+            let by = b_data.get(3).cloned().unwrap_or_else(S::zero);
+            let bz = b_data.get(4).cloned().unwrap_or_else(S::zero);
 
             // F_01 = E_x
             f_data[offset + 1] = ex;

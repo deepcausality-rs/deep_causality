@@ -53,6 +53,8 @@ where
     /// Constructs F_μν from E and B fields:
     /// - F_{0i} = E_i (electric field components)
     /// - F_{ij} = -ε_{ijk} B_k (magnetic field components)
+    ///
+    /// The fields are uniform: every point of `base` gets the same tensor.
     fn from_fields(
         base: SimplicialManifold<S, S>,
         electric_field: CausalMultiVector<S>,

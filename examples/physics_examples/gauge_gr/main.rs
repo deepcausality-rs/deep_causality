@@ -317,7 +317,7 @@ fn stage_curvature_invariants(
 /// Analyzes geodesic deviation and tidal forces.
 ///
 /// # Physics
-/// - Geodesic deviation: D²ξ^μ/Dτ² = R^μ_νρσ u^ν ξ^ρ u^σ
+/// - Geodesic deviation: D²ξ^μ/Dτ² = -R^μ_νρσ u^ν ξ^ρ u^σ
 /// - Measures how nearby geodesics converge/diverge
 fn stage_geodesic_analysis(
     mut input: SpaceTimeData,

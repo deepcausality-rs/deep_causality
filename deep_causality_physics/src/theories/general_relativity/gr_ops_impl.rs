@@ -10,18 +10,15 @@
 use crate::theories::general_relativity::gr_lie_mapping::expand_lie_to_riemann;
 use crate::theories::general_relativity::gr_utils;
 use crate::{
-    GR, GeodesicState, GrOps, PhysicsError, einstein_tensor_kernel, geodesic_integrator_kernel,
-    parallel_transport_kernel, proper_time_kernel,
+    GR, GeodesicState, GrOps, PhysicsError, einstein_tensor_kernel, geodesic_deviation_kernel,
+    geodesic_integrator_kernel, parallel_transport_kernel, proper_time_kernel,
 };
 use deep_causality_algebra::Field;
-use deep_causality_haft::RiemannMap;
 use deep_causality_metric::{EastCoastMetric, LorentzianMetric};
 use deep_causality_num::{Float, FromPrimitive, lift};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::GaugeFieldOps;
-use deep_causality_topology::{
-    CurvatureSymmetry, CurvatureTensor, CurvatureTensorVector, CurvatureTensorWitness, TensorVector,
-};
+use deep_causality_topology::{CurvatureSymmetry, CurvatureTensor};
 
 impl<S> GrOps<S> for GR<S>
 where
@@ -107,23 +104,8 @@ where
     }
 
     fn geodesic_deviation(&self, velocity: &[S], separation: &[S]) -> Result<Vec<S>, PhysicsError> {
-        let lie_fs = self.field_strength();
-        let dim = 4;
-        let metric_sig = EastCoastMetric::minkowski_4d().into_metric();
-
-        // Expand Lie storage to geometric for CurvatureTensor
-        let riemann = expand_lie_to_riemann(lie_fs)?;
-
-        let u = TensorVector::new(velocity);
-        let v = TensorVector::new(separation);
-
-        // Construct CurvatureTensorVector for HKT witness with geometric Riemann
-        let ct =
-            CurvatureTensorVector::<S>::new(riemann, metric_sig, CurvatureSymmetry::Riemann, dim);
-
-        // D^2 ξ / dτ^2 = R(u, ξ)u
-        let result_vector = CurvatureTensorWitness::curvature(&ct, &u, &v, &u);
-        Ok(result_vector.into())
+        let riemann = expand_lie_to_riemann(self.field_strength())?;
+        geodesic_deviation_kernel(&riemann, velocity, separation)
     }
 
     fn solve_geodesic(

@@ -40,7 +40,7 @@ pub type GeodesicState<S> = (Vec<S>, Vec<S>);
 /// ```text
 /// D²ξ^μ/Dτ² = R^μ_νρσ u^ν ξ^ρ u^σ
 /// ```
-/// Computed via `CurvatureTensorWitness::curvature` (RiemannMap trait).
+/// Computed via `geodesic_deviation_kernel`.
 pub trait GrOps<S>
 where
     S: Field + Float + Clone + FromPrimitive + Into<f64>,
@@ -118,9 +118,9 @@ where
     ///
     /// # Mathematical Definition
     /// ```text
-    /// D²ξ^μ/Dτ² = R^μ_νρσ u^ν ξ^ρ u^σ
+    /// D²ξ^μ/Dτ² = -R^μ_νρσ u^ν ξ^ρ u^σ
     /// ```
-    /// Uses `CurvatureTensorWitness::curvature` via RiemannMap.
+    /// Uses `geodesic_deviation_kernel`.
     ///
     /// # Units
     /// Returns acceleration in **geometric units** (`m⁻²`).
@@ -131,7 +131,7 @@ where
     ///
     /// # Mathematical Definition
     /// ```text
-    /// a^μ = c² × R^μ_νρσ u^ν ξ^ρ u^σ
+    /// a^μ = -c² × R^μ_νρσ u^ν ξ^ρ u^σ
     /// ```
     ///
     /// # Units

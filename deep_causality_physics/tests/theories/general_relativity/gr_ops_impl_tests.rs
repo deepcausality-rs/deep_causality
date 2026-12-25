@@ -958,9 +958,10 @@ fn test_einstein_tensor_flat() {
 }
 
 /// A space of constant curvature `k` has `R^ρ_σμν = k (δ^ρ_μ g_σν - δ^ρ_ν g_σμ)`, and so
-/// `R_μν = 3k g_μν`, `R = 12k` and `G_μν = -3k g_μν` in every coordinate basis.
+/// `R_μν = 3k g_μν`, `R = 12k` and `G_μν = -3k g_μν` in every coordinate basis. Neighbouring
+/// geodesics accelerate by `D²ξ = k (u (u·ξ) - ξ (u·u))`: apart along a timelike `u` if `k > 0`.
 #[test]
-fn test_einstein_tensor_of_constant_curvature() {
+fn test_einstein_tensor_and_geodesic_deviation_of_constant_curvature() {
     let k = 0.25;
     let diagonal = [
         [-0.8, 0.0, 0.0, 0.0],
@@ -1013,6 +1014,20 @@ fn test_einstein_tensor_of_constant_curvature() {
                 i % 4
             );
         }
+
+        let (u, xi) = ([1.0, 0.25, 0.0, 0.5], [0.0, 1.0, -2.0, 0.5]);
+        let dot = |a: &[f64; 4], b: &[f64; 4]| -> f64 {
+            (0..16).map(|i| g[i / 4][i % 4] * a[i / 4] * b[i % 4]).sum()
+        };
+        let deviation = gravity.geodesic_deviation(&u, &xi).unwrap();
+        for (i, &got) in deviation.iter().enumerate() {
+            let want = k * (u[i] * dot(&u, &xi) - xi[i] * dot(&u, &u));
+            assert!(
+                (got - want).abs() < 1e-11,
+                "component {i}: {got}, expected {want}"
+            );
+        }
+        assert!(gravity.geodesic_deviation(&u[..3], &xi).is_err());
     }
 }
 

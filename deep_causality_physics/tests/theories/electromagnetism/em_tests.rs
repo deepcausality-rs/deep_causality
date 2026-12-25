@@ -833,7 +833,7 @@ fn test_from_fields_multi_point_field_strength() {
         num_points * 16,
         "Field strength must contain num_points * 16 entries"
     );
-    // F_01 = E_x, F_13 = B_y and their transposes, at the first point.
+    // F_01 = E_x, F_13 = B_y and their transposes, at every point.
     #[rustfmt::skip]
     let expected = [
          0.0, 1.0, 0.0, 0.0,
@@ -841,7 +841,9 @@ fn test_from_fields_multi_point_field_strength() {
          0.0, 0.0, 0.0, 0.0,
          0.0, -2.0, 0.0, 0.0,
     ];
-    assert_eq!(fs.as_slice()[..16], expected);
+    for point in fs.as_slice().chunks(16) {
+        assert_eq!(point, expected);
+    }
     assert!(field.is_abelian(), "EM field should be abelian");
 }
 
