@@ -42,7 +42,7 @@ fn test_surd_report_display() {
     assert!(s.contains("    speed: 0.9000\n    valve: 0.8000\n"), "{s}");
     let section = "[3] CAUSAL DISCOVERY (SURD)
     Target: flow
-    Information leak: 0.1000
+    Information leak: 0.1000 of the target entropy
     Unique information in bits:
         {speed}: 0.5000
     Redundant information in bits:

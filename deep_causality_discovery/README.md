@@ -106,7 +106,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `surd_discover` divides the target and each selected feature into `with_num_bins` bins of equal width and counts their
 combinations into the joint distribution that SURD decomposes. A column with no more distinct values than bins keeps its
-values, so for other bins, discretize with `preprocess(DataDiscretizer, ..)` first. The distribution has up to
+values. An earlier `preprocess(DataDiscretizer, ..)` step is optional; it is the way to choose other bins, for example of
+equal frequency. The distribution has up to
 `bins^(features + 1)` cells: the pipeline warns when there are more cells than rows, because the result then overstates
 the information. Rows with a missing value in one of these columns are left out, with a warning.
 

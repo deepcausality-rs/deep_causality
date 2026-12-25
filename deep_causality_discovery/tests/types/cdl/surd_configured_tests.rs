@@ -115,3 +115,29 @@ fn test_surd_load_input_refuses_a_value_outside_the_precision() {
         other => panic!("expected a CsvError, got {other:?}"),
     }
 }
+
+#[test]
+fn test_surd_load_input_names_the_loaded_columns() {
+    let names = |content: &str| {
+        let file = write_csv(content);
+        let config = CdlConfigBuilder::build_surd_config::<f64>()
+            .with_path(file.path().to_str().unwrap())
+            .with_target_index(0)
+            .with_num_features(1)
+            .with_num_bins(2)
+            .with_max_order(MaxOrder::Max)
+            .with_analyze(SurdAnalyzeConfig::default())
+            .with_exclude_indices(vec![1])
+            .build()
+            .expect("file exists");
+        let loaded = CdlBuilder::build_surd(&config).surd_load_input().inner;
+        loaded.unwrap().state.column_names
+    };
+    // The second column is excluded and the third has no name.
+    assert_eq!(
+        names("flow,speed, ,valve\n1,2,3,4\n"),
+        ["flow", "column 2", "valve"]
+    );
+    // A file without rows has no columns.
+    assert!(names("flow,speed\n").is_empty());
+}

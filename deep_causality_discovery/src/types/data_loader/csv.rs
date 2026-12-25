@@ -92,7 +92,11 @@ pub(crate) fn load_csv(
         }
     }
 
-    let kept = layout.map(|(_, kept)| kept).unwrap_or_default();
+    // Without a row the table has no column, so there is no name either.
+    let kept = layout
+        .filter(|_| !data.is_empty())
+        .map(|(_, kept)| kept)
+        .unwrap_or_default();
     let shape = if data.is_empty() {
         vec![0, 0]
     } else {

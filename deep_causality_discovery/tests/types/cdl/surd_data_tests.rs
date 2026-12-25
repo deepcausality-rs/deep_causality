@@ -177,3 +177,16 @@ fn test_filter_cohort_keeping_no_rows_yields_an_empty_dataset() {
     assert!(effect.inner.is_ok());
     assert_eq!(effect.inner.unwrap().state.records_count, 0);
 }
+
+#[test]
+fn test_feature_select_numbers_columns_without_a_name() {
+    let file = write_csv(DATA);
+    let effect = CdlBuilder::build_surd(&config(file.path().to_str().unwrap()))
+        .surd_load_input()
+        .clean_data(OptionNoneDataCleaner);
+    let mut cdl = effect.inner.unwrap();
+    cdl.state.column_names.clear();
+    let variables = cdl.feature_select().inner.unwrap().state.variables;
+    assert_eq!(variables[0], "column 3");
+    assert_eq!(variables.len(), 4);
+}

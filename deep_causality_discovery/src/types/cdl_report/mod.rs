@@ -77,7 +77,7 @@ impl<T: Precision + Debug> Display for CdlReport<T> {
                 }
                 writeln!(
                     f,
-                    "    Information leak: {:.4}",
+                    "    Information leak: {:.4} of the target entropy",
                     display(surd_result.info_leak())
                 )?;
                 let (unique, redundant): (Vec<_>, Vec<_>) = surd_result

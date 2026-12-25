@@ -53,7 +53,7 @@ let cfg = CdlConfigBuilder::build_brcd_config()
 - **SURD**: `surd_load_input → clean_data → feature_select → surd_discover → surd_analyze → finalize`
 - **BRCD**: `brcd_load_input → brcd_discover → brcd_analyze → finalize`
 
-The final stage emits a `CdlReport` carrying a `CdlDiscoveryOutcome` (the `Surd` or `Brcd` result); its `Display` renders the matching section: for SURD the influences above the configured thresholds by column name (for example, "Strong unique influence from {pump_speed}: 0.412 bits."), for BRCD a ranked list of root-cause candidates. The report is where the pipeline ends and the model-construction workflow begins.
+The final stage emits a `CdlReport` carrying a `CdlDiscoveryOutcome` (the `Surd` or `Brcd` result); its `Display` renders the matching section: for SURD every information quantity by column name, then the influences above the configured thresholds (for example, "Strong unique influence from {pump_speed}: 0.412 bits."), for BRCD a ranked list of root-cause candidates. The report is where the pipeline ends and the model-construction workflow begins.
 
 ## What the code looks like
 
