@@ -42,6 +42,9 @@ pub enum BrcdErrorEnum {
     /// A Newton / IRLS iteration produced a non-finite parameter (a degenerate
     /// design that regularization did not rescue).
     SingularSystem,
+    /// A regression on finite observations left the range of the working scalar;
+    /// the columns need rescaling.
+    Overflow,
     /// A transform was applied to data outside its domain (e.g. `log` of a
     /// non-positive value) after the auto-downgrade ladder.
     InvalidTransformDomain,
@@ -86,6 +89,9 @@ impl fmt::Display for BrcdErrorEnum {
             }
             BrcdErrorEnum::SingularSystem => {
                 write!(f, "Newton/IRLS produced a non-finite parameter")
+            }
+            BrcdErrorEnum::Overflow => {
+                write!(f, "a regression left the range of the working scalar")
             }
             BrcdErrorEnum::InvalidTransformDomain => {
                 write!(f, "value is outside the transform's domain")

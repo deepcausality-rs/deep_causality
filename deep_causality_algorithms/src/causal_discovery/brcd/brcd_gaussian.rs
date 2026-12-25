@@ -94,7 +94,9 @@ impl<T: RealField> RidgeFit<T> {
 ///
 /// # Errors
 /// [`BrcdErrorEnum::EmptyData`] if `x` is empty, [`BrcdErrorEnum::DimensionMismatch`]
-/// if `y.len() != x.len()`, the rows are ragged, or a row is empty.
+/// if `y.len() != x.len()`, the rows are ragged, or a row is empty,
+/// [`BrcdErrorEnum::SingularSystem`] if the design has no unique solution at `ridge`, and
+/// [`BrcdErrorEnum::Overflow`] if the normal equations or a coefficient leave the working scalar.
 pub fn fit_ridge<T: RealField + FromPrimitive>(
     x: &[Vec<T>],
     y: &[T],
@@ -131,8 +133,9 @@ fn ridge_error(error: deep_causality_stats::StatsError) -> BrcdError {
         deep_causality_stats::StatsErrorEnum::DimensionMismatch(_) => {
             BrcdError(BrcdErrorEnum::DimensionMismatch)
         }
-        // A vanishing pivot, a non-finite coefficient, or a non-finite observation the caller did
-        // not filter: all of them are the degenerate design `SingularSystem` already names.
+        deep_causality_stats::StatsErrorEnum::Overflow(_) => BrcdError(BrcdErrorEnum::Overflow),
+        // A vanishing pivot, or a non-finite observation the caller did not filter: both are the
+        // degenerate design `SingularSystem` already names.
         _ => BrcdError(BrcdErrorEnum::SingularSystem),
     }
 }

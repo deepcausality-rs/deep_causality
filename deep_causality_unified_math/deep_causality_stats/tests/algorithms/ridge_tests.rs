@@ -1775,7 +1775,7 @@ fn check_overflowing_normal_matrix<T: RealField + FromPrimitive>(huge: f64) {
                 )),
             ] {
                 assert!(
-                    matches!(err, StatsErrorEnum::RankDeficient(_)),
+                    matches!(err, StatsErrorEnum::Overflow(_)),
                     "λ = {lambda}: {err:?}"
                 );
             }
@@ -1789,6 +1789,33 @@ fn test_fit_ridge_refuses_a_normal_matrix_that_overflows() {
     check_overflowing_normal_matrix::<f32>(F32.huge);
     check_overflowing_normal_matrix::<f64>(F64.huge);
     check_overflowing_normal_matrix::<Float106>(F106.huge);
+}
+
+/// Finite normal equations can still have a right-hand side or a solution outside the type. Neither
+/// is a property of the rank: the design is one non-zero column.
+///
+/// With `x = r` and `y = m`, for `r` the root of the maximum and `m` the maximum, `x·y` is infinite.
+/// With `x = 1/r` and `y = m`, `x²` and `x·y` are in range and `β = m·r` is not.
+fn check_overflow_beside_a_finite_normal_matrix<T: RealField + FromPrimitive>(root: f64, max: f64) {
+    for x in [root, 1.0 / root] {
+        let x = design::<T>(&[&[x]]);
+        let y = lift_array::<T>(&[max]);
+        let config = RidgeConfig::new(T::zero());
+        for err in [
+            err_of(fit_ridge(&x, &y, &config)),
+            err_of(fit_ridge_streaming(stream_rows(&x, &y), &config, 1)),
+        ] {
+            assert!(matches!(err, StatsErrorEnum::Overflow(_)), "{err:?}");
+        }
+    }
+}
+
+#[test]
+fn test_fit_ridge_reports_an_overflow_beside_a_finite_normal_matrix() {
+    check_overflow_beside_a_finite_normal_matrix::<BFloat16>(1e18, 1e38);
+    check_overflow_beside_a_finite_normal_matrix::<f32>(1e18, 1e38);
+    check_overflow_beside_a_finite_normal_matrix::<f64>(1e150, 1e300);
+    check_overflow_beside_a_finite_normal_matrix::<Float106>(1e150, 1e300);
 }
 
 /// As many rows as columns leaves no degrees of freedom, and the divisor is one.
