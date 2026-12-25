@@ -305,9 +305,16 @@ fn slope_by_base<T: Real + Div<Output = T>>(x: Dual<T>, n: T, value: T, power: T
     if !is_out_of_range(power) {
         return balanced_product([n, power, x.du]);
     }
-    // The square root of a power that underflows is in range.
-    let root = x.re.powf((n - T::one()) / (T::one() + T::one()));
-    balanced_product([root, root, n, x.du])
+    // The square root of a power that underflows is in range. A negative base has no real root, and
+    // only integer powers: they have the size of the power of `|x|` and the sign of that of −1.
+    let exponent = n - T::one();
+    let root = x.re.abs().powf(exponent / (T::one() + T::one()));
+    let sign = if x.re < T::zero() {
+        (-T::one()).powf(exponent)
+    } else {
+        T::one()
+    };
+    balanced_product([sign, root, root, n, x.du])
 }
 
 /// `xⁿ·ln x·dn`, with the factors `value = xⁿ` and `ln = ln x` given, in range where the product is
