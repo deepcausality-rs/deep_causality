@@ -1,0 +1,511 @@
+deep_causality_physics/src/kernels/em/fields.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 32-42,56-60,66-67,73-84,92-93,95-99,103-157,169-175,190,215-224,240-247,251-255,265-266,270-281,291-302,309-311,325,330,354-355,359-365,380,415-416,420-427,442
+deep_causality_physics/src/quantities/chronometric/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 82-87
+deep_causality_physics/src/kernels/photonics/diffraction.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 8,18-27,43-48,53-54,74-78,86-93,115-116,126-130
+  s_98a5bd66dd13a5::t_66143db24168f8 131
+deep_causality_physics/tests/theories/weak_force/weak_force_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 15-16,56,123,125-133,135-151,155-156,160-161,165-166,170-171,181-197,202-203,205-208,232-233,238-239,243-244,248,251-253,257,259-260,347-361,365-377,380,382-392,394-425,478,480-495
+deep_causality_physics/tests/kernels/astro/ks_propagator_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 256-321
+deep_causality_physics/src/kernels/fluids/compressible.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 27-31,41,50-53,62-65,77,83-88,97-99,104-110,119,124,156-157,179-180,200-201,225-226,249-253,255-256,275-276,278,287-293
+deep_causality_physics/tests/constants/hypersonic_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 1-149
+deep_causality_physics/src/kernels/fluids/ideal_flow.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 13-19,95-97,115-119,126-127
+deep_causality_physics/tests/quantities/propulsion_quantities/flow_branch_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 19
+deep_causality_physics/src/constants/condensed.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-9
+examples/quantum_examples/gauge_electroweak/main.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,15,20
+deep_causality_physics/tests/kernels/photonics/wrappers_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 88-90,119-120,183-190,300-302,332-336
+deep_causality_physics/tests/quantities/photonics_quantities/optical_power_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,25-35
+  s_98a5bd66dd13a5::t_d85b9dacadaa49 36
+deep_causality_physics/src/kernels/propulsion/descent.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 28-33,70-71,113-114
+deep_causality_physics/src/quantities/propulsion/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 26-28,68-70
+deep_causality_physics/tests/kernels/photonics/ray_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-8,16-26,28-37,57-83,86-90,92-104,140-152,172-209
+deep_causality_physics/tests/kernels/fluids/turbulence_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-7,360-449
+deep_causality_physics/tests/theories/general_relativity/gr_lie_mapping_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 12,160-176,194,196-209,212-224
+deep_causality_physics/tests/error/physics_error_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 270-339
+deep_causality_physics/tests/quantities/photonics_quantities/wavelength_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 40-51
+deep_causality_physics/src/kernels/propulsion/plume.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 14-15,32-36,85,87,90,130,143-147,180-182,191,241-243,257-261,278-280,291,296,323-328,339-346,358-362,405,407,515
+deep_causality_physics/src/theories/general_relativity/adm_state.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-7,130-133,163-184,197,233,257-261,264,319,327
+deep_causality_physics/tests/quantities/nuclear_quantities/hadron_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 29-35
+deep_causality_physics/src/kernels/nuclear/pdg.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 11-13,75-77,93-102,109,113-114,116,120-123
+deep_causality_physics/tests/constants/propulsion_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 9-13,45-130
+deep_causality_physics/tests/kernels/propulsion/plume_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 8-10,26-27,40,43-45,59,66-79,86,102,105-114,338,340-349,351-352,442-805
+deep_causality_physics/tests/kernels/materials/mechanics_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-8,122,124,224-321
+deep_causality_physics/src/theories/weak_force/weak_isospin.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 13-16,25-31,33-37,44-49,102,108,112,116
+deep_causality_physics/src/theories/general_relativity/gr_ops.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 46-53,112-116,119-125,179-183,198,225-228,239-240,321,323-327,331-334,338-346
+deep_causality_physics/tests/kernels/relativity/spacetime_coverage_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 10-12,15-26,32-33,45-46
+deep_causality_physics/src/theories/general_relativity/metrics.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 19-29,36-39,72-80,87,104-105,110,158-166,173,183,185,212-220,222,260-267,270,336-340
+deep_causality_physics/tests/quantities/photonics_quantities/beam_waist_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 40-51
+deep_causality_physics/src/kernels/hypersonic/finite_rate.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 175,177-183,191,193,197-200,202-203,222-229,238-242,244,247,249,311,313,318-322,324-326
+deep_causality_physics/tests/kernels/fluids/governing_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 359-432
+deep_causality_physics/src/kernels/fluids/mechanics.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 17-19,42-46
+deep_causality_physics/src/kernels/nuclear/qcd.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 17,23,25,31,33,35-36,38-40,48-49,57-58,63-64,97-100,141-144,178-185,228,254-263,276,278-282,284-285,288-289,293-303,323-326,328-335,338-347,349,353-359,363-390,395,397,401-409,444-449,464-472,501-502,504,507-508,511
+deep_causality_physics/tests/kernels/fluids/wrappers_coverage_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 13,20,37,44
+deep_causality_physics/src/quantities/em/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,23-25,27-32,35-36,62-64,66-71,74-75
+deep_causality_physics/src/quantities/dimensionless/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 23-25,27-31,34-35,61-63,72-73,100-103,112-113
+deep_causality_physics/tests/constants/earth_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 1-43
+deep_causality_physics/tests/kernels/relativity/gravity_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 7,558-599
+  s_98a5bd66dd13a5::t_d86dca160eaad8 600-601
+deep_causality_physics/tests/kernels/relativity/spacetime_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 12-23,29-35,37-44,71-76,78-104,205-218,264-276,291,541-624,742-804
+deep_causality_physics/tests/theories/general_relativity/metrics_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 49-50,76,109-148,150-173,180-181,183-195,197-205,393-445
+deep_causality_physics/src/kernels/mhd/resistive.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 9-10,25-35,52-55,62-67,73-82,92
+deep_causality_physics/src/theories/electroweak/radiative.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 34-37,60-63,82-86,108-119,135-139,194
+deep_causality_physics/tests/quantities/hypersonic_quantities/equilibrium_constant_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 1-42
+deep_causality_physics/src/kernels/condensed/qgt.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 39-40,42,45-52,80,90-111,139-143,154-159,170-174,212,218-222,252-253,257
+deep_causality_physics/src/kernels/fluids/boundary_layer.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 16-21,93,108-114,130,136-141,143,146,148,156,179-185
+deep_causality_physics/tests/kernels/photonics/beam_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-8,147-148,160-217
+deep_causality_physics/tests/quantities/nuclear_quantities/activity_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 48-59
+deep_causality_physics/src/kernels/chronometric/solve_gm.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 51-56,68,99,157-167,191-193,199-205
+deep_causality_physics/src/constants/electro_weak.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-12,14,29,31-32,45,52,59,66,79,84,86
+deep_causality_physics/tests/kernels/nuclear/qcd_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-8,20-34,132-134,136-156,210-292,387-444,446-451,453-507,509-542,597,603,679-723,805-812
+deep_causality_physics/src/kernels/hypersonic/thermochemistry.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 39-44,47-49,77,79,104-107,139-143,168-170
+  s_98a5bd66dd13a5::t_8fea27388c7841 171-172
+deep_causality_physics/src/theories/weak_force/utils_generators.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 18-21,36-39
+deep_causality_physics/src/kernels/nuclear/lund/fragmentation.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,8,10,12,19-21,24-25,29-46,48-50,54-60,64,70,74-83,87-88,90,92,94-95,97-103,114,116,118,124-147,159-165,168-175,178-181
+deep_causality_physics/tests/quantities/photonics_quantities/stokes_vector_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-24,31-136
+deep_causality_physics/tests/kernels/dynamics/kinematics_coverage_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 9-12,61-108
+deep_causality_physics/src/kernels/astro/ks_propagator.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 24-25,34-35,61-63,65-69,86-90,127,130,167-168,225-229
+deep_causality_physics/src/theories/general_relativity/gr_lie_mapping.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 26,89-91,97-106,108-121,140-142,158
+deep_causality_physics/tests/kernels/waves/general_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-8,28,119-176
+deep_causality_physics/src/theories/electroweak/electroweak_ops.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 25-28,30-33
+deep_causality_physics/tests/quantities/condensed_quantities/band_drude_weight_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,21-31
+  s_98a5bd66dd13a5::t_eb8c4cdf8c628d 32
+deep_causality_physics/src/quantities/fluid_dynamics/velocity_one_form.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 22
+deep_causality_physics/src/kernels/astro/mechanics.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 12-14,36-38,61-64
+deep_causality_physics/src/quantities/fluids/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-11,25-27,41-42,68-70,84-85,111-113,127-128,154-156,170-171,197-199,208-209,236-238,252-253,286-287,296-297,326-327,336-337,366-367,376-377,406-407,416-417,466-467,476-477,509-511,525-526,557-559,579-580,609-611,625-626,657-659,673-674,708-710,724-725
+deep_causality_physics/src/constants/electromagnetic.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-10
+deep_causality_physics/tests/kernels/nuclear/generic_real_field_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 20-21,79,158,161-162
+deep_causality_physics/src/kernels/dynamics/estimation.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 16-20,25-26,30-40,62-69,107-111,139-144
+deep_causality_physics/src/constants/propulsion.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 18
+deep_causality_physics/tests/quantities/solenoidal_field/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 10
+deep_causality_physics/src/theories/weak_force/weak_field_ops_impl.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 19-23,70,93
+deep_causality_physics/src/theories/electromagnetism/gauge_em_ops_impl.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 8,39-44,49-53,60-62,112,134,192-198,228-229,239,261-289
+  s_98a5bd66dd13a5::t_fc7d46ccd7b38d 290
+deep_causality_physics/tests/kernels/hypersonic/finite_rate_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 15-17,268,310-473
+deep_causality_physics/tests/kernels/hypersonic/wrappers_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 14-15,17-18,22,230-244
+examples/physics_examples/multi_physics_pipeline/main.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 252-256,582,633-639
+deep_causality_physics/tests/quantities/body_force_one_form/body_force_one_form_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 90-103
+deep_causality_physics/tests/quantities/photonics_quantities/numerical_aperture_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 40-51
+deep_causality_physics/tests/quantities/nuclear_quantities/lund_parameters_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 11-19,44
+deep_causality_physics/src/kernels/photonics/beam.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 22-33,68-73,97-107
+deep_causality_physics/tests/quantities/vorticity_two_form/vorticity_two_form_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 91-104
+deep_causality_physics/src/quantities/mhd/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 20-22,64-66,80-81,108-110,124-125,146-148,162-163,173-174,192-194,208-209,219-220,238-240,254-255,265-266,284-286,300-301,311-312,336-338,352-353
+deep_causality_physics/tests/quantities/materials_quantities/materials_quantities_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 202-213
+deep_causality_physics/src/kernels/nuclear/lund/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 23-26
+deep_causality_physics/tests/quantities/photonics_quantities/complex_beam_parameter_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 36-57
+deep_causality_physics/tests/quantities/condensed_quantities/orbital_angular_momentum_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,21-34
+  s_98a5bd66dd13a5::t_90f62eaf6a70a7 35
+examples/physics_examples/multi_physics_pipeline/README.md
+  s_98a5bd66dd13a5::t_2967688d3c9475 28,30-31,35-36,40-41,46-48,101
+deep_causality_physics/tests/kernels/condensed/phase_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 65-155
+deep_causality_physics/tests/theories/general_relativity/adm_state_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 9-10,13,15-17,19-28,30-31,33-34,36,38-39,41-42,46-47,49-54,56-61,63-68,211-440
+deep_causality_physics/src/kernels/condensed/moire.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,43-45,51,53-54,58,62-67,89,201-206,210-235,244,251-260,274-278,280,301,307,311,313,317,319,321,324,327,330-342,354,380
+deep_causality_physics/tests/kernels/fluids/wrappers_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 11-14,17-26,29-31,33-43,55-60,92-96,102-106,112-116,122-126,154,156-160,166-171,205-212,217-222,224-229,234-240,256,258-262,281-287,292-301,894-899
+deep_causality_physics/src/kernels/waves/general.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 11-16,20-23,45-50
+deep_causality_physics/src/theories/general_relativity/gr_ops_impl.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 10,35,51,60,74,95,126-128,131-132,136-140,142,146-149,151-157,159-172,174-182,184-195,197-204,206-218,220
+deep_causality_physics/src/kernels/thermodynamics/stats.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 7-8,20-21,23-24,31-40,49-53,60-62,79-86,118-125,152,159-167,193-195,212-213,216-222,249-258,281,288-292
+deep_causality_physics/tests/kernels/dynamics/kinematics_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 246,250-251,253,257-258,260-266,270-278,280-281
+deep_causality_physics/tests/kernels/fluids/kinematics_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 293-339
+website/quantum/src/content/examples/en/gauge-electroweak.mdx
+  s_98a5bd66dd13a5::t_2967688d3c9475 4,16-18,21,28-30,32-34,38,55
+deep_causality_physics/tests/kernels/nuclear/pdg_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,45-175
+deep_causality_physics/tests/kernels/condensed/generic_real_field_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 8-9,17-20,121,133-135
+deep_causality_physics/tests/kernels/em/fields_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-7,9-10,52,151-159,161-175,219,248-272,274-283,302-366,373-390,393-405,407-413,499-500,502,516,519,534,538,562,565,1088-1090,1093-1102,1104-1111,1113-1119,1121-1148
+deep_causality_physics/src/kernels/fluids/kinematics.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 14-23,90-91,149-150
+deep_causality_physics/tests/kernels/em/forces_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 71-80
+  s_98a5bd66dd13a5::t_76a794261dd8a9 70
+deep_causality_physics/tests/kernels/astro/ks_constraint_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 99-115
+deep_causality_physics/tests/kernels/dynamics/estimation_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 231-341
+deep_causality_physics/src/quantities/si_primitives/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 9-13,30-32,46-47,73-75,89-90,116-118,132-133,159-161,175-176,202-204,218-219,245-247,261-262,282-283,292-296,298-302,309-310,328-331,333-337,342,376-378,380-384,393-394,424-427,477-479,481-485,489-490,508-511
+deep_causality_physics/tests/kernels/mhd/wrappers_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 38,64,143-144,178,203-205,346-348,350,386-387,402-403,420-421,438-439
+deep_causality_physics/src/kernels/dynamics/kinematics.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 45-53,67-74,83-87,98-105,117-121,135-138,165-168
+deep_causality_physics/tests/kernels/propulsion/performance_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 148-159
+deep_causality_physics/tests/quantities/condensed_quantities/quantum_metric_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,21-31
+  s_98a5bd66dd13a5::t_2f1ed829720918 32
+deep_causality_physics/src/quantities/relativity/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,21-23,25-30,33-34
+deep_causality_physics/tests/kernels/hypersonic/shock_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 11-40,118-156
+deep_causality_physics/tests/quantities/photonics_quantities/ray_height_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,25-35
+  s_98a5bd66dd13a5::t_c6fee0de5696dc 36
+deep_causality_physics/tests/quantities/condensed_quantities/conductance_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 38-49
+deep_causality_physics/src/kernels/fluids/coherent_structures.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 26-36,41,74-80,85-87,101,140-147,158,174,179-181,183-184,186,193-203,226,228
+deep_causality_physics/tests/quantities/photonics_quantities/ray_angle_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,25-35
+  s_98a5bd66dd13a5::t_7b37cb68f1f636 36
+deep_causality_physics/tests/kernels/astro/two_body_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 9-11,163-374
+deep_causality_physics/src/kernels/hypersonic/shock.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 14,28-31,33-34,36,46,48,51,53,80-88,97,99-104
+deep_causality_physics/tests/kernels/condensed/wrappers_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 47-52,54-56,58-60
+deep_causality_physics/src/theories/general_relativity/gr_utils.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,8,11-17,19,21-25,27-28,30-52,54-65,68,71-75,77,79-81,83-99
+deep_causality_physics/tests/kernels/nuclear/physics_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 7-8,153,155-156,185,193-232
+deep_causality_physics/src/constants/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-16
+deep_causality_physics/src/kernels/photonics/ray.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 27-33,61-66,70-82,96-102,115-116,120-125,136,147-148,151-159,178-182
+deep_causality_physics/BUILD.bazel
+  s_98a5bd66dd13a5::t_2967688d3c9475 348-361
+  s_98a5bd66dd13a5::t_6ac574dc5569d2 340-347
+deep_causality_physics/tests/kernels/fluids/coherent_structures_coverage_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 7,23,28-30,36,41-43
+deep_causality_physics/tests/kernels/fluids/constitutive_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-7,262-320
+deep_causality_physics/tests/kernels/fluids/dimensionless_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 8-11,43,752-800
+  s_98a5bd66dd13a5::t_7f434d515e370b 801
+deep_causality_physics/src/kernels/hypersonic/ionization.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 24,35-40,42-45,47-48,64,66,69-73,75,100-101,105-109,122-128,130-133,144,155-161,169,171
+deep_causality_physics/tests/kernels/propulsion/descent_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 25-34
+  s_98a5bd66dd13a5::t_2ea11973382f61 24
+deep_causality_physics/tests/quantities/hypersonic_quantities/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,9
+deep_causality_physics/tests/kernels/fluids/boundary_layer_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 195-196,305-353
+deep_causality_physics/tests/quantities/nuclear_quantities/four_momentum_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 119,121-169,178-337
+deep_causality_physics/src/constants/earth.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-13,17,28-29
+deep_causality_physics/tests/kernels/em/solver_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,30-37,180,231-234,237,254-305
+deep_causality_physics/tests/quantities/nuclear_quantities/amount_of_substance_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 44-55
+deep_causality_physics/tests/quantities/condensed_quantities/berry_curvature_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,21-31
+  s_98a5bd66dd13a5::t_e16ea2901ec820 32
+deep_causality_physics/tests/kernels/photonics/diffraction_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-8,108-265
+deep_causality_physics/tests/constants/universal_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 5-72,75-79
+deep_causality_physics/tests/kernels/condensed/qgt_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-8,74,401-593
+deep_causality_physics/src/constants/universal.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-12,32,35
+deep_causality_physics/tests/theories/electromagnetism/em_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,8-16,18-20,22-23,26-30,32,35-40,42-51,54-57,59-62,79,99-103,105-117,121-124,128-131,135-145,150-164,169-173,177-179,182-184,187-195,198-199,201-205,207-208,210-213,216,218-222,226-229,233,236,238-240,242-244,246-249,252,254-258,262-266,269-279,281-283,285-287,291-292,296-298,300-310,315-323,325-336
+examples/quantum_examples/gauge_electroweak/README.md
+  s_98a5bd66dd13a5::t_2967688d3c9475 4,27-29,68-69,71-73,77-81,105-107,110-111
+deep_causality_physics/src/quantities/materials/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 25-27,29-33
+deep_causality_physics/src/kernels/fluids/dimensionless.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 9-10,16-26,41-45,51-63,74,83,96,98,101,116-119,131,146,159,168,183-186,206-209,225-228,245,257,271,287-290,303,307-308,320,333-336
+deep_causality_physics/tests/quantities/temperature/temperature_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 93-94,98-167
+deep_causality_physics/tests/quantities/thermodynamics_quantities/thermodynamics_quantities_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 119-140
+deep_causality_physics/src/kernels/relativity/spacetime.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 11,14,25-32,66-77,114-116,118,163,165-166,175-181,217-224,234-238,274-277,320,364-368,375-384,420,422-423,425,435-437,440-443,447,457-465
+  s_98a5bd66dd13a5::t_210f1623a741ad 466-467
+deep_causality_physics/tests/constants/condensed_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 1-19
+deep_causality_physics/tests/quantities/condensed_quantities/twist_angle_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,36-52
+deep_causality_physics/tests/kernels/mhd/resistive_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 11-13,88,192-303
+deep_causality_physics/tests/quantities/time/time_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 119-149
+deep_causality_physics/tests/kernels/hypersonic/ionization_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,13-62,64,70,163-208
+deep_causality_physics/src/kernels/fluids/turbulence.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 17-23,36-37,51-52,81,83,136-143,164-167,207,222-224
+deep_causality_physics/tests/kernels/condensed/moire_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-8,10-11,13-15,20-76,78-82,84-153,217-330
+  s_98a5bd66dd13a5::t_a36a96b5ce4867 331
+deep_causality_physics/src/kernels/photonics/polarization.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 15,17-18,21,25,29-36,79-86,104-112,143-148,163-172,203-207
+deep_causality_physics/src/quantities/thermodynamics/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 20-22,24-28,31-32,61-62,65
+deep_causality_physics/src/kernels/mhd/ideal.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 27-29,74-76,136-138
+deep_causality_physics/src/kernels/nuclear/lund/string.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,8-9,11-12,14-15,17-32,34-35,37,41-46,48,51-99,103-136,138,140-146,148,150-151,157,159-163,165-186,190-214,216-226,228-251
+deep_causality_physics/src/kernels/fluids/constitutive.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 16-24,48-50,86-88,115,127-131
+deep_causality_physics/tests/quantities/em_quantities/em_quantities_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 114-137
+deep_causality_physics/tests/quantities/photonics_quantities/focal_length_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,25-35
+  s_98a5bd66dd13a5::t_a4d86afa0e0d66 36
+deep_causality_physics/tests/kernels/quantum/mechanics_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 8-10,39-46,48-60,224-258
+deep_causality_physics/tests/kernels/chronometric/solve_gm_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 15-17,24-25,56-58,81-104,473,477-501,503-538
+deep_causality_physics/tests/kernels/nuclear/wrappers_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 24-25,59-60,63-68
+deep_causality_physics/tests/kernels/thermodynamics/stats_coverage_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 14,19,33,40,53,58-59,61-62,71
+deep_causality_physics/tests/kernels/photonics/polarization_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-8,186-187,241-358
+deep_causality_physics/src/kernels/fluids/governing.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 18-23,62,79,94,98,130-132,181,229-230
+deep_causality_physics/tests/quantities/index_of_refraction/index_of_refraction_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 82-93
+deep_causality_physics/tests/quantities/ratio/ratio_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,64-74
+  s_98a5bd66dd13a5::t_c2ee2142ef0fe8 75
+deep_causality_physics/tests/kernels/hypersonic/thermochemistry_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 65-71,105-139,143-153,195-243
+deep_causality_physics/src/constants/thermodynamics.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-10
+deep_causality_physics/src/kernels/chronometric/forward_clock.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 32,41-43,46-47,57-61
+deep_causality_physics/src/quantities/nuclear/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 19-21,23-27,35-36,65-66,80-81,107-109,111-115,123-124,150-152,154-158,166-167,192-201,226,297-299,301,323-324,326-327,331-336,341-344,347,350-355,358-360,363-364,456-459,474,483,485-488
+deep_causality_physics/src/theories/weak_force/weak_field_ops.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 37-43,60-64,66-70
+deep_causality_physics/src/quantities/photonics/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 12,23-25,27-31,46,57-59,61-65,91-93,95-99,107-108,135-137,139-143,151-152,179-181,183-187,195-196,223-225,227-231,257-259,261-265,306-309,314-325,333-352,367-370,375-377,379-383,391-392,414-416,418-422
+deep_causality_physics/tests/quantities/pressure_zero_form/pressure_zero_form_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 91-104
+deep_causality_physics/src/constants/nuclear.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-10
+deep_causality_physics/src/kernels/mhd/plasma.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 25-27,68-71,112-116,137-139
+deep_causality_physics/tests/kernels/propulsion/nozzle_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 184-219
+deep_causality_physics/src/kernels/propulsion/nozzle.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 60,171,173
+deep_causality_physics/src/kernels/relativity/gravity.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 10-16,29-32,68-71,91-95,130,165-168,212
+deep_causality_physics/tests/kernels/nuclear/lund/fragmentation_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 1-351
+deep_causality_physics/src/constants/hypersonic.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 20-23,28-31,53-54,70-72,101-102,120-122,161,402-409
+deep_causality_physics/tests/constants/thermodynamics_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 5-24,27-49
+deep_causality_physics/src/kernels/em/solver.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 26-29,55-60,101,103-104,160,162-168,170
+deep_causality_physics/src/kernels/nuclear/lund/kinematics.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,8-10,12-13,15,18-21,23-29,32-73,75-81,84-86,89-95,99-123,126-144,147-179,181-187,190-222,226-235,238-259,262-278,280-282,285-290,293-300,302-331,334-340,342-349,353-359,361-368
+deep_causality_physics/src/kernels/quantum/mechanics.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 7,16-28,36-38
+deep_causality_physics/tests/kernels/fluids/mechanics_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 7,25,27,67,69-70
+deep_causality_physics/src/theories/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 16-18,30-35,64,75
+openspec/specs/solver-convergence-reporting/spec.md
+  s_98a5bd66dd13a5::t_2967688d3c9475 70-72
+deep_causality_physics/tests/theories/electroweak/radiative_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 25,27-31,38,41-42,49,52-53,60-62,64-79,81-87,89-93,117,119-126,129,131-133
+deep_causality_physics/src/kernels/nuclear/lund/flavor.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,10-12,14-15,19-20,22,30-45,48-55,59,66-68,71,75-92,94,96-107,111,113-130,133,135-138,143-144,149,151-153,156-256,260-264
+deep_causality_physics/src/quantities/dynamics/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 22-24,33-34,60-62,71-72,98-100,109-110,136-138,152-153
+deep_causality_physics/tests/kernels/fluids/compressible_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 23,26,270,526-656
+deep_causality_physics/src/constants/particle.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-9,19,26,33,35,38,40-42
+deep_causality_physics/tests/kernels/nuclear/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 8-9
+deep_causality_physics/src/kernels/mhd/grmhd.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 9-10,65-70,97-98,112,127,134-136,143-151,173-177,194-198
+  s_98a5bd66dd13a5::t_41dc2341968d4b 199
+deep_causality_physics/tests/kernels/astro/mechanics_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 7-8,15-18,20-31,79-83,134,136-138,140-145
+deep_causality_physics/src/quantities/condensed/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 33-35,37-41,72-74,76-80,108-110,112-116,143-145,147-151,178-180,182-186,194-195,223-225,227-231,239-240,268-270,272-276,290,307,400,405-406,409-413,423
+deep_causality_physics/src/theories/electromagnetism/gauge_em_ops.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 45-55,69-72,82-84,96-101,118,120,147,151,153-158,186,188-192,199,201-204
+deep_causality_physics/tests/quantities/nuclear_quantities/energy_density_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 45-56
+deep_causality_physics/tests/theories/electroweak/electroweak_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 16-17,19-22,24-26,142,146-147,185-186,190-194,196-201,205-208,288-320,323-340,347-348,352-355,357-370,387-388,391-404,478,481-495,511,515-518,524-526,528-531,564,588-589,591,593-599,602-603,605,607-610,694,766,772-780,782-787,797-798,803-804,808-811,852-896
+deep_causality_physics/tests/quantities/condensed_quantities/concentration_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 37-60
+deep_causality_physics/tests/constants/electromagnetic_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 5-56,59-86
+deep_causality_physics/src/kernels/condensed/phase.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 38,45-52,107-111,133-134,139-147,198-202
+deep_causality_physics/tests/constants/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 8-13,16-17
+deep_causality_physics/tests/quantities/condensed_quantities/mobility_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 41-52
+deep_causality_physics/tests/kernels/materials/wrappers_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 126-131
+deep_causality_physics/src/kernels/materials/mechanics.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 18-19,23-30,54-58,62-73,83-90,96,105,124,132-136,143-144,148-153,159,163-167
+deep_causality_physics/tests/kernels/mhd/grmhd_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 55,79,492,512-568
+.cargo/mutants.toml
+  s_98a5bd66dd13a5::t_2967688d3c9475 591-608,806-810
+deep_causality_physics/tests/kernels/mhd/plasma_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-7,9,11-13,49-80,288-331
+deep_causality_physics/tests/quantities/energy/energy_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6,90-119
+deep_causality_physics/src/theories/electroweak/electroweak_params.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 36-40,55-69,106-109,112-113,123-124,138,155-158,162,260-269,274,295-298,357-358,402-412,418,430-432,483-487
+deep_causality_physics/tests/kernels/fluids/coherent_structures_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-7,9,266-362
+deep_causality_physics/tests/kernels/fluids/ideal_flow_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 219-255
+deep_causality_physics/tests/quantities/solenoidal_field/rejection_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 64-72
+deep_causality_physics/src/kernels/astro/ks_constraint.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 20-21,38,41-45
+deep_causality_physics/tests/constants/atomic_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 5-58,61-86
+deep_causality_physics/tests/kernels/nuclear/lund/mod.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 1-7
+deep_causality_physics/src/kernels/em/forces.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 26-28
+deep_causality_physics/tests/kernels/propulsion/wrappers_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 12-22,24-25,43,49-56,79,87-96,121,128-136,147,153-160,174,180-187,197,204-212,272,280-289
+deep_causality_physics/tests/kernels/dynamics/wrappers_coverage_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 9-11,40-50
+deep_causality_physics/tests/kernels/chronometric/forward_clock_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 6-7,10-11,19-20,58-80,192-206
+deep_causality_physics/tests/quantities/relativity_quantities/relativity_quantities_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 70-81
+deep_causality_physics/tests/kernels/propulsion/srp_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 73-75,91,93,96-97,184-186,218-219,239-242,269-279
+  s_98a5bd66dd13a5::t_eb33ff74f78c24 280
+deep_causality_physics/src/kernels/propulsion/srp.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 78,112-113,116-119,193-199,236
+deep_causality_physics/tests/kernels/astro/solver_convergence_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 26-28,119-129,136,300-301,303,307-326
+  s_98a5bd66dd13a5::t_fc8a97b5d723c5 327
+deep_causality_physics/tests/kernels/thermodynamics/stats_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 19-29,31-43,81-87,112-113,115-125,127-135,227-228,231-233,235-259,261-278,355-360,384-419,421-427,443-463
+deep_causality_physics/tests/constants/electro_weak_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 1-65
+deep_causality_physics/tests/theories/general_relativity/gr_ops_impl_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 10-11,17-22,24-26,28-29,31-54,56-87,89-98,100-106,108-109,111-112,114,116-117,119-120,124-129,131-164,166-178,180-184,186-197,199-213,215-222,224-227,229-232,234,236-243,245-290,292-293,298-328,330-332,334-354,356-360,362-370,372-378,380-384,386-388,391-394,482,485-491,494-495,497-504,506-513,515-516,520-528,531,533-539,541-544,548-555,559-564,569-574,576-580,585-596,598,600-606
+deep_causality_physics/src/kernels/nuclear/physics.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 31-35,56-60,71-77,84-88
+deep_causality_physics/tests/quantities/hypersonic_quantities/dissociation_fraction_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 1-41
+deep_causality_physics/tests/kernels/relativity/wrappers_tests.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 35,37-38,118
+deep_causality_physics/src/kernels/astro/two_body.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 32-34,41-43,55-57,60-63,65-69,84-88,96-102,107-115,122,128,131,137,184-187,198,201,203-217,221-224
+deep_causality_physics/README_KERNELS.md
+  s_98a5bd66dd13a5::t_2967688d3c9475 142
+deep_causality_physics/src/theories/general_relativity/adm_ops.rs
+  s_98a5bd66dd13a5::t_2967688d3c9475 32-41,79-88,94-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "75939d87471e2d261c6c4eabee4f4add884f4070",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
