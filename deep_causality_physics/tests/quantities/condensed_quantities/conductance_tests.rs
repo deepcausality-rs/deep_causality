@@ -35,3 +35,15 @@ fn test_conductance_into_f64() {
     let val: f64 = c.into();
     assert!((val - 3.5).abs() < 1e-10);
 }
+
+#[test]
+fn test_conductance_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        match Conductance::<f64>::new(bad).unwrap_err().0 {
+            PhysicsErrorEnum::PhysicalInvariantBroken(msg) => {
+                assert!(msg.contains("Conductance must be finite"), "{msg}")
+            }
+            other => panic!("expected PhysicalInvariantBroken, got {other:?}"),
+        }
+    }
+}

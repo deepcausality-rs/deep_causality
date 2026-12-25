@@ -3,12 +3,12 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! Forward relativistic clock kernels — validated against the textbook GPS relativistic split (Ashby 2003)
-//! and the Gap-3 FS-3 study numbers.
+//! Forward relativistic clock kernels — validated against printed values of Ashby (2003), the GPS
+//! relativistic split and the Gap-3 FS-3 study numbers.
 
 use deep_causality_physics::{
-    EARTH_GM, EARTH_RADIUS_EQUATORIAL, PhysicsErrorEnum, relativistic_clock_drift_rate_kernel,
-    relativistic_clock_offset_kernel,
+    EARTH_GM, EARTH_RADIUS_EQUATORIAL, EARTH_ROTATION_RATE, PhysicsErrorEnum,
+    relativistic_clock_drift_rate_kernel, relativistic_clock_offset_kernel,
 };
 
 const SECONDS_PER_DAY: f64 = 86_400.0;
@@ -16,7 +16,8 @@ const GPS_RADIUS_M: f64 = 26_560_000.0;
 
 #[test]
 fn gps_relativistic_split_matches_textbook() {
-    // GPS satellite clock vs a geoid clock: +45.7 (grav) − 7.2 (vel) = +38.5 µs/day (Ashby 2003).
+    // GPS satellite clock vs a geoid clock: +45.7 (grav) − 7.2 (vel) = +38.5 µs/day.
+    // Ashby, Physics Today, May 2002, gives 45, 7 and 38 µs/day.
     let v_gps = (EARTH_GM / GPS_RADIUS_M).sqrt();
 
     // Gravitational-only: a clock at GPS radius vs the geoid, both at rest.
@@ -52,6 +53,29 @@ fn gps_relativistic_split_matches_textbook() {
         (net_us_day - 38.5).abs() < 1.0,
         "net offset {net_us_day} µs/day should be ≈ +38.5"
     );
+}
+
+#[test]
+fn equatorial_clock_matches_the_printed_geoid_potential() {
+    // Ashby (2003): Φ0/c² = 6.969290134e-10 in magnitude, of which the quadrupole contributes
+    // 3.76e-13. The kernel is a monopole, so it gives the rest at the equator of the rotating Earth.
+    let speed = EARTH_ROTATION_RATE * EARTH_RADIUS_EQUATORIAL;
+    let rate =
+        relativistic_clock_drift_rate_kernel(EARTH_RADIUS_EQUATORIAL, speed, EARTH_GM).unwrap();
+    assert!(
+        (rate + 6.969_290_134e-10 - 3.76e-13).abs() < 2e-15,
+        "{rate}"
+    );
+}
+
+#[test]
+fn circular_orbit_rate_has_the_printed_radius_sensitivity() {
+    // Ashby (2003), "Frequency Shifts": a change da (m) of a GPS orbit of semimajor axis
+    // 2.656175e7 m shifts the clock rate by 9.429e-18 da.
+    let rate =
+        |a: f64| relativistic_clock_drift_rate_kernel(a, (EARTH_GM / a).sqrt(), EARTH_GM).unwrap();
+    let slope = (rate(2.656_175e7 + 1.0e4) - rate(2.656_175e7 - 1.0e4)) / 2.0e4;
+    assert!((slope - 9.429e-18).abs() < 1e-21, "{slope}");
 }
 
 #[test]
@@ -164,4 +188,19 @@ fn rejects_bad_inputs() {
         ),
         "expected a Singularity refusal"
     );
+}
+
+#[test]
+fn rejects_non_finite_inputs() {
+    for slot in 0..3 {
+        for bad in [f64::NAN, f64::INFINITY] {
+            let mut x = [7.0e6, 7.5e3, EARTH_GM];
+            x[slot] = bad;
+            let err = relativistic_clock_drift_rate_kernel(x[0], x[1], x[2]).unwrap_err();
+            assert!(
+                matches!(err.0, PhysicsErrorEnum::NumericalInstability { .. }),
+                "slot {slot} = {bad}: {err}"
+            );
+        }
+    }
 }

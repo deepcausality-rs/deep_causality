@@ -111,3 +111,27 @@ fn test_magnetic_flux_default() {
     let flux = MagneticFlux::<f64>::default();
     assert!((flux.value() - 0.0).abs() < 1e-10);
 }
+
+#[test]
+fn test_electric_potential_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let err = ElectricPotential::<f64>::new(bad).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("Physical Invariant Broken: ElectricPotential must be finite"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn test_magnetic_flux_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let err = MagneticFlux::<f64>::new(bad).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("Physical Invariant Broken: MagneticFlux must be finite"),
+            "{err}"
+        );
+    }
+}

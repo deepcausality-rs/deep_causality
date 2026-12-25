@@ -4,6 +4,8 @@
  */
 
 use crate::BOLTZMANN_CONSTANT;
+#[cfg(feature = "topology")]
+use crate::kernels::em::fields::require_codifferential;
 use crate::{AmountOfSubstance, Energy, PhysicsError, Pressure, Probability, Temperature, Volume};
 #[cfg(feature = "topology")]
 use core::fmt::Debug;
@@ -15,17 +17,27 @@ use deep_causality_tensor::CausalTensor;
 #[cfg(feature = "topology")]
 use deep_causality_topology::SimplicialManifold;
 
-/// Calculates the Heat Equation step: $\frac{\partial u}{\partial t} = \alpha \Delta u$.
+/// Rate of change of a temperature field under the heat equation
+/// $\frac{\partial u}{\partial t} = -\alpha \Delta u$.
 ///
-/// Computes the change in temperature field $u$ due to diffusion.
-/// Note: The Laplacian returns positive $\Delta u$. Conservation requires $\frac{du}{dt} = - \alpha \Delta u$.
+/// $\Delta = \delta d$ is the Hodge Laplacian on 0-forms, which is positive semidefinite:
+/// $\Delta = -\nabla^2$ on flat space.
 ///
 /// # Arguments
 /// * `temp_manifold` - Manifold containing the temperature 0-form field $u$ (on vertices).
 /// * `diffusivity` - Thermal diffusivity $\alpha$.
 ///
 /// # Returns
-/// * `Result<CausalTensor<f64>, PhysicsError>` - Rate of change tensor $\frac{du}{dt}$.
+/// * `Ok(CausalTensor<R>)` - Rate of change $\frac{du}{dt}$, one entry per vertex.
+///
+/// # Errors
+/// * [`PhysicsError::PhysicalInvariantBroken`] if the diffusivity is negative or not finite.
+/// * [`PhysicsError::CalculationError`] if a complex with edges carries no metric or no boundary
+///   operator.
+///
+/// # References
+/// * Carslaw, H. S., & Jaeger, J. C., "Conduction of Heat in Solids," 2nd ed., Oxford University
+///   Press (1959).
 #[cfg(feature = "topology")]
 pub fn heat_diffusion_kernel<R>(
     temp_manifold: &SimplicialManifold<R, R>,
@@ -34,12 +46,20 @@ pub fn heat_diffusion_kernel<R>(
 where
     R: RealField + MaybeParallel + FromPrimitive + Default + PartialEq + Debug,
 {
+    if !diffusivity.is_finite() {
+        return Err(PhysicsError::PhysicalInvariantBroken(
+            "Diffusivity must be finite".into(),
+        ));
+    }
     if diffusivity < R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Negative diffusivity violates second law of thermodynamics".into(),
         ));
     }
 
+    if temp_manifold.complex().skeletons().len() > 1 {
+        require_codifferential(temp_manifold, 1, "Heat diffusion")?;
+    }
     let laplacian = temp_manifold.laplacian(0);
 
     let diff_tensor = laplacian * (-diffusivity);
@@ -56,7 +76,14 @@ where
 /// * `temp` - Temperature $T$.
 ///
 /// # Returns
-/// * `Ok(f64)` - Calculated Gas Constant $R$.
+/// * `Ok(R)` - Calculated gas constant $R$ (J/(mol·K)).
+///
+/// # Errors
+/// [`PhysicsError::Singularity`] if the amount or the temperature is zero.
+///
+/// # References
+/// * Moran, M. J., & Shapiro, H. N., "Fundamentals of Engineering Thermodynamics," 4th ed., Wiley
+///   (2000).
 pub fn ideal_gas_law_kernel<R>(
     pressure: Pressure<R>,
     volume: Volume<R>,
@@ -88,7 +115,14 @@ where
 /// * `temp_cold` - Cold reservoir temperature $T_C$.
 ///
 /// # Returns
-/// * `Ok(f64)` - Efficiency $\eta$.
+/// * `Ok(R)` - Efficiency $\eta$.
+///
+/// # Errors
+/// * [`PhysicsError::ZeroKelvinViolation`] if $T_H \le 0$ or $T_C < 0$.
+/// * [`PhysicsError::PhysicalInvariantBroken`] if $T_C \ge T_H$.
+///
+/// # References
+/// * Fermi, E., "Thermodynamics," Dover (1956).
 pub fn carnot_efficiency_kernel<R>(
     temp_hot: Temperature<R>,
     temp_cold: Temperature<R>,
@@ -115,15 +149,22 @@ where
 
 /// Calculates the unnormalized Boltzmann factor: $e^{-E/k_BT}$.
 ///
-/// Returns a `Probability` which clamps the value to [0, 1].
-/// Assumes $E \ge 0$ relative to ground state.
+/// The energy is measured from the ground state, so $E \ge 0$ and the factor lies in $[0, 1]$.
 ///
 /// # Arguments
 /// * `energy` - Energy state $E$.
 /// * `temp` - Temperature $T$.
 ///
 /// # Returns
-/// * `Result<Probability, PhysicsError>` - Boltzmann factor.
+/// * `Ok(Probability<R>)` - Boltzmann factor.
+///
+/// # Errors
+/// * [`PhysicsError::ZeroKelvinViolation`] if the temperature is zero.
+/// * The error of [`Probability::new`] if a negative energy gives a factor above one.
+///
+/// # References
+/// * Landau, L. D., & Lifshitz, E. M., "Statistical Physics, Part 1," 3rd ed., Pergamon (1980),
+///   Sec. 28.
 pub fn boltzmann_factor_kernel<R>(
     energy: Energy<R>,
     temp: Temperature<R>,
@@ -149,6 +190,9 @@ where
 
 /// Shannon entropy in bits, without renormalizing the probabilities.
 /// Rejects empty input, negative probabilities and non-finite entries.
+///
+/// # References
+/// * Shannon, C. E., "A Mathematical Theory of Communication," Bell Syst. Tech. J. 27 (1948).
 pub fn shannon_entropy_bits_kernel<R>(probs: &CausalTensor<R>) -> Result<R, PhysicsError>
 where
     R: RealField + FromPrimitive + MaybeParallel + Sum,
@@ -165,10 +209,17 @@ where
 ///
 /// # Arguments
 /// * `diff_energy` - Change in energy $dE$.
-/// * `diff_temp` - Change in temperature $dT$.
+/// * `diff_temp` - Change in temperature $dT$. [`Temperature`] holds no negative value, so a cooling
+///   step is entered as its magnitude together with the magnitude of the released energy.
 ///
 /// # Returns
-/// * `Result<f64, PhysicsError>` - Heat capacity.
+/// * `Ok(R)` - Heat capacity (J/K).
+///
+/// # Errors
+/// [`PhysicsError::PhysicalInvariantBroken`] if the temperature change is zero.
+///
+/// # References
+/// * Landau, L. D., & Lifshitz, E. M., "Statistical Physics, Part 1," 3rd ed., Pergamon (1980).
 pub fn heat_capacity_kernel<R>(
     diff_energy: Energy<R>,
     diff_temp: Temperature<R>,
@@ -195,7 +246,16 @@ where
 /// * `temp` - Temperature $T$.
 ///
 /// # Returns
-/// * `Result<f64, PhysicsError>` - Partition function $Z$.
+/// * `Ok(R)` - Partition function $Z > 0$.
+///
+/// # Errors
+/// * [`PhysicsError::ZeroKelvinViolation`] if the temperature is zero.
+/// * [`PhysicsError::NumericalInstability`] if $1/k_BT$ overflows, or $Z$ is not a
+///   finite positive number: an empty list of energies, or a sum that overflows or underflows the
+///   scalar type.
+///
+/// # References
+/// * Landau, L. D., & Lifshitz, E. M., "Statistical Physics, Part 1," 3rd ed., Pergamon (1980).
 pub fn partition_function_kernel<R>(
     energies: &CausalTensor<R>,
     temp: Temperature<R>,
@@ -218,24 +278,16 @@ where
             "Invalid beta in partition function".into(),
         ));
     }
-    let data = energies.as_slice();
-
-    // Prevent overflow in exp by clamping exponent to a safe range
-    let lo = R::from_f64(-700.0)
-        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(-700)".into()))?;
-    let hi = R::from_f64(700.0)
-        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(700)".into()))?;
-    let z: R = data
-        .iter()
-        .map(|&e| {
-            let x = (-beta * e).clamp(lo, hi);
-            x.exp()
-        })
-        .sum();
+    let z: R = energies.as_slice().iter().map(|&e| (-beta * e).exp()).sum();
 
     if !z.is_finite() {
         return Err(PhysicsError::NumericalInstability(
             "Non-finite partition function value".into(),
+        ));
+    }
+    if z <= R::zero() {
+        return Err(PhysicsError::NumericalInstability(
+            "Partition function is zero: no energies, or every Boltzmann factor underflows".into(),
         ));
     }
 

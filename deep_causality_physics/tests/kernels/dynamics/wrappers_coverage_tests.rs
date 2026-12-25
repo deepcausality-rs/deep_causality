@@ -6,7 +6,9 @@
 //! Coverage tests for error branches in `kernels::dynamics::wrappers`.
 
 use deep_causality_multivector::{CausalMultiVector, Metric};
-use deep_causality_physics::{Mass, kinetic_energy};
+use deep_causality_physics::{
+    Frequency, Mass, MomentOfInertia, kinetic_energy, rotational_kinetic_energy,
+};
 
 // =============================================================================
 // kinetic_energy wrapper kernel-error branch (wrappers.rs:55)
@@ -35,12 +37,14 @@ fn test_kinetic_energy_wrapper_kernel_error_path() {
     );
 }
 
-// NOTE on defensively-unreachable wrapper arms in `kernels::dynamics::wrappers`:
-//   * wrappers.rs:53 — the inner `Energy::new(v)` `Err` arm of `kinetic_energy`.
-//     `Energy::new` unconditionally returns `Ok` (Energy may be negative; it
-//     performs no validation), so the inner error arm can never run.
-//   * wrappers.rs:70, 72 — the inner `Energy::new` `Err` arm and the outer
-//     kernel `Err` arm of `rotational_kinetic_energy`. `Energy::new` is
-//     infallible (line 70), and `rotational_kinetic_energy_kernel`'s only error
-//     path is `R::from_f64(0.5)` failing — infallible for f64 — so the outer
-//     arm (line 72) is also unreachable for f64.
+#[test]
+fn test_rotational_kinetic_energy_wrapper_kernel_error_path() {
+    // ω² overflows, and the wrapper forwards the kernel's refusal.
+    let inertia = MomentOfInertia::<f64>::new(1.0).unwrap();
+    let omega = Frequency::<f64>::new(1e200).unwrap();
+    let effect = rotational_kinetic_energy(&inertia, &omega);
+    let err = effect.error().expect("the call must fail");
+    assert!(err.to_string().contains("Numerical Instability"), "{err}");
+}
+
+// `Energy::new` accepts every value, so the `Err` arms around it in both wrappers are unreachable.

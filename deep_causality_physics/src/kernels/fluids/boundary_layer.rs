@@ -13,6 +13,12 @@
 //! Kármán constant `κ ≈ 0.41` and the log-law constant `B ≈ 5.0` are taken
 //! as inputs by `log_law_velocity_kernel` so the caller can pick the value
 //! convention used by their reference data.
+//!
+//! # References
+//! * Schlichting, H., & Gersten, K., "Boundary-Layer Theory," 8th ed., Springer (2000).
+//! * White, F. M., "Viscous Fluid Flow," 3rd ed., McGraw-Hill (2006).
+//! * Pope, S. B., "Turbulent Flows," Cambridge University Press (2000), pp. 273–274
+//!   (sublayer and log law).
 
 use crate::Density;
 use crate::PhysicsError;
@@ -84,7 +90,7 @@ where
 
 /// Dimensionless wall distance `y⁺ = y · u_τ / ν`.
 ///
-/// Errors on `ν = 0`.
+/// Errors on `ν = 0` or when the result is not finite.
 pub fn y_plus_kernel<R>(
     y: &Length<R>,
     u_tau: &Speed<R>,
@@ -99,7 +105,13 @@ where
             "y_plus_kernel: kinematic viscosity is zero".into(),
         ));
     }
-    Ok(y.value() * u_tau.value() / v)
+    let y_plus = y.value() * u_tau.value() / v;
+    if !y_plus.is_finite() {
+        return Err(PhysicsError::PhysicalInvariantBroken(
+            "y_plus_kernel: result is not finite".into(),
+        ));
+    }
+    Ok(y_plus)
 }
 
 /// Viscous sublayer velocity profile `u⁺ = y⁺` (valid for `y⁺ ≲ 5`).
@@ -115,20 +127,25 @@ where
 
 /// Logarithmic law of the wall `u⁺ = (1/κ) · ln(y⁺) + B`.
 ///
-/// Errors on `κ = 0` (division by zero) or `y⁺ ≤ 0` (log undefined).
+/// Errors unless `κ` and `y⁺` are finite and positive and `B` is finite.
 /// Standard values: `κ ≈ 0.41`, `B ≈ 5.0`. Valid for roughly `30 ≲ y⁺ ≲ 300`.
 pub fn log_law_velocity_kernel<R>(y_plus: R, kappa: R, b: R) -> Result<R, PhysicsError>
 where
     R: RealField,
 {
-    if kappa == R::zero() {
+    if !kappa.is_finite() || kappa <= R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(
-            "log_law_velocity_kernel: kappa is zero".into(),
+            "log_law_velocity_kernel: kappa must be finite and > 0".into(),
         ));
     }
-    if y_plus <= R::zero() {
+    if !y_plus.is_finite() || y_plus <= R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(
-            "log_law_velocity_kernel: y_plus must be > 0".into(),
+            "log_law_velocity_kernel: y_plus must be finite and > 0".into(),
+        ));
+    }
+    if !b.is_finite() {
+        return Err(PhysicsError::PhysicalInvariantBroken(
+            "log_law_velocity_kernel: b must be finite".into(),
         ));
     }
     Ok(y_plus.ln() / kappa + b)
@@ -136,7 +153,7 @@ where
 
 /// Skin-friction coefficient `C_f = τ_w / (0.5 · ρ · u_∞²)`.
 ///
-/// Errors on `ρ = 0` or `u_∞ = 0`.
+/// Errors on `ρ = 0` or `u_∞ = 0`, or when the result is not finite.
 pub fn skin_friction_coefficient_kernel<R>(
     tau_w: &WallShearStress<R>,
     rho: &Density<R>,
@@ -159,5 +176,11 @@ where
     }
     // Two = 1 + 1 (avoids FromPrimitive bound).
     let two = R::one() + R::one();
-    Ok(tau_w.value() * two / (r * u * u))
+    let c_f = tau_w.value() * two / (r * u * u);
+    if !c_f.is_finite() {
+        return Err(PhysicsError::PhysicalInvariantBroken(
+            "skin_friction_coefficient_kernel: result is not finite".into(),
+        ));
+    }
+    Ok(c_f)
 }

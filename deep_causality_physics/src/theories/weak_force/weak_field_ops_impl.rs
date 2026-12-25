@@ -16,6 +16,11 @@ use deep_causality_topology::{
 };
 use std::f64::consts::PI;
 
+/// The distance from the pole below which `q² - M²` is rounding: 16 units of rounding of `M²`.
+fn pole_resolution<S: RealField + FromPrimitive>(mass: S) -> S {
+    lift::<S>(16.0) * S::epsilon() * mass * mass
+}
+
 impl<S> WeakFieldOps<S> for WeakField<S>
 where
     S: RealField + FromPrimitive + Into<f64> + Default,
@@ -62,9 +67,7 @@ where
         }
         let w_mass = lift::<S>(W_MASS);
         let denominator = momentum_transfer_sq - w_mass * w_mass;
-        let eps = lift::<S>(1e-10);
-
-        if denominator.abs() < eps {
+        if denominator.abs() <= pole_resolution(w_mass) {
             return Err(PhysicsError::NumericalInstability(
                 "q² ≈ M_W² (on-shell W)".into(),
             ));
@@ -87,9 +90,7 @@ where
         }
         let z_mass = lift::<S>(Z_MASS);
         let denominator = momentum_transfer_sq - z_mass * z_mass;
-        let eps = lift::<S>(1e-10);
-
-        if denominator.abs() < eps {
+        if denominator.abs() <= pole_resolution(z_mass) {
             return Err(PhysicsError::NumericalInstability(
                 "q² ≈ M_Z² (on-shell Z)".into(),
             ));

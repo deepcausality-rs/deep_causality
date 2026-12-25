@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use crate::PhysicsError;
 use alloc::vec;
 use deep_causality_algebra::RealField;
 use deep_causality_core::CausalityError;
@@ -19,9 +20,20 @@ impl<R: RealField> Default for ElectricPotential<R> {
 }
 
 impl<R: RealField> ElectricPotential<R> {
+    /// # Errors
+    /// Returns a `CausalityError` with the text of `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, CausalityError> {
+        if !val.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "ElectricPotential must be finite".into(),
+            )
+            .into());
+        }
         Ok(Self(val))
     }
+    /// Creates a new `ElectricPotential` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -47,9 +59,20 @@ impl<R: RealField> Default for MagneticFlux<R> {
 }
 
 impl<R: RealField> MagneticFlux<R> {
+    /// # Errors
+    /// Returns a `CausalityError` with the text of `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, CausalityError> {
+        if !val.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "MagneticFlux must be finite".into(),
+            )
+            .into());
+        }
         Ok(Self(val))
     }
+    /// Creates a new `MagneticFlux` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }

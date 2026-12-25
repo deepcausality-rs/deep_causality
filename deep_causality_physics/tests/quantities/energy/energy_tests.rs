@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_physics::Energy;
+use deep_causality_physics::{Energy, PhysicsErrorEnum};
 
 #[test]
 fn test_energy_new_valid() {
@@ -87,3 +87,33 @@ fn test_energy_default() {
 // never return `None` and the defensive error closures are unreachable for the
 // f64 monomorphisation. The success paths are covered by the conversion tests
 // above.
+
+#[test]
+fn test_energy_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        match Energy::<f64>::new(bad).unwrap_err().0 {
+            PhysicsErrorEnum::PhysicalInvariantBroken(msg) => {
+                assert!(msg.contains("Energy must be finite"), "{msg}")
+            }
+            other => panic!("expected PhysicalInvariantBroken, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn test_conversions_apply_the_constructor_checks() {
+    type Conversion = fn(f64) -> Result<Energy<f64>, deep_causality_physics::PhysicsError>;
+    let from: [Conversion; 3] = [
+        Energy::from_electron_volts,
+        Energy::from_calories,
+        Energy::from_kilowatt_hours,
+    ];
+    for convert in from {
+        for bad in [f64::NAN, f64::INFINITY] {
+            assert!(matches!(
+                convert(bad).unwrap_err().0,
+                PhysicsErrorEnum::PhysicalInvariantBroken(_)
+            ));
+        }
+    }
+}

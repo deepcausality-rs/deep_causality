@@ -172,8 +172,15 @@ where
 /// Equilibrium dissociation fraction of a diatomic pool `A₂ ⇌ 2A` at fixed
 /// nuclei density: solve `[A]²/[A₂] = K` with `[A₂] = (n_nuclei − [A])/2` for
 /// the atom share `x = [A]/n_nuclei`. Closed form:
-/// `[A] = (−K + √(K² + 8·K·n_nuclei))/4`. `k_eq` and `nuclei_density` must be
+/// `x = 2/(1 + √(1 + 8·n_nuclei/K))`. `k_eq` and `nuclei_density` must be
 /// in one consistent concentration basis.
+///
+/// # Errors
+/// [`PhysicsError::Singularity`] unless the nuclei density is finite and positive.
+///
+/// # References
+/// * Vincenti & Kruger, "Introduction to Physical Gas Dynamics," Wiley (1965), Ch. V (equilibrium
+///   of the symmetrical diatomic gas).
 pub fn dissociation_equilibrium_fraction_kernel<R>(
     k_eq: EquilibriumConstant<R>,
     nuclei_density: R,
@@ -181,25 +188,19 @@ pub fn dissociation_equilibrium_fraction_kernel<R>(
 where
     R: RealField + FromPrimitive,
 {
-    if nuclei_density <= R::zero() {
+    if !nuclei_density.is_finite() || nuclei_density <= R::zero() {
         return Err(PhysicsError::Singularity(
-            "Nuclei density must be positive for the dissociation equilibrium".into(),
+            "Nuclei density must be positive and finite for the dissociation equilibrium".into(),
         ));
     }
     let k = k_eq.value();
-    let four = lift::<R>(4.0, "4.0")?;
+    if k == R::zero() {
+        return DissociationFraction::new(R::zero());
+    }
+    let two = lift::<R>(2.0, "2.0")?;
     let eight = lift::<R>(8.0, "8.0")?;
-    let atoms = (-k + (k * k + eight * k * nuclei_density).sqrt()) / four;
-    let x = atoms / nuclei_density;
-    // Guard the [0, 1] invariant against rounding at the endpoints.
-    let x = if x < R::zero() {
-        R::zero()
-    } else if x > R::one() {
-        R::one()
-    } else {
-        x
-    };
-    DissociationFraction::new(x)
+    // The positive root of 2n·x² + K·x − K = 0, in the form without cancellation at large K.
+    DissociationFraction::new(two / (R::one() + (R::one() + eight * nuclei_density / k).sqrt()))
 }
 
 /// The network's closed-form fixed point: the electron concentration where
@@ -218,6 +219,14 @@ where
 /// The returned value is in the caller's concentration basis (the kernel is
 /// basis-agnostic; the corridor stage works in mol·cm⁻³ and converts at its
 /// boundaries).
+///
+/// # Errors
+/// * [`PhysicsError::PhysicalInvariantBroken`] if a production term is negative or not finite.
+/// * [`PhysicsError::Singularity`] unless the loss coefficient is finite and positive.
+///
+/// # References
+/// * Gupta, Yos, Thompson & Lee, NASA RP-1232 (1990), eqs. 2b–2d: the net production rate
+///   whose zero this is, for reactions 7 to 9 of Table II.
 pub fn finite_rate_ionization_fixed_point_kernel<R>(
     production: R,
     linear_coefficient: R,
@@ -226,14 +235,18 @@ pub fn finite_rate_ionization_fixed_point_kernel<R>(
 where
     R: RealField + FromPrimitive,
 {
-    if production < R::zero() || linear_coefficient < R::zero() {
+    if !production.is_finite()
+        || production < R::zero()
+        || !linear_coefficient.is_finite()
+        || linear_coefficient < R::zero()
+    {
         return Err(PhysicsError::PhysicalInvariantBroken(
-            "Production terms cannot be negative".into(),
+            "Production terms cannot be negative or non-finite".into(),
         ));
     }
-    if loss_coefficient <= R::zero() {
+    if !loss_coefficient.is_finite() || loss_coefficient <= R::zero() {
         return Err(PhysicsError::Singularity(
-            "The quadratic loss coefficient must be positive (dissociative recombination is \
+            "The quadratic loss coefficient must be positive and finite (dissociative recombination is \
              barrier-free)"
                 .into(),
         ));
@@ -295,15 +308,22 @@ where
 
 /// Park's controlling temperature `T_q = T_tr^q · T_v^(1−q)` for the given
 /// exponent `q` (the dissociation closure uses [`PARK_DISSOCIATION_Q`]
-/// = 0.7, Park 1990; the ionization controller keeps the geometric mean).
+/// = 0.7; the ionization controller keeps the geometric mean, `q = 0.5`).
 /// The controlling-temperature choice is the largest closure divergence
-/// among production codes; the exponent here is the Park lineage's own
-/// published value, a citation rather than a fit.
+/// among production codes.
 ///
 /// [`PARK_DISSOCIATION_Q`]: crate::constants::PARK_DISSOCIATION_Q
 ///
 /// # References
+/// * Gnoffo, Gupta & Shinn, "Conservation Equations and Physical Models for Hypersonic Air
+///   Flows in Thermal and Chemical Nonequilibrium," NASA TP-2867 (1989), eq. 45 (`q = 0.5`) and
+///   p. 15 (`q = 0.7`).
+/// * Sharma, Huo & Park, "The Rate Parameters for Coupled Vibration-Dissociation in a
+///   Generalized SSH Approximation," AIAA-88-2714 (1988).
 /// * Park, "Nonequilibrium Hypersonic Aerothermodynamics," Wiley (1990).
+///
+/// # Errors
+/// [`PhysicsError::PhysicalInvariantBroken`] unless `q` lies in `[0, 1]`.
 pub fn park_controlling_temperature_kernel<R>(
     t_translational: Temperature<R>,
     t_vibrational: Temperature<R>,

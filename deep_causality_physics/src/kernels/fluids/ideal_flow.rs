@@ -10,6 +10,13 @@
 //! Conventions: standard surface gravity `g = 9.80665 m/s²` (constant `G`)
 //! is used for the Bernoulli head. 2D differential updates `dψ`, `dφ` are
 //! returned per call; integrating along a path is the caller's concern.
+//!
+//! # References
+//! * Batchelor, G. K., "An Introduction to Fluid Dynamics," Cambridge University Press (1967)
+//!   (stream function, velocity potential, circulation).
+//! * White, F. M., "Fluid Mechanics," 5th ed., McGraw-Hill (2003) (dynamic pressure, total head).
+//! * Anderson, J. D., "Fundamentals of Aerodynamics," McGraw-Hill (1984), Secs. 2.13 and 3.16
+//!   (circulation, Kutta–Joukowski theorem).
 
 use crate::PhysicsError;
 use crate::{Density, G};
@@ -85,7 +92,9 @@ where
 ///
 /// `velocity_at_loop_points[i]` and `tangents[i]` are paired sample points
 /// along the closed loop; `tangents[i]` is the directed edge vector `dl_i`.
-/// Errors when the two slices have different lengths.
+/// The sign follows the direction of travel: positive for a counterclockwise loop in a
+/// counterclockwise rotation. [`kutta_joukowski_lift_kernel`] takes the opposite sign.
+/// Errors when the two slices have different lengths or the sum is not finite.
 pub fn circulation_kernel<R>(
     velocity_at_loop_points: &[Velocity3<R>],
     tangents: &[[R; 3]],
@@ -103,13 +112,19 @@ where
         let u = u_pt.value();
         gamma += u[0] * dl[0] + u[1] * dl[1] + u[2] * dl[2];
     }
+    if !gamma.is_finite() {
+        return Err(PhysicsError::PhysicalInvariantBroken(
+            "circulation_kernel: circulation must be finite".into(),
+        ));
+    }
     Ok(gamma)
 }
 
 /// Kutta–Joukowski lift per unit span `L' = ρ · u_∞ · Γ` (N/m).
 ///
 /// Sign convention: positive `Γ` corresponds to clockwise circulation in
-/// the conventional 2D setup (x right, y up), giving positive lift.
+/// the conventional 2D setup (x right, y up), giving positive lift. Negate a
+/// [`circulation_kernel`] value taken around a counterclockwise loop.
 pub fn kutta_joukowski_lift_kernel<R>(rho: &Density<R>, u_inf: &Speed<R>, circulation: R) -> R
 where
     R: RealField,

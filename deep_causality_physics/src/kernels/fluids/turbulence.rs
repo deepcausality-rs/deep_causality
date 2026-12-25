@@ -14,6 +14,13 @@
 //! (positive-semidefinite on the diagonal). The Boussinesq-closure relation
 //! used by `eddy_viscosity_boussinesq_kernel` is
 //! `R_ij − (2/3) k δ_ij = −2 ν_t S_ij`, solved by least-squares.
+//!
+//! # References
+//! * Pope, S. B., "Turbulent Flows," Cambridge University Press (2000).
+//! * Tennekes, H., & Lumley, J. L., "A First Course in Turbulence," MIT Press (1972).
+//! * Kolmogorov, A. N., Dokl. Akad. Nauk SSSR 31:99–101 (1941) (micro-scales).
+//! * Boussinesq, J., "Essai sur la théorie des eaux courantes," Mém. prés. div. sav. Acad. Sci.
+//!   (1877) (eddy viscosity).
 
 use crate::PhysicsError;
 use crate::{
@@ -26,9 +33,8 @@ use deep_causality_num::FromPrimitive;
 
 /// Turbulent kinetic energy `k = 0.5 · ⟨u' · u'⟩`.
 ///
-/// Caller is responsible for supplying the already-averaged fluctuation
-/// velocity (or an instantaneous one, in which case the output is the
-/// instantaneous kinetic energy density per unit mass).
+/// The components of `u_prime` are the root-mean-square fluctuations `√⟨u'_i²⟩`. For an
+/// instantaneous fluctuation the output is its instantaneous kinetic energy per unit mass.
 pub fn turbulent_kinetic_energy_kernel<R>(u_prime: &Velocity3<R>) -> Result<R, PhysicsError>
 where
     R: RealField + FromPrimitive,
@@ -42,7 +48,8 @@ where
 /// Dissipation rate `ε = 2 ν · S':S' = 2 ν · Σ_{i,j} S'_{ij}²`.
 ///
 /// `S'` is the symmetric part of the fluctuation velocity gradient, computed
-/// internally from `grad_u_prime`. Non-negative by construction.
+/// internally from `grad_u_prime`. Non-negative by construction. For an instantaneous gradient the
+/// output is the instantaneous rate; the mean rate is its average.
 pub fn dissipation_rate_kernel<R>(
     nu: &KinematicViscosity<R>,
     grad_u_prime: &VelocityGradient<R>,
@@ -71,9 +78,9 @@ where
 
 #[inline]
 fn require_positive<R: RealField>(val: R, ctx: &str) -> Result<R, PhysicsError> {
-    if val <= R::zero() {
+    if !val.is_finite() || val <= R::zero() {
         Err(PhysicsError::PhysicalInvariantBroken(format!(
-            "{}: argument must be > 0",
+            "{}: argument must be > 0 and finite",
             ctx
         )))
     } else {
@@ -126,6 +133,14 @@ where
 }
 
 /// Taylor microscale `λ = √(15 · ν · k / ε)` (m).
+///
+/// The transverse Taylor microscale of isotropic turbulence is `λ_g = √(15 · ν · u'² / ε)`, with `u'`
+/// the root-mean-square of one velocity component. With `k = 3u'²/2` that is `√(10 · ν · k / ε)`, so
+/// `λ = √(3/2) · λ_g`.
+///
+/// # References
+/// * Pope, S. B., "Turbulent Flows," Cambridge University Press (2000), p. 200
+///   (`λ_g`).
 pub fn taylor_microscale_kernel<R>(
     k_energy: R,
     epsilon: R,
@@ -146,7 +161,10 @@ where
     Length::new((fifteen * v * k_energy / e).sqrt())
 }
 
-/// Integral length scale `L = k^(3/2) / ε` (m).
+/// Length scale of the large eddies `L = k^(3/2) / ε` (m).
+///
+/// `L` is an estimate from `k` and `ε`. The integral of the velocity autocorrelation is of the same
+/// order but not equal to it.
 pub fn integral_length_scale_kernel<R>(k_energy: R, epsilon: R) -> Result<Length<R>, PhysicsError>
 where
     R: RealField + FromPrimitive,
@@ -186,6 +204,7 @@ where
 /// `R_ij − (2/3) k δ_ij = −2 ν_t S_ij`
 /// by least-squares contraction:
 /// `ν_t = −(R^dev : S) / (2 · S : S)` where `R^dev = R − (2/3) k I`.
+/// `ν_t` is a kinematic viscosity (m²/s); [`Viscosity<R>`] serves as the container.
 ///
 /// Errors when the mean strain is identically zero (eddy viscosity is
 /// undefined when the closure equation has no signal) or when the resulting
@@ -200,8 +219,9 @@ where
 {
     let two = R::from_f64(2.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0) failed".into()))?;
-    let two_thirds = R::from_f64(2.0 / 3.0)
-        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0/3.0) failed".into()))?;
+    let three = R::from_f64(3.0)
+        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(3.0) failed".into()))?;
+    let two_thirds = two / three;
 
     let r = reynolds_stress.value();
     let s = strain_rate_mean.value();

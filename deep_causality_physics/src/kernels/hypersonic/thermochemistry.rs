@@ -36,9 +36,17 @@ use deep_causality_num::FromPrimitive;
 /// * `theta_vib` — characteristic vibrational temperature `θ_v`, in K.
 /// * `dt` — timestep `Δt`, in s.
 ///
+/// # Errors
+/// * [`PhysicsError::Singularity`] unless the pressure and `T_tr` are positive.
+/// * [`PhysicsError::PhysicalInvariantBroken`] unless the reduced mass and `θ_v` are positive
+///   and the timestep is finite and non-negative.
+/// * [`PhysicsError::NumericalInstability`] if the relaxation time is zero or not finite.
+///
 /// # References
 /// * Millikan & White, "Systematics of Vibrational Relaxation," J. Chem. Phys.
-///   39, 3209 (1963).
+///   39, 3209 (1963). The correlation covers 300 K to 8000 K.
+/// * Gnoffo, Gupta & Shinn, "Conservation Equations and Physical Models for Hypersonic Air
+///   Flows in Thermal and Chemical Nonequilibrium," NASA TP-2867 (1989), eq. 55.
 /// * Park, "Nonequilibrium Hypersonic Aerothermodynamics," Wiley (1990).
 ///   (`A` and `C` are consumed here in natural-log form. Only `C` is a rescaling
 ///   of a base-10 original: `8.00 · ln 10 = 18.4207`, which rounds to the shipped
@@ -66,9 +74,9 @@ where
             "Reduced mass and vibrational temperature must be positive".into(),
         ));
     }
-    if dt < R::zero() {
+    if !dt.is_finite() || dt < R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(
-            "Timestep must be non-negative".into(),
+            "Timestep must be non-negative and finite".into(),
         ));
     }
     let t = t_tr.value();
@@ -93,10 +101,10 @@ where
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5) failed".into()))?;
     let quarter = R::from_f64(0.25)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.25) failed".into()))?;
-    let neg_third = R::from_f64(-1.0 / 3.0)
-        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(-1/3) failed".into()))?;
-    let four_thirds = R::from_f64(4.0 / 3.0)
-        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(4/3) failed".into()))?;
+    let three = R::from_f64(3.0)
+        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(3) failed".into()))?;
+    let neg_third = -(R::one() / three);
+    let four_thirds = R::one() + R::one() / three;
 
     let a_sr = a * reduced_mass_amu.powf(half) * theta_vib.powf(four_thirds);
     let exponent = a_sr * (t.powf(neg_third) - b * reduced_mass_amu.powf(quarter)) - c;
@@ -128,6 +136,11 @@ where
 /// * `exponent` — `η`.
 /// * `activation_temp` — `θ_d = E_a / k_B` (K).
 ///
+/// # Errors
+/// * [`PhysicsError::Singularity`] unless the temperature is positive.
+/// * [`PhysicsError::PhysicalInvariantBroken`] if the prefactor or the activation temperature
+///   is negative, or a coefficient or the rate is not finite.
+///
 /// # References
 /// * Gupta, Yos, Thompson & Lee, NASA RP-1232 (1990), Table II, eq. 3a
 ///   (`papers/gupta_1990_nasa_rp1232.pdf`).
@@ -150,6 +163,11 @@ where
     if prefactor < R::zero() || activation_temp < R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Arrhenius prefactor and activation temperature must be non-negative".into(),
+        ));
+    }
+    if !prefactor.is_finite() || !exponent.is_finite() || !activation_temp.is_finite() {
+        return Err(PhysicsError::PhysicalInvariantBroken(
+            "Arrhenius coefficients must be finite".into(),
         ));
     }
     let rate = prefactor * t.powf(exponent) * (-(activation_temp / t)).exp();

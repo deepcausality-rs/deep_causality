@@ -24,6 +24,9 @@ use deep_causality_topology::SimplicialManifold;
 ///
 /// # Returns
 /// *   `Result<AlfvenSpeed<R>, PhysicsError>` - Alfven speed $v_A$.
+///
+/// # References
+/// * Richardson, A. S., "2019 NRL Plasma Formulary," Naval Research Laboratory (2019).
 pub fn alfven_speed_kernel<R>(
     b_field: &PhysicalField<R>,
     density: &Density<R>,
@@ -68,6 +71,9 @@ where
 ///
 /// # Returns
 /// *   `Result<MagneticPressure<R>, PhysicsError>` - Magnetic pressure $P_B$.
+///
+/// # References
+/// * Fitzpatrick, R., "Plasma Physics," CRC Press (2022), Eq. 8.12 of the online edition.
 pub fn magnetic_pressure_kernel<R>(
     b_field: &PhysicalField<R>,
     permeability: R,
@@ -127,6 +133,9 @@ where
 ///
 /// **Three dimensions only.** A 2-form on a 3-complex contracts to a 1-form; the same identity in
 /// two dimensions is a different operator on different skeletons.
+///
+/// # References
+/// * Fitzpatrick, R., "Plasma Physics," CRC Press (2022), Eq. 8.24 of the online edition.
 #[cfg(feature = "topology")]
 pub fn ideal_induction_kernel<R>(
     v_manifold: &SimplicialManifold<R, R>,

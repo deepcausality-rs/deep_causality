@@ -23,7 +23,9 @@
 //! correct answer into a failure on a case that works today, which is why the acceptance is on the
 //! residual and the refusal is reserved for an iterate that satisfies neither test.
 
-use deep_causality_physics::{TwoBodyPropagator, solve_w_mass};
+use deep_causality_physics::{
+    ALPHA_EM_MZ, FERMI_CONSTANT, TOP_MASS, TwoBodyPropagator, Z_MASS, solve_w_mass,
+};
 
 /// The root of `E − e·sin E = M` by bisection on `[0, 2π)`.
 ///
@@ -114,45 +116,25 @@ fn test_kepler_agrees_with_the_bisection_across_eccentricities() {
 #[test]
 fn test_a_near_circular_orbit_returns_to_its_start_after_one_period() {
     // An invariant rather than a value: after exactly one period the state repeats. Independent of
-    // both the Newton solve and the bisection.
-    //
-    // `e = 1e-6` rather than `0`, because a *perfectly* circular orbit has no defined periapsis and
-    // `from_state` produces a `NaN` mean anomaly for it — see
-    // `test_a_perfectly_circular_orbit_is_refused_rather_than_returning_nan` below.
-    let orbit = periapsis_orbit(1.0, 1e-6);
-    let period = orbit.period().unwrap();
-    let (p, _) = orbit.propagate(period).unwrap();
-    assert!((p[0] - 1.0).abs() < 1e-5 && p[1].abs() < 1e-5, "got {p:?}");
-}
-
-#[test]
-fn test_a_perfectly_circular_orbit_is_refused_rather_than_returning_nan() {
-    // A pre-existing defect this stage **surfaced** rather than introduced, recorded here so it is
-    // not rediscovered. At `e = 0` exactly the eccentricity vector vanishes, so the periapsis
-    // direction — and with it the mean anomaly — is undefined; `from_state` reports the right
-    // eccentricity and mean motion but a `NaN` mean anomaly. Newton's step is then `NaN` at every
-    // iteration, which surfaces as non-convergence rather than as a silently returned position.
-    //
-    // A typed refusal is not a fix: giving a circular orbit a reference direction is a decision
-    // about convention, and belongs to whoever makes it.
-    let orbit = periapsis_orbit(1.0, 0.0);
-    assert_eq!(orbit.eccentricity(), 0.0, "the orbit itself is well formed");
-    let err = orbit
-        .propagate(0.7)
-        .expect_err("a NaN mean anomaly must not come back as a position");
-    assert!(format!("{err}").contains("did not converge"), "got {err}");
+    // both the Newton solve and the bisection. At `e = 0` the orbit has no periapsis, and at
+    // `e = 1e-15` its direction is rounding noise; neither may show in the state.
+    for e in [0.0f64, 1e-15, 1e-9, 1e-6] {
+        let orbit = periapsis_orbit(1.0, e);
+        let period = orbit.period().unwrap();
+        let (p, _) = orbit.propagate(period).unwrap();
+        assert!(
+            (p[0] - (1.0 - e)).abs() < 1e-14 && p[1].abs() < 1e-14,
+            "e = {e}: got {p:?}"
+        );
+    }
 }
 
 // =============================================================================
 // The electroweak fixed point: reachable, and now signalled
 // =============================================================================
 
-/// The shipped constants, as `deep_causality_physics`'s own consumer supplies them.
-const Z_MASS: f64 = 91.1876;
-const TOP_MASS: f64 = 172.52;
-const ALPHA_EM_MZ: f64 = 1.0 / 127.95;
+/// The low-energy fine structure constant. The other four inputs are the constants of the crate.
 const ALPHA_EM_0: f64 = 1.0 / 137.035999;
-const FERMI_CONSTANT: f64 = 1.1663787e-5;
 
 #[test]
 fn test_the_w_mass_solver_converges_at_the_shipped_constants() {
@@ -315,13 +297,31 @@ fn test_kepler_agrees_with_the_bisection_at_f32_across_eccentricities() {
 #[test]
 fn test_the_f32_refusal_still_fires_where_there_is_no_root_to_find() {
     // The other half of the change: widening the tolerance to the scalar's resolution must not
-    // turn the refusal into a rubber stamp. A perfectly circular orbit has no defined periapsis,
-    // so `from_state` produces a `NaN` mean anomaly and every Newton step is `NaN`; neither the
-    // step test nor the residual test can be met at any tolerance, and the call must still fail.
-    let orbit = periapsis_orbit_f32(1.0, 0.0);
-    assert_eq!(orbit.eccentricity(), 0.0, "the orbit itself is well formed");
+    // turn the refusal into a rubber stamp. A NaN elapsed time has no root at any tolerance.
+    let orbit = periapsis_orbit_f32(1.0, 0.5);
     let err = orbit
-        .propagate(0.7)
+        .propagate(f32::NAN)
         .expect_err("a NaN mean anomaly must not come back as a position");
     assert!(format!("{err}").contains("did not converge"), "got {err}");
+}
+
+#[test]
+fn test_kepler_converges_over_the_whole_range_of_eccentricity_and_anomaly() {
+    // The solution must satisfy Kepler's equation, read back from the returned position:
+    // `x = a(cos E − e)`, `y = b·sin E`. The anomalies include the ones next to periapsis, where
+    // Newton's method started at `E = M` overshoots most.
+    for e in [0.0f64, 0.3, 0.8, 0.95, 0.99, 0.999] {
+        let orbit = periapsis_orbit(1.0, e);
+        for m in [1e-6f64, 1e-3, 0.03, 0.2, 1.0, 2.0, 3.1, 4.0, 6.0, 6.25] {
+            let (p, _) = orbit
+                .propagate(m / orbit.mean_motion())
+                .unwrap_or_else(|err| panic!("e = {e}, M = {m}: {err}"));
+            let root = kepler_root_by_bisection(m, e);
+            let want = [root.cos() - e, (1.0 - e * e).sqrt() * root.sin()];
+            assert!(
+                (p[0] - want[0]).abs() < 1e-11 && (p[1] - want[1]).abs() < 1e-11,
+                "e = {e}, M = {m}: got {p:?}, want {want:?}"
+            );
+        }
+    }
 }

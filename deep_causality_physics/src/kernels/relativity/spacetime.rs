@@ -8,9 +8,10 @@ use alloc::{format, vec, vec::Vec};
 
 use crate::PhaseAngle;
 use crate::error::PhysicsError;
+use crate::kernels::relativity::gravity::row_major;
 use deep_causality_algebra::{Field, RealField};
 use deep_causality_multivector::{CausalMultiVector, Metric, MultiVector};
-use deep_causality_num::{Float, FromPrimitive};
+use deep_causality_num::{Float, FromPrimitive, lift};
 
 // Kernels
 
@@ -21,7 +22,14 @@ use deep_causality_num::{Float, FromPrimitive};
 /// * `metric` - Expected metric (checked against vector's internal metric).
 ///
 /// # Returns
-/// * `Ok(f64)` - Spacetime interval $s^2$.
+/// * `Ok(R)` - Spacetime interval $s^2$.
+///
+/// # Errors
+/// [`PhysicsError::MetricSingularity`] if `metric` is not the metric of `x`.
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eqs. (1.3) and (1.9).
 pub fn spacetime_interval_kernel<R>(
     x: &CausalMultiVector<R>,
     metric: &Metric,
@@ -55,6 +63,18 @@ where
 ///
 /// # Returns
 /// * `Result<PhaseAngle, PhysicsError>` - Rapidity $\eta$.
+///
+/// # Errors
+/// * [`PhysicsError::MetricSingularity`] if the metrics differ or are not Minkowski.
+/// * [`PhysicsError::PhysicalInvariantBroken`] if the inner product has a non-scalar part beyond
+///   rounding, as for a bivector input.
+/// * [`PhysicsError::CausalityViolation`] if a vector is not timelike, or the two lie in opposite
+///   light cones.
+/// * [`PhysicsError::NumericalInstability`] if the magnitudes are not finite.
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eqs. (1.18)–(1.20): the boost parameter `φ` with `v = tanh φ`.
 pub fn time_dilation_angle_kernel<R>(
     t1: &CausalMultiVector<R>,
     t2: &CausalMultiVector<R>,
@@ -91,21 +111,11 @@ where
     }
     let dot = inner.data()[0];
 
-    // Precision-aware grade-purity tolerance: scale by the scalar magnitude so
-    // the test is meaningful at any precision (f32 / f64 / Float106). Using a
-    // fixed absolute 1e-9 would under-tolerate near-c boosts at f32 and
-    // over-tolerate at higher precisions.
+    // The grade test is relative to the scalar part, so it does not depend on the units of the
+    // vectors or on the precision of the scalar type. The inner product of two vectors has no
+    // non-scalar part at all.
     let eps_rel = R::epsilon().sqrt();
-    // Scale by max(|dot|, 1) — fall back to 1 when |dot| is very small so the
-    // tolerance never collapses to zero. RealField has no `max`, so do it
-    // inline with a comparison.
-    let dot_scale = if dot.abs() > R::one() {
-        dot.abs()
-    } else {
-        R::one()
-    };
-    let grade_tol = eps_rel * dot_scale;
-    if non_scalar_magnitude > grade_tol {
+    if non_scalar_magnitude > eps_rel * dot.abs() {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Inner product did not yield scalar grade".into(),
         ));
@@ -150,10 +160,10 @@ where
     PhaseAngle::new(eta)
 }
 
-/// Calculates Chronometric Volume (4-Volume) from 3 vectors?
+/// Calculates the oriented 3-volume $a \wedge b \wedge c$ spanned by three spacetime vectors.
 ///
-/// NOTE: The implementation takes 3 vectors ($a, b, c$), effectively calculating a 3-Volume hyper-surface in Spacetime?
-/// Or if input vectors are 4D, $a \wedge b \wedge c$ is a trivector.
+/// The result is a trivector: it is zero if the vectors are linearly dependent and changes sign when
+/// two of them are exchanged.
 ///
 /// # Arguments
 /// * `a` - 1st Vector.
@@ -162,6 +172,13 @@ where
 ///
 /// # Returns
 /// * `Result<SpacetimeVector, PhysicsError>` - Trivector result (wrapped).
+///
+/// # Errors
+/// [`PhysicsError::MetricSingularity`] if the three metrics are not equal.
+///
+/// # References
+/// * Doran, C., & Lasenby, A., "Geometric Algebra for Physicists," Cambridge University Press (2003),
+///   Sec. 1.6 (the outer product) and Ch. 5 (relativity and spacetime).
 pub fn chronometric_volume_kernel<R>(
     a: &CausalMultiVector<R>,
     b: &CausalMultiVector<R>,
@@ -197,6 +214,14 @@ where
 ///
 /// # Returns
 /// * `Result<CausalTensor<T>, PhysicsError>` - The metric tensor.
+///
+/// # Errors
+/// [`PhysicsError::NumericalInstability`] if a component is not finite. The signature and
+/// degenerate components are not checked.
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eq. (7.29).
 pub fn generate_schwarzschild_metric<T>(
     g_00: T,
     g_11: T,
@@ -206,6 +231,11 @@ pub fn generate_schwarzschild_metric<T>(
 where
     T: Field + Float,
 {
+    if ![g_00, g_11, g_22, g_33].iter().all(|g| g.is_finite()) {
+        return Err(PhysicsError::NumericalInstability(
+            "Metric components must be finite".into(),
+        ));
+    }
     let metric_data = vec![
         g_00,
         T::zero(),
@@ -241,6 +271,10 @@ where
 ///
 /// # Returns
 /// * `Ok(Vec<T>)` - The parallel-transported vector at the end of the path.
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eq. (3.32).
 pub fn parallel_transport_kernel<T>(
     initial_vector: &[T],
     path: &[Vec<T>],
@@ -283,7 +317,7 @@ where
         }
     }
 
-    let christoffel_data = christoffel.as_slice();
+    let christoffel_data = row_major(christoffel);
     let mut v = initial_vector.to_vec();
 
     // Transport along each segment
@@ -327,14 +361,27 @@ where
 ///
 /// $\tau = \int \sqrt{-g_{\mu\nu} \frac{dx^\mu}{d\lambda} \frac{dx^\nu}{d\lambda}} \, d\lambda$
 ///
-/// For a discrete path, sums the proper time increments between consecutive points.
+/// For a discrete path, sums the proper time increments between consecutive points. The metric is
+/// taken constant along the path.
+///
+/// Both signature conventions are accepted, so the sign of $ds^2$ alone does not tell a timelike
+/// segment from a spacelike one: a path whose segments are all spacelike returns its proper length.
 ///
 /// # Arguments
 /// * `path` - List of spacetime positions along the worldline.
 /// * `metric` - Metric tensor $g_{\mu\nu}$ (Rank 2 tensor [dim, dim]).
 ///
 /// # Returns
-/// * `Ok(T)` - Total proper time along the path.
+/// * `Ok(T)` - Total proper time along the path; zero for fewer than two points.
+///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if the metric is not square or a point has another dimension.
+/// * [`PhysicsError::CausalityViolation`] if some segments are timelike and others spacelike.
+/// * [`PhysicsError::NumericalInstability`] if an increment is not finite.
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eqs. (1.97) and (3.48).
 pub fn proper_time_kernel<T>(
     path: &[Vec<T>],
     metric: &deep_causality_tensor::CausalTensor<T>,
@@ -342,10 +389,6 @@ pub fn proper_time_kernel<T>(
 where
     T: Field + Float + FromPrimitive + Copy,
 {
-    if path.len() < 2 {
-        return Ok(T::zero()); // No proper time for single point or empty path
-    }
-
     if metric.num_dim() != 2 {
         return Err(PhysicsError::DimensionMismatch(format!(
             "Metric must be rank 2, got {}",
@@ -374,10 +417,12 @@ where
         }
     }
 
-    let metric_data = metric.as_slice();
+    let metric_data = row_major(metric);
     let mut total_tau = T::zero();
+    // Sign of ds² on the first segment that is not null.
+    let mut timelike_sign = None;
 
-    for i in 0..path.len() - 1 {
+    for i in 0..path.len().saturating_sub(1) {
         // Compute displacement dx^mu
         let dx: Vec<T> = path[i + 1]
             .iter()
@@ -387,16 +432,19 @@ where
 
         // Compute ds^2 = g_mu_nu dx^mu dx^nu
         let mut ds_squared = T::zero();
+        let mut scale = T::zero();
+        // The coordinates carry rounding relative to their own size, which a displacement inherits.
+        let size = |mu: usize| path[i + 1][mu].abs() + path[i][mu].abs();
         for mu in 0..dim {
             for nu in 0..dim {
-                let g_munu = metric_data[mu * dim + nu];
-                ds_squared += g_munu * dx[mu] * dx[nu];
+                let g = metric_data[mu * dim + nu];
+                let term = g * dx[mu] * dx[nu];
+                ds_squared += term;
+                scale += term.abs() + g.abs() * (dx[mu].abs() * size(nu) + size(mu) * dx[nu].abs());
             }
         }
 
-        // For timelike intervals: ds^2 < 0 (East Coast) or > 0 (West Coast)
-        // Proper time: d\tau = sqrt(|ds^2|) for timelike
-        // We take the absolute value to handle both conventions
+        // ds² is negative on a timelike segment in the (-+++) convention and positive in (+---).
         let dtau = ds_squared.abs().sqrt();
 
         if !dtau.is_finite() {
@@ -404,6 +452,17 @@ where
                 "Non-finite proper time increment at segment {}",
                 i
             )));
+        }
+
+        // A segment is null when its terms cancel to the rounding of the terms and of the coordinates.
+        if ds_squared.abs() > lift::<T>(16.0) * T::epsilon() * scale {
+            let sign = ds_squared > T::zero();
+            if *timelike_sign.get_or_insert(sign) != sign {
+                return Err(PhysicsError::CausalityViolation(format!(
+                    "Segment {} and an earlier one lie on opposite sides of the light cone",
+                    i
+                )));
+            }
         }
 
         total_tau += dtau;

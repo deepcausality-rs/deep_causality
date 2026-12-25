@@ -45,17 +45,9 @@ fn test_schwarzschild_metric_properties() {
 
     // g_theta = r^2 = 100
     assert!((data[10] - 100.0).abs() < 1e-10);
-}
 
-#[test]
-fn test_schwarzschild_curvature_invariants() {
-    let mass = 1.0;
-    let r = 10.0;
-
-    // Direct calculation of K
-    let k_exact = schwarzschild_kretschmann(mass, r);
-    // K = 48 M^2 / r^6 = 48 * 1 / 10^6 = 0.000048
-    assert!((k_exact - 48.0e-6).abs() < 1e-12);
+    // On the equator g_phi = r^2 as well
+    assert!((data[15] - 100.0).abs() < 1e-10);
 }
 
 #[test]
@@ -81,7 +73,7 @@ fn test_kerr_black_hole() {
 
     // Case 2: a rotating black hole. Frame dragging is the whole difference between Kerr and
     // Schwarzschild, and it lives in the off-diagonal g_{t phi} term: zero when a = 0, non-zero
-    // otherwise. Discarding this result, as the test used to, left the spin parameter unobserved.
+    // otherwise.
     let spin = mass * 0.9;
     let kerr_rot = kerr_metric_at(mass, spin, r, theta).unwrap();
     let rot = kerr_rot.as_slice();
@@ -114,77 +106,103 @@ fn test_kerr_black_hole() {
     );
 }
 
+/// Without mass the Kerr metric is flat space in oblate coordinates, `x = √(r² + a²) sin θ cos φ`,
+/// `z = r cos θ`. The mass enters through `Δ`: the (t, φ) block has determinant `-Δ sin²θ` and
+/// `g_rr = Σ/Δ`.
 #[test]
-fn test_flrw_cosmology() {
-    let a = 2.0; // Scale factor
-    let r = 5.0;
-    let theta = PI / 2.0;
+fn test_kerr_metric_off_the_equator() {
+    let (a, r, theta) = (1.2_f64, 5.0_f64, 1.0_f64);
+    let (st, ct) = theta.sin_cos();
+    let sigma = r * r + a * a * ct * ct;
 
-    // Flat universe (k=0)
-    let flrw = flrw_metric_at(a, 0.0, r, theta).unwrap();
-    let data = flrw.as_slice();
+    let flat = kerr_metric_at(0.0, a, r, theta).unwrap();
+    let g = flat.as_slice();
+    let rho = (r * r + a * a).sqrt();
+    let expected = [
+        (0, -1.0),
+        (3, 0.0),
+        (5, (r * st / rho).powi(2) + ct * ct),
+        (10, (rho * ct).powi(2) + (r * st).powi(2)),
+        (15, (rho * st).powi(2)),
+    ];
+    for (i, want) in expected {
+        assert!((g[i] - want).abs() < 1e-12, "{i}: {} against {want}", g[i]);
+    }
 
-    // ds^2 = -dt^2 + a^2(dr^2 + r^2...)
-    assert_eq!(data[0], -1.0); // g_tt
-    assert_eq!(data[5], a * a); // g_rr for flat k=0
+    let mass = 2.0;
+    let delta = r * r - 2.0 * mass * r + a * a;
+    let kerr = kerr_metric_at(mass, a, r, theta).unwrap();
+    let g = kerr.as_slice();
+    assert!((g[0] * g[15] - g[3] * g[12] + delta * st * st).abs() < 1e-12);
+    assert!((g[5] - sigma / delta).abs() < 1e-12);
+    assert!((g[10] - sigma).abs() < 1e-12);
+    // A hole with positive spin drags towards positive φ: -g_tφ/g_φφ > 0.
+    assert!(-g[3] / g[15] > 0.0);
+    // g_tt = -1 at large distance, and the pull is 2Mr/Σ.
+    assert!((g[0] + 1.0 - 20.0 / sigma).abs() < 1e-12);
+    for i in [1, 2, 4, 6, 7, 8, 9, 11, 13, 14] {
+        assert_eq!(g[i], 0.0, "component {i}");
+    }
+}
+
+/// Lengths of 10⁻⁶ are as far from the ring as lengths of one.
+#[test]
+fn test_kerr_metric_in_small_units() {
+    let theta = 1.0;
+    let one = kerr_metric_at(1.0, 0.5, 5.0, theta).unwrap();
+    let small = kerr_metric_at(1e-6, 0.5e-6, 5e-6, theta).unwrap();
+    assert!((one.as_slice()[0] - small.as_slice()[0]).abs() < 1e-14);
+    assert!((one.as_slice()[5] - small.as_slice()[5]).abs() < 1e-13);
+}
+
+#[test]
+fn test_flrw_metric_of_each_curvature() {
+    let theta = PI / 6.0; // sin² θ = 1/4
+    // a = 3: 9 / (1 - kr²), 9 r² and 9 r² / 4.
+    for (k, r, g_rr, g_theta, g_phi) in [
+        (0.0, 5.0, 9.0, 225.0, 56.25),
+        (1.0, 0.6, 14.0625, 3.24, 0.81),
+        (-1.0, 0.75, 5.76, 5.0625, 1.265625),
+    ] {
+        let metric = flrw_metric_at(3.0, k, r, theta).unwrap();
+        let mut expected = [0.0; 16];
+        [expected[0], expected[5], expected[10], expected[15]] = [-1.0, g_rr, g_theta, g_phi];
+        for (got, want) in metric.as_slice().iter().zip(expected) {
+            assert!((got - want).abs() < 1e-12, "k = {k}: {got} against {want}");
+        }
+    }
 }
 
 // ============================================================================
 // Schwarzschild Christoffel Components
 // ============================================================================
 
+/// `Γ^a_bc = ½ g^aa (∂_b g_ac + ∂_c g_ab - ∂_a g_bc)` with the metric differenced along r. On the
+/// equator the θ derivative of `sin² θ` vanishes, and the metric depends on nothing else.
 #[test]
-fn test_schwarzschild_christoffel_components() {
-    let mass = 1.0;
-    let r = 10.0;
-    let r_s = 2.0 * mass;
-    let f = 1.0 - r_s / r; // 0.8
-    let f_prime = r_s / (r * r); // 0.02
+fn test_schwarzschild_christoffel_is_the_connection_of_the_metric() {
+    let (mass, r, h) = (1.5, 10.0, 1e-3);
+    let metric = |r: f64| schwarzschild_metric_at(mass, r).unwrap();
+    let (above, below, here) = (metric(r + h), metric(r - h), metric(r));
+    let derivative = |c: usize, a: usize, b: usize| {
+        if c == 1 {
+            (above.as_slice()[a * 4 + b] - below.as_slice()[a * 4 + b]) / (2.0 * h)
+        } else {
+            0.0
+        }
+    };
 
-    let christoffel = schwarzschild_christoffel_at(mass, r).expect("Should create Christoffel");
-    let gamma = christoffel.as_slice();
-
-    // Verify shape [4, 4, 4] = 64 elements
+    let christoffel = schwarzschild_christoffel_at(mass, r).unwrap();
     assert_eq!(christoffel.shape(), &[4, 4, 4]);
-    assert_eq!(gamma.len(), 64);
-
-    // Helper to compute index Γ^a_bc in flattened [4,4,4] tensor
-    let idx = |a: usize, b: usize, c: usize| a * 16 + b * 4 + c;
-
-    // Γ^t_tr = Γ^t_rt = f'/(2f) = 0.02 / 1.6 = 0.0125
-    let g_t_tr = f_prime / (2.0 * f);
-    assert!(
-        (gamma[idx(0, 1, 0)] - g_t_tr).abs() < 1e-10,
-        "Γ^t_rt = {} (expected {})",
-        gamma[idx(0, 1, 0)],
-        g_t_tr
-    );
-
-    // Γ^r_tt = f * f' / 2 = 0.8 * 0.02 / 2 = 0.008
-    let g_r_tt = f * f_prime / 2.0;
-    assert!(
-        (gamma[idx(1, 0, 0)] - g_r_tt).abs() < 1e-10,
-        "Γ^r_tt = {} (expected {})",
-        gamma[idx(1, 0, 0)],
-        g_r_tt
-    );
-
-    // Γ^r_rr = -f' / (2f) = -0.0125
-    let g_r_rr = -f_prime / (2.0 * f);
-    assert!(
-        (gamma[idx(1, 1, 1)] - g_r_rr).abs() < 1e-10,
-        "Γ^r_rr mismatch"
-    );
-
-    // Γ^θ_rθ = 1/r = 0.1
-    assert!(
-        (gamma[idx(2, 1, 2)] - 0.1).abs() < 1e-10,
-        "Γ^θ_rθ = {} (expected 0.1)",
-        gamma[idx(2, 1, 2)]
-    );
-
-    // Γ^φ_rφ = 1/r = 0.1
-    assert!((gamma[idx(3, 1, 3)] - 0.1).abs() < 1e-10, "Γ^φ_rφ mismatch");
+    for (i, &got) in christoffel.as_slice().iter().enumerate() {
+        let (a, b, c) = (i / 16, i / 4 % 4, i % 4);
+        let lowered = derivative(b, a, c) + derivative(c, a, b) - derivative(a, b, c);
+        let expected = 0.5 * lowered / here.as_slice()[a * 5];
+        assert!(
+            (got - expected).abs() < 1e-8,
+            "({a}, {b}, {c}): {got} against {expected}"
+        );
+    }
 }
 
 #[test]
@@ -371,4 +389,57 @@ fn test_schwarzschild_christoffel_error_paths() {
         ),
         "expected a NumericalInstability refusal"
     );
+}
+
+#[test]
+fn test_metrics_refuse_arguments_that_are_not_finite() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        for result in [
+            schwarzschild_metric_at(bad, 10.0),
+            schwarzschild_metric_at(1.0, bad),
+            schwarzschild_christoffel_at(bad, 10.0),
+            schwarzschild_christoffel_at(1.0, bad),
+            kerr_metric_at(bad, 0.5, 10.0, 1.0),
+            kerr_metric_at(1.0, bad, 10.0, 1.0),
+            kerr_metric_at(1.0, 0.5, bad, 1.0),
+            kerr_metric_at(1.0, 0.5, 10.0, bad),
+            flrw_metric_at(bad, 0.0, 1.0, 1.0),
+            flrw_metric_at(1.0, bad, 1.0, 1.0),
+            flrw_metric_at(1.0, 0.0, bad, 1.0),
+            flrw_metric_at(1.0, 0.0, 1.0, bad),
+        ] {
+            assert!(matches!(
+                result.unwrap_err().0,
+                PhysicsErrorEnum::NumericalInstability(_)
+            ));
+        }
+    }
+}
+
+/// Beyond `kr² = 1` the radial component would be negative, a second time direction.
+#[test]
+fn test_flrw_metric_refuses_a_radius_beyond_a_closed_universe() {
+    assert!(matches!(
+        flrw_metric_at(1.0, 1.0, 1.5, 1.0).unwrap_err().0,
+        PhysicsErrorEnum::NumericalInstability(_)
+    ));
+}
+
+#[test]
+fn test_schwarzschild_kretschmann_diverges_at_the_centre() {
+    assert!(schwarzschild_kretschmann(1.0, 0.0).is_infinite());
+}
+
+/// For `a = 0.6 M` the outer horizon lies at 1.8 M. It is refused in every unit of length, and a
+/// point one part in 10⁹ outside it is not.
+#[test]
+fn test_kerr_metric_refuses_the_horizon_in_every_unit() {
+    for unit in [1e-6, 1.0, 1e6] {
+        let at = |r: f64| kerr_metric_at(unit, 0.6 * unit, r * unit, 1.0);
+        assert!(matches!(
+            at(1.8).unwrap_err().0,
+            PhysicsErrorEnum::NumericalInstability(_)
+        ));
+        assert!(at(1.8 * (1.0 + 1e-9)).is_ok(), "unit {unit}");
+    }
 }

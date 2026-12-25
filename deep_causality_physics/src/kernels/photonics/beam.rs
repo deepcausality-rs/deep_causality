@@ -19,6 +19,18 @@ use deep_causality_num_complex::Complex;
 ///
 /// # Returns
 /// *   `Result<ComplexBeamParameter<R>, PhysicsError>` - Output $q_{out}$.
+///
+/// # Errors
+/// *   `DimensionMismatch` - If the matrix is not $2 \times 2$.
+/// *   `Singularity` - If $C q_{in} + D = 0$.
+/// *   `NumericalInstability` - If $q_{out}$ is not finite.
+/// *   `PhysicalInvariantBroken` - If $\text{Im}(q_{out}) \le 0$.
+///
+/// # References
+/// * Kogelnik, H., and Li, T., "Laser Beams and Resonators," Applied Optics 5(10), 1550 (1966).
+/// * Bond, C., Brown, D., Freise, A., and Strain, K. A., "Interferometer techniques for
+///   gravitational-wave detection," Living Reviews in Relativity 19, 3 (2016), arXiv:0909.3661,
+///   Eq. 9.48.
 pub fn gaussian_q_propagation_kernel<R>(
     q_in: ComplexBeamParameter<R>,
     matrix: &AbcdMatrix<R>,
@@ -53,6 +65,12 @@ where
 
     let q_out = num / den;
 
+    if !q_out.re.is_finite() || !q_out.im.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite Gaussian q-parameter".into(),
+        ));
+    }
+
     if q_out.im <= R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Resulting Gaussian q-parameter has non-positive imaginary part".into(),
@@ -76,6 +94,17 @@ where
 ///
 /// # Returns
 /// *   `Result<Length<R>, PhysicsError>` - Beam radius $w(z)$.
+///
+/// # Errors
+/// *   `Singularity` - If $q = 0$.
+/// *   `PhysicalInvariantBroken` - If $\text{Im}(1/q) \ge 0$.
+/// *   The error of `Length::new` for a radius that is not finite.
+///
+/// # References
+/// * Kogelnik, H., and Li, T., "Laser Beams and Resonators," Applied Optics 5(10), 1550 (1966).
+/// * Bond, C., Brown, D., Freise, A., and Strain, K. A., "Interferometer techniques for
+///   gravitational-wave detection," Living Reviews in Relativity 19, 3 (2016), arXiv:0909.3661,
+///   Eq. 9.27.
 pub fn beam_spot_size_kernel<R>(
     q: ComplexBeamParameter<R>,
     wavelength: Wavelength<R>,

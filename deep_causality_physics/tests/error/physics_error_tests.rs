@@ -267,3 +267,73 @@ fn test_from_stats_error_maps_the_other_classes_unchanged() {
         other => panic!("Wrong variant: {:?}", other),
     }
 }
+
+#[test]
+fn test_not_converged_display() {
+    assert_eq!(
+        format!("{}", PhysicsError::NotConverged("cap 50".into())),
+        "Solver did not converge: cap 50"
+    );
+}
+
+#[test]
+fn test_from_linear_error_separates_shape_from_numerics() {
+    use deep_causality_linear::LinearError;
+
+    let shape = [
+        LinearError::IndexOutOfBounds((3, 0), (2, 2)),
+        LinearError::ShapeMismatch((2, 2), (2, 3)),
+        LinearError::InnerDimensionMismatch(2, 3),
+        LinearError::LengthMismatch(4, 5),
+        LinearError::NotSquare((2, 3)),
+        LinearError::EmptyMatrix(),
+    ];
+    for source in shape {
+        let text = source.to_string();
+        match PhysicsError::from(source).0 {
+            PhysicsErrorEnum::DimensionMismatch(m) => assert_eq!(m, text),
+            other => panic!("{text}: wrong variant {other:?}"),
+        }
+    }
+
+    let numeric = [
+        LinearError::Singular(1),
+        LinearError::ZeroDiagonal(0),
+        LinearError::NotPositiveDefinite(2),
+        LinearError::Overflow("dot"),
+    ];
+    for source in numeric {
+        let text = source.to_string();
+        match PhysicsError::from(source).0 {
+            PhysicsErrorEnum::NumericalInstability(m) => assert_eq!(m, text),
+            other => panic!("{text}: wrong variant {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn test_from_topology_error_separates_shape_from_calculation() {
+    use deep_causality_topology::{TopologyError, TopologyErrorEnum};
+
+    let shape = [
+        TopologyErrorEnum::DimensionMismatch("a".into()),
+        TopologyErrorEnum::InvalidGradeOperation("b".into()),
+        TopologyErrorEnum::IndexOutOfBounds("c".into()),
+        TopologyErrorEnum::SimplexNotFound,
+    ];
+    for source in shape {
+        let source = TopologyError(source);
+        let text = source.to_string();
+        match PhysicsError::from(source).0 {
+            PhysicsErrorEnum::DimensionMismatch(m) => assert_eq!(m, text),
+            other => panic!("{text}: wrong variant {other:?}"),
+        }
+    }
+
+    let source = TopologyError(TopologyErrorEnum::InvalidMetric("d".into()));
+    let text = source.to_string();
+    match PhysicsError::from(source).0 {
+        PhysicsErrorEnum::CalculationError(m) => assert_eq!(m, text),
+        other => panic!("{text}: wrong variant {other:?}"),
+    }
+}

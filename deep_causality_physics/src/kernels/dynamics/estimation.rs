@@ -13,16 +13,31 @@ use deep_causality_tensor::{CausalTensor, EinSumOp, Tensor};
 /// Generalized Master Equation Kernel.
 ///
 /// Implements the GME for systems with memory effects (non-Markovianity).
-/// $P_{n+1} = T \cdot P_n + \sum_{k=0}^{m} \mathcal{K}_k \cdot P_{n-k} \cdot \Delta t$
+/// $P_{n+1} = T \cdot P_n + \sum_{k=0}^{m-1} \mathcal{K}_k \cdot P_{n-k}$
+///
+/// The time step does not appear: each $\mathcal{K}_k$ is the memory kernel already multiplied by
+/// $\Delta t$. Without a Markov operator the first term is zero. Every component of the result is
+/// clamped to $[0, 1]$; the sum is not normalized.
 ///
 /// # Arguments
 /// * `state` - Current state vector ($P_n$).
 /// * `history` - History of state vectors ($P_{n-k}$).
-/// * `markov_operator` - Optional Markov transition matrix ($T$).
-/// * `memory_kernel` - List of memory kernel tensors ($\mathcal{K}_k$).
+/// * `markov_operator` - Optional Markov transition matrix ($T$), of shape `[n, n]`.
+/// * `memory_kernel` - List of memory kernel tensors ($\mathcal{K}_k$), each of shape `[n, n]`.
 ///
 /// # Returns
 /// * `Result<Vec<Probability<R>>, PhysicsError>` - The updated state vector.
+///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if `history` and `memory_kernel` differ in length, a history
+///   entry does not have the length `n` of `state`, or an operator is not of shape `[n, n]`.
+/// * [`PhysicsError::NumericalInstability`] if a component of the result is not finite.
+///
+/// # References
+/// * Zwanzig, R., "Ensemble Method in the Theory of Irreversibility," Journal of Chemical Physics
+///   33(5), 1338-1341 (1960).
+/// * Cerrillo, J., and Cao, J., "Non-Markovian Dynamical Maps: Numerical Processing of Open Quantum
+///   Trajectories," Physical Review Letters 112, 110401 (2014), arXiv:1307.7743, Eqs. 3-5.
 pub fn generalized_master_equation_kernel<R>(
     state: &[Probability<R>],
     history: &[Vec<Probability<R>>],
@@ -44,6 +59,14 @@ where
     // Convert state to tensor for operations (Column vector [n, 1] for matmul)
     let state_vec: Vec<R> = state.iter().map(|p| p.value()).collect();
     let n = state_vec.len();
+    for operator in markov_operator.into_iter().chain(memory_kernel) {
+        if operator.shape() != [n, n] {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "Operator shape {:?} != [{n}, {n}]",
+                operator.shape()
+            )));
+        }
+    }
     let state_tensor = CausalTensor::new(state_vec, vec![n, 1]).map_err(PhysicsError::from)?;
 
     // 2. Markov Step
@@ -81,6 +104,11 @@ where
     let result_data = p_new_tensor.data();
     let mut result_probs = Vec::with_capacity(n);
     for &val in result_data {
+        if !val.is_finite() {
+            return Err(PhysicsError::NumericalInstability(
+                "Master equation produced a non-finite probability".into(),
+            ));
+        }
         let clamped = val.clamp(R::zero(), R::one());
         result_probs.push(Probability::new_unchecked(clamped));
     }
@@ -108,6 +136,12 @@ where
 ///
 /// # Returns
 /// * Tuple of (Updated State, Updated Covariance).
+///
+/// # References
+/// * Kalman, R. E., "A New Approach to Linear Filtering and Prediction Problems," Journal of Basic
+///   Engineering 82(1), 35-45 (1960).
+/// * Welch, G., and Bishop, G., "An Introduction to the Kalman Filter," TR 95-041, University of
+///   North Carolina at Chapel Hill (2004), Eqs. 1.11-1.13.
 pub fn kalman_filter_linear_kernel<R>(
     x_pred: &CausalTensor<R>,
     p_pred: &CausalTensor<R>,

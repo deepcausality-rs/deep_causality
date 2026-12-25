@@ -8,13 +8,36 @@ use deep_causality_physics::{
 };
 
 #[test]
-fn test_rankine_hugoniot_reaches_ionization_band_at_mach25() {
-    // Gate (iii): the mandatory RH jump lands peak T_post in the ~10⁴ K band at M ≈ 25,
-    // not the cold (~200 K) freestream / isentropic value.
-    let t_inf = Temperature::<f64>::new(200.0).unwrap();
-    let t_post = rankine_hugoniot_temperature_kernel(t_inf, 25.0, 1.4).unwrap();
-    assert!(t_post.value() > 1.0e4, "T_post = {}", t_post.value());
-    assert!(t_post.value() < 1.0e5);
+fn test_rankine_hugoniot_matches_the_normal_shock_relations() {
+    // T₂/T₁ at M = 2, γ = 1.4 is 1.6875 (NACA Report 1135, Table II: 1.688). The other two rows
+    // are the exact rational value of the relation: M = 25, γ = 7/5 gives 122.472, and
+    // M = 3, γ = 6/5 gives 1.8668503….
+    for (t1, mach, gamma, want) in [
+        (200.0, 2.0, 1.4, 337.5),
+        (200.0, 25.0, 1.4, 24_494.4),
+        (250.0, 3.0, 1.2, 250.0 * 1.866_850_321_395_776),
+    ] {
+        let t2 =
+            rankine_hugoniot_temperature_kernel(Temperature::<f64>::new(t1).unwrap(), mach, gamma)
+                .unwrap()
+                .value();
+        assert!(
+            (t2 - want).abs() < 1e-12 * want,
+            "M = {mach}: {t2} vs {want}"
+        );
+    }
+}
+
+#[test]
+fn test_rankine_hugoniot_reproduces_naca_1135_table_ii() {
+    // NACA Report 1135, Table II, column T₂/T₁ (γ = 7/5), printed to four digits.
+    for (mach, ratio) in [(1.25, 1.159), (1.5, 1.320), (1.75, 1.495), (2.1, 1.770)] {
+        let t1 = Temperature::<f64>::new(1.0).unwrap();
+        let t2 = rankine_hugoniot_temperature_kernel(t1, mach, 1.4)
+            .unwrap()
+            .value();
+        assert!((t2 - ratio).abs() < 5.1e-4, "M = {mach}: {t2} vs {ratio}");
+    }
 }
 
 #[test]
@@ -91,4 +114,43 @@ fn test_recovery_temperature_rejects_bad_cp() {
         ),
         "expected a Singularity refusal"
     );
+}
+
+#[test]
+fn test_rankine_hugoniot_rejects_a_zero_freestream_temperature() {
+    let zero = Temperature::<f64>::new(0.0).unwrap();
+    let err = rankine_hugoniot_temperature_kernel(zero, 2.0, 1.4).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::Singularity(m) if m.contains("Freestream temperature")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn test_shock_kernels_reject_non_finite_inputs() {
+    let t = Temperature::<f64>::new(24_500.0).unwrap();
+    for bad in [f64::NAN, f64::INFINITY] {
+        for (result, message) in [
+            (
+                rankine_hugoniot_temperature_kernel(t, bad, 1.4),
+                "Mach number",
+            ),
+            (
+                rankine_hugoniot_temperature_kernel(t, 2.0, bad),
+                "specific heats",
+            ),
+            (recovery_temperature_kernel(t, bad, 1004.0), "Speed"),
+        ] {
+            let err = result.unwrap_err();
+            assert!(
+                matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains(message)),
+                "{err:?}"
+            );
+        }
+        let err = recovery_temperature_kernel(t, 2000.0, bad).unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::Singularity(m) if m.contains("c_p")),
+            "{err:?}"
+        );
+    }
 }

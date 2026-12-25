@@ -4,8 +4,7 @@
  */
 
 //! Coverage tests for the floating-point clamp branches in the closed-form
-//! symmetric-3×3 eigenvalue solver used by `lambda2_kernel`
-//! (coherent_structures.rs:254-255 and 257-258).
+//! symmetric-3×3 eigenvalue solver used by `lambda2_kernel`.
 //!
 //! The solver computes `r_val = det(B)/2` and clamps it into `[-1, 1]` before
 //! `acos`, because rounding can push a value that is mathematically exactly
@@ -21,26 +20,25 @@ fn test_lambda2_clamps_rval_above_one() {
     // This non-symmetric velocity gradient drives `M = S² + Ω²` into a
     // near-degenerate configuration where `r_val = det(B)/2 ≈
     // 1.0000000000000004 (> 1)` in IEEE-754 f64 arithmetic, exercising the
-    // upper clamp `r_val = R::one()` (coherent_structures.rs:257-258).
+    // upper clamp `r_val = R::one()`.
     // Found by an offline brute-force scan over half-integer gradients.
     let g = VelocityGradient::<f64>::new([[-2.5, 1.0, 2.5], [-1.0, -2.5, 1.5], [-2.5, -1.5, 2.5]])
         .unwrap();
 
-    let result = lambda2_kernel(&g);
-    assert!(result.is_ok(), "lambda2 should succeed, got {result:?}");
-    // The middle eigenvalue must be finite (clamp prevents a NaN from acos).
-    assert!(result.unwrap().is_finite());
+    // M has the eigenvalues −13/4, −13/4 and 25/4, in rational arithmetic.
+    let l2 = lambda2_kernel(&g).unwrap();
+    assert!((l2 + 3.25).abs() < 1e-7, "{l2}");
 }
 
 #[test]
 fn test_lambda2_clamps_rval_below_minus_one() {
     // This symmetric gradient yields r_val ≈ -1.0000000000000007 (< -1),
-    // exercising the lower clamp (coherent_structures.rs:254-255).
+    // exercising the lower clamp.
     let g =
         VelocityGradient::<f64>::new([[-1.0, -3.0, 2.0], [-3.0, -1.0, -3.0], [2.0, -3.0, -1.0]])
             .unwrap();
 
-    let result = lambda2_kernel(&g);
-    assert!(result.is_ok(), "lambda2 should succeed, got {result:?}");
-    assert!(result.unwrap().is_finite());
+    // M has the eigenvalues 9, 19 and 19, in rational arithmetic.
+    let l2 = lambda2_kernel(&g).unwrap();
+    assert!((l2 - 19.0).abs() < 1e-7, "{l2}");
 }

@@ -15,7 +15,7 @@
 // NAS 7-576, February 1970 (NTRS 19720005324;
 // `papers/jarvinen_adams_1970_ntrs_19720005324.pdf`).
 // Thrust coefficient definition: C_T = T / (q_inf * A_m), A_m = model base
-// area (report Nomenclature, p. v). Note: the Korzun–Cruz–Braun survey uses
+// area (report Nomenclature, p. vi). Note: the Korzun–Cruz–Braun survey uses
 // a DIFFERENT, nozzle-referenced definition C_T = T/(p0 * A*) — do not mix.
 // ─────────────────────────────────────────────────────────────────────────
 

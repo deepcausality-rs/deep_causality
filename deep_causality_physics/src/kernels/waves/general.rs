@@ -8,10 +8,19 @@
 //! This module implements core wave mechanics kernels, focusing on classical wave propagation
 //! and Doppler effects. The implementation prioritizes type safety and physical correctness,
 //! ensuring that operations respect domain limits (e.g., sonic singularities).
+//!
+//! # References
+//! * Ling, S. J., Sanny, J., & Moebs, W., "University Physics, Volume 1," OpenStax (2016), Sec. 17.7
+//!   (Doppler effect, Eqs. 17.18–17.20).
+//! * Halliday, D., Resnick, R., & Walker, J., "Fundamentals of Physics," 8th ed., Wiley (2007)
+//!   (wave speed).
 use crate::{Frequency, Length, PhysicsError, Speed};
 use deep_causality_algebra::RealField;
 
-/// Calculates the speed of a wave given its frequency and wavelength.
+/// Calculates the speed of a wave given its frequency and wavelength: $v = f \lambda$.
+///
+/// # Errors
+/// `NumericalInstability` if the product overflows.
 pub fn wave_speed_kernel<R>(
     frequency: &Frequency<R>,
     wavelength: &Length<R>,
@@ -33,6 +42,12 @@ where
 /// Calculates the observed frequency due to the Doppler effect for longitudinal motion.
 ///
 /// Formula: $f_{obs} = f_{src} \frac{v + v_o}{v - v_s}$
+///
+/// $v_o$ is the speed of the observer toward the source and $v_s$ that of the source toward the
+/// observer, both relative to the medium.
+///
+/// # Errors
+/// `MetricSingularity` if $v - v_s \le \sqrt{\epsilon} v$, $\epsilon$ the machine epsilon of `R`.
 pub fn doppler_effect_kernel<R>(
     freq_source: &Frequency<R>,
     wave_speed: &Speed<R>,

@@ -12,20 +12,28 @@ use deep_causality_tensor::CausalTensor;
 
 /// Rotates a Jones Matrix (operator) by an angle $\phi$.
 ///
-/// $$ M'(\\phi) = R(-\\phi) \cdot M \cdot R(\\phi) $$
+/// $$ M'(\phi) = R(-\phi) \cdot M \cdot R(\phi) $$
 ///
-/// where $R(\\phi)$ is the 2D rotation matrix:
-/// $$ R(\\phi) = \begin{pmatrix} \cos\\phi & \sin\\phi \\ -\sin\\phi & \cos\\phi \end{pmatrix} $$
+/// where $R(\phi)$ is the 2D rotation matrix:
+/// $$ R(\phi) = \begin{pmatrix} \cos\phi & \sin\phi \\ -\sin\phi & \cos\phi \end{pmatrix} $$
 ///
 /// This transforms an optical element (like a polarizer or waveplate) aligned along
-/// the horizontal axis to an arbitrary axis $\\phi$.
+/// the horizontal axis to an arbitrary axis $\phi$.
 ///
 /// # Arguments
 /// *   `jones_matrix` - The $2 \times 2$ complex Jones matrix of the element.
-/// *   `angle` - Rotation angle $\\phi$.
+/// *   `angle` - Rotation angle $\phi$.
 ///
 /// # Returns
 /// *   `Result<CausalTensor<Complex<R>>, PhysicsError>` - The rotated Jones matrix.
+///
+/// # Errors
+/// *   `DimensionMismatch` - If the matrix is not $2 \times 2$.
+/// *   `NumericalInstability` - If an entry of the result is not finite.
+///
+/// # References
+/// * Menzel, C., Rockstuhl, C., and Lederer, F., "Advanced Jones calculus for the classification of
+///   periodic metamaterials," Physical Review A 82, 053811 (2010), arXiv:1008.4117, Eq. 13.
 pub fn jones_rotation_kernel<R>(
     jones_matrix: &CausalTensor<Complex<R>>,
     angle: RayAngle<R>,
@@ -68,6 +76,14 @@ where
     let res11 = rs * t01 + rc * t11;
 
     let rotated_data = vec![res00, res01, res10, res11];
+    if rotated_data
+        .iter()
+        .any(|z| !z.re.is_finite() || !z.im.is_finite())
+    {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite rotated Jones matrix".into(),
+        ));
+    }
     let rotated = CausalTensor::new(rotated_data, vec![2, 2])?;
 
     Ok(rotated)
@@ -85,6 +101,15 @@ where
 ///
 /// # Returns
 /// *   `Result<StokesVector<R>, PhysicsError>` - The corresponding Stokes vector.
+///
+/// # Errors
+/// *   `DimensionMismatch` - If the Jones vector does not have two components.
+/// *   `NumericalInstability` - If a Stokes parameter is not finite.
+///
+/// # References
+/// * Trippe, S., "Polarization and Polarimetry: A Review," Journal of the Korean Astronomical
+///   Society 47, 15-39 (2014), arXiv:1401.1911, Eq. 27. $S_3$ here has the opposite sign, for the
+///   opposite handedness convention.
 pub fn stokes_from_jones_kernel<R>(jones: &JonesVector<R>) -> Result<StokesVector<R>, PhysicsError>
 where
     R: RealField + FromPrimitive + Default,
@@ -115,6 +140,12 @@ where
     let s2 = two * cross.re;
     let s3 = -two * cross.im;
 
+    if [s0, s1, s2, s3].iter().any(|v| !v.is_finite()) {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite Stokes parameter".into(),
+        ));
+    }
+
     let stokes_data = vec![s0, s1, s2, s3];
     let stokes_tensor = CausalTensor::new(stokes_data, vec![4])?;
 
@@ -129,7 +160,16 @@ where
 /// *   `stokes` - Input Stokes vector.
 ///
 /// # Returns
-/// *   `Result<Ratio<R>, PhysicsError>` - DOP (0 to 1).
+/// *   `Result<Ratio<R>, PhysicsError>` - DOP (0 to 1). Zero intensity gives 0.
+///
+/// # Errors
+/// *   `DimensionMismatch` - If the Stokes vector does not have four components.
+/// *   `PhysicalInvariantBroken` - If $S_0$ is negative, or the DOP exceeds $1 + 16 \epsilon$,
+///     $\epsilon$ the machine epsilon of `R`. A DOP between 1 and that limit is returned as 1.
+///
+/// # References
+/// * Trippe, S., "Polarization and Polarimetry: A Review," Journal of the Korean Astronomical
+///   Society 47, 15-39 (2014), arXiv:1401.1911, Eqs. 5 and 24.
 pub fn degree_of_polarization_kernel<R>(stokes: &StokesVector<R>) -> Result<Ratio<R>, PhysicsError>
 where
     R: RealField + FromPrimitive,
@@ -160,9 +200,11 @@ where
     let dop = pol_mag / s0;
 
     let one = R::one();
-    let tolerance = R::from_f64(1.000001)
-        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(1.000001) failed".into()))?;
-    if dop > tolerance {
+    // `StokesVector::new` bounds S1^2 + S2^2 + S3^2 by S0^2 up to rounding. The square root halves
+    // a relative excess; the sum, the root and the quotient above add their own rounding.
+    let sixteen = R::from_f64(16.0)
+        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(16.0) failed".into()))?;
+    if dop > one + sixteen * R::epsilon() {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "DOP > 1, unphysical Stokes vector".into(),
         ));

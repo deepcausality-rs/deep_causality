@@ -7,7 +7,13 @@ use crate::error::PhysicsError;
 use alloc::{format, vec, vec::Vec};
 use deep_causality_algebra::Field;
 use deep_causality_num::{Float, FromPrimitive, lift};
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
+
+/// The elements of `tensor` in row-major order of its shape. `CausalTensor::as_slice` returns storage
+/// order, which differs for a tensor that comes from `permute_axes`.
+pub(crate) fn row_major<T: Clone>(tensor: &CausalTensor<T>) -> Vec<T> {
+    tensor.clone().ravel().into_vec()
+}
 
 // Kernels
 
@@ -20,6 +26,10 @@ use deep_causality_tensor::CausalTensor;
 ///
 /// # Returns
 /// * `Ok(CausalTensor<T>)` - Einstein tensor $G_{\mu\nu}$.
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eq. (3.95).
 pub fn einstein_tensor_kernel<T>(
     ricci: &CausalTensor<T>,
     scalar: T,
@@ -55,7 +65,10 @@ where
 
     // (0.5 * R) * g_uv
     // Manual scalar multiplication since Mul<T> is not implemented for generic T
-    let term2_data: Vec<T> = metric.as_slice().iter().map(|&x| x * half_scalar).collect();
+    let term2_data: Vec<T> = row_major(metric)
+        .into_iter()
+        .map(|x| x * half_scalar)
+        .collect();
     let term2 = CausalTensor::from_vec(term2_data, metric.shape());
 
     // R_uv - term2
@@ -75,6 +88,11 @@ where
 ///
 /// # Returns
 /// * `Ok(Vec<T>)` - Relative acceleration vector $A^\mu$.
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eq. (3.113), which has the opposite sign because it exchanges the last two
+///   indices of the Riemann tensor.
 pub fn geodesic_deviation_kernel<T>(
     riemann: &CausalTensor<T>,
     u: &[T],
@@ -109,7 +127,7 @@ where
         )));
     }
 
-    let r_data = riemann.as_slice();
+    let r_data = row_major(riemann);
     let mut result = vec![T::zero(); dim];
 
     // Contract: A^mu = -R^mu_vrs * U^v * n^r * U^s
@@ -144,6 +162,10 @@ where
 ///
 /// # Returns
 /// * `Ok(Vec<(Vec<T>, Vec<T>)>)` - List of (position, velocity) pairs along the geodesic.
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eq. (3.47).
 #[allow(clippy::type_complexity)]
 pub fn geodesic_integrator_kernel<T>(
     initial_position: &[T],
@@ -187,7 +209,7 @@ where
     }
 
     let dt = proper_time_step;
-    let christoffel_data = christoffel.as_slice();
+    let christoffel_data = row_major(christoffel);
 
     // Helper to compute acceleration: a^mu = -Gamma^mu_nu_rho * u^nu * u^rho
     let compute_acceleration = |u: &[T]| -> Vec<T> {

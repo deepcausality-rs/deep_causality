@@ -23,6 +23,7 @@
 //! | 4         | (1, 3)                   | J₂ (rotation)|
 //! | 5         | (2, 3)                   | J₁ (rotation)|
 use crate::PhysicsError;
+use crate::kernels::relativity::gravity::row_major;
 use deep_causality_algebra::Field;
 use deep_causality_num::Float;
 use deep_causality_tensor::CausalTensor;
@@ -85,85 +86,39 @@ pub fn lie_index_to_pair(lie_idx: usize) -> Option<(usize, usize)> {
 /// # Output Shapes
 /// - `[4, 4, 4, 4]` → single-point geometric Riemann
 /// - `[N, 4, 4, 4, 4]` → multi-point geometric Riemann
+///
+/// # Errors
+/// [`PhysicsError::DimensionMismatch`] for any other input shape.
 pub fn expand_lie_to_riemann<T>(lie_fs: &CausalTensor<T>) -> Result<CausalTensor<T>, PhysicsError>
 where
     T: Field + Float + Copy,
 {
-    let shape = lie_fs.shape();
-
-    // Validate input shape
-    if shape.len() < 3 {
-        return Err(PhysicsError::DimensionMismatch(format!(
-            "Expected at least 3D tensor, got shape {:?}",
-            shape
-        )));
-    }
-
-    let lie_data = lie_fs.as_slice();
     let dim = 4usize;
-    let _lie_dim = 6usize;
-
-    // Determine number of points and strides based on shape
-    let (num_points, elem_per_lie_point, rho_stride, sigma_stride) = if shape.len() == 3 {
-        // [4, 4, 6] - single point
-        (
-            1,
-            shape[0] * shape[1] * shape[2],
-            shape[1] * shape[2],
-            shape[2],
-        )
-    } else {
-        // [N, 4, 4, 6] - multi-point
-        let elem = shape[1] * shape[2] * shape[3];
-        (shape[0], elem, shape[2] * shape[3], shape[3])
+    let lie_dim = 6usize;
+    let num_points = match *lie_fs.shape() {
+        [4, 4, 6] => 1,
+        [n, 4, 4, 6] => n,
+        _ => {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "Expected shape [4, 4, 6] or [N, 4, 4, 6], got {:?}",
+                lie_fs.shape()
+            )));
+        }
     };
+    let lie_data = row_major(lie_fs);
 
-    // Output: [N, 4, 4, 4, 4] or [4, 4, 4, 4]
-    let elem_per_riemann_point = dim * dim * dim * dim; // 256
-    let mut riemann = vec![T::zero(); num_points * elem_per_riemann_point];
-
-    // Helper to index into output Riemann[p, rho, sigma, mu, nu]
-    let riemann_idx = |p: usize, rho: usize, sigma: usize, mu: usize, nu: usize| {
-        p * elem_per_riemann_point + ((rho * dim + sigma) * dim + mu) * dim + nu
-    };
-
-    for p in 0..num_points {
-        let point_offset = p * elem_per_lie_point;
-
-        for rho in 0..dim {
-            for sigma in 0..dim {
-                for mu in 0..dim {
-                    for nu in 0..dim {
-                        let value = if mu == nu {
-                            // Diagonal: R^ρ_σμμ = 0
-                            T::zero()
-                        } else if mu < nu {
-                            // Upper triangular: read from Lie storage
-                            if let Some(lie_idx) = pair_to_lie_index(mu, nu) {
-                                let flat_idx = point_offset
-                                    + rho * rho_stride
-                                    + sigma * sigma_stride
-                                    + lie_idx;
-                                lie_data.get(flat_idx).copied().unwrap_or(T::zero())
-                            } else {
-                                T::zero()
-                            }
-                        } else {
-                            // Lower triangular: antisymmetry R^ρ_σνμ = -R^ρ_σμν
-                            if let Some(lie_idx) = pair_to_lie_index(nu, mu) {
-                                let flat_idx = point_offset
-                                    + rho * rho_stride
-                                    + sigma * sigma_stride
-                                    + lie_idx;
-                                T::zero() - lie_data.get(flat_idx).copied().unwrap_or(T::zero())
-                            } else {
-                                T::zero()
-                            }
-                        };
-
-                        riemann[riemann_idx(p, rho, sigma, mu, nu)] = value;
-                    }
-                }
+    let mut riemann = Vec::with_capacity(num_points * dim * dim * dim * dim);
+    // One row of six Lie components for each (point, ρ, σ).
+    for row in lie_data.chunks(lie_dim) {
+        for mu in 0..dim {
+            for nu in 0..dim {
+                riemann.push(
+                    match (pair_to_lie_index(mu, nu), pair_to_lie_index(nu, mu)) {
+                        (Some(lie_idx), _) => row[lie_idx],
+                        (None, Some(lie_idx)) => T::zero() - row[lie_idx],
+                        (None, None) => T::zero(),
+                    },
+                );
             }
         }
     }
@@ -182,6 +137,9 @@ where
 ///
 /// This is the inverse of `expand_lie_to_riemann`. Only stores the upper-triangular
 /// (μ < ν) components since the tensor is antisymmetric in the last two indices.
+///
+/// # Errors
+/// [`PhysicsError::DimensionMismatch`] if the shape is not `[4, 4, 4, 4]`.
 pub fn contract_riemann_to_lie<T>(
     riemann: &CausalTensor<T>,
 ) -> Result<CausalTensor<T>, PhysicsError>
@@ -197,7 +155,7 @@ where
         )));
     }
 
-    let r_data = riemann.as_slice();
+    let r_data = row_major(riemann);
     let dim = 4usize;
     let lie_dim = 6usize;
 

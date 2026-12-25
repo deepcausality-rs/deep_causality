@@ -8,34 +8,39 @@ use deep_causality_physics::{
     StrainRateTensor, Temperature, Velocity3, VelocityGradient, Viscosity, ViscousStress,
     VorticityVector, WallShearStress, area_mach_ratio, area_mach_ratio_kernel, bernoulli_pressure,
     bernoulli_pressure_kernel, bernoulli_total_head, bernoulli_total_head_kernel, bond_number,
-    capillary_number, circulation, circulation_kernel, continuity_rhs, convective_acceleration,
-    delta_criterion, delta_criterion_kernel, dissipation_rate, dissipation_rate_kernel,
-    dynamic_pressure, dynamic_pressure_kernel, eckert_number, eddy_viscosity_boussinesq,
+    capillary_number, circulation, circulation_kernel, continuity_rhs, continuity_rhs_kernel,
+    convective_acceleration, convective_acceleration_kernel, delta_criterion,
+    delta_criterion_kernel, dissipation_rate, dissipation_rate_kernel, dynamic_pressure,
+    dynamic_pressure_kernel, eckert_number, eddy_viscosity_boussinesq,
     eddy_viscosity_boussinesq_kernel, enstrophy_density, entropy_production_rate,
     entropy_production_rate_kernel, friction_velocity, friction_velocity_kernel, froude_number,
-    grashof_number, helicity_density, hydrostatic_pressure, integral_length_scale,
-    integral_length_scale_kernel, isentropic_density_ratio, isentropic_density_ratio_kernel,
-    isentropic_pressure_ratio, isentropic_pressure_ratio_kernel, isentropic_temperature_ratio,
-    isentropic_temperature_ratio_kernel, kinetic_energy_density, knudsen_number, kolmogorov_length,
-    kolmogorov_length_kernel, kolmogorov_time, kolmogorov_time_kernel, kolmogorov_velocity,
-    kolmogorov_velocity_kernel, kutta_joukowski_lift, lambda2, lambda2_kernel, lewis_number,
-    log_law_velocity, log_law_velocity_kernel, mach_number, newtonian_viscous_stress,
-    newtonian_viscous_stress_with_bulk, nusselt_number, particle_stokes_number, peclet_number,
-    power_law_apparent_viscosity, prandtl_number, pressure_gradient_force,
+    grashof_number, helicity_density, hydrostatic_pressure, hydrostatic_pressure_kernel,
+    integral_length_scale, integral_length_scale_kernel, isentropic_density_ratio,
+    isentropic_density_ratio_kernel, isentropic_pressure_ratio, isentropic_pressure_ratio_kernel,
+    isentropic_temperature_ratio, isentropic_temperature_ratio_kernel, kinetic_energy_density,
+    knudsen_number, kolmogorov_length, kolmogorov_length_kernel, kolmogorov_time,
+    kolmogorov_time_kernel, kolmogorov_velocity, kolmogorov_velocity_kernel, kutta_joukowski_lift,
+    lambda2, lambda2_kernel, lewis_number, log_law_velocity, log_law_velocity_kernel, mach_number,
+    newtonian_viscous_stress, newtonian_viscous_stress_kernel, newtonian_viscous_stress_with_bulk,
+    newtonian_viscous_stress_with_bulk_kernel, nusselt_number, particle_stokes_number,
+    peclet_number, power_law_apparent_viscosity, prandtl_number, pressure_gradient_force,
     pressure_gradient_force_kernel, pressure_work, q_criterion, q_criterion_kernel,
     rayleigh_number, reynolds_number, reynolds_number_kernel, reynolds_stress,
-    reynolds_stress_kernel, richardson_number, rotation_rate_tensor, scalar_advection_diffusion,
-    schmidt_number, skin_friction_coefficient, skin_friction_coefficient_kernel, specific_enthalpy,
+    reynolds_stress_kernel, richardson_number, rotation_rate_tensor, rotation_rate_tensor_kernel,
+    scalar_advection_diffusion, scalar_advection_diffusion_kernel, schmidt_number,
+    skin_friction_coefficient, skin_friction_coefficient_kernel, specific_enthalpy,
     specific_enthalpy_kernel, speed_of_sound_ideal_gas, speed_of_sound_ideal_gas_kernel,
-    strain_rate_tensor, stream_function_2d, strouhal_number, swirling_strength,
-    swirling_strength_kernel, taylor_microscale, taylor_microscale_kernel, total_enthalpy,
-    total_enthalpy_kernel, total_pressure_isentropic, total_pressure_isentropic_kernel,
-    total_temperature_isentropic, total_temperature_isentropic_kernel, turbulent_kinetic_energy,
-    turbulent_kinetic_energy_kernel, velocity_gradient_invariants, velocity_potential_2d,
-    velocity_potential_2d_kernel, viscous_diffusion, viscous_dissipation_rate,
-    viscous_length_scale, viscous_length_scale_kernel, viscous_sublayer_velocity,
-    viscous_sublayer_velocity_kernel, vorticity_from_gradient, vorticity_transport,
-    wall_shear_stress_newtonian, weber_number, y_plus, y_plus_kernel,
+    strain_rate_tensor, strain_rate_tensor_kernel, stream_function_2d, stream_function_2d_kernel,
+    strouhal_number, swirling_strength, swirling_strength_kernel, taylor_microscale,
+    taylor_microscale_kernel, total_enthalpy, total_enthalpy_kernel, total_pressure_isentropic,
+    total_pressure_isentropic_kernel, total_temperature_isentropic,
+    total_temperature_isentropic_kernel, turbulent_kinetic_energy, turbulent_kinetic_energy_kernel,
+    velocity_gradient_invariants, velocity_gradient_invariants_kernel, velocity_potential_2d,
+    velocity_potential_2d_kernel, viscous_diffusion, viscous_diffusion_kernel,
+    viscous_dissipation_rate, viscous_dissipation_rate_kernel, viscous_length_scale,
+    viscous_length_scale_kernel, viscous_sublayer_velocity, viscous_sublayer_velocity_kernel,
+    vorticity_from_gradient, vorticity_from_gradient_kernel, vorticity_transport,
+    vorticity_transport_kernel, wall_shear_stress_newtonian, weber_number, y_plus, y_plus_kernel,
 };
 
 // =============================================================================
@@ -47,12 +52,12 @@ fn test_hydrostatic_pressure_wrapper_success() {
     let p0 = Pressure::new(101325.0).unwrap();
     let density = Density::new(1000.0).unwrap();
     let depth = Length::new(10.0).unwrap();
-
-    let effect = hydrostatic_pressure(&p0, &density, &depth);
-    assert!(effect.is_ok());
-
-    let p = effect.value_cloned().unwrap();
-    assert!(p.value() > p0.value());
+    assert_eq!(
+        hydrostatic_pressure(&p0, &density, &depth)
+            .value_cloned()
+            .unwrap(),
+        hydrostatic_pressure_kernel(&p0, &density, &depth).unwrap()
+    );
 }
 
 // =============================================================================
@@ -84,44 +89,41 @@ fn test_bernoulli_pressure_wrapper_success() {
 #[test]
 fn test_strain_rate_tensor_wrapper_success() {
     let g =
-        VelocityGradient::<f64>::new([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]]).unwrap();
-    let effect = strain_rate_tensor(&g);
-    assert!(effect.is_ok());
-    let s = effect.value_cloned().unwrap();
-    let raw = s.value();
-    // Symmetric by construction
-    assert!((raw[0][1] - raw[1][0]).abs() < 1e-12);
+        VelocityGradient::<f64>::new([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 9.0, 10.0]]).unwrap();
+    assert_eq!(
+        strain_rate_tensor(&g).value_cloned().unwrap(),
+        strain_rate_tensor_kernel(&g).unwrap()
+    );
 }
 
 #[test]
 fn test_rotation_rate_tensor_wrapper_success() {
     let g =
-        VelocityGradient::<f64>::new([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]]).unwrap();
-    let effect = rotation_rate_tensor(&g);
-    assert!(effect.is_ok());
-    let o = effect.value_cloned().unwrap();
-    // Antisymmetric: diagonal vanishes
-    assert!(o.value()[0][0].abs() < 1e-12);
+        VelocityGradient::<f64>::new([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 9.0, 10.0]]).unwrap();
+    assert_eq!(
+        rotation_rate_tensor(&g).value_cloned().unwrap(),
+        rotation_rate_tensor_kernel(&g).unwrap()
+    );
 }
 
 #[test]
 fn test_vorticity_from_gradient_wrapper_success() {
     let g =
-        VelocityGradient::<f64>::new([[0.0, 0.0, 0.0], [0.0, 0.0, -0.5], [0.0, 0.5, 0.0]]).unwrap();
-    let effect = vorticity_from_gradient(&g);
-    assert!(effect.is_ok());
-    let w = effect.value_cloned().unwrap();
-    assert!((w.value()[0] - 1.0).abs() < 1e-12);
+        VelocityGradient::<f64>::new([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 9.0, 10.0]]).unwrap();
+    assert_eq!(
+        vorticity_from_gradient(&g).value_cloned().unwrap(),
+        vorticity_from_gradient_kernel(&g)
+    );
 }
 
 #[test]
 fn test_velocity_gradient_invariants_wrapper_success() {
     let g =
-        VelocityGradient::<f64>::new([[2.0, 0.0, 0.0], [0.0, 3.0, 0.0], [0.0, 0.0, 5.0]]).unwrap();
-    let effect = velocity_gradient_invariants(&g);
-    assert!(effect.is_ok());
-    let (p, _q, _r) = effect.value_cloned().unwrap();
-    assert!((p - (-10.0)).abs() < 1e-12);
+        VelocityGradient::<f64>::new([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 9.0, 10.0]]).unwrap();
+    assert_eq!(
+        velocity_gradient_invariants(&g).value_cloned().unwrap(),
+        velocity_gradient_invariants_kernel(&g).unwrap()
+    );
 }
 
 #[test]
@@ -149,22 +151,24 @@ fn test_enstrophy_density_wrapper_success() {
 
 #[test]
 fn test_convective_acceleration_wrapper_success() {
-    let u = Velocity3::<f64>::new([1.0, 0.0, 0.0]).unwrap();
+    let u = Velocity3::<f64>::new([2.0, -1.0, 3.0]).unwrap();
     let g =
-        VelocityGradient::<f64>::new([[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]).unwrap();
-    let effect = convective_acceleration(&u, &g);
-    assert!(effect.is_ok());
-    let a = effect.value_cloned().unwrap();
-    assert!((a.value()[0] - 1.0).abs() < 1e-12);
+        VelocityGradient::<f64>::new([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 9.0, 10.0]]).unwrap();
+    assert_eq!(
+        convective_acceleration(&u, &g).value_cloned().unwrap(),
+        convective_acceleration_kernel(&u, &g)
+    );
 }
 
 #[test]
 fn test_viscous_diffusion_wrapper_success() {
     let nu = KinematicViscosity::<f64>::new(0.5).unwrap();
-    let effect = viscous_diffusion(&nu, &[2.0, 0.0, 0.0]);
-    assert!(effect.is_ok());
-    let a = effect.value_cloned().unwrap();
-    assert!((a.value()[0] - 1.0).abs() < 1e-12);
+    assert_eq!(
+        viscous_diffusion(&nu, &[2.0, -4.0, 6.0])
+            .value_cloned()
+            .unwrap(),
+        viscous_diffusion_kernel(&nu, &[2.0, -4.0, 6.0])
+    );
 }
 
 #[test]
@@ -198,33 +202,42 @@ fn test_pressure_gradient_force_wrapper_error_path() {
 
 #[test]
 fn test_continuity_rhs_wrapper_success() {
-    let rho = Density::<f64>::new(1.0).unwrap();
-    let u = Velocity3::<f64>::new([0.0; 3]).unwrap();
-    let effect = continuity_rhs(&rho, &u, &[0.0; 3], 0.0);
-    assert!(effect.is_ok());
-    assert_eq!(effect.value_cloned().unwrap(), 0.0);
+    let rho = Density::<f64>::new(3.0).unwrap();
+    let u = Velocity3::<f64>::new([2.0, -1.0, 3.0]).unwrap();
+    assert_eq!(
+        continuity_rhs(&rho, &u, &[1.0, 4.0, -2.0], 0.5)
+            .value_cloned()
+            .unwrap(),
+        continuity_rhs_kernel(&rho, &u, &[1.0, 4.0, -2.0], 0.5)
+    );
 }
 
 #[test]
 fn test_vorticity_transport_wrapper_success() {
-    let omega = VorticityVector::<f64>::new([1.0, 0.0, 0.0]).unwrap();
-    let u = Velocity3::<f64>::default();
-    let grad_u = VelocityGradient::<f64>::default();
-    let grad_omega = [[0.0; 3]; 3];
-    let lap_omega = [4.0, 0.0, 0.0];
+    let omega = VorticityVector::<f64>::new([1.0, 2.0, -1.0]).unwrap();
+    let u = Velocity3::<f64>::new([2.0, -1.0, 3.0]).unwrap();
+    let g =
+        VelocityGradient::<f64>::new([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 9.0, 10.0]]).unwrap();
+    let grad_omega = [[2.0, 0.0, 1.0], [1.0, -1.0, 2.0], [0.0, 3.0, 1.0]];
+    let lap_omega = [4.0, -2.0, 6.0];
     let nu = KinematicViscosity::<f64>::new(0.5).unwrap();
-    let effect = vorticity_transport(&omega, &u, &grad_u, &grad_omega, &lap_omega, &nu);
-    assert!(effect.is_ok());
-    let a = effect.value_cloned().unwrap();
-    assert!((a.value()[0] - 2.0).abs() < 1e-12);
+    assert_eq!(
+        vorticity_transport(&omega, &u, &g, &grad_omega, &lap_omega, &nu)
+            .value_cloned()
+            .unwrap(),
+        vorticity_transport_kernel(&omega, &u, &g, &grad_omega, &lap_omega, &nu)
+    );
 }
 
 #[test]
 fn test_scalar_advection_diffusion_wrapper_success() {
-    let u = Velocity3::<f64>::default();
-    let effect = scalar_advection_diffusion(&u, &[0.0; 3], 0.0, 0.0, 7.5);
-    assert!(effect.is_ok());
-    assert_eq!(effect.value_cloned().unwrap(), 7.5);
+    let u = Velocity3::<f64>::new([2.0, -1.0, 3.0]).unwrap();
+    assert_eq!(
+        scalar_advection_diffusion(&u, &[1.0, 4.0, -2.0], 4.0, 0.5, 7.5)
+            .value_cloned()
+            .unwrap(),
+        scalar_advection_diffusion_kernel(&u, &[1.0, 4.0, -2.0], 4.0, 0.5, 7.5)
+    );
 }
 
 #[test]
@@ -240,13 +253,13 @@ fn test_kinetic_energy_density_wrapper_success() {
 #[test]
 fn test_viscous_dissipation_rate_wrapper_success() {
     let tau =
-        ViscousStress::<f64>::new([[2.0, 0.0, 0.0], [0.0, 3.0, 0.0], [0.0, 0.0, 5.0]]).unwrap();
+        ViscousStress::<f64>::new([[2.0, 1.0, 0.0], [1.0, 3.0, -1.0], [0.0, -1.0, 5.0]]).unwrap();
     let g =
-        VelocityGradient::<f64>::new([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]).unwrap();
-    let effect = viscous_dissipation_rate(&tau, &g);
-    assert!(effect.is_ok());
-    let phi = effect.value_cloned().unwrap();
-    assert!((phi - 10.0).abs() < 1e-12);
+        VelocityGradient::<f64>::new([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 9.0, 10.0]]).unwrap();
+    assert_eq!(
+        viscous_dissipation_rate(&tau, &g).value_cloned().unwrap(),
+        viscous_dissipation_rate_kernel(&tau, &g)
+    );
 }
 
 #[test]
@@ -265,24 +278,27 @@ fn test_pressure_work_wrapper_success() {
 fn test_newtonian_viscous_stress_wrapper_success() {
     let mu = Viscosity::<f64>::new(0.5).unwrap();
     let s =
-        StrainRateTensor::<f64>::new([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]).unwrap();
-    let effect = newtonian_viscous_stress(&mu, &s, 0.0);
-    assert!(effect.is_ok());
-    let tau = effect.value_cloned().unwrap();
-    // τ_00 = 2 * 0.5 * 1 = 1
-    assert!((tau.value()[0][0] - 1.0).abs() < 1e-12);
+        StrainRateTensor::<f64>::new([[1.0, 2.0, 3.0], [2.0, 4.0, 5.0], [3.0, 5.0, 6.0]]).unwrap();
+    assert_eq!(
+        newtonian_viscous_stress(&mu, &s, 11.0)
+            .value_cloned()
+            .unwrap(),
+        newtonian_viscous_stress_kernel(&mu, &s, 11.0).unwrap()
+    );
 }
 
 #[test]
 fn test_newtonian_viscous_stress_with_bulk_wrapper_success() {
-    let mu = Viscosity::<f64>::new(0.0).unwrap();
-    let zeta = Viscosity::<f64>::new(1.0).unwrap();
-    let s = StrainRateTensor::<f64>::default();
-    let effect = newtonian_viscous_stress_with_bulk(&mu, &zeta, &s, 5.0);
-    assert!(effect.is_ok());
-    let tau = effect.value_cloned().unwrap();
-    // Diagonal: (-0 + 1) * 5 = 5
-    assert!((tau.value()[0][0] - 5.0).abs() < 1e-12);
+    let mu = Viscosity::<f64>::new(0.5).unwrap();
+    let s =
+        StrainRateTensor::<f64>::new([[1.0, 2.0, 3.0], [2.0, 4.0, 5.0], [3.0, 5.0, 6.0]]).unwrap();
+    let zeta = Viscosity::<f64>::new(2.0).unwrap();
+    assert_eq!(
+        newtonian_viscous_stress_with_bulk(&mu, &zeta, &s, 11.0)
+            .value_cloned()
+            .unwrap(),
+        newtonian_viscous_stress_with_bulk_kernel(&mu, &zeta, &s, 11.0).unwrap()
+    );
 }
 
 #[test]
@@ -875,9 +891,12 @@ fn test_bernoulli_total_head_wrapper_error_path() {
 
 #[test]
 fn test_stream_function_2d_wrapper() {
-    let effect = stream_function_2d(1.0_f64, 0.0, 0.5, 0.3);
-    assert!(effect.is_ok());
-    assert_eq!(effect.value_cloned().unwrap(), 0.3);
+    assert_eq!(
+        stream_function_2d(2.0_f64, 3.0, 5.0, 7.0)
+            .value_cloned()
+            .unwrap(),
+        stream_function_2d_kernel(2.0_f64, 3.0, 5.0, 7.0)
+    );
 }
 
 #[test]

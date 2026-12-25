@@ -4,7 +4,7 @@
  */
 
 use deep_causality_physics::{PhysicsErrorEnum, einstein_tensor_kernel, geodesic_deviation_kernel};
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 
 // =============================================================================
 // einstein_tensor_kernel Tests
@@ -553,5 +553,49 @@ fn test_geodesic_deviation_rejects_a_rank4_tensor_whose_extents_are_not_four() {
             PhysicsErrorEnum::DimensionMismatch { .. }
         ),
         "expected a DimensionMismatch refusal"
+    );
+}
+
+#[test]
+fn test_tensors_are_read_in_index_order_after_a_permutation() {
+    // Transposed inputs, with every element distinct.
+    let transpose = |v: [f64; 4]| {
+        CausalTensor::new(v.to_vec(), vec![2, 2])
+            .unwrap()
+            .permute_axes(&[1, 0])
+            .unwrap()
+    };
+    // R = [[1, 3], [2, 4]], g = [[5, 8], [6, 7]], scalar 2: G = R - g.
+    let g = einstein_tensor_kernel(
+        &transpose([1.0, 2.0, 3.0, 4.0]),
+        2.0,
+        &transpose([5.0, 6.0, 8.0, 7.0]),
+    )
+    .unwrap();
+    assert_eq!(g.ravel().into_vec(), [-4.0, -5.0, -4.0, -3.0]);
+
+    // R^0_{1 0 1} = 2 reached by swapping the first two axes of a tensor holding it at [1, 0, 0, 1].
+    let mut data = vec![0.0f64; 256];
+    data[65] = 2.0;
+    let riemann = CausalTensor::new(data, vec![4; 4])
+        .unwrap()
+        .permute_axes(&[1, 0, 2, 3])
+        .unwrap();
+    let a = geodesic_deviation_kernel(&riemann, &[1.0, 3.0, 0.0, 0.0], &[5.0, 7.0, 0.0, 0.0]);
+    assert_eq!(a.unwrap(), [-90.0, 0.0, 0.0, 0.0]);
+
+    // Γ^0_{01} = 1 reached by moving the first axis last: the entry sits at [1, 0, 0].
+    let mut data = vec![0.0f64; 8];
+    data[4] = 1.0;
+    let gamma = CausalTensor::new(data, vec![2, 2, 2])
+        .unwrap()
+        .permute_axes(&[1, 2, 0])
+        .unwrap();
+    let path = geodesic_integrator_kernel(&[0.0, 0.0], &[1.0, 0.5], &gamma, 1e-3, 1).unwrap();
+    // a⁰ = -Γ^0_{01} u⁰ u¹, so u⁰ decays as exp(-u¹ τ) and u¹ is constant.
+    let u = &path[1].1;
+    assert!(
+        (u[0] - (-0.5e-3f64).exp()).abs() < 1e-15 && u[1] == 0.5,
+        "{u:?}"
     );
 }

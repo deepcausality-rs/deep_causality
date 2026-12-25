@@ -12,6 +12,8 @@
 //! - Weak isospin representations
 //! - SU(2) generators (Pauli matrices)
 
+use deep_causality_algebra::RealField;
+use deep_causality_num::{BFloat16, FromPrimitive, lift};
 use deep_causality_physics::theories::{
     WeakField, WeakFieldOps, WeakIsospin, pauli_matrices, su2_generators,
 };
@@ -51,7 +53,7 @@ fn create_weak_field() -> WeakField<f64> {
 fn test_fermi_constant() {
     // G_F ≈ 1.166 × 10⁻⁵ GeV⁻²
     assert!(
-        (FERMI_CONSTANT - 1.1663787e-5).abs() < 1e-10,
+        (FERMI_CONSTANT - 1.1663788e-5).abs() < 1e-14,
         "Fermi constant should match PDG value"
     );
 }
@@ -118,29 +120,50 @@ fn test_higgs_vev() {
 // Propagator Tests
 // ============================================================================
 
+/// `1/(q² - M_W²)` on both sides of the pole. At rest it is the contact interaction, `-1/M_W²`.
 #[test]
-fn test_charged_current_propagator_low_energy() {
-    // At q² << M_W², D_W(q²) ≈ -1/M_W²
-    let prop = WeakField::<f64>::charged_current_propagator(0.1).unwrap();
-    let expected = -1.0 / (W_MASS * W_MASS);
+fn test_charged_current_propagator_is_a_pole_at_the_w_mass() {
+    let at_rest = WeakField::<f64>::charged_current_propagator(0.0).unwrap();
+    assert!((at_rest * W_MASS * W_MASS + 1.0).abs() < 1e-14);
+    for distance in [-1e4, -1.0, 1e-3, 1e6] {
+        let q2 = W_MASS * W_MASS + distance;
+        let propagator = WeakField::<f64>::charged_current_propagator(q2).unwrap();
+        assert!((propagator * distance - 1.0).abs() < 1e-8, "{distance}");
+    }
+}
 
-    assert!(
-        (prop - expected).abs() < 1e-6,
-        "Low-energy W propagator should be ≈ -1/M_W²"
-    );
+/// The square of the mass is on the pole in every scalar type, whichever way it was rounded.
+fn check_poles<T>()
+where
+    T: RealField + FromPrimitive + Into<f64> + Default + std::fmt::Debug,
+{
+    let up = WeakIsospin::up_quark();
+    let square = |mass: f64| [lift::<T>(mass * mass), lift::<T>(mass) * lift::<T>(mass)];
+    for q2 in square(W_MASS) {
+        let error = WeakField::<T>::charged_current_propagator(q2).unwrap_err();
+        assert!(matches!(error.0, PhysicsErrorEnum::NumericalInstability(_)));
+    }
+    for q2 in square(Z_MASS) {
+        let error = WeakField::<T>::neutral_current_propagator(q2, &up).unwrap_err();
+        assert!(matches!(error.0, PhysicsErrorEnum::NumericalInstability(_)));
+    }
+    assert!(WeakField::<T>::charged_current_propagator(lift::<T>(5e3)).is_ok());
+    assert!(WeakField::<T>::neutral_current_propagator(lift::<T>(5e3), &up).is_ok());
 }
 
 #[test]
-fn test_charged_current_propagator_on_shell_error() {
-    // At q² = M_W², propagator diverges (on-shell)
-    let result = WeakField::<f64>::charged_current_propagator(W_MASS * W_MASS);
-    assert!(
-        matches!(
-            result.as_ref().unwrap_err().0,
-            PhysicsErrorEnum::NumericalInstability { .. }
-        ),
-        "expected a NumericalInstability refusal"
-    );
+fn test_propagators_refuse_the_pole_f32() {
+    check_poles::<f32>();
+}
+
+#[test]
+fn test_propagators_refuse_the_pole_f64() {
+    check_poles::<f64>();
+}
+
+#[test]
+fn test_propagators_refuse_the_pole_bfloat16() {
+    check_poles::<BFloat16>();
 }
 
 #[test]
@@ -155,37 +178,34 @@ fn test_charged_current_propagator_invalid() {
     );
 }
 
+/// The residue at the pole is `g_V² + g_A²`: 1/2 for the neutrino, and for the electron
+/// `(-1/2 + 2 sin²θ_W)² + 1/4`.
 #[test]
-fn test_neutral_current_propagator_neutrino() {
-    let nu = WeakIsospin::neutrino();
-    let prop = WeakField::<f64>::neutral_current_propagator(0.1, &nu).unwrap();
-
-    // Should be non-zero for neutrino
-    assert!(prop.abs() > 0.0, "Neutrino Z propagator should be non-zero");
-}
-
-#[test]
-fn test_neutral_current_propagator_on_shell_error() {
-    let nu = WeakIsospin::neutrino();
-    let result = WeakField::<f64>::neutral_current_propagator(Z_MASS * Z_MASS, &nu);
-    assert!(
-        matches!(
-            result.as_ref().unwrap_err().0,
-            PhysicsErrorEnum::NumericalInstability { .. }
-        ),
-        "expected a NumericalInstability refusal"
-    );
+fn test_neutral_current_propagator_residue() {
+    let electron = (2.0 * SIN2_THETA_W - 0.5).powi(2) + 0.25;
+    for (fermion, residue) in [
+        (WeakIsospin::neutrino(), 0.5),
+        (WeakIsospin::lepton_doublet(), electron),
+    ] {
+        for distance in [-1e4, 1.0, 1e6] {
+            let q2 = Z_MASS * Z_MASS + distance;
+            let propagator = WeakField::<f64>::neutral_current_propagator(q2, &fermion).unwrap();
+            assert!((propagator * distance / residue - 1.0).abs() < 1e-11);
+        }
+    }
 }
 
 // ============================================================================
 // Decay Width and Lifetime Tests
 // ============================================================================
 
+/// Sargent's rule for the tau: the electron channel has 17.8 % of the total width, whose inverse is
+/// the lifetime of 290.3 fs, and the muon and electron differ from the tau in the mass alone.
 #[test]
-fn test_weak_decay_width_positive_mass() {
-    // Γ = G_F² m⁵ / (192 π³)
-    let width = WeakField::<f64>::weak_decay_width(1.0).unwrap();
-    assert!(width > 0.0, "Decay width should be positive");
+fn test_weak_decay_width_of_the_tau() {
+    let width = WeakField::<f64>::weak_decay_width(1.77693).unwrap();
+    let lifetime = 0.1782 * 6.582119569e-25 / width;
+    assert!((lifetime / 290.3e-15 - 1.0).abs() < 0.01, "{lifetime:e}");
 }
 
 #[test]
@@ -209,36 +229,35 @@ fn test_weak_decay_width_invalid_mass() {
     );
 }
 
+/// The measured lifetime is 2.19698 µs. The tree-level width leaves out the electron mass and the
+/// radiative corrections, which lengthen it by 0.44 %.
 #[test]
 fn test_muon_lifetime() {
-    // τ_μ ≈ 2.2 μs = 2.2 × 10⁻⁶ s
     let lifetime = WeakField::<f64>::muon_lifetime();
     assert!(
-        lifetime > 2.0e-6 && lifetime < 2.3e-6,
-        "Muon lifetime should be ≈ 2.2 μs, got {}",
-        lifetime
+        (lifetime * 1.0044 / 2.19698e-6 - 1.0).abs() < 1e-3,
+        "{lifetime:e}"
     );
 }
 
+/// Nine channels, three leptonic and two hadronic with three colours. The measured width is
+/// 2.085 ± 0.042 GeV.
 #[test]
 fn test_w_boson_width() {
-    // Γ_W ≈ 2.1 GeV
     let width = WeakField::<f64>::w_boson_width();
-    assert!(
-        width > 1.5 && width < 3.0,
-        "W width should be ≈ 2.1 GeV, got {}",
-        width
-    );
+    assert!((width - 2.085).abs() < 0.042, "{width}");
 }
 
+/// The tree-level partial widths are 165.9 MeV for a neutrino, 83.4 MeV for a charged lepton and,
+/// with three colours, 285.4 MeV for an up and 367.9 MeV for a down quark. The measured
+/// 2495.5 MeV includes the QCD correction to the quarks of about 4 %.
 #[test]
 fn test_z_boson_width() {
-    // Γ_Z ≈ 2.5 GeV
     let width = WeakField::<f64>::z_boson_width();
+    let expected = 3.0 * 0.1659 + 3.0 * 0.0834 + 2.0 * 0.2854 + 3.0 * 0.3679;
     assert!(
-        width > 2.0 && width < 3.5,
-        "Z width should be ≈ 2.5 GeV, got {}",
-        width
+        (width - expected).abs() < 1e-3,
+        "{width} against {expected}"
     );
 }
 
@@ -325,38 +344,85 @@ fn test_vector_axial_couplings() {
 }
 
 #[test]
-fn test_isospin_constraint() {
-    // I₃ must satisfy |I₃| ≤ I
-    let result = WeakIsospin::new(0.5, 1.0, 0.0);
-    assert!(
-        matches!(
-            result.as_ref().unwrap_err().0,
-            PhysicsErrorEnum::DimensionMismatch { .. }
-        ),
-        "expected a DimensionMismatch refusal"
-    );
+fn test_weak_isospin_refuses_states_outside_a_multiplet() {
+    for (isospin, i3) in [
+        (0.5, 1.0),
+        (0.5, -1.0),
+        (0.5, 0.0),
+        (1.0, 0.5),
+        (0.3, 0.3),
+        (-0.5, 0.0),
+    ] {
+        let error = WeakIsospin::new(isospin, i3, 0.0).unwrap_err();
+        assert!(
+            matches!(error.0, PhysicsErrorEnum::DimensionMismatch(_)),
+            "I = {isospin}, I3 = {i3}"
+        );
+    }
+}
+
+#[test]
+fn test_weak_isospin_refuses_numbers_that_are_not_finite() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        for result in [
+            WeakIsospin::new(bad, 0.5, 0.0),
+            WeakIsospin::new(0.5, bad, 0.0),
+            WeakIsospin::new(0.5, 0.5, bad),
+        ] {
+            assert!(matches!(
+                result.unwrap_err().0,
+                PhysicsErrorEnum::NumericalInstability(_)
+            ));
+        }
+    }
+}
+
+/// The states of a triplet, as the W bosons.
+#[test]
+fn test_weak_isospin_accepts_a_triplet() {
+    for i3 in [-1.0, 0.0, 1.0] {
+        let state = WeakIsospin::new(1.0, i3, i3).unwrap();
+        assert_eq!(state.hypercharge, 0.0);
+        assert_eq!(state.electric_charge(), i3);
+    }
 }
 
 // ============================================================================
 // SU(2) Generator Tests
 // ============================================================================
 
-#[test]
-fn test_pauli_matrices() {
-    let pauli = pauli_matrices();
+type Matrix = [(f64, f64); 4];
 
-    // σ₃ should be diagonal: (1,0), (0,-1)
-    assert_eq!(pauli[2][0], (1.0, 0.0)); // σ₃[0,0] = 1
-    assert_eq!(pauli[2][3], (-1.0, 0.0)); // σ₃[1,1] = -1
+/// `a b - b a` for complex 2×2 matrices in row-major order.
+fn commutator(a: &Matrix, b: &Matrix) -> Matrix {
+    let product = |x: &Matrix, y: &Matrix, i: usize| {
+        let (row, col) = (i / 2, i % 2);
+        (0..2).fold((0.0, 0.0), |sum, k| {
+            let ((xr, xi), (yr, yi)) = (x[row * 2 + k], y[k * 2 + col]);
+            (sum.0 + xr * yr - xi * yi, sum.1 + xr * yi + xi * yr)
+        })
+    };
+    core::array::from_fn(|i| {
+        let (ab, ba) = (product(a, b, i), product(b, a, i));
+        (ab.0 - ba.0, ab.1 - ba.1)
+    })
 }
 
+/// `[T_a, T_b] = i ε_abc T_c` fixes the generators up to a rotation, and the diagonal `σ₃` with
+/// the real `σ₁` removes that.
 #[test]
-fn test_su2_generators() {
-    let generators = su2_generators();
-
-    // T_a = σ_a / 2, so T₃[0,0] = 0.5
-    assert_eq!(generators[2][0], (0.5, 0.0));
-    assert_eq!(generators[2][3], (-0.5, 0.0));
+fn test_su2_generators_satisfy_the_lie_algebra() {
+    let t = su2_generators();
+    for (a, b, c) in [(0, 1, 2), (1, 2, 0), (2, 0, 1)] {
+        let i_t_c = t[c].map(|(re, im)| (-im, re));
+        assert_eq!(commutator(&t[a], &t[b]), i_t_c);
+    }
+    let sigma = pauli_matrices();
+    assert_eq!(sigma[0], [(0.0, 0.0), (1.0, 0.0), (1.0, 0.0), (0.0, 0.0)]);
+    assert_eq!(sigma[2], [(1.0, 0.0), (0.0, 0.0), (0.0, 0.0), (-1.0, 0.0)]);
+    for (t_a, sigma_a) in t.iter().zip(&sigma) {
+        assert_eq!(t_a.map(|(re, im)| (2.0 * re, 2.0 * im)), *sigma_a);
+    }
 }
 
 // ============================================================================
@@ -409,56 +475,24 @@ fn test_weak_isospin_new_boundary_case() {
     assert!(result.is_ok(), "I₃ = -I should be valid");
 }
 
+/// `g_L = 2 I₃ - 2 Q sin²θ_W` and `g_R = -2 Q sin²θ_W` with `sin²θ_W = 0.23129` (PDG 2024).
 #[test]
-fn test_weak_isospin_left_coupling() {
-    // g_L = g_V + g_A
-    let lepton = WeakIsospin::lepton_doublet();
-    let g_l = lepton.left_coupling();
-    let g_v = lepton.vector_coupling();
-    let g_a = lepton.axial_coupling();
-
-    assert!(
-        (g_l - (g_v + g_a)).abs() < 1e-10,
-        "g_L = {} should equal g_V + g_A = {}",
-        g_l,
-        g_v + g_a
-    );
-
-    // For neutrino: g_L = 2 × I₃ = 1.0
-    let nu = WeakIsospin::neutrino();
-    let nu_g_l = nu.left_coupling();
-    assert!(
-        (nu_g_l - 1.0).abs() < 1e-10,
-        "Neutrino g_L should be 1.0, got {}",
-        nu_g_l
-    );
-}
-
-#[test]
-fn test_weak_isospin_right_coupling() {
-    // g_R = g_V - g_A
-    let lepton = WeakIsospin::lepton_doublet();
-    let g_r = lepton.right_coupling();
-    let g_v = lepton.vector_coupling();
-    let g_a = lepton.axial_coupling();
-
-    assert!(
-        (g_r - (g_v - g_a)).abs() < 1e-10,
-        "g_R = {} should equal g_V - g_A = {}",
-        g_r,
-        g_v - g_a
-    );
-
-    // For right-handed fermion: g_R = -2Q sin²θ_W (since I₃=0)
-    let e_r = WeakIsospin::right_handed(-1.0);
-    let e_r_g_r = e_r.right_coupling();
-    let expected = 2.0 * SIN2_THETA_W; // -2 * (-1) * sin²θ_W = 2 sin²θ_W
-    assert!(
-        (e_r_g_r - expected).abs() < 1e-10,
-        "Right-handed e g_R = {} should be {} ",
-        e_r_g_r,
-        expected
-    );
+fn test_weak_isospin_chiral_couplings() {
+    let s = 0.23129;
+    for (fermion, left, right) in [
+        (WeakIsospin::neutrino(), 1.0, 0.0),
+        (WeakIsospin::lepton_doublet(), 2.0 * s - 1.0, 2.0 * s),
+        (WeakIsospin::up_quark(), 1.0 - 4.0 / 3.0 * s, -4.0 / 3.0 * s),
+        (
+            WeakIsospin::down_quark(),
+            2.0 / 3.0 * s - 1.0,
+            2.0 / 3.0 * s,
+        ),
+        (WeakIsospin::right_handed(-1.0), 2.0 * s, 2.0 * s),
+    ] {
+        assert!((fermion.left_coupling() - left).abs() < 1e-12);
+        assert!((fermion.right_coupling() - right).abs() < 1e-12);
+    }
 }
 
 #[test]
@@ -717,18 +751,4 @@ fn test_weak_isospin_edge_case_singlet() {
     assert_eq!(s.i3, 0.0);
     // Y = 2*(Q - I₃) = 0
     assert_eq!(s.hypercharge, 0.0);
-}
-
-#[test]
-fn test_charged_current_propagator_high_energy() {
-    // At high energy (q² >> M_W²), propagator → 1/q²
-    let q2 = 1e6_f64; // Much larger than M_W² ≈ 6500
-    let prop = WeakField::<f64>::charged_current_propagator(q2).unwrap();
-
-    // Expected: 1/(q² - M_W²) ≈ 1/q² for large q²
-    let expected = 1.0 / q2;
-    assert!(
-        (prop - expected).abs() / expected.abs() < 0.01,
-        "High-energy propagator should approach 1/q²"
-    );
 }

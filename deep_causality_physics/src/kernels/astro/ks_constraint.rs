@@ -17,6 +17,8 @@
 //!
 //! # References
 //! * Stiefel, E. L. & Scheifele, G., *Linear and Regular Celestial Mechanics*, Springer (1971), §19.
+//! * Breiter, S., & Langner, K., "Kustaanheimo-Stiefel transformation with an arbitrary defining
+//!   vector," arXiv:1701.02147 (2017), Eqs. (10) and (12).
 
 use crate::PhysicsError;
 use deep_causality_algebra::RealField;
@@ -33,8 +35,14 @@ pub fn ks_bilinear_residual<R: RealField>(u: [R; 4], w: [R; 4]) -> R {
 /// violating component: `w' = w − (b(u,w)/|u|²)·g`. Idempotent.
 ///
 /// # Errors
+/// [`PhysicsError::NumericalInstability`] if a component of `u` or `w` is not finite;
 /// [`PhysicsError::Singularity`] if `|u|² = 0` (no position to gauge against).
 pub fn ks_project_velocity<R: RealField>(u: [R; 4], w: [R; 4]) -> Result<[R; 4], PhysicsError> {
+    if !u.iter().chain(&w).all(|x| x.is_finite()) {
+        return Err(PhysicsError::NumericalInstability(
+            "KS projection needs finite position and velocity 4-vectors".into(),
+        ));
+    }
     let u2 = u[0] * u[0] + u[1] * u[1] + u[2] * u[2] + u[3] * u[3];
     if u2 <= R::zero() {
         return Err(PhysicsError::Singularity(

@@ -16,12 +16,27 @@ use deep_causality_metric::{EastCoastMetric, LorentzianMetric};
 use deep_causality_tensor::CausalTensor;
 use std::f64::consts::PI;
 
+/// Refuses coordinates and parameters that are not finite.
+fn check_finite(values: &[f64]) -> Result<(), PhysicsError> {
+    if values.iter().all(|x| x.is_finite()) {
+        Ok(())
+    } else {
+        Err(PhysicsError::NumericalInstability(
+            "Metric parameters and coordinates must be finite".into(),
+        ))
+    }
+}
+
 /// Creates a Minkowski (flat) spacetime metric.
 ///
 /// # Mathematical Definition
 /// ```text
 /// η_μν = diag(-1, +1, +1, +1)  (East Coast convention)
 /// ```
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eq. (1.8).
 pub fn minkowski_metric() -> CausalTensor<f64> {
     let metric = EastCoastMetric::minkowski_4d().into_metric();
     // Get diagonal form from metric convention
@@ -54,12 +69,22 @@ pub fn minkowski_metric() -> CausalTensor<f64> {
 ///
 /// # Returns
 /// 4x4 Metric Tensor [t, r, θ, φ]
+///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if `r` is negative.
+/// * [`PhysicsError::NumericalInstability`] if an argument is not finite, or if Δ (a horizon) or Σ
+///   (the ring singularity) vanishes to rounding.
+///
+/// # References
+/// * Visser, M., "The Kerr spacetime: A brief introduction," arXiv:0706.0622 (2008),
+///   Eq. (57).
 pub fn kerr_metric_at(
     mass: f64,
     a: f64,
     r: f64,
     theta: f64,
 ) -> Result<CausalTensor<f64>, PhysicsError> {
+    check_finite(&[mass, a, r, theta])?;
     if r < 0.0 {
         return Err(PhysicsError::DimensionMismatch(
             "Radius must be non-negative".into(),
@@ -76,12 +101,13 @@ pub fn kerr_metric_at(
     let sigma = r2 + a2 * cos2_theta;
     let delta = r2 - 2.0 * mass * r + a2;
 
-    if delta.abs() < 1e-10 {
+    let rounding = 16.0 * f64::EPSILON;
+    if delta.abs() <= rounding * (r2 + 2.0 * mass.abs() * r + a2) {
         return Err(PhysicsError::NumericalInstability(
             "Coordinate singularity at horizon".into(),
         ));
     }
-    if sigma.abs() < 1e-10 {
+    if sigma <= rounding * (r2 + a2) {
         return Err(PhysicsError::NumericalInstability(
             "Ring singularity".into(),
         ));
@@ -129,12 +155,22 @@ pub fn kerr_metric_at(
 /// * `scale_factor` - a(t)
 /// * `curvature_k` - k (-1, 0, +1)
 /// * `r`, `theta` - Coordinates
+///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if the scale factor is not positive.
+/// * [`PhysicsError::NumericalInstability`] if an argument is not finite, or if `1 - kr² < 1e-10`:
+///   the coordinates of a closed universe end at `kr² = 1`.
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eq. (8.7).
 pub fn flrw_metric_at(
     scale_factor: f64,
     curvature_k: f64,
     r: f64,
     theta: f64,
 ) -> Result<CausalTensor<f64>, PhysicsError> {
+    check_finite(&[scale_factor, curvature_k, r, theta])?;
     if scale_factor <= 0.0 {
         return Err(PhysicsError::DimensionMismatch(
             "Scale factor must be positive".into(),
@@ -144,9 +180,9 @@ pub fn flrw_metric_at(
     let a2 = scale_factor * scale_factor;
     let kr2 = curvature_k * r * r;
 
-    if (1.0 - kr2).abs() < 1e-10 {
+    if 1.0 - kr2 < 1e-10 {
         return Err(PhysicsError::NumericalInstability(
-            "Singularity at 1-kr^2=0".into(),
+            "At or beyond the coordinate singularity 1-kr^2=0".into(),
         ));
     }
 
@@ -173,7 +209,17 @@ pub fn flrw_metric_at(
 /// # Arguments
 /// * `mass` - Black hole mass (geometric units, M = GM/c²)
 /// * `r` - Radial coordinate
+///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if `r` is not positive.
+/// * [`PhysicsError::NumericalInstability`] if an argument is not finite, or `r` is at or inside the
+///   horizon.
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eq. (7.29).
 pub fn schwarzschild_metric_at(mass: f64, r: f64) -> Result<CausalTensor<f64>, PhysicsError> {
+    check_finite(&[mass, r])?;
     if r <= 0.0 {
         return Err(PhysicsError::DimensionMismatch(
             "Radius must be positive".into(),
@@ -211,8 +257,17 @@ pub fn schwarzschild_metric_at(mass: f64, r: f64) -> Result<CausalTensor<f64>, P
 /// Γ^r_tt = f f' / 2,  Γ^t_tr = f' / (2f),  etc.
 /// where f = 1 - r_s/r and f' = df/dr = r_s/r²
 /// ```
+/// The components are those of the equatorial plane, θ = π/2.
+///
+/// # Errors
+/// As [`schwarzschild_metric_at`].
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eq. (7.14).
 #[allow(clippy::identity_op, clippy::erasing_op)]
 pub fn schwarzschild_christoffel_at(mass: f64, r: f64) -> Result<CausalTensor<f64>, PhysicsError> {
+    check_finite(&[mass, r])?;
     if r <= 0.0 {
         return Err(PhysicsError::DimensionMismatch(
             "Radius must be positive".into(),
@@ -278,7 +333,11 @@ pub fn schwarzschild_christoffel_at(mass: f64, r: f64) -> Result<CausalTensor<f6
 /// ```text
 /// K = 48 M² / r⁶
 /// ```
-/// This is an exact analytical result for the Schwarzschild solution.
+/// This is an exact analytical result for the Schwarzschild solution. It is infinite at `r = 0`.
+///
+/// # References
+/// * Visser, M., "The Kerr spacetime: A brief introduction," arXiv:0706.0622 (2008),
+///   Eq. (71) with `a = 0`.
 pub fn schwarzschild_kretschmann(mass: f64, r: f64) -> f64 {
     48.0 * mass * mass / r.powi(6)
 }

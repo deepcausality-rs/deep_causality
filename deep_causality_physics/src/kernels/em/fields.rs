@@ -29,6 +29,17 @@ use deep_causality_topology::SimplicialManifold;
 ///
 /// # Returns
 /// * `Result<CausalTensor<R>, PhysicsError>` - Field tensor $F$ (2-form) on the 2-simplices.
+///
+/// # Errors
+/// * `DimensionMismatch` - The complex has no 2-simplices.
+/// * `NumericalInstability` - A non-finite field.
+///
+/// # References
+/// * Desbrun, M., Hirani, A. N., Leok, M., and Marsden, J. E., "Discrete Exterior Calculus,"
+///   arXiv:math/0508341 (2005), Def. 5.7 (the discrete exterior derivative).
+/// * Dressel, J., Bliokh, K. Y., and Nori, F., "Spacetime algebra as a powerful tool for
+///   electromagnetism," Physics Reports 589, 1-71 (2015), arXiv:1411.5002, Eq. 6.4 ($F = \nabla
+///   \wedge A$).
 #[cfg(feature = "topology")]
 pub fn maxwell_gradient_kernel<R>(
     potential_manifold: &SimplicialManifold<R, R>,
@@ -42,18 +53,35 @@ where
             "Maxwell gradient produced empty or invalid 2-form".into(),
         ));
     }
+    if f_tensor.as_slice().iter().any(|v: &R| !v.is_finite()) {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite field in Maxwell gradient".into(),
+        ));
+    }
     Ok(f_tensor)
 }
 
 /// Calculates the Lorenz gauge condition: $\nabla \cdot A = 0$.
 ///
-/// Computes the codifferential $\delta A$ (divergence) of the potential 1-form.
+/// Computes the codifferential $\delta A$ of the potential 1-form, the adjoint of $d$. Its sign is
+/// opposite to the divergence: $\delta A = -\nabla \cdot A$.
 ///
 /// # Arguments
 /// * `potential_manifold` - Manifold containing the potential 1-form $A$.
 ///
 /// # Returns
-/// * `Result<CausalTensor<R>, PhysicsError>` - Divergence scalar field (0-form) on vertices.
+/// * `Result<CausalTensor<R>, PhysicsError>` - The 0-form $\delta A$ on the vertices.
+///
+/// # Errors
+/// * `DimensionMismatch` - The complex has no 1-simplices.
+/// * `CalculationError` - The manifold carries no metric, or its complex no boundary operators.
+/// * `NumericalInstability` - A non-finite divergence.
+///
+/// # References
+/// * Desbrun, M., Hirani, A. N., Leok, M., and Marsden, J. E., "Discrete Exterior Calculus,"
+///   arXiv:math/0508341 (2005), Def. 6.2 (the discrete codifferential).
+/// * Dressel, J., Bliokh, K. Y., and Nori, F., "Spacetime algebra as a powerful tool for
+///   electromagnetism," Physics Reports 589, 1-71 (2015), arXiv:1411.5002, Eq. 6.5.
 #[cfg(feature = "topology")]
 pub fn lorenz_gauge_kernel<R>(
     potential_manifold: &SimplicialManifold<R, R>,
@@ -61,8 +89,70 @@ pub fn lorenz_gauge_kernel<R>(
 where
     R: RealField + MaybeParallel + FromPrimitive + Default + PartialEq,
 {
+    require_codifferential(potential_manifold, 1, "Lorenz gauge")?;
+
     let divergence = potential_manifold.codifferential(1);
+    if divergence.as_slice().iter().any(|v: &R| !v.is_finite()) {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite divergence in Lorenz gauge".into(),
+        ));
+    }
     Ok(divergence)
+}
+
+/// Refuses a manifold on which the codifferential $\delta$ of a `k`-form is not defined.
+///
+/// # Errors
+/// * `DimensionMismatch` - The complex has no `k`-cells.
+/// * `CalculationError` - The manifold carries no metric, or the complex carries no boundary
+///   operator $\partial_k$. `Manifold::codifferential` panics on the former and reads the latter
+///   as zero.
+#[cfg(feature = "topology")]
+pub(crate) fn require_codifferential<R>(
+    manifold: &SimplicialManifold<R, R>,
+    k: usize,
+    context: &str,
+) -> Result<(), PhysicsError>
+where
+    R: RealField,
+{
+    let complex = manifold.complex();
+    if complex.skeletons().len() <= k {
+        return Err(PhysicsError::DimensionMismatch(format!(
+            "{context} needs a complex with {k}-simplices"
+        )));
+    }
+    if manifold.metric().is_none() {
+        return Err(PhysicsError::CalculationError(format!(
+            "{context} reads the mass matrices a Regge geometry vends; this manifold carries no \
+             metric. Construct it with Manifold::with_metric"
+        )));
+    }
+    let operators = complex.boundary_operators().len();
+    if operators < k {
+        return Err(PhysicsError::CalculationError(format!(
+            "Missing boundary operator in {context}: need {k} boundary operators, have {operators}"
+        )));
+    }
+    Ok(())
+}
+
+/// Refuses a multivector too short to hold the spatial components at indices 2, 3 and 4.
+fn require_spatial_components<R>(
+    mv: &CausalMultiVector<R>,
+    context: &str,
+) -> Result<(), PhysicsError>
+where
+    R: RealField,
+{
+    if mv.data().len() < 5 {
+        return Err(PhysicsError::DimensionMismatch(format!(
+            "{context} reads the spatial components at indices 2, 3 and 4; the multivector has {} \
+             components",
+            mv.data().len()
+        )));
+    }
+    Ok(())
 }
 
 /// Calculates the Poynting Vector (Energy Flux): $S = E \times B$.
@@ -76,6 +166,13 @@ where
 ///
 /// # Returns
 /// * `Result<CausalMultiVector<R>, PhysicsError>` - Poynting vector $S = E \times B$.
+///
+/// # Errors
+/// * `DimensionMismatch` - The metrics differ, or have fewer than five components.
+/// * `NumericalInstability` - A non-finite input or result.
+///
+/// # References
+/// * Tong, D., "Electromagnetism," lecture notes, University of Cambridge (2015), Sec. 4.4.
 pub fn poynting_vector_kernel<R>(
     e: &CausalMultiVector<R>,
     b: &CausalMultiVector<R>,
@@ -90,6 +187,7 @@ where
             b.metric()
         )));
     }
+    require_spatial_components(e, "Poynting Vector")?;
     if e.data().iter().any(|v| !v.is_finite()) || b.data().iter().any(|v| !v.is_finite()) {
         return Err(PhysicsError::NumericalInstability(
             "Non-finite input in Poynting Vector".into(),
@@ -114,7 +212,16 @@ where
 /// * `field` - Magnetic field $B$.
 ///
 /// # Returns
-/// * `Result<R, PhysicsError>` - Helicity density scalar.
+/// * `Result<R, PhysicsError>` - Helicity density scalar. The product is taken in the metric of
+///   the multivectors, with blades indexed by bitmask ($e_1$ = 1, $e_2$ = 2, $e_3$ = 4).
+///
+/// # Errors
+/// * `DimensionMismatch` - The metrics differ.
+/// * `NumericalInstability` - A non-finite input or result.
+///
+/// # References
+/// * Berger, M. A., and Field, G. B., "The topological properties of magnetic helicity," Journal of
+///   Fluid Mechanics 147, 133-148 (1984).
 pub fn magnetic_helicity_density_kernel<R>(
     potential: &CausalMultiVector<R>,
     field: &CausalMultiVector<R>,
@@ -130,9 +237,22 @@ where
         )));
     }
 
+    if potential.data().iter().any(|v| !v.is_finite())
+        || field.data().iter().any(|v| !v.is_finite())
+    {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite input in Magnetic Helicity".into(),
+        ));
+    }
+
     let h_scalar_mv = potential.inner_product(field);
     // Extract Grade 0 (Scalar)
     let h_val = h_scalar_mv.data()[0];
+    if !h_val.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite result in Magnetic Helicity".into(),
+        ));
+    }
     Ok(h_val)
 }
 
@@ -142,11 +262,23 @@ where
 ///
 /// # Arguments
 /// * `field_manifold` - Manifold containing the field 2-form $F$ (maxwell gradient).
-/// * `potential_manifold` - Manifold containing the potential 1-form $A$.
+/// * `potential_manifold` - Manifold containing the potential 1-form $A$ on its 1-simplices, over
+///   the same complex as `field_manifold`.
 /// * `mass` - Mass of the photon $m$ (typically $\approx 0$, but $>0$ in Proca theory).
 ///
 /// # Returns
-/// * `Result<CausalTensor<R>, PhysicsError>` - Current density 1-form $J$.
+/// * `Result<CausalTensor<R>, PhysicsError>` - Current density 1-form $J$ on the 1-simplices.
+///
+/// # Errors
+/// * `DimensionMismatch` - The field's complex has no 2-simplices, or the two complexes differ in
+///   their number of 1-simplices.
+/// * `CalculationError` - The field manifold carries no metric, or its complex no boundary
+///   operators.
+/// * `NumericalInstability` - A non-finite mass, input or result.
+///
+/// # References
+/// * Goldhaber, A. S., and Nieto, M. M., "Photon and graviton mass limits," Reviews of Modern
+///   Physics 82, 939-979 (2010), arXiv:0809.1003, Sec. II.B.
 #[cfg(feature = "topology")]
 pub fn proca_equation_kernel<R>(
     field_manifold: &SimplicialManifold<R, R>,
@@ -156,14 +288,27 @@ pub fn proca_equation_kernel<R>(
 where
     R: RealField + MaybeParallel + FromPrimitive + Default + PartialEq + Debug,
 {
-    // 1. Compute delta F (codifferential of 2-form)
-    let delta_f = field_manifold.codifferential(2);
+    require_codifferential(field_manifold, 2, "Proca")?;
+    let edges = field_manifold.complex().skeletons()[1].simplices().len();
+
+    // The potential's data slab is laid out [0-simplices | 1-simplices | ...].
+    let skeletons = potential_manifold.complex().skeletons();
+    if skeletons.len() < 2 || skeletons[1].simplices().len() != edges {
+        return Err(PhysicsError::DimensionMismatch(format!(
+            "Proca: the potential's complex must carry the {edges} 1-simplices of the field's"
+        )));
+    }
+    let start = skeletons[0].simplices().len();
+    let a_1form = &potential_manifold.data().as_slice()[start..start + edges];
 
     if !mass.is_finite() {
         return Err(PhysicsError::NumericalInstability(
             "Non-finite mass in Proca".into(),
         ));
     }
+
+    // 1. Compute delta F (codifferential of 2-form)
+    let delta_f = field_manifold.codifferential(2);
     if delta_f.as_slice().iter().any(|v: &R| !v.is_finite()) {
         return Err(PhysicsError::NumericalInstability(
             "delta(F) has non-finite entries".into(),
@@ -177,28 +322,12 @@ where
             "m^2 overflowed in Proca".into(),
         ));
     }
-    let a_full = potential_manifold.data();
-
-    let a_shape = delta_f.shape().to_vec();
-    let needed_len = delta_f.len();
-    if a_full.len() < needed_len {
-        return Err(PhysicsError::DimensionMismatch(format!(
-            "Proca: potential data shorter than 1-form domain: {} < {}",
-            a_full.len(),
-            needed_len
-        )));
-    }
-    if a_full.as_slice()[..needed_len]
-        .iter()
-        .any(|v: &R| !v.is_finite())
-    {
+    if a_1form.iter().any(|v: &R| !v.is_finite()) {
         return Err(PhysicsError::NumericalInstability(
             "A(1-form) has non-finite entries".into(),
         ));
     }
-    let a_1form = CausalTensor::new(a_full.as_slice()[..needed_len].to_vec(), a_shape)?;
-
-    let m2_a = a_1form * m2;
+    let m2_a = CausalTensor::new(a_1form.to_vec(), delta_f.shape().to_vec())? * m2;
     if m2_a.as_slice().iter().any(|v| !v.is_finite()) {
         return Err(PhysicsError::NumericalInstability(
             "m^2 A has non-finite entries".into(),
@@ -206,13 +335,6 @@ where
     }
 
     // 3. Sum: J = delta F + m^2 A
-    if delta_f.shape() != m2_a.shape() {
-        return Err(PhysicsError::DimensionMismatch(format!(
-            "Shape mismatch in Proca Equation: delta F {:?} vs m^2 A {:?}",
-            delta_f.shape(),
-            m2_a.shape()
-        )));
-    }
     let j = delta_f + m2_a;
 
     if j.as_slice().iter().any(|v: &R| !v.is_finite()) {
@@ -229,11 +351,18 @@ where
 /// This is the $T^{00}$ component of the stress-energy tensor in natural units.
 ///
 /// # Arguments
-/// * `e` - Electric field vector $E$.
-/// * `b` - Magnetic field vector $B$.
+/// * `e` - Electric field vector $E$ (spatial components at indices 2, 3, 4).
+/// * `b` - Magnetic field vector $B$ (spatial components at indices 2, 3, 4).
 ///
 /// # Returns
 /// * `Result<R, PhysicsError>` - Energy density scalar $u$.
+///
+/// # Errors
+/// * `DimensionMismatch` - The metrics differ, or have fewer than five components.
+/// * `NumericalInstability` - A non-finite input, squared magnitude or result.
+///
+/// # References
+/// * Tong, D., "Electromagnetism," lecture notes, University of Cambridge (2015), Eq. 4.3.
 pub fn energy_density_kernel<R>(
     e: &CausalMultiVector<R>,
     b: &CausalMultiVector<R>,
@@ -248,6 +377,7 @@ where
             b.metric()
         )));
     }
+    require_spatial_components(e, "Energy Density")?;
 
     if e.data().iter().any(|v| !v.is_finite()) || b.data().iter().any(|v| !v.is_finite()) {
         return Err(PhysicsError::NumericalInstability(
@@ -282,11 +412,19 @@ where
 /// In terms of E and B fields: $\mathcal{L} = \frac{1}{2}(E^2 - B^2)$ (West Coast convention).
 ///
 /// # Arguments
-/// * `e` - Electric field vector $E$.
-/// * `b` - Magnetic field vector $B$.
+/// * `e` - Electric field vector $E$ (spatial components at indices 2, 3, 4).
+/// * `b` - Magnetic field vector $B$ (spatial components at indices 2, 3, 4).
 ///
 /// # Returns
 /// * `Result<R, PhysicsError>` - Lagrangian density scalar $\mathcal{L}$.
+///
+/// # Errors
+/// * `DimensionMismatch` - The metrics differ, or have fewer than five components.
+/// * `NumericalInstability` - A non-finite input, squared magnitude or result.
+///
+/// # References
+/// * Dressel, J., Bliokh, K. Y., and Nori, F., "Spacetime algebra as a powerful tool for
+///   electromagnetism," Physics Reports 589, 1-71 (2015), arXiv:1411.5002, Eq. 5.15.
 pub fn lagrangian_density_kernel<R>(
     e: &CausalMultiVector<R>,
     b: &CausalMultiVector<R>,
@@ -301,6 +439,7 @@ where
             b.metric()
         )));
     }
+    require_spatial_components(e, "Lagrangian Density")?;
 
     if e.data().iter().any(|v| !v.is_finite()) || b.data().iter().any(|v| !v.is_finite()) {
         return Err(PhysicsError::NumericalInstability(

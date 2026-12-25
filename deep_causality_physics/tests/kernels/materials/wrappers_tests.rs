@@ -15,10 +15,6 @@ use deep_causality_tensor::CausalTensor;
 
 #[test]
 fn test_hookes_law_wrapper_success() {
-    // The previous fixture was an all-zero stiffness against an all-zero strain, so the answer
-    // was zero for any kernel, and the assertion was `is_ok()` alone. Both are fixed: the
-    // stiffness has a component, and the wrapper must carry the kernel's value rather than
-    // merely succeed.
     let mut c = vec![0.0f64; 81];
     c[0] = 2.0; // C_0000
     let stiffness = StiffnessTensor::<f64>::new(CausalTensor::new(c, vec![3, 3, 3, 3]).unwrap());
@@ -127,8 +123,9 @@ fn test_thermal_expansion_wrapper_success() {
     }
 }
 
-// NOTE on materials/wrappers.rs:48 — the `Err(e)` arm of `thermal_expansion`.
-// `thermal_expansion_kernel`'s only fallible step is
-// `CausalTensor::<R>::identity(&[3, 3])`, which always succeeds for the fixed
-// valid 3×3 shape, so the kernel always returns `Ok` and the wrapper's error
-// arm can never run.
+#[test]
+fn test_thermal_expansion_wrapper_error() {
+    let effect = thermal_expansion(f64::NAN, Temperature::new(50.0).unwrap());
+    let err = effect.error().expect("the call must fail");
+    assert!(err.to_string().contains("Numerical Instability"), "{err}");
+}

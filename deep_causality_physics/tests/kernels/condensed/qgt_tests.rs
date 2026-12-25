@@ -3,6 +3,9 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use core::fmt::Debug;
+use deep_causality_algebra::RealField;
+use deep_causality_num::{BFloat16, FromPrimitive};
 use deep_causality_num_complex::Complex;
 use deep_causality_physics::{
     Energy, Length, PhysicsErrorEnum, QuantumEigenvector, QuantumMetric, QuantumVelocity,
@@ -64,12 +67,11 @@ fn test_qgt_massive_dirac_k0() {
 
     // Expected: -0.25 i (Standard result for massive Dirac)
     // Formula check: ( <0|vx|1><1|vy|0> ) / (E0 - E1)^2
-    // <0|vx|1> = [1, 0] . [0, 1] = 0? Wait.
     // |0> = [0, 1]. vx|1> = [0, 1]. <0|vx|1> = 1.
     // |1> = [1, 0]. vy|0> = [-i, 0]. <1|vy|0> = -i.
     // Num = 1 * -i = -i.
     // Denom = (-m - m)^2 = (-2)^2 = 4.
-    // Result = -i / 4 = -0.25i. Correct.
+    // Result = -i / 4 = -0.25i.
 
     assert!((q.re - 0.0).abs() < 1e-10);
     assert!((q.im - (-0.25)).abs() < 1e-10);
@@ -395,4 +397,197 @@ fn test_effective_band_drude_weight_zero_gap() {
     // Gap = 0, Geom = 0, Total = 0.5 * 1 = 0.5
     let bdw = res.unwrap();
     assert!((bdw.value() - 0.5).abs() < 1e-10);
+}
+
+type Bands<R> = (
+    CausalTensor<R>,
+    QuantumEigenvector<R>,
+    [QuantumVelocity<R>; 2],
+);
+
+/// H = kx sigma_x + ky sigma_y + m sigma_z with (kx, ky, m) = (sin t cos p, sin t sin p, cos t),
+/// so |d| = 1 and the energies are -1 and +1. The columns of the eigenvector matrix are
+/// (-sin(t/2) e^(-ip), cos(t/2)) and (cos(t/2) e^(-ip), sin(t/2)).
+fn dirac_bands<R: RealField + FromPrimitive>(t: f64, p: f64) -> Bands<R> {
+    let c = |re: f64, im: f64| Complex::new(R::from_f64(re).unwrap(), R::from_f64(im).unwrap());
+    let (s2, c2) = ((t / 2.0).sin(), (t / 2.0).cos());
+    let u = [
+        [(-s2 * p.cos(), s2 * p.sin()), (c2 * p.cos(), -c2 * p.sin())],
+        [(c2, 0.0), (s2, 0.0)],
+    ];
+    let matrix = |rows: [[(f64, f64); 2]; 2]| {
+        let data = rows.into_iter().flatten().map(|(a, b)| c(a, b)).collect();
+        CausalTensor::new(data, vec![2, 2]).unwrap()
+    };
+    // sigma_x swaps the rows; sigma_y maps (a, b) to (-i b, i a).
+    let vx = [u[1], u[0]];
+    let vy = [
+        u[1].map(|(re, im)| (im, -re)),
+        u[0].map(|(re, im)| (-im, re)),
+    ];
+    let e = |x: f64| R::from_f64(x).unwrap();
+    (
+        CausalTensor::new(vec![e(-1.0), e(1.0)], vec![2]).unwrap(),
+        QuantumEigenvector::new(matrix(u)),
+        [
+            QuantumVelocity::new(matrix(vx)),
+            QuantumVelocity::new(matrix(vy)),
+        ],
+    )
+}
+
+fn check_dirac_geometry<R: RealField + FromPrimitive + Debug>(tolerance: f64) {
+    // Closed form of a two-level system with unit vector n(k) = d / |d|:
+    //     g_ij = (1/4) d_i n . d_j n,   Omega_xy(lower band) = +m / (2 |d|^3)
+    // and Q = g - (i/2) Omega. With |d| = 1, d_i n = e_i - n_i n, so
+    //     g_ij = (delta_ij - n_i n_j) / 4.
+    let r = |x: f64| R::from_f64(x).unwrap();
+    let (t, p) = (0.7_f64, 0.4_f64);
+    let n = [t.sin() * p.cos(), t.sin() * p.sin()];
+    let (energies, u, v) = dirac_bands::<R>(t, p);
+    for i in 0..2 {
+        for j in 0..2 {
+            let q = |band: usize| {
+                quantum_geometric_tensor_kernel(&energies, &u, &v[i], &v[j], band, R::zero())
+                    .unwrap()
+            };
+            let delta = if i == j { 1.0 } else { 0.0 };
+            let metric = (delta - n[i] * n[j]) / 4.0;
+            let curvature = match (i, j) {
+                (0, 1) => t.cos() / 2.0,
+                (1, 0) => -t.cos() / 2.0,
+                _ => 0.0,
+            };
+            for (band, sign) in [(0, 1.0), (1, -1.0)] {
+                let got = q(band);
+                assert!(
+                    (got.re - r(metric)).abs() <= r(tolerance)
+                        && (got.im - r(-0.5 * sign * curvature)).abs() <= r(tolerance),
+                    "Q[{i}][{j}] of band {band} = {got:?}, metric {metric}, curvature {curvature}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn test_qgt_of_the_massive_dirac_cone_matches_the_closed_form() {
+    check_dirac_geometry::<BFloat16>(0.02);
+    check_dirac_geometry::<f32>(1e-6);
+    check_dirac_geometry::<f64>(1e-15);
+}
+
+#[test]
+fn test_qgt_adds_the_regularization_to_the_squared_gap() {
+    // The gap is 2, so epsilon = 4 doubles the denominator and halves Q_xy = -0.25 i.
+    let (energies, u, vx, vy) = massive_dirac_k0();
+    let q = quantum_geometric_tensor_kernel::<f64>(&energies, &u, &vx, &vy, 0, 4.0).unwrap();
+    assert_eq!((q.re, q.im), (0.0, -0.125));
+}
+
+#[test]
+fn test_qgt_refuses_degenerate_bands_without_regularization() {
+    let (_, u, vx, vy) = massive_dirac_k0();
+    let flat = CausalTensor::new(vec![1.0, 1.0], vec![2]).unwrap();
+    assert!(matches!(
+        quantum_geometric_tensor_kernel::<f64>(&flat, &u, &vx, &vy, 0, 0.0)
+            .unwrap_err()
+            .0,
+        PhysicsErrorEnum::Singularity { .. }
+    ));
+    assert!(quantum_geometric_tensor_kernel::<f64>(&flat, &u, &vx, &vy, 0, 0.5).is_ok());
+}
+
+#[test]
+fn test_qgt_refuses_a_negative_or_non_finite_regularization() {
+    let (energies, u, vx, vy) = massive_dirac_k0();
+    for eps in [-1.0, f64::NAN, f64::INFINITY] {
+        assert!(
+            matches!(
+                quantum_geometric_tensor_kernel(&energies, &u, &vx, &vy, 0, eps)
+                    .unwrap_err()
+                    .0,
+                PhysicsErrorEnum::PhysicalInvariantBroken { .. }
+            ),
+            "regularization {eps}"
+        );
+    }
+}
+
+#[test]
+fn test_qgt_refuses_shapes_that_do_not_match_the_eigenvectors() {
+    let (energies, u, vx, vy) = massive_dirac_k0();
+    let zeros = |shape: Vec<usize>| {
+        let n = shape.iter().product();
+        CausalTensor::new(vec![Complex::new(0.0, 0.0); n], shape).unwrap()
+    };
+    // Too few entries, and as many entries in another layout.
+    for shape in [vec![1, 2], vec![4], vec![4, 1]] {
+        let bad = QuantumVelocity::new(zeros(shape.clone()));
+        for (vi, vj) in [(&bad, &vy), (&vx, &bad)] {
+            assert!(
+                matches!(
+                    quantum_geometric_tensor_kernel(&energies, &u, vi, vj, 0, 0.0)
+                        .unwrap_err()
+                        .0,
+                    PhysicsErrorEnum::DimensionMismatch { .. }
+                ),
+                "velocity shape {shape:?}"
+            );
+        }
+    }
+    let no_bands = QuantumEigenvector::new(zeros(vec![2, 0]));
+    let none = CausalTensor::new(vec![], vec![0]).unwrap();
+    assert!(matches!(
+        quantum_geometric_tensor_kernel::<f64>(&none, &no_bands, &vx, &vy, 0, 0.0)
+            .unwrap_err()
+            .0,
+        PhysicsErrorEnum::DimensionMismatch { .. }
+    ));
+}
+
+#[test]
+fn test_qgt_refuses_a_non_finite_eigenvalue() {
+    let (_, u, vx, vy) = massive_dirac_k0();
+    // An infinite gap gives a finite sum, so only the check on the eigenvalues can see it.
+    for bands in [[f64::NAN, 1.0], [f64::INFINITY, 1.0], [0.0, f64::INFINITY]] {
+        let energies = CausalTensor::new(bands.to_vec(), vec![2]).unwrap();
+        assert!(matches!(
+            quantum_geometric_tensor_kernel(&energies, &u, &vx, &vy, 0, 0.0)
+                .unwrap_err()
+                .0,
+            PhysicsErrorEnum::NumericalInstability { .. }
+        ));
+    }
+}
+
+#[test]
+fn test_qgt_refuses_a_result_with_one_non_finite_component() {
+    // <0|v|1> <1|v|0> = (1e200)^2 overflows in the real part and is 0 in the imaginary part.
+    let z = |re: f64| Complex::new(re, 0.0);
+    let tensor = |d: [f64; 4]| CausalTensor::new(d.map(z).to_vec(), vec![2, 2]).unwrap();
+    let energies = CausalTensor::new(vec![0.0, 1.0], vec![2]).unwrap();
+    let u = QuantumEigenvector::new(tensor([1.0, 0.0, 0.0, 1.0]));
+    let v = QuantumVelocity::new(tensor([0.0, 1e200, 1e200, 0.0]));
+    assert!(matches!(
+        quantum_geometric_tensor_kernel(&energies, &u, &v, &v, 0, 0.0)
+            .unwrap_err()
+            .0,
+        PhysicsErrorEnum::NumericalInstability { .. }
+    ));
+}
+
+#[test]
+fn test_effective_band_drude_weight_uses_the_size_of_the_gap() {
+    // gap = |1 - 4| = 3, D = (0.5 + 3 * 2) * 2^2 = 26, whichever band lies above.
+    for (a, b) in [(1.0, 4.0), (4.0, 1.0)] {
+        let d = effective_band_drude_weight_kernel::<f64>(
+            Energy::new(a).unwrap(),
+            Energy::new(b).unwrap(),
+            0.5,
+            QuantumMetric::new(2.0).unwrap(),
+            Length::new(2.0).unwrap(),
+        );
+        assert_eq!(d.unwrap().value(), 26.0);
+    }
 }

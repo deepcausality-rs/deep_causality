@@ -228,3 +228,114 @@ fn test_master_equation_rejects_a_history_entry_of_the_wrong_dimension() {
         "expected a DimensionMismatch refusal"
     );
 }
+
+/// Checks `actual` against `expected` element by element, in row-major order.
+fn assert_elements(actual: &CausalTensor<f64>, expected: &[f64]) {
+    assert_eq!(actual.as_slice().len(), expected.len());
+    for (i, (a, e)) in actual.as_slice().iter().zip(expected).enumerate() {
+        assert!((a - e).abs() < 1e-14, "element {i}: {a}, expected {e}");
+    }
+}
+
+#[test]
+fn test_kalman_update_with_a_correlated_state_and_one_measurement() {
+    // P = [[2, 1], [1, 3]], H = [1, 1], R = 1: S = 8, K = [3, 4]/8, y = 5 - 3 = 2.
+    let x = CausalTensor::new(vec![1.0, 2.0], vec![2, 1]).unwrap();
+    let p = CausalTensor::new(vec![2.0, 1.0, 1.0, 3.0], vec![2, 2]).unwrap();
+    let z = CausalTensor::new(vec![5.0], vec![1, 1]).unwrap();
+    let h = CausalTensor::new(vec![1.0, 1.0], vec![1, 2]).unwrap();
+    let r = CausalTensor::new(vec![1.0], vec![1, 1]).unwrap();
+    let q = CausalTensor::new(vec![0.0; 4], vec![2, 2]).unwrap();
+
+    let (x_new, p_new) = kalman_filter_linear_kernel(&x, &p, &z, &h, &r, &q).unwrap();
+    assert_elements(&x_new, &[1.75, 3.0]);
+    assert_elements(&p_new, &[0.875, -0.5, -0.5, 1.0]);
+}
+
+#[test]
+fn test_kalman_update_equals_the_information_form() {
+    // The information form adds inverses instead of forming a gain:
+    //   P_new^-1 = P^-1 + H^T R^-1 H,   P_new^-1 x_new = P^-1 x + H^T R^-1 z.
+    // P = [[2, 1], [1, 1]], H = [[1, 0], [1, 1]], R = diag(1, 1/2) gives P_new^-1 = [[4, 1], [1, 4]]
+    // and a right-hand side of [0, 1] for x = [1, 2], z = [3, -1].
+    let x = CausalTensor::new(vec![1.0, 2.0], vec![2, 1]).unwrap();
+    let p = CausalTensor::new(vec![2.0, 1.0, 1.0, 1.0], vec![2, 2]).unwrap();
+    let z = CausalTensor::new(vec![3.0, -1.0], vec![2, 1]).unwrap();
+    let h = CausalTensor::new(vec![1.0, 0.0, 1.0, 1.0], vec![2, 2]).unwrap();
+    let r = CausalTensor::new(vec![1.0, 0.0, 0.0, 0.5], vec![2, 2]).unwrap();
+    let q = CausalTensor::new(vec![0.0; 4], vec![2, 2]).unwrap();
+
+    let (x_new, p_new) = kalman_filter_linear_kernel(&x, &p, &z, &h, &r, &q).unwrap();
+    assert_elements(&x_new, &[-1.0 / 15.0, 4.0 / 15.0]);
+    assert_elements(&p_new, &[4.0 / 15.0, -1.0 / 15.0, -1.0 / 15.0, 4.0 / 15.0]);
+}
+
+fn probabilities(values: &[f64]) -> Vec<deep_causality_physics::Probability<f64>> {
+    values
+        .iter()
+        .map(|&v| deep_causality_physics::Probability::new(v).unwrap())
+        .collect()
+}
+
+#[test]
+fn test_master_equation_pairs_each_kernel_with_its_own_history_entry() {
+    use deep_causality_physics::generalized_master_equation_kernel;
+    // T P = [0.16, 0.18], K0 H0 = [0.06, 0.03], K1 H1 = [0.05, 0.11]. Every operator is asymmetric.
+    let state = probabilities(&[0.2, 0.6]);
+    let history = [probabilities(&[0.4, 0.1]), probabilities(&[0.3, 0.5])];
+    let t = CausalTensor::new(vec![0.5, 0.1, 0.3, 0.2], vec![2, 2]).unwrap();
+    let kernels = [
+        CausalTensor::new(vec![0.1, 0.2, 0.0, 0.3], vec![2, 2]).unwrap(),
+        CausalTensor::new(vec![0.0, 0.1, 0.2, 0.1], vec![2, 2]).unwrap(),
+    ];
+    let out = generalized_master_equation_kernel(&state, &history, Some(&t), &kernels).unwrap();
+    for (got, want) in out.iter().zip([0.27, 0.32]) {
+        assert!((got.value() - want).abs() < 1e-15, "got {}", got.value());
+    }
+}
+
+#[test]
+fn test_master_equation_clamps_to_the_unit_interval() {
+    use deep_causality_physics::generalized_master_equation_kernel;
+    let state = probabilities(&[0.5, 0.5]);
+    let t = CausalTensor::new(vec![-1.0, 0.0, 0.0, 3.0], vec![2, 2]).unwrap();
+    let out = generalized_master_equation_kernel(&state, &[], Some(&t), &[]).unwrap();
+    assert_eq!((out[0].value(), out[1].value()), (0.0, 1.0));
+}
+
+#[test]
+fn test_master_equation_rejects_operators_that_are_not_n_by_n() {
+    use deep_causality_physics::generalized_master_equation_kernel;
+    let state = probabilities(&[0.5, 0.5]);
+    let history = [probabilities(&[0.5, 0.5])];
+    for shape in [vec![1, 2], vec![3, 2], vec![2, 1], vec![4]] {
+        let len = shape.iter().product();
+        let bad = CausalTensor::new(vec![0.1; len], shape.clone()).unwrap();
+        for result in [
+            generalized_master_equation_kernel(&state, &[], Some(&bad), &[]),
+            generalized_master_equation_kernel(&state, &history, None, std::slice::from_ref(&bad)),
+        ] {
+            assert!(
+                matches!(
+                    result.unwrap_err().0,
+                    PhysicsErrorEnum::DimensionMismatch { .. }
+                ),
+                "shape {shape:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_master_equation_rejects_a_non_finite_result() {
+    use deep_causality_physics::generalized_master_equation_kernel;
+    let state = probabilities(&[0.5]);
+    for bad in [f64::NAN, f64::INFINITY] {
+        let t = CausalTensor::new(vec![bad], vec![1, 1]).unwrap();
+        let err = generalized_master_equation_kernel(&state, &[], Some(&t), &[]).unwrap_err();
+        assert!(matches!(
+            err.0,
+            PhysicsErrorEnum::NumericalInstability { .. }
+        ));
+    }
+}

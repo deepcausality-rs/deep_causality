@@ -35,7 +35,7 @@ fn test_alfven_speed_wrapper_success() {
     );
 
     if let Some(va) = result.value() {
-        assert!(va.value() > 0.0);
+        assert_eq!(va.value(), 1.0);
     } else {
         panic!("Expected Value variant");
     }
@@ -61,7 +61,7 @@ fn test_alfven_speed_wrapper_with_physical_values() {
 
     // v_A = B / sqrt(mu0 * rho) ≈ 1 / sqrt(4*pi*1e-7 * 1000) ≈ 28.2 m/s
     if let Some(va) = result.value() {
-        assert!((va.value() - 28.2).abs() < 1.0);
+        assert!((va.value() - 28.209_479).abs() < 1e-5);
     }
 }
 
@@ -140,8 +140,8 @@ fn test_magnetic_reconnection_rate_wrapper_high_lundquist() {
     );
 
     if let Some(v) = result.value() {
-        // v_A ≈ 10, S = 10000, v_in = 10/100 = 0.1
-        assert!(v.value() < 0.2);
+        // v_A = 10, S = 10000, v_in = 10/100 = 0.1
+        assert!((v.value() - 0.1).abs() < 1e-15);
     }
 }
 
@@ -175,8 +175,7 @@ fn test_ideal_induction_wrapper() {
     let man = create_test_manifold();
 
     // `create_test_manifold` is a 2D triangle, and `ideal_induction_kernel` is 3D-only, so the
-    // wrapper must forward the kernel's refusal. `is_ok() || is_err()` is true for every value of
-    // every type and asserted nothing.
+    // wrapper must forward the kernel's refusal.
     let result = ideal_induction(&man, &man);
     // The refusal must name its cause: a wrapper forwards the kernel's `PhysicsError`
     // text through a `CausalityError`, and asserting it keeps the *reason* pinned.
@@ -201,11 +200,9 @@ fn test_resistive_diffusion_wrapper() {
     let man = create_test_manifold();
     let eta = Diffusivity::<f64>::new(0.1).unwrap();
 
-    // The manifold carries an all-zero field, so the Laplacian and therefore the diffusion term
-    // are zero; the wrapper must still deliver that value rather than an error.
-    // `is_ok() || is_err()` is a tautology of the excluded middle and asserted nothing.
-    let result = resistive_diffusion(&man, eta);
-    assert!(result.is_ok(), "a valid manifold must produce a value");
+    // The manifold carries an all-zero field, so the diffusion term is zero.
+    let result = resistive_diffusion(&man, eta).value_cloned().unwrap();
+    assert!(!result.is_empty() && result.as_slice().iter().all(|v| *v == 0.0));
 }
 
 // ============================================================================
@@ -346,8 +343,11 @@ fn test_energy_momentum_tensor_em_wrapper_minkowski() {
     assert!(result.is_ok());
 
     if let Some(t) = result.value() {
-        // Should be a 4x4 tensor
+        // A unit field along x: energy density 1/2, tension 1/2 along x, pressure 1/2 across.
+        let mut want = [0.0; 16];
+        (want[0], want[5], want[10], want[15]) = (0.5, -0.5, 0.5, 0.5);
         assert_eq!(t.shape(), &[4, 4]);
+        assert_eq!(t.as_slice(), want);
     }
 }
 
@@ -357,8 +357,6 @@ fn test_energy_momentum_tensor_em_wrapper_dimension_error() {
     let em = CausalTensor::new(vec![0.0; 9], vec![3, 3]).unwrap();
     let metric = CausalTensor::new(vec![0.0; 16], vec![4, 4]).unwrap();
 
-    // The test is named for a dimension error, so it must observe one. The previous body was
-    // `let _ = result.is_ok() || result.is_err();`, which is true for every possible result.
     let result = energy_momentum_tensor_em(&em, &metric);
     // A wrapper forwards its kernel's refusal through a `CausalityError`, which keeps the
     // `PhysicsError` text. Asserting the text is how the *reason* stays pinned once the
@@ -385,9 +383,8 @@ fn test_debye_length_wrapper_success() {
     assert!(result.is_ok());
 
     if let Some(lambda) = result.value() {
-        // Typical Debye length in plasma ~ 7e-5 m for these parameters
-        assert!(lambda.value() > 0.0);
-        assert!(lambda.value() < 1.0); // Should be small (meters)
+        // 7434 sqrt(T[eV] / n[m^-3]) m with T = 1e4 K = 0.861733 eV gives 6.901e-6 m.
+        assert!((lambda.value() - 6.901e-6_f64).abs() < 2e-9);
     }
 }
 
@@ -402,8 +399,8 @@ fn test_debye_length_wrapper_cold_plasma() {
     assert!(result.is_ok());
 
     if let Some(lambda) = result.value() {
-        // Cold plasma → smaller Debye length
-        assert!(lambda.value() > 0.0);
+        // The length scales with sqrt(T): sqrt(300 / 10000) * 6.901e-6 m.
+        assert!((lambda.value() - 1.1953e-6_f64).abs() < 4e-10);
     }
 }
 
@@ -420,9 +417,8 @@ fn test_larmor_radius_wrapper_success() {
     assert!(result.is_ok());
 
     if let Some(r) = result.value() {
-        // r_L = m*v / (q*B) = 9.1e-31 * 1e6 / (1.6e-19 * 1) ≈ 5.7e-6 m
-        assert!(r.value() > 0.0);
-        assert!(r.value() < 1e-3); // Should be very small
+        // r_L = m*v / (q*B) = 9.1e-31 * 1e6 / (1.6e-19 * 1) = 5.686e-6 m
+        assert!((r.value() - 5.686e-6).abs() < 1e-9);
     }
 }
 
@@ -439,8 +435,8 @@ fn test_larmor_radius_wrapper_proton() {
     assert!(result.is_ok());
 
     if let Some(r) = result.value() {
-        // Proton has larger radius than electron
-        assert!(r.value() > 0.0);
+        // 1.673e-22 / 1.602e-20 = 1.0443e-2 m
+        assert!((r.value() - 1.0443e-2).abs() < 1e-6);
     }
 }
 

@@ -20,9 +20,19 @@ impl<R: RealField> Default for Ratio<R> {
 }
 
 impl<R: RealField> Ratio<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        if !val.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "Ratio must be finite".into(),
+            ));
+        }
         Ok(Self(val))
     }
+    /// Creates a new `Ratio` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -48,6 +58,9 @@ impl<R: RealField> Default for PhaseAngle<R> {
 }
 
 impl<R: RealField> PhaseAngle<R> {
+    /// # Errors
+    /// Returns `PhysicsError::NumericalInstability` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::NumericalInstability(
@@ -56,6 +69,8 @@ impl<R: RealField> PhaseAngle<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `PhaseAngle` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -82,6 +97,10 @@ impl<R: RealField> Default for Probability<R> {
 
 impl<R: RealField> Probability<R> {
     /// Returns `PhysicsError::NormalizationError` if `val` is not in `[0, 1]`.
+    ///
+    /// # Errors
+    /// Returns `PhysicsError::NormalizationError` if `val` is
+    /// NaN or outside `[0, 1]`.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() || val < R::zero() || val > R::one() {
             return Err(PhysicsError::NormalizationError(
@@ -90,6 +109,8 @@ impl<R: RealField> Probability<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Probability` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }

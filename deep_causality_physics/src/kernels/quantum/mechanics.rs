@@ -4,6 +4,7 @@
  */
 
 use crate::PhysicsError;
+use crate::kernels::em::fields::require_codifferential;
 use core::fmt::Debug;
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
@@ -12,6 +13,19 @@ use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::SimplicialManifold;
 
 /// Calculates the Klein-Gordon operator action: $(\Delta + m^2)\psi$.
+///
+/// $\Delta$ is the positive Hodge Laplacian of the manifold, $-\nabla^2$ in flat space, so this is the
+/// Klein-Gordon operator $\partial_t^2 - \nabla^2 + m^2$ on a static field.
+///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if the field is shorter than the vertex count.
+/// * [`PhysicsError::CalculationError`] if a complex with edges carries no metric or no boundary
+///   operator.
+/// * [`PhysicsError::NumericalInstability`] if the mass, the field or the result is not finite.
+///
+/// # References
+/// * Peskin, M. E., & Schroeder, D. V., "An Introduction to Quantum Field Theory," Addison-Wesley
+///   (1995), Ch. 2 (the Klein-Gordon field).
 pub fn klein_gordon_kernel<R>(
     psi_manifold: &SimplicialManifold<R, R>,
     mass: R,
@@ -19,6 +33,9 @@ pub fn klein_gordon_kernel<R>(
 where
     R: RealField + MaybeParallel + FromPrimitive + Default + PartialEq + Debug,
 {
+    if psi_manifold.complex().skeletons().len() > 1 {
+        require_codifferential(psi_manifold, 1, "Klein-Gordon")?;
+    }
     let laplacian = psi_manifold.laplacian(0);
 
     if !mass.is_finite() {

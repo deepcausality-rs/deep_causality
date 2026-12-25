@@ -3,7 +3,11 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use core::fmt::Debug;
+use deep_causality_algebra::RealField;
 use deep_causality_multivector::{CausalMultiVector, Metric};
+use deep_causality_num::{BFloat16, Float106, FromPrimitive};
+use deep_causality_par::MaybeParallel;
 use deep_causality_physics::{
     PhysicsErrorEnum, lorenz_gauge_kernel, magnetic_helicity_density_kernel,
     maxwell_gradient_kernel, poynting_vector_kernel, proca_equation_kernel,
@@ -45,9 +49,7 @@ fn create_simple_manifold() -> SimplicialManifold<f64, f64> {
 #[test]
 fn test_poynting_vector_kernel_valid() {
     // `poynting_vector_kernel` delegates to `euclidean_cross_product_3d`, which reads the spatial
-    // components from slots 2, 3 and 4 and writes the result back to the same three slots. The
-    // previous fixture put E at slot 1 and B at slot 2, so the kernel saw ax = ay = az = 0 and
-    // returned the zero vector; `!data().is_empty()` could not see that.
+    // components from slots 2, 3 and 4 and writes the result back to the same three slots.
     //
     // E = x, B = y, so S = E x B = z, which lands in slot 4.
     let e = CausalMultiVector::<f64>::new(
@@ -146,24 +148,31 @@ fn test_poynting_vector_kernel_nan_error() {
 
 #[test]
 fn test_magnetic_helicity_density_kernel_valid() {
-    // h = A . B
-    let a = CausalMultiVector::<f64>::new(
-        vec![0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        Metric::Euclidean(3),
-    )
-    .unwrap();
-    let b = CausalMultiVector::<f64>::new(
-        vec![0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        Metric::Euclidean(3),
-    )
-    .unwrap();
+    // Blades are indexed by bitmask: e1 = 1, e2 = 2, e3 = 4.
+    // (2, 3, 5) . (7, -11, 13) = 14 - 33 + 65 = 46.
+    let vector = |x: f64, y: f64, z: f64| {
+        CausalMultiVector::new(vec![0.0, x, y, 0.0, z, 0.0, 0.0, 0.0], Metric::Euclidean(3))
+            .unwrap()
+    };
+    let h = magnetic_helicity_density_kernel(&vector(2.0, 3.0, 5.0), &vector(7.0, -11.0, 13.0));
+    assert_eq!(h.unwrap(), 46.0);
+}
 
-    let result = magnetic_helicity_density_kernel(&a, &b);
-    assert!(result.is_ok());
-
-    let h = result.unwrap();
-    // Dot product of identical unit vectors is 1.0
-    assert!((h - 1.0).abs() < 1e-10);
+#[test]
+fn test_magnetic_helicity_density_refuses_non_finite_values() {
+    let vector =
+        |x: f64| CausalMultiVector::new(vec![0.0, x, 0.0, 0.0], Metric::Euclidean(2)).unwrap();
+    for (a, b, stage) in [
+        (f64::NAN, 1.0, "input"),
+        (1.0, f64::INFINITY, "input"),
+        (f64::MAX, 2.0, "result"),
+    ] {
+        let err = magnetic_helicity_density_kernel(&vector(a), &vector(b)).unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::NumericalInstability(m) if m.contains(stage)),
+            "({a}, {b}): {err:?}"
+        );
+    }
 }
 
 #[test]
@@ -207,8 +216,7 @@ fn create_1d_manifold() -> SimplicialManifold<f64, f64> {
 }
 
 // Helper: a 4D pentatope (5 points) — the same valid manifold used by the
-// GRMHD tests. It has 10 edges, comfortably more than a triangle's 7-element
-// data slab, so it drives the "potential too short" Proca branch.
+// GRMHD tests, with 10 edges.
 fn create_large_manifold() -> SimplicialManifold<f64, f64> {
     let points = CausalTensor::new(
         vec![
@@ -237,12 +245,42 @@ fn create_large_manifold() -> SimplicialManifold<f64, f64> {
     .unwrap()
 }
 
+/// The equilateral unit triangle carrying `data`, laid out [3 vertices | 3 edges | 1 face].
+fn unit_triangle(data: Vec<f64>, with_metric: bool) -> SimplicialManifold<f64, f64> {
+    let points =
+        CausalTensor::new(vec![0.0, 0.0, 1.0, 0.0, 0.5, 0.75_f64.sqrt()], vec![3, 2]).unwrap();
+    let cloud =
+        PointCloud::new(points, CausalTensor::new(vec![0.0; 3], vec![3]).unwrap(), 0).unwrap();
+    let complex = cloud.triangulate(1.1).unwrap();
+    let data = CausalTensor::new(data, vec![7]).unwrap();
+    if with_metric {
+        let regge = ReggeGeometry::new(CausalTensor::new(vec![1.0; 3], vec![3]).unwrap());
+        Manifold::with_metric(complex, data, Some(regge), 0).unwrap()
+    } else {
+        Manifold::new(complex, data, 0).unwrap()
+    }
+}
+
+/// Index of the edge `[a, b]` among the 1-simplices.
+fn edge(m: &SimplicialManifold<f64, f64>, a: usize, b: usize) -> usize {
+    m.complex().skeletons()[1]
+        .simplices()
+        .iter()
+        .position(|s| s.vertices().as_slice() == [a, b])
+        .unwrap()
+}
+
 #[test]
-fn test_maxwell_gradient_kernel_valid() {
-    let manifold = create_simple_manifold();
-    let result = maxwell_gradient_kernel(&manifold);
-    assert!(result.is_ok());
-    // F = dA. Just checking it computes without error on valid manifold
+fn test_maxwell_gradient_is_the_circulation_around_the_face() {
+    // Stokes on one face: F[0,1,2] = A[0,1] + A[1,2] - A[0,2]. Every slot of the data slab holds
+    // a different value, so reading the vertices or the face instead of the edges shows.
+    let m = unit_triangle(vec![100.0, 200.0, 400.0, 2.0, 3.0, 7.0, 1000.0], true);
+    let a = &m.data().as_slice()[3..6];
+    let want = a[edge(&m, 0, 1)] + a[edge(&m, 1, 2)] - a[edge(&m, 0, 2)];
+
+    let f = maxwell_gradient_kernel(&m).unwrap();
+    assert_eq!(f.shape(), &[1]);
+    assert_eq!(f.as_slice()[0], want);
 }
 
 #[test]
@@ -261,33 +299,118 @@ fn test_maxwell_gradient_kernel_empty_2form_error() {
 }
 
 #[test]
-fn test_lorenz_gauge_kernel_valid() {
-    let manifold = create_simple_manifold();
-    let result = lorenz_gauge_kernel(&manifold);
-    assert!(result.is_ok());
+fn test_lorenz_gauge_of_a_uniform_potential() {
+    // A uniform potential a restricted to the edges is A[i,j] = a . (x_j - x_i). Its
+    // codifferential is <A, d(lambda_v)> / M_v with the barycentric coordinate lambda_v, whose
+    // gradient is constant, and the vertex mass M_v = area / 3:
+    //
+    //     (delta A)_v = 3 a . grad(lambda_v)
+    //
+    // With h = sqrt(3)/2 the gradients are (-1, -1/2h), (1, -1/2h) and (0, 1/h).
+    let h = 0.75_f64.sqrt();
+    let x = [[0.0, 0.0], [1.0, 0.0], [0.5, h]];
+    let a = [0.7, -1.9];
+    let blank = unit_triangle(vec![0.0; 7], true);
+    let mut data = vec![50.0, -60.0, 70.0, 0.0, 0.0, 0.0, 80.0];
+    for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+        data[3 + edge(&blank, i, j)] = a[0] * (x[j][0] - x[i][0]) + a[1] * (x[j][1] - x[i][1]);
+    }
+
+    let delta = lorenz_gauge_kernel(&unit_triangle(data, true)).unwrap();
+    let gradients = [[-1.0, -0.5 / h], [1.0, -0.5 / h], [0.0, 1.0 / h]];
+    assert_eq!(delta.shape(), &[3]);
+    for (v, g) in gradients.iter().enumerate() {
+        let want = 3.0 * (a[0] * g[0] + a[1] * g[1]);
+        let got: f64 = delta.as_slice()[v];
+        assert!(
+            (got - want).abs() < 1e-12,
+            "vertex {v}: {got}, expected {want}"
+        );
+    }
+}
+
+#[test]
+fn test_codifferential_kernels_refuse_a_manifold_without_a_metric() {
+    let bare = unit_triangle(vec![1.0; 7], false);
+    let full = unit_triangle(vec![1.0; 7], true);
+    for err in [
+        lorenz_gauge_kernel(&bare).unwrap_err(),
+        proca_equation_kernel(&bare, &full, 0.5).unwrap_err(),
+    ] {
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::CalculationError(m) if m.contains("with_metric")),
+            "expected a refusal naming the missing metric, got {err:?}"
+        );
+    }
+    // Only the field is differentiated, so the potential needs no metric.
+    assert!(proca_equation_kernel(&full, &bare, 0.5).is_ok());
+}
+
+#[test]
+fn test_maxwell_gradient_refuses_a_non_finite_result() {
+    for potential in [f64::NAN, f64::INFINITY] {
+        let m = unit_triangle(vec![1.0, 1.0, 1.0, potential, 1.0, 1.0, 1.0], true);
+        assert!(matches!(
+            maxwell_gradient_kernel(&m).unwrap_err().0,
+            PhysicsErrorEnum::NumericalInstability { .. }
+        ));
+    }
+}
+
+#[test]
+fn test_lorenz_gauge_refuses_a_non_finite_result() {
+    let m = unit_triangle(vec![1.0, 1.0, 1.0, f64::MAX, f64::MAX, f64::MAX, 1.0], true);
+    assert!(matches!(
+        lorenz_gauge_kernel(&m).unwrap_err().0,
+        PhysicsErrorEnum::NumericalInstability { .. }
+    ));
 }
 
 // =============================================================================
 // Proca Equation Kernel Tests
 // =============================================================================
 
-// NOTE: The proca_equation_kernel has a known shape mismatch issue:
-// - codifferential(2) returns tensor of shape [num_1_simplices] (1-forms)
-// - potential_manifold.data() returns tensor of shape [total_simplices]
-// When the manifold has vertices/faces beyond edges, these shapes differ.
-// This test documents the current behavior.
+#[test]
+fn test_proca_mass_term_reads_the_potential_on_the_edges() {
+    // J(m) - J(0) = m^2 A edge by edge. The slab is [3 vertices | 3 edges | 1 face], and the
+    // vertex and face values differ from the edge values.
+    let field = unit_triangle(vec![9.0, 8.0, 7.0, 6.0, 5.0, 4.0, 3.0], true);
+    let potential = unit_triangle(vec![100.0, 200.0, 300.0, 1.0, -2.0, 4.0, 500.0], true);
+    let j0 = proca_equation_kernel(&field, &potential, 0.0).unwrap();
+    let jm = proca_equation_kernel(&field, &potential, 1.5).unwrap();
+    assert_eq!(jm.shape(), &[3]);
+    for (i, a) in [1.0, -2.0, 4.0].iter().enumerate() {
+        let got: f64 = jm.as_slice()[i] - j0.as_slice()[i];
+        assert!(
+            (got - 2.25 * a).abs() < 1e-12,
+            "edge {i}: {got}, expected {}",
+            2.25 * a
+        );
+    }
+}
 
 #[test]
-fn test_proca_equation_kernel_valid() {
-    // Both manifolds have vertices + edges + faces.
-    // Previous behavior: Mismatch between total data length and 1-form length caused error.
-    // New behavior: logic slices the potential data to match, so this should pass.
-    let field_manifold = create_simple_manifold();
-    let potential_manifold = create_simple_manifold();
-    let mass = 0.5;
+fn test_proca_reads_a_potential_on_a_complex_of_edges_only() {
+    // Four points on a line: three edges, as many as the triangle has, and no face.
+    let points = CausalTensor::new(vec![0.0, 1.0, 2.0, 3.0], vec![4, 1]).unwrap();
+    let cloud = PointCloud::new(points, CausalTensor::<f64>::zeros(&[4]), 0).unwrap();
+    let complex = cloud.triangulate(1.1).unwrap();
+    let data = CausalTensor::new(vec![9.0, 9.0, 9.0, 9.0, 1.0, -2.0, 4.0], vec![7]).unwrap();
+    let potential = Manifold::new(complex, data, 0).unwrap();
+    let field = unit_triangle(vec![0.0; 7], true);
 
-    let result = proca_equation_kernel(&field_manifold, &potential_manifold, mass);
-    assert!(result.is_ok(), "Proca kernel failed: {:?}", result.err());
+    // F = 0, so J = m^2 A.
+    let j = proca_equation_kernel(&field, &potential, 2.0).unwrap();
+    assert_eq!(j.as_slice(), [4.0, -8.0, 16.0]);
+}
+
+#[test]
+fn test_proca_refuses_a_field_complex_without_faces() {
+    let line = create_1d_manifold();
+    assert!(matches!(
+        proca_equation_kernel(&line, &line, 0.5).unwrap_err().0,
+        PhysicsErrorEnum::DimensionMismatch { .. }
+    ));
 }
 
 #[test]
@@ -373,25 +496,10 @@ fn test_proca_equation_kernel_delta_f_non_finite() {
 }
 
 #[test]
-fn test_proca_equation_kernel_potential_too_short() {
-    // The kernel slices `a_full[..needed_len]` where needed_len == delta_f.len()
-    // (the number of 1-simplices / edges of the field). When the potential
-    // manifold's full data slab is shorter than that, the DimensionMismatch
-    // guard fires (fields.rs:176-182).
-    //
-    // Large field mesh -> many edges; tiny single-triangle potential -> total
-    // data length 7, smaller than the large mesh's edge count.
+fn test_proca_equation_kernel_refuses_different_complexes() {
+    // The pentatope has 10 edges, the triangle 3.
     let field = create_large_manifold();
-    let potential = create_simple_manifold(); // 7-element data slab
-
-    // Sanity: confirm the precondition (field edges > potential data length).
-    let n1_field = field.complex().skeletons()[1].simplices().len();
-    assert!(
-        n1_field > potential.data().as_slice().len(),
-        "precondition: field edges ({}) must exceed potential data len ({})",
-        n1_field,
-        potential.data().as_slice().len()
-    );
+    let potential = create_simple_manifold();
 
     let result = proca_equation_kernel(&field, &potential, 0.5);
     assert!(
@@ -405,15 +513,10 @@ fn test_proca_equation_kernel_potential_too_short() {
 
 #[test]
 fn test_proca_equation_kernel_a_1form_non_finite() {
-    // The kernel reads the potential's 1-form as the *first* needed_len entries
-    // of the full data slab, i.e. the leading slots (vertices for a triangle).
-    // Putting NaN there trips the A(1-form) finiteness guard (fields.rs:186-190).
+    // The 1-form occupies slots 3..6: [3 vertices | 3 edges | 1 face].
     let field = create_simple_manifold();
-    // needed_len == 3 edges; a_full[..3] are the first three (vertex) slots.
     let mut pot_data = vec![1.0; 7];
-    pot_data[0] = f64::NAN;
-    pot_data[1] = f64::NAN;
-    pot_data[2] = f64::NAN;
+    pot_data[4] = f64::NAN;
     let potential = manifold_with_data(pot_data);
 
     let result = proca_equation_kernel(&field, &potential, 0.5);
@@ -428,13 +531,11 @@ fn test_proca_equation_kernel_a_1form_non_finite() {
 
 #[test]
 fn test_proca_equation_kernel_m2_a_overflow() {
-    // Finite-but-huge potential 1-form (first needed_len slab entries) times a
+    // Finite-but-huge potential 1-form (slots 3..6) times a
     // modest m^2 overflows to inf, tripping the m^2 A guard (fields.rs:194-198).
     let field = create_simple_manifold();
     let mut pot_data = vec![1.0; 7];
-    pot_data[0] = f64::MAX;
-    pot_data[1] = f64::MAX;
-    pot_data[2] = f64::MAX;
+    pot_data[4] = f64::MAX;
     let potential = manifold_with_data(pot_data);
 
     // mass = 10 -> m^2 = 100 (finite); MAX * 100 overflows to +inf.
@@ -458,12 +559,10 @@ fn test_proca_equation_kernel_j_sum_overflow() {
     field_data[6] = big; // the 2-simplex (face) -> large finite delta_f
     let field = manifold_with_data(field_data);
 
-    // potential 1-form (first needed_len slab slots) large finite; mass = 1 so
+    // potential 1-form (slots 3..6) large finite; mass = 1 so
     // m^2 = 1 keeps m^2 A finite, but delta_f + m^2 A overflows on summation.
     let mut pot_data = vec![1.0; 7];
-    pot_data[0] = big;
-    pot_data[1] = big;
-    pot_data[2] = big;
+    pot_data[3..6].fill(big);
     let potential = manifold_with_data(pot_data);
 
     let result = proca_equation_kernel(&field, &potential, 1.0);
@@ -475,20 +574,6 @@ fn test_proca_equation_kernel_j_sum_overflow() {
         "expected a NumericalInstability refusal"
     );
 }
-
-// NOTE on two defensively-unreachable Proca branches:
-//   * fields.rs:202-206 — the "Shape mismatch in Proca" guard. `a_1form` is
-//     constructed with `delta_f.shape()` and length `needed_len == delta_f.len()`,
-//     so `m2_a.shape()` is always equal to `delta_f.shape()`. The mismatch
-//     branch can never fire for any input.
-//   * fields.rs:211-213 — the final J finiteness guard reached via a
-//     finite-but-overflowing *sum* `delta_f + m2_a`. To overflow the sum,
-//     `delta_f` would itself have to be finite yet near f64::MAX; but a field
-//     2-form large enough to scale (through the Hodge-weighted codifferential)
-//     to near-MAX overflows to ±inf *inside* `codifferential`, which is caught
-//     earlier by the delta_f finiteness guard (lines 159-163, covered by
-//     `test_proca_equation_kernel_j_sum_overflow`). The sum-overflow path is
-//     therefore effectively unreachable for real f64 input.
 
 // =============================================================================
 // Energy Density Kernel Tests
@@ -1000,25 +1085,65 @@ fn two_point_line_manifold() -> SimplicialManifold<f64, f64> {
 }
 
 #[test]
-fn test_proca_accepts_a_potential_exactly_as_long_as_the_one_form_domain() {
-    // The length guard is `a_full.len() < needed_len`, so the boundary is equality: a potential
-    // whose data is exactly as long as the field's 1-form domain must be accepted. Every other
-    // fixture in this file is strictly longer or strictly shorter, which leaves `<` and `<=`
-    // indistinguishable.
-    //
-    // A triangle has 3 edges, and a two-point line has 3 simplices in total.
+fn test_proca_refuses_a_slab_of_one_form_length_on_another_complex() {
+    // A two-point line has 3 simplices in total, as many as the triangle has edges, and carries
+    // one edge: the 1-form on it is not a 1-form on the triangle.
     let field = create_simple_manifold();
     let potential = two_point_line_manifold();
+    assert_eq!(potential.data().as_slice().len(), 3);
+    assert_eq!(field.complex().skeletons()[1].simplices().len(), 3);
 
-    let needed_len = field.complex().skeletons()[1].simplices().len();
-    let available = potential.data().as_slice().len();
-    assert_eq!(
-        available, needed_len,
-        "precondition: the potential must be exactly as long as the 1-form domain"
-    );
+    assert!(matches!(
+        proca_equation_kernel(&field, &potential, 0.5)
+            .unwrap_err()
+            .0,
+        PhysicsErrorEnum::DimensionMismatch { .. }
+    ));
+}
 
-    assert!(
-        proca_equation_kernel(&field, &potential, 0.5).is_ok(),
-        "a potential of exactly the required length is long enough and must be accepted"
+/// `(x, y, z)` at the slots 2, 3 and 4 the classical EM kernels read.
+fn spatial<R: RealField + FromPrimitive>(v: [f64; 3]) -> CausalMultiVector<R> {
+    let mut data = vec![R::zero(); 8];
+    for (slot, x) in data[2..5].iter_mut().zip(v) {
+        *slot = R::from_f64(x).unwrap();
+    }
+    CausalMultiVector::new(data, Metric::Euclidean(3)).unwrap()
+}
+
+fn check_classical_em<R: RealField + FromPrimitive + MaybeParallel + Debug>() {
+    // E = (1, 2, 3), B = (4, -5, 6): E x B = (27, 6, -13), |E|^2 = 14, |B|^2 = 77. Every
+    // intermediate is an integer below 2^8, so the results are exact at each scalar type.
+    let r = |x: f64| R::from_f64(x).unwrap();
+    let (e, b) = (
+        spatial::<R>([1.0, 2.0, 3.0]),
+        spatial::<R>([4.0, -5.0, 6.0]),
     );
+    let s = poynting_vector_kernel(&e, &b).unwrap();
+    assert_eq!(s.data(), spatial::<R>([27.0, 6.0, -13.0]).data());
+    assert_eq!(energy_density_kernel(&e, &b).unwrap(), r(45.5));
+    assert_eq!(lagrangian_density_kernel(&e, &b).unwrap(), r(-31.5));
+}
+
+#[test]
+fn test_classical_em_kernels_at_each_scalar_type() {
+    check_classical_em::<BFloat16>();
+    check_classical_em::<f32>();
+    check_classical_em::<f64>();
+    check_classical_em::<Float106>();
+}
+
+#[test]
+fn test_classical_em_kernels_refuse_a_multivector_without_three_spatial_slots() {
+    let plane = CausalMultiVector::<f64>::new(vec![0.0, 1.0, 2.0, 0.0], Metric::Euclidean(2));
+    let plane = plane.unwrap();
+    for err in [
+        poynting_vector_kernel(&plane, &plane).unwrap_err(),
+        energy_density_kernel(&plane, &plane).unwrap_err(),
+        lagrangian_density_kernel(&plane, &plane).unwrap_err(),
+    ] {
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::DimensionMismatch(m) if m.contains("4 components")),
+            "{err:?}"
+        );
+    }
 }

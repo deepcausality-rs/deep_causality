@@ -88,3 +88,17 @@ fn derives_debug_clone_partial_eq() {
     assert_eq!(w, x);
     assert!(format!("{w:?}").contains("VorticityTwoForm"));
 }
+
+#[test]
+fn a_lattice_without_cells_of_the_grade_gives_an_empty_form() {
+    // A one-dimensional lattice has no faces.
+    let lattice: LatticeComplex<1, f64> = LatticeComplex::open([4]);
+    let total: usize = (0..=1).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let manifold =
+        Manifold::from_cubical_with_metric(lattice, data, CubicalReggeGeometry::unit(), 0);
+    let none = CausalTensor::new(Vec::<f64>::new(), vec![0]).unwrap();
+    let form = VorticityTwoForm::new(none, &manifold).unwrap();
+    assert!(form.is_empty());
+    assert_eq!(form.len(), 0);
+}

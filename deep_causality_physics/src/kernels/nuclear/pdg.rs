@@ -8,7 +8,9 @@
 //! Contains masses, charges, and quantum numbers for common hadrons.
 //! All masses are in GeV/c², consistent with natural units (ℏ = c = 1).
 //!
-//! Reference: PDG Review of Particle Physics (2024)
+//! # References
+//! * Navas, S. et al. (Particle Data Group), "Review of Particle Physics," Physical Review D 110,
+//!   030001 (2024): the table of masses, and Sec. 45, "Monte Carlo Particle Numbering Scheme".
 
 /// Particle data from the Particle Data Group.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -70,8 +72,9 @@ impl ParticleData {
 /// Common hadron database following PDG conventions.
 ///
 /// PDG ID scheme:
-/// - Mesons: ±(n₁ n₂ n₃ nJ) where n₁ specifies radial excitation
-/// - Baryons: (n₁ n₂ n₃ nJ) with n₁=0 for ground states
+/// - Mesons: ±(n_q2 n_q3 n_J) with the quark numbers n_q2 ≥ n_q3 and n_J = 2J + 1. K0_L is 130.
+/// - Baryons: ±(n_q1 n_q2 n_q3 n_J) with three quark numbers.
+/// - Antiparticles have negative ids. K+, K0 and B+ are particles.
 pub const PDG_PARTICLES: &[ParticleData] = &[
     // =========================================================================
     // Pseudoscalar Mesons (J^PC = 0^-+)
@@ -87,37 +90,37 @@ pub const PDG_PARTICLES: &[ParticleData] = &[
     ParticleData::new(310, 0.497611, 0.0, 0.0, "K0_S"),
     ParticleData::new(221, 0.547862, 0.0, 0.0, "eta"),
     ParticleData::new(331, 0.95778, 0.0, 0.0, "eta_prime"),
-    ParticleData::new(411, 1.86965, 1.0, 0.0, "D+"),
-    ParticleData::new(-411, 1.86965, -1.0, 0.0, "D-"),
-    ParticleData::new(421, 1.86483, 0.0, 0.0, "D0"),
-    ParticleData::new(-421, 1.86483, 0.0, 0.0, "D0bar"),
-    ParticleData::new(431, 1.96834, 1.0, 0.0, "Ds+"),
-    ParticleData::new(-431, 1.96834, -1.0, 0.0, "Ds-"),
-    ParticleData::new(511, 5.27965, 0.0, 0.0, "B0"),
-    ParticleData::new(-511, 5.27965, 0.0, 0.0, "B0bar"),
-    ParticleData::new(521, 5.27934, 1.0, 0.0, "B+"),
-    ParticleData::new(-521, 5.27934, -1.0, 0.0, "B-"),
+    ParticleData::new(411, 1.86966, 1.0, 0.0, "D+"),
+    ParticleData::new(-411, 1.86966, -1.0, 0.0, "D-"),
+    ParticleData::new(421, 1.86484, 0.0, 0.0, "D0"),
+    ParticleData::new(-421, 1.86484, 0.0, 0.0, "D0bar"),
+    ParticleData::new(431, 1.96835, 1.0, 0.0, "Ds+"),
+    ParticleData::new(-431, 1.96835, -1.0, 0.0, "Ds-"),
+    ParticleData::new(511, 5.27972, 0.0, 0.0, "B0"),
+    ParticleData::new(-511, 5.27972, 0.0, 0.0, "B0bar"),
+    ParticleData::new(521, 5.27941, 1.0, 0.0, "B+"),
+    ParticleData::new(-521, 5.27941, -1.0, 0.0, "B-"),
     // =========================================================================
     // Vector Mesons (J^PC = 1^--)
     // =========================================================================
     ParticleData::new(113, 0.77526, 0.0, 1.0, "rho0"),
     ParticleData::new(213, 0.77511, 1.0, 1.0, "rho+"),
     ParticleData::new(-213, 0.77511, -1.0, 1.0, "rho-"),
-    ParticleData::new(223, 0.78265, 0.0, 1.0, "omega"),
+    ParticleData::new(223, 0.78266, 0.0, 1.0, "omega"),
     ParticleData::new(333, 1.019461, 0.0, 1.0, "phi"),
     ParticleData::new(313, 0.89555, 0.0, 1.0, "K*0"),
     ParticleData::new(-313, 0.89555, 0.0, 1.0, "K*0bar"),
-    ParticleData::new(323, 0.89166, 1.0, 1.0, "K*+"),
-    ParticleData::new(-323, 0.89166, -1.0, 1.0, "K*-"),
+    ParticleData::new(323, 0.89167, 1.0, 1.0, "K*+"),
+    ParticleData::new(-323, 0.89167, -1.0, 1.0, "K*-"),
     ParticleData::new(443, 3.09690, 0.0, 1.0, "J/psi"),
-    ParticleData::new(553, 9.4603, 0.0, 1.0, "Upsilon"),
+    ParticleData::new(553, 9.4604, 0.0, 1.0, "Upsilon"),
     // =========================================================================
     // Light Baryons (J = 1/2)
     // =========================================================================
-    ParticleData::new(2212, 0.938272081, 1.0, 0.5, "p"),
-    ParticleData::new(-2212, 0.938272081, -1.0, 0.5, "pbar"),
-    ParticleData::new(2112, 0.939565413, 0.0, 0.5, "n"),
-    ParticleData::new(-2112, 0.939565413, 0.0, 0.5, "nbar"),
+    ParticleData::new(2212, 0.93827208816, 1.0, 0.5, "p"),
+    ParticleData::new(-2212, 0.93827208816, -1.0, 0.5, "pbar"),
+    ParticleData::new(2112, 0.9395654205, 0.0, 0.5, "n"),
+    ParticleData::new(-2112, 0.9395654205, 0.0, 0.5, "nbar"),
     // =========================================================================
     // Strange Baryons
     // =========================================================================

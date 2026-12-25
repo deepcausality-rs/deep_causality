@@ -42,8 +42,15 @@ impl<R: RealField> PhysicalVector<R> {
 /// * `velocity` - Velocity vector (multivector).
 ///
 /// # Returns
-/// * `Ok(f64)` - Kinetic energy in Joules.
-/// * `Err(PhysicsError)` - If an error occurs (unlikely with valid inputs).
+/// * `Ok(R)` - Kinetic energy in Joules.
+///
+/// # Errors
+/// * [`PhysicsError::NumericalInstability`] if `v²` or the energy is not finite.
+/// * [`PhysicsError::PhysicalInvariantBroken`] if `v²` is negative beyond the rounding of its terms,
+///   as for a spacelike vector in an indefinite metric.
+///
+/// # References
+/// * Ling, S. J., Sanny, J., and Moebs, W., "University Physics," Vol. 1, OpenStax (2016), Eq. 7.6.
 pub fn kinetic_energy_kernel<R>(
     mass: Mass<R>,
     velocity: &CausalMultiVector<R>,
@@ -57,9 +64,14 @@ where
             "Velocity squared magnitude is not finite".into(),
         ));
     }
-    let neg_eps = R::from_f64(-1e-12)
-        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(-1e-12)".into()))?;
-    if v_sq < neg_eps {
+    // Rounding of `v²` is bounded by the sum of its unsigned terms.
+    let sixteen = R::from_f64(16.0)
+        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(16.0)".into()))?;
+    let scale = velocity
+        .data()
+        .iter()
+        .fold(R::zero(), |acc, &x| acc + x * x);
+    if v_sq < -(sixteen * R::epsilon() * scale) {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Negative squared speed in kinetic energy calculation".into(),
         ));
@@ -68,6 +80,11 @@ where
     let half = R::from_f64(0.5)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5)".into()))?;
     let e = half * mass.value() * v_sq_clamped;
+    if !e.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "Kinetic energy is not finite".into(),
+        ));
+    }
     Ok(e)
 }
 
@@ -78,7 +95,14 @@ where
 /// * `omega` - Angular frequency (magnitude of angular velocity).
 ///
 /// # Returns
-/// * `Ok(f64)` - Rotational kinetic energy in Joules.
+/// * `Ok(R)` - Rotational kinetic energy in Joules.
+///
+/// # Errors
+/// [`PhysicsError::NumericalInstability`] if the energy is not finite.
+///
+/// # References
+/// * Ling, S. J., Sanny, J., and Moebs, W., "University Physics," Vol. 1, OpenStax (2016),
+///   Eq. 10.18.
 pub fn rotational_kinetic_energy_kernel<R>(
     inertia: MomentOfInertia<R>,
     omega: Frequency<R>,
@@ -90,6 +114,11 @@ where
     let half = R::from_f64(0.5)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5)".into()))?;
     let e = half * inertia.value() * w * w;
+    if !e.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "Rotational kinetic energy is not finite".into(),
+        ));
+    }
     Ok(e)
 }
 
@@ -103,6 +132,10 @@ where
 ///
 /// # Returns
 /// * `Result<PhysicalVector, PhysicsError>` - The torque bivector wrapped in a physical vector.
+///
+/// # References
+/// * Ling, S. J., Sanny, J., and Moebs, W., "University Physics," Vol. 1, OpenStax (2016),
+///   Eq. 10.22.
 pub fn torque_kernel<R>(
     radius: &CausalMultiVector<R>,
     force: &CausalMultiVector<R>,
@@ -129,6 +162,10 @@ where
 ///
 /// # Returns
 /// * `Result<PhysicalVector, PhysicsError>` - The angular momentum bivector.
+///
+/// # References
+/// * Ling, S. J., Sanny, J., and Moebs, W., "University Physics," Vol. 1, OpenStax (2016),
+///   Eq. 11.5.
 pub fn angular_momentum_kernel<R>(
     radius: &CausalMultiVector<R>,
     momentum: &CausalMultiVector<R>,

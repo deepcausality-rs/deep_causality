@@ -43,6 +43,14 @@ pub type GeodesicState<S> = (Vec<S>, Vec<S>);
 /// D²ξ^μ/Dτ² = -R^μ_νρσ u^ν ξ^ρ u^σ
 /// ```
 /// Computed via `geodesic_deviation_kernel`.
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eqs. (3.21) (Christoffel symbols), (3.67) (Riemann tensor), (3.90) and
+///   (3.92) (Ricci tensor and scalar), (3.95) (Einstein tensor), (3.113) (geodesic deviation) and
+///   (3.47) (geodesics).
+/// * Gourgoulhon, E., "3+1 Formalism and Bases of Numerical Relativity," arXiv:gr-qc/0703035 (2007),
+///   Eq. (4.66) (momentum constraint).
 pub trait GrOps<S>
 where
     S: Field + Float + Clone + FromPrimitive + Into<f64>,
@@ -101,11 +109,20 @@ where
     /// Returns curvature radius in **meters**.
     ///
     /// # Conversion
-    /// Takes the 4th root of 1/K to convert from `m⁻⁴` to `m`.
+    /// Takes the 4th root of 1/K to convert from `m⁻⁴` to `m`. The radius is infinite for `K = 0`.
+    ///
+    /// # Errors
+    /// [`PhysicsError::CalculationError`] if K is negative, as in parts of the Kerr spacetime, or NaN;
+    /// otherwise as [`Self::kretschmann_scalar`].
     fn kretschmann_curvature_radius(&self) -> Result<S, PhysicsError> {
         let k = self.kretschmann_scalar()?;
-        if k <= S::zero() {
-            return Ok(S::infinity()); // Flat spacetime
+        if k == S::zero() {
+            return Ok(S::infinity());
+        }
+        if k.is_nan() || k < S::zero() {
+            return Err(PhysicsError::CalculationError(
+                "Curvature radius requires a non-negative Kretschmann scalar".into(),
+            ));
         }
         // 1.0 / k.powf(0.25)
         let quart = lift::<S>(0.25);
@@ -159,6 +176,11 @@ where
     /// d²x^μ/dτ² + Γ^μ_νρ (dx^ν/dτ)(dx^ρ/dτ) = 0
     /// ```
     /// Uses `geodesic_integrator_kernel` (RK4).
+    ///
+    /// # Errors
+    /// The kernel needs Christoffel symbols of shape `[4, 4, 4]` and receives the connection slot,
+    /// which holds the metric in shape `[N, 4, 6]`. It returns [`PhysicsError::DimensionMismatch`] for
+    /// that shape; call the kernel with Christoffel symbols instead.
     fn solve_geodesic(
         &self,
         initial_position: &[S],
@@ -173,7 +195,7 @@ where
     /// ```text
     /// τ = ∫ √(-g_μν dx^μ dx^ν)
     /// ```
-    /// Uses `proper_time_kernel`.
+    /// Uses `proper_time_kernel` with the metric of the field, which must have a single point.
     ///
     /// # Units
     /// Returns proper time in **geometric units** (meters).
@@ -200,6 +222,10 @@ where
     /// Dv^μ/dλ = dv^μ/dλ + Γ^μ_νρ (dx^ν/dλ) v^ρ = 0
     /// ```
     /// Uses `parallel_transport_kernel`.
+    ///
+    /// # Errors
+    /// [`PhysicsError::DimensionMismatch`] for the metric in the connection slot, as
+    /// [`Self::solve_geodesic`]; call the kernel with Christoffel symbols instead.
     fn parallel_transport(
         &self,
         initial_vector: &[S],
@@ -210,7 +236,8 @@ where
     // Metric Utilities
     // -------------------------------------------------------------------------
 
-    /// Returns the metric tensor g_μν.
+    /// Returns the metric tensor g_μν as stored in the connection slot, shape `[N, 4, 6]`: columns 0
+    /// to 3 hold the components and columns 4 and 5 are padding.
     fn metric_tensor(&self) -> &CausalTensor<S>;
 
     /// Computes the Schwarzschild radius for a given mass.
@@ -291,21 +318,32 @@ where
     /// - K = K^j_j is the trace (mean curvature)
     /// - j_i is the matter momentum density
     ///
-    /// # Implementation
+    /// # Uniform fields only
     ///
-    /// Uses the **StokesAdjunction HKT** infrastructure:
-    /// 1. The divergence D_j T^j_i is computed via the adjoint relationship d ⊣ ∂
-    /// 2. Uses `StokesAdjunction::exterior_derivative` for the derivative terms
-    /// 3. Adds Christoffel connection terms from the metric
+    /// The derivatives need the distance and direction of neighbouring points, which this method does
+    /// not receive. It evaluates fields that are the same at every point, where `D_j T^j_i = 0` and
+    /// `M_i = -8πj_i`, and refuses all others. A field with a single point counts as uniform.
+    /// [`AdmOps::momentum_constraint`](crate::AdmOps) evaluates the connection terms at a point from
+    /// given Christoffel symbols.
     ///
     /// # Arguments
     ///
-    /// * `extrinsic_curvature` - K_ij tensor at all manifold points, shape `[N, 3, 3]`
-    /// * `matter_momentum` - Optional momentum density j_i, shape `[N, 3]`
+    /// * `extrinsic_curvature` - K_ij at all manifold points, shape `[N, 3, 3]`, or one uniform value
+    ///   of shape `[3, 3]`
+    /// * `matter_momentum` - Optional momentum density j_i, three elements for each point of
+    ///   `extrinsic_curvature`
     ///
     /// # Returns
     ///
-    /// Momentum constraint M_i at all manifold points, shape `[N, 3]`.
+    /// Momentum constraint M_i, shape `[N, 3]`, or `[3]` for a uniform value.
+    ///
+    /// # Errors
+    ///
+    /// * [`PhysicsError::DimensionMismatch`] if a shape differs from the above, or the metric is not
+    ///   stored as `[N, 4, 6]`.
+    /// * [`PhysicsError::NumericalInstability`] if the spatial metric is singular or not finite.
+    /// * [`PhysicsError::CalculationError`] if the metric or the extrinsic curvature varies between
+    ///   points.
     fn momentum_constraint_field(
         &self,
         extrinsic_curvature: &CausalTensor<S>,

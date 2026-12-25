@@ -5,6 +5,7 @@
 
 use crate::GaugeEmOps;
 use crate::error::PhysicsError;
+use crate::kernels::relativity::gravity::row_major;
 use deep_causality_algebra::RealField;
 use deep_causality_metric::{LorentzianMetric, WestCoastMetric};
 use deep_causality_multivector::CausalMultiVector;
@@ -35,25 +36,30 @@ where
 
         let metric = electric_field.metric();
         let dim = 4;
+        if metric.dimension() != dim {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "E and B must be fields of a 4D spacetime, got {:?}",
+                metric
+            )));
+        }
         let num_points = base.len();
 
         let connection = CausalTensor::zeros(&[num_points, dim, 1]);
 
-        // The vector coefficients of the 4D algebra: e1, e2 and e3 sit at 2, 3 and 4.
-        let vector = |field: &CausalMultiVector<S>| {
-            [2, 3, 4].map(|i| field.data().get(i).copied().unwrap_or_else(S::zero))
-        };
-        let field_strength = GaugeFieldOps::<S>::field_strength_from_eb_vectors(
-            &vector(&electric_field),
-            &vector(&magnetic_field),
-            num_points,
-        );
+        let e_vec = spatial_components(&electric_field);
+        let b_vec = spatial_components(&magnetic_field);
+        check_finite(&e_vec, &b_vec)?;
+        let field_strength =
+            GaugeFieldOps::<S>::field_strength_from_eb_vectors(&e_vec, &b_vec, num_points);
 
         GaugeField::new(base, metric, connection, field_strength)
             .map_err(|e| PhysicsError::TopologyError(e.to_string()))
     }
 
     fn from_components(ex: S, ey: S, ez: S, bx: S, by: S, bz: S) -> Result<Self, PhysicsError> {
+        let e_vec = [ex, ey, ez];
+        let b_vec = [bx, by, bz];
+        check_finite(&e_vec, &b_vec)?;
         let metric = WestCoastMetric::minkowski_4d().into_metric();
 
         // Create minimal manifold (1 point)
@@ -75,8 +81,6 @@ where
         let dim = 4;
         let connection = CausalTensor::zeros(&[num_points, dim, 1]);
 
-        let e_vec = [ex, ey, ez];
-        let b_vec = [bx, by, bz];
         // Use the topology method from the GaugeField to construct field strength from E/B vectors
         let field_strength =
             GaugeFieldOps::<S>::field_strength_from_eb_vectors(&e_vec, &b_vec, num_points);
@@ -105,7 +109,7 @@ where
 
     fn electric_field(&self) -> Result<CausalMultiVector<S>, PhysicsError> {
         let f_tensor = self.field_strength();
-        let data = f_tensor.data();
+        let data = row_major(f_tensor);
 
         let e_vec: Vec<S> = if data.len() >= 16 {
             let ex = data[1];
@@ -127,7 +131,7 @@ where
 
     fn magnetic_field(&self) -> Result<CausalMultiVector<S>, PhysicsError> {
         let f_tensor = self.field_strength();
-        let data = f_tensor.data();
+        let data = row_major(f_tensor);
 
         let b_vec: Vec<S> = if data.len() >= 16 {
             // F_ij = -epsilon_ijk B_k
@@ -185,7 +189,13 @@ where
         current_density: &CausalMultiVector<S>,
     ) -> Result<CausalMultiVector<S>, PhysicsError> {
         let b = self.magnetic_field()?;
-        // f = J × B (simplified, ignoring charge density term)
+        if current_density.metric() != b.metric() {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "Current density metric {:?} != field metric {:?}",
+                current_density.metric(),
+                b.metric()
+            )));
+        }
         cross_product_3d(current_density, &b)
     }
 
@@ -215,8 +225,8 @@ where
         let b = self.magnetic_field()?;
 
         let e_dot_b = dot_product_3d(&e, &b);
-        let abs_val: f64 = e_dot_b.abs().into();
-        Ok(abs_val < 1e-10)
+        let scale = magnitude_3d(&e) * magnitude_3d(&b);
+        is_negligible(e_dot_b, scale)
     }
 
     fn is_null_field(&self) -> Result<bool, PhysicsError> {
@@ -226,10 +236,7 @@ where
         let e_sq = squared_magnitude_3d(&e);
         let b_sq = squared_magnitude_3d(&b);
 
-        let diff: f64 = (e_sq - b_sq).abs().into();
-        let sum: f64 = (e_sq + b_sq).into();
-        let threshold = 1e-10 * sum.max(1.0);
-        Ok(diff < threshold)
+        is_negligible(e_sq - b_sq, e_sq + b_sq)
     }
 
     fn momentum_density(&self) -> Result<CausalMultiVector<S>, PhysicsError> {
@@ -250,6 +257,36 @@ where
 // =============================================================================
 // Helper functions for 3D vector operations
 // =============================================================================
+
+/// The x, y and z components of a field vector, which this module stores at data indices 2, 3 and 4.
+fn spatial_components<S: RealField>(mv: &CausalMultiVector<S>) -> [S; 3] {
+    [2, 3, 4].map(|i| mv.data().get(i).copied().unwrap_or_else(S::zero))
+}
+
+/// Refuses field vectors with a component that is not finite.
+fn check_finite<S: RealField>(e: &[S; 3], b: &[S; 3]) -> Result<(), PhysicsError> {
+    if e.iter().chain(b).all(|x| x.is_finite()) {
+        Ok(())
+    } else {
+        Err(PhysicsError::NumericalInstability(
+            "Electric and magnetic field components must be finite".into(),
+        ))
+    }
+}
+
+/// Whether `value` vanishes relative to `scale`: `|value| ≤ τ·scale` with `τ = 1e-10`, or 16 units
+/// of rounding where the scalar type is coarser than that.
+fn is_negligible<S: RealField + FromPrimitive>(value: S, scale: S) -> Result<bool, PhysicsError> {
+    if !(value.is_finite() && scale.is_finite()) {
+        return Err(PhysicsError::NumericalInstability(
+            "Lorentz invariant is not finite".into(),
+        ));
+    }
+    let rounding = lift::<S>(16.0) * S::epsilon();
+    let floor = lift::<S>(1e-10);
+    let tolerance = if rounding > floor { rounding } else { floor };
+    Ok(value.abs() <= tolerance * scale)
+}
 
 /// Computes the squared magnitude of a 3D vector (indices 2, 3, 4)
 fn squared_magnitude_3d<S>(mv: &CausalMultiVector<S>) -> S

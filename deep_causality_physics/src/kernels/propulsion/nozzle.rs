@@ -57,7 +57,7 @@ where
             "Area ratio A/A* must be finite and >= 1".into(),
         ));
     }
-    if gamma <= one {
+    if !gamma.is_finite() || gamma <= one {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Ratio of specific heats must be > 1".into(),
         ));
@@ -168,9 +168,9 @@ where
             "Chamber temperature must be positive".into(),
         ));
     }
-    if r_specific <= R::zero() {
+    if !r_specific.is_finite() || r_specific <= R::zero() {
         return Err(PhysicsError::Singularity(
-            "Specific gas constant must be positive".into(),
+            "Specific gas constant must be positive and finite".into(),
         ));
     }
 

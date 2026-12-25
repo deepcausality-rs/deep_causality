@@ -11,6 +11,16 @@
 //! underlying matrix follows the Jacobian convention `[i][j] = ∂u_i / ∂x_j`.
 //! The newtype pins this convention at the call site; see `quantities.rs`
 //! for the type definition.
+//!
+//! # References
+//! * Batchelor, G. K., "An Introduction to Fluid Dynamics," Cambridge University Press (1967), Ch. 2
+//!   (strain rate, rotation rate, vorticity).
+//! * Chong, M. S., Perry, A. E., & Cantwell, B. J., "A general classification of three-dimensional
+//!   flow fields," Phys. Fluids A 2(5):765–777 (1990) (invariants `P`, `Q`, `R`).
+//! * Moffatt, H. K., "The degree of knottedness of tangled vortex lines," J. Fluid Mech.
+//!   35:117–129 (1969) (helicity).
+//! * Doering, C. R., & Gibbon, J. D., "Applied Analysis of the Navier–Stokes Equations," Cambridge
+//!   University Press (1995) (enstrophy).
 
 use crate::PhysicsError;
 use crate::{RotationRateTensor, StrainRateTensor, Velocity3, VelocityGradient, VorticityVector};
@@ -77,8 +87,8 @@ where
 /// - `ω_y = ∂u_x/∂z − ∂u_z/∂x = grad_u[0][2] − grad_u[2][0]`
 /// - `ω_z = ∂u_y/∂x − ∂u_x/∂y = grad_u[1][0] − grad_u[0][1]`
 ///
-/// Equivalent to twice the axial vector of the rate-of-rotation tensor:
-/// `ω_i = ε_{ijk} Ω_{jk}`. Vanishes for irrotational flow.
+/// In terms of the rate-of-rotation tensor `Ω_{jk} = 0.5·(∂u_j/∂x_k − ∂u_k/∂x_j)`:
+/// `ω_i = −ε_{ijk} Ω_{jk}`. Vanishes for irrotational flow.
 pub fn vorticity_from_gradient_kernel<R>(grad_u: &VelocityGradient<R>) -> VorticityVector<R>
 where
     R: RealField,
@@ -136,7 +146,8 @@ where
 
 /// Enstrophy density `ξ = 0.5 · ‖ω‖²`.
 ///
-/// Non-negative scalar measuring local rotational kinetic energy density.
+/// Non-negative, in `s⁻²`. Doering & Gibbon define the enstrophy as the integral of `‖ω‖²`, without
+/// the factor `0.5` used here.
 pub fn enstrophy_density_kernel<R>(omega: &VorticityVector<R>) -> Result<R, PhysicsError>
 where
     R: RealField + FromPrimitive,

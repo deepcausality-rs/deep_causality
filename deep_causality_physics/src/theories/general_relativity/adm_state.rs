@@ -3,6 +3,8 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use crate::kernels::relativity::gravity::row_major;
+use crate::theories::general_relativity::gr_utils::check_spatial_metric;
 use crate::{AdmOps, PhysicsError};
 use deep_causality_algebra::Field;
 use deep_causality_num::{FromPrimitive, lift};
@@ -125,12 +127,10 @@ where
 
     /// Computes the inverse of the 3x3 spatial metric.
     fn inverse_spatial_metric(&self) -> Result<[[S; 3]; 3], PhysicsError> {
-        let g = self.spatial_metric.as_slice();
-        if g.len() != 9 {
-            return Err(PhysicsError::DimensionMismatch(
-                "Spatial metric must be 3x3".into(),
-            ));
-        }
+        let g = elements(&self.spatial_metric, 9, "Spatial metric")?;
+        check_spatial_metric(&core::array::from_fn(|i| {
+            core::array::from_fn(|j| g[i * 3 + j])
+        }))?;
 
         let g00 = g[0];
         let g01 = g[1];
@@ -144,13 +144,6 @@ where
 
         let det = g00 * (g11 * g22 - g12 * g21) - g01 * (g10 * g22 - g12 * g20)
             + g02 * (g10 * g21 - g11 * g20);
-
-        let det_f64: f64 = det.into();
-        if det_f64.abs() < 1e-12 {
-            return Err(PhysicsError::NumericalInstability(
-                "Spatial metric determinant is zero".into(),
-            ));
-        }
 
         let one = lift::<S>(1.0);
         let inv_det = one / det;
@@ -167,6 +160,28 @@ where
 
         Ok([[i00, i01, i02], [i10, i11, i12], [i20, i21, i22]])
     }
+
+    /// The elements of K_ij in row-major order.
+    fn extrinsic_curvature_elements(&self) -> Result<Vec<S>, PhysicsError> {
+        elements(&self.extrinsic_curvature, 9, "Extrinsic curvature")
+    }
+}
+
+/// The elements of `tensor` in row-major order, refusing any count other than `count`.
+fn elements<S: Clone>(
+    tensor: &CausalTensor<S>,
+    count: usize,
+    name: &str,
+) -> Result<Vec<S>, PhysicsError> {
+    let data = row_major(tensor);
+    if data.len() == count {
+        Ok(data)
+    } else {
+        Err(PhysicsError::DimensionMismatch(format!(
+            "{name} must have {count} elements, got shape {:?}",
+            tensor.shape()
+        )))
+    }
 }
 
 impl<S> AdmOps<S> for AdmState<S>
@@ -179,7 +194,7 @@ where
     ) -> Result<CausalTensor<S>, PhysicsError> {
         // H = R + K² - K_ij K^ij - 16πρ
         let inv_gamma = self.inverse_spatial_metric()?;
-        let k_tensor = self.extrinsic_curvature.as_slice();
+        let k_tensor = self.extrinsic_curvature_elements()?;
 
         let mut k_mixed_trace = S::zero();
         let mut k_sq_contracted = S::zero();
@@ -215,7 +230,7 @@ where
 
         let r = self.spatial_ricci_scalar;
         let rho = match matter_density {
-            Some(t) => t.as_slice().first().cloned().unwrap_or(S::zero()),
+            Some(t) => elements(t, 1, "Matter density")?[0],
             None => S::zero(),
         };
 
@@ -239,15 +254,14 @@ where
             )
         })?;
 
-        let gamma_data = christoffel.as_slice();
-        if gamma_data.len() != 27 {
-            return Err(PhysicsError::DimensionMismatch(
-                "Spatial Christoffel symbols must have shape [3, 3, 3]".into(),
-            ));
-        }
+        let gamma_data = elements(christoffel, 27, "Spatial Christoffel symbols")?;
+        let momentum = match matter_momentum {
+            Some(j) => elements(j, 3, "Matter momentum")?,
+            None => vec![S::zero(); 3],
+        };
 
         let inv_gamma = self.inverse_spatial_metric()?;
-        let k_tensor = self.extrinsic_curvature.as_slice();
+        let k_tensor = self.extrinsic_curvature_elements()?;
 
         // Compute K = trace of K^i_j
         let mut k_trace = S::zero();
@@ -301,14 +315,8 @@ where
                 }
             }
 
-            // Matter momentum term
-            let j_i = match matter_momentum {
-                Some(j_tensor) => j_tensor.as_slice().get(i).cloned().unwrap_or(S::zero()),
-                None => S::zero(),
-            };
-
             let pi_8 = lift::<S>(8.0 * std::f64::consts::PI);
-            *m_i = conn_term - pi_8 * j_i;
+            *m_i = conn_term - pi_8 * momentum[i];
         }
 
         Ok(CausalTensor::from_vec(m.to_vec(), &[3]))
@@ -316,7 +324,7 @@ where
 
     fn mean_curvature(&self) -> Result<CausalTensor<S>, PhysicsError> {
         let inv_gamma = self.inverse_spatial_metric()?;
-        let k_tensor = self.extrinsic_curvature.as_slice();
+        let k_tensor = self.extrinsic_curvature_elements()?;
 
         let zero = lift::<S>(0.0);
         let mut k = zero;

@@ -42,6 +42,17 @@ use deep_causality_topology::SimplicialManifold;
 ///
 /// ## Metric Convention
 /// Uses West Coast signature (+---) following particle physics conventions.
+///
+/// ## Vector Components
+/// A field vector is a 4D multivector whose x, y and z components sit at data indices 2, 3 and 4.
+/// These are storage slots of this trait, not the bitmap positions of the basis blades.
+///
+/// ## Points
+/// A field on several base points is read at the first point.
+///
+/// # References
+/// * Jackson, J. D., "Classical Electrodynamics," 3rd ed., Wiley (1999), Ch. 11 (field-strength tensor
+///   and its invariants).
 pub trait GaugeEmOps<S>
 where
     S: RealField + FromPrimitive + Into<f64>,
@@ -55,6 +66,10 @@ where
     /// - F_{ij} = -ε_{ijk} B_k (magnetic field components)
     ///
     /// The fields are uniform: every point of `base` gets the same tensor.
+    ///
+    /// # Errors
+    /// [`PhysicsError::DimensionMismatch`] if the metrics differ or are not four-dimensional;
+    /// [`PhysicsError::NumericalInstability`] if a component is not finite.
     fn from_fields(
         base: SimplicialManifold<S, S>,
         electric_field: CausalMultiVector<S>,
@@ -64,6 +79,9 @@ where
         Self: Sized;
 
     /// Creates a QED field from field components in 3D Euclidean space.
+    ///
+    /// # Errors
+    /// [`PhysicsError::NumericalInstability`] if a component is not finite.
     fn from_components(ex: S, ey: S, ez: S, bx: S, by: S, bz: S) -> Result<Self, PhysicsError>
     where
         Self: Sized;
@@ -75,6 +93,12 @@ where
     /// For a plane wave propagating in direction k̂:
     /// - E ⊥ B ⊥ k̂
     /// - |E| = |B| (in natural units where c = 1)
+    ///
+    /// Polarization 0 has E along x and B along y, polarization 1 has E along y and B along z.
+    ///
+    /// # Errors
+    /// [`PhysicsError::NumericalInstability`] if `amplitude` is not finite;
+    /// [`PhysicsError::DimensionMismatch`] if `polarization` is neither 0 nor 1.
     fn plane_wave(amplitude: S, polarization: usize) -> Result<Self, PhysicsError>
     where
         Self: Sized;
@@ -91,9 +115,9 @@ where
     ///
     /// # Mathematical Definition
     /// ```text
-    /// B_i = ½ ε_{ijk} F^{jk}
+    /// B_i = -½ ε_{ijk} F_{jk}
     /// ```
-    /// Equivalently: B_x = F_{23}, B_y = F_{31}, B_z = F_{12}
+    /// Equivalently: B_x = -F_{23}, B_y = -F_{31}, B_z = -F_{12}
     fn magnetic_field(&self) -> Result<CausalMultiVector<S>, PhysicsError>;
 
     /// Computes the electromagnetic energy density.
@@ -120,13 +144,18 @@ where
     /// ```
     fn poynting_vector(&self) -> Result<CausalMultiVector<S>, PhysicsError>;
 
-    /// Computes the Lorentz force density on a current.
+    /// Computes the magnetic part of the Lorentz force density on a current.
     ///
     /// # Mathematical Definition
     /// ```text
-    /// f^μ = F^μν J_ν = ρE + J × B
+    /// f = J × B
     /// ```
-    /// where J is the current density 4-vector.
+    /// where J is the spatial current density. The electric part ρE of `f^μ = F^μν J_ν` is not
+    /// included, and a time component of `current_density` is ignored.
+    ///
+    /// # Errors
+    /// [`PhysicsError::DimensionMismatch`] if the metric of `current_density` is not the metric of the
+    /// field.
     fn lorentz_force(
         &self,
         current_density: &CausalMultiVector<S>,
@@ -154,16 +183,25 @@ where
     ///
     /// # Mathematical Condition
     /// ```text
-    /// E · B = 0  ⟺  |I₂| < ε
+    /// |E · B| ≤ τ |E| |B|
     /// ```
+    /// with `τ = 1e-10`, or 16 units of rounding if the scalar type is coarser. Orthogonality is the
+    /// only condition tested, so a purely electric or purely magnetic field passes.
+    ///
+    /// # Errors
+    /// [`PhysicsError::NumericalInstability`] if the field is not finite.
     fn is_radiation_field(&self) -> Result<bool, PhysicsError>;
 
     /// Checks if the field is a null field (|E| = |B|).
     ///
     /// # Mathematical Condition
     /// ```text
-    /// |E|² = |B|²  ⟺  I₁ ≈ 0
+    /// ||E|² - |B|²| ≤ τ (|E|² + |B|²)
     /// ```
+    /// with the tolerance `τ` of [`GaugeEmOps::is_radiation_field`].
+    ///
+    /// # Errors
+    /// [`PhysicsError::NumericalInstability`] if the field is not finite.
     fn is_null_field(&self) -> Result<bool, PhysicsError>;
 
     /// Computes the electromagnetic momentum density.

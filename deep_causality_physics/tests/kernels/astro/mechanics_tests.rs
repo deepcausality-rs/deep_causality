@@ -4,25 +4,31 @@
  */
 
 use deep_causality_physics::{
-    Length, Mass, NEWTONIAN_CONSTANT_OF_GRAVITATION, PhysicsErrorEnum, SPEED_OF_LIGHT,
-    escape_velocity_kernel, orbital_velocity_kernel, schwarzschild_radius_kernel,
+    Length, Mass, PhysicsErrorEnum, SPEED_OF_LIGHT, escape_velocity_kernel,
+    orbital_velocity_kernel, schwarzschild_radius_kernel,
 };
 
 // =============================================================================
 // orbital_velocity_kernel Tests
 // =============================================================================
 
+/// Earth, IAU nominal: mass 5.9722e24 kg, mean radius 6371 km.
+fn earth() -> (Mass<f64>, Length<f64>) {
+    (Mass::new(5.9722e24).unwrap(), Length::new(6.371e6).unwrap())
+}
+
 #[test]
-fn test_orbital_velocity_kernel_valid() {
-    // Earth-like orbit: M ≈ Earth mass proxy, r = radius
-    let mass = Mass::<f64>::new(1e24).unwrap(); // kg
-    let radius = Length::<f64>::new(6.371e6).unwrap(); // Earth radius in meters
-
-    let result = orbital_velocity_kernel(&mass, &radius);
-    assert!(result.is_ok());
-
-    let speed = result.unwrap();
-    assert!(speed.value() > 0.0, "Orbital velocity must be positive");
+fn test_orbital_velocity_satisfies_keplers_third_law_for_the_geostationary_orbit() {
+    // Radius 42 164 km, one sidereal day of 86 164.1 s: v = 2πr/T.
+    let (mass, _) = earth();
+    let r = 4.2164e7;
+    let v = orbital_velocity_kernel(&mass, &Length::new(r).unwrap()).unwrap();
+    let expected = std::f64::consts::TAU * r / 86_164.1;
+    assert!(
+        (v.value() / expected - 1.0).abs() < 1e-4,
+        "got {}, expected {expected}",
+        v.value()
+    );
 }
 
 #[test]
@@ -70,15 +76,11 @@ fn test_orbital_velocity_kernel_zero_mass() {
 // =============================================================================
 
 #[test]
-fn test_escape_velocity_kernel_valid() {
-    let mass = Mass::<f64>::new(1e24).unwrap();
-    let radius = Length::<f64>::new(6.371e6).unwrap();
-
-    let result = escape_velocity_kernel(&mass, &radius);
-    assert!(result.is_ok());
-
-    let speed = result.unwrap();
-    assert!(speed.value() > 0.0, "Escape velocity must be positive");
+fn test_escape_velocity_of_the_earth_is_the_published_value() {
+    // NASA Earth fact sheet: 11.186 km/s.
+    let (mass, radius) = earth();
+    let v = escape_velocity_kernel(&mass, &radius).unwrap();
+    assert!((v.value() - 11_186.0).abs() < 1.0, "got {}", v.value());
 }
 
 #[test]
@@ -128,42 +130,19 @@ fn test_escape_vs_orbital_velocity_invariant() {
 // =============================================================================
 
 #[test]
-fn test_schwarzschild_radius_kernel_valid() {
-    let mass = Mass::<f64>::new(1.989e30).unwrap(); // Solar mass
-
-    let result = schwarzschild_radius_kernel(&mass);
-    assert!(result.is_ok());
-
-    let r_s = result.unwrap();
-    assert!(r_s.value() > 0.0, "Schwarzschild radius must be positive");
+fn test_schwarzschild_radius_sun_known_value() {
+    // Published value for the Sun: 2.953 km.
+    let solar_mass = Mass::<f64>::new(1.989e30).unwrap();
+    let r_s = schwarzschild_radius_kernel(&solar_mass).unwrap();
+    assert!((r_s.value() - 2953.0).abs() < 5.0, "got {}", r_s.value());
 }
 
-/// Physics invariant: Schwarzschild radius of the Sun ≈ 2.95 km
 #[test]
-fn test_schwarzschild_radius_sun_known_value() {
-    // So we test the formula: r_s = 2GM/c² with the library's gravitational constant
-    let solar_mass = Mass::<f64>::new(1.989e30).unwrap();
-
-    let result = schwarzschild_radius_kernel(&solar_mass);
-    assert!(result.is_ok());
-
-    let r_s = result.unwrap();
-
-    // Expected: 2 * G * M / c²
-    let expected = 2.0 * NEWTONIAN_CONSTANT_OF_GRAVITATION * solar_mass.value()
-        / (SPEED_OF_LIGHT * SPEED_OF_LIGHT);
-    assert!(
-        (r_s.value() - expected).abs() < 1e-10,
-        "Schwarzschild radius formula mismatch"
-    );
-    // The line above retypes the kernel's formula from the crate's own constants, so it cannot
-    // detect a misreading of the definition. The value this test is named for is the published
-    // one: the Sun's Schwarzschild radius is 2.95 km.
-    assert!(
-        (r_s.value() - 2953.0).abs() < 5.0,
-        "the Sun's Schwarzschild radius is about 2953 m, got {}",
-        r_s.value()
-    );
+fn test_newtonian_escape_velocity_at_the_schwarzschild_radius_is_the_speed_of_light() {
+    let mass = Mass::<f64>::new(1.989e30).unwrap();
+    let r_s = schwarzschild_radius_kernel(&mass).unwrap();
+    let v = escape_velocity_kernel(&mass, &r_s).unwrap();
+    assert!((v.value() / SPEED_OF_LIGHT - 1.0).abs() < 1e-14);
 }
 
 #[test]

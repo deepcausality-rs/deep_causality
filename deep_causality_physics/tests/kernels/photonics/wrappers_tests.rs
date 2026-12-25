@@ -85,14 +85,9 @@ fn test_wrapper_snells_law() {
     let theta1 = RayAngle::<f64>::new(0.3).unwrap();
 
     let result = snells_law(n1, n2, theta1);
-    assert!(result.is_ok());
-
-    if let Some(theta2) = result.value() {
-        // n1*sin(theta1) = n2*sin(theta2)
-        // sin(theta2) = 1.0*sin(0.3) / 1.5 = 0.1973
-        // theta2 ≈ 0.198 rad
-        assert!(theta2.value() < theta1.value()); // Refracted towards normal
-    }
+    // sin(theta2) = sin(0.3) / 1.5 = 0.197013, theta2 = 0.198311 rad.
+    let theta2 = result.value_cloned().unwrap().value();
+    assert!((theta2 - 0.198_311).abs() < 1e-6, "theta2 = {theta2}");
 }
 
 #[test]
@@ -121,12 +116,8 @@ fn test_wrapper_lens_maker() {
     let r2 = -0.1; // -10 cm (convex-convex)
 
     let result = lens_maker(n, r1, r2);
-    assert!(result.is_ok());
-
-    if let Some(power) = result.value() {
-        // P = (n-1)(1/r1 - 1/r2) = 0.5 * (10 - (-10)) = 10 diopters
-        assert!(power.value() > 0.0);
-    }
+    // P = (n-1)(1/r1 - 1/r2) = 0.5 * (10 - (-10)) = 10 diopters
+    assert!((result.value_cloned().unwrap().value() - 10.0).abs() < 1e-12);
 }
 
 #[test]
@@ -189,24 +180,14 @@ fn test_wrapper_stokes_from_jones_error() {
 
 #[test]
 fn test_wrapper_jones_rotation() {
-    // Identity Jones matrix
-    let jones = CausalTensor::new(
-        vec![
-            Complex::new(1.0, 0.0),
-            Complex::new(0.0, 0.0),
-            Complex::new(0.0, 0.0),
-            Complex::new(1.0, 0.0),
-        ],
-        vec![2, 2],
-    )
-    .unwrap();
-    let angle = RayAngle::<f64>::new(std::f64::consts::PI / 4.0).unwrap(); // 45 degrees
+    // A quarter turn takes the horizontal polarizer diag(1, 0) to the vertical one diag(0, 1).
+    let z = |re: f64| Complex::new(re, 0.0);
+    let jones = CausalTensor::new(vec![z(1.0), z(0.0), z(0.0), z(0.0)], vec![2, 2]).unwrap();
+    let angle = RayAngle::<f64>::new(std::f64::consts::PI / 2.0).unwrap();
 
-    let result = jones_rotation(&jones, angle);
-    assert!(result.is_ok());
-
-    if let Some(rotated) = result.value() {
-        assert_eq!(rotated.shape(), &[2, 2]);
+    let rotated = jones_rotation(&jones, angle).value_cloned().unwrap();
+    for (got, want) in rotated.as_slice().iter().zip([0.0, 0.0, 0.0, 1.0]) {
+        assert!((got.re - want).abs() < 1e-15 && got.im == 0.0, "{got:?}");
     }
 }
 
@@ -316,12 +297,9 @@ fn test_wrapper_beam_spot_size() {
     let w = Wavelength::<f64>::new(1e-6).unwrap(); // 1 μm
 
     let result = beam_spot_size(q, w);
-    assert!(result.is_ok());
-
-    if let Some(spot) = result.value() {
-        // At waist: w0 = sqrt(λ * z_R / π)
-        assert!(spot.value() > 0.0);
-    }
+    // At the waist w0 = sqrt(λ z_R / π) = sqrt(1e-6 / π) = 5.641896e-4 m.
+    let spot = result.value_cloned().unwrap().value();
+    assert!((spot - 5.641_896e-4).abs() < 1e-10, "w0 = {spot}");
 }
 
 #[test]
@@ -351,13 +329,11 @@ fn test_wrapper_single_slit_irradiance() {
     let wavelength = Wavelength::<f64>::new(500e-9).unwrap(); // 500 nm
 
     let result = single_slit_irradiance(i0, slit_width, theta, wavelength);
-    assert!(result.is_ok());
-
-    if let Some(intensity) = result.value() {
-        // Should be less than I0 for non-zero angle
-        assert!(*intensity < i0);
-        assert!(*intensity >= 0.0);
-    }
+    let intensity = result.value_cloned().unwrap();
+    let direct = single_slit_irradiance_kernel(i0, slit_width, theta, wavelength).unwrap();
+    assert_eq!(intensity, direct);
+    // beta = 200 pi sin(0.01) = 6.28308, where the pattern is close to its second zero.
+    assert!((0.0..1e-9).contains(&intensity), "I = {intensity}");
 }
 
 #[test]

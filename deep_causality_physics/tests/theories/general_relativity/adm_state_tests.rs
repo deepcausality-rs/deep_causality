@@ -5,91 +5,67 @@
 
 //! Tests for adm_state.rs - ADM State structure and operations
 
-use deep_causality_physics::PhysicsErrorEnum;
-
 use deep_causality_physics::theories::general_relativity::{AdmOps, AdmState};
-use deep_causality_tensor::CausalTensor;
+use deep_causality_physics::{PhysicsError, PhysicsErrorEnum};
+use deep_causality_tensor::{CausalTensor, Tensor};
 use std::f64::consts::PI;
 
-// ============================================================================
-// ADM State Construction and Accessors
-// ============================================================================
+type Matrix = [[f64; 3]; 3];
 
-#[test]
-fn test_adm_structures() {
-    let gamma = CausalTensor::identity(&[3, 3]).unwrap();
-    let k = CausalTensor::zeros(&[3, 3]);
-    let alpha = CausalTensor::ones(&[1]);
-    let beta = CausalTensor::zeros(&[3]);
+fn tensor(m: &Matrix) -> CausalTensor<f64> {
+    CausalTensor::from_vec(m.concat(), &[3, 3])
+}
 
-    let state = AdmState::new(gamma.clone(), k, alpha.clone(), beta.clone(), 0.0);
+/// A slice with unit lapse and no shift.
+fn slice(gamma: CausalTensor<f64>, k: CausalTensor<f64>, ricci: f64) -> AdmState<f64> {
+    AdmState::new(
+        gamma,
+        k,
+        CausalTensor::ones(&[1]),
+        CausalTensor::zeros(&[3]),
+        ricci,
+    )
+}
 
-    // Test hamiltonian constraint interface
-    let h = state.hamiltonian_constraint(None).unwrap();
-    assert_eq!(h.shape(), &[1]);
-    // Expect 0 for flat slice with K=0
-    assert_eq!(h.as_slice()[0], 0.0);
-
-    // Test Case 2: Non-zero expansion (K = I)
-    // Tr K = 3, K_ij K^ij = 3 => H = 3^2 - 3 = 6
-    let k_expanding = CausalTensor::identity(&[3, 3]).unwrap();
-    let state_expanding =
-        AdmState::new(gamma.clone(), k_expanding, alpha.clone(), beta.clone(), 0.0);
-    let h_expanding = state_expanding.hamiltonian_constraint(None).unwrap();
+fn assert_dimension_mismatch(result: Result<CausalTensor<f64>, PhysicsError>) {
+    let error = result.unwrap_err();
     assert!(
-        (h_expanding.as_slice()[0] - 6.0f64).abs() < 1e-10,
-        "H should be 6 for isotropic expansion with R=0"
-    );
-
-    // Test momentum constraint interface (Expect Error due to missing derivatives)
-    assert!(
-        matches!(
-            state.momentum_constraint(None).unwrap_err().0,
-            PhysicsErrorEnum::CalculationError { .. }
-        ),
-        "expected a CalculationError refusal"
+        matches!(error.0, PhysicsErrorEnum::DimensionMismatch(_)),
+        "{error:?}"
     );
 }
 
-#[test]
-fn test_adm_with_christoffel() {
-    // Test that ADM momentum constraint works when Christoffel symbols are provided
-    let gamma = CausalTensor::identity(&[3, 3]).unwrap();
-    let k = CausalTensor::zeros(&[3, 3]);
-    let alpha = CausalTensor::ones(&[1]);
-    let beta = CausalTensor::zeros(&[3]);
-
-    // Zero Christoffel symbols (flat space)
-    let christoffel = CausalTensor::zeros(&[3, 3, 3]);
-
-    let state = AdmState::with_christoffel(
-        gamma,
-        k,
-        alpha,
-        beta,
-        0.0, // R = 0 for flat
-        christoffel,
-    );
-
-    // Momentum constraint should now return Ok, not Err
-    let m = state.momentum_constraint(None);
+fn assert_numerical_instability(result: Result<CausalTensor<f64>, PhysicsError>) {
+    let error = result.unwrap_err();
     assert!(
-        m.is_ok(),
-        "Momentum constraint should succeed with Christoffel symbols: {:?}",
-        m.err()
+        matches!(error.0, PhysicsErrorEnum::NumericalInstability(_)),
+        "{error:?}"
     );
+}
 
-    // For flat space with K=0, momentum constraint should be zero
-    let m_vec: CausalTensor<f64> = m.unwrap();
-    assert_eq!(m_vec.shape(), &[3]);
-    for (i, &val) in m_vec.as_slice().iter().enumerate() {
-        assert!(
-            val.abs() < 1e-12,
-            "M_{} should be 0 for flat space with K=0, got {}",
-            i,
-            val
-        );
-    }
+/// The metric of oblique axes in flat space.
+const OBLIQUE: Matrix = [[2.0, 0.5, 0.3], [0.5, 3.0, -1.0], [0.3, -1.0, 4.0]];
+
+#[test]
+fn test_accessors_return_the_constructor_arguments() {
+    let (gamma, k) = (tensor(&OBLIQUE), CausalTensor::ones(&[3, 3]));
+    let lapse = CausalTensor::from_vec(vec![0.7], &[1]);
+    let shift = CausalTensor::from_vec(vec![0.1, 0.2, 0.3], &[3]);
+    let christoffel = CausalTensor::ones(&[3, 3, 3]);
+    let state = AdmState::with_christoffel(
+        gamma.clone(),
+        k.clone(),
+        lapse.clone(),
+        shift.clone(),
+        1.5,
+        christoffel.clone(),
+    );
+    assert_eq!(state.spatial_metric(), &gamma);
+    assert_eq!(state.extrinsic_curvature(), &k);
+    assert_eq!(state.lapse(), &lapse);
+    assert_eq!(state.shift(), &shift);
+    assert_eq!(state.spatial_ricci_scalar(), 1.5);
+    assert_eq!(state.spatial_christoffel(), Some(&christoffel));
 }
 
 #[test]
@@ -118,49 +94,6 @@ fn test_adm_state_default() {
     // Default should have no Christoffel symbols
     assert!(state.spatial_christoffel().is_none());
 }
-
-// ============================================================================
-// Mean Curvature
-// ============================================================================
-
-#[test]
-fn test_adm_mean_curvature_flat() {
-    let gamma = CausalTensor::identity(&[3, 3]).unwrap();
-    let k = CausalTensor::zeros(&[3, 3]);
-    let alpha = CausalTensor::ones(&[1]);
-    let beta = CausalTensor::zeros(&[3]);
-
-    let state = AdmState::new(gamma, k, alpha, beta, 0.0);
-    let mean_k = state.mean_curvature().unwrap();
-
-    assert_eq!(mean_k.shape(), &[1]);
-    let k_val: f64 = mean_k.as_slice()[0];
-    assert!(k_val.abs() < 1e-12, "Mean curvature should be 0 for K=0");
-}
-
-#[test]
-fn test_adm_mean_curvature_nonzero() {
-    let gamma = CausalTensor::identity(&[3, 3]).unwrap();
-    // K_ij = diag(1, 2, 3) -> K = γ^ij K_ij = 1 + 2 + 3 = 6
-    let k_data = vec![1.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 3.0];
-    let k = CausalTensor::from_vec(k_data, &[3, 3]);
-    let alpha = CausalTensor::ones(&[1]);
-    let beta = CausalTensor::zeros(&[3]);
-
-    let state = AdmState::new(gamma, k, alpha, beta, 0.0);
-    let mean_k = state.mean_curvature().unwrap();
-
-    let k_val: f64 = mean_k.as_slice()[0];
-    assert!(
-        (k_val - 6.0).abs() < 1e-10,
-        "Mean curvature should be 6, got {}",
-        k_val
-    );
-}
-
-// ============================================================================
-// Hamiltonian Constraint
-// ============================================================================
 
 #[test]
 fn test_adm_hamiltonian_with_matter() {
@@ -203,10 +136,6 @@ fn test_adm_hamiltonian_constraint_singular_metric() {
         "expected a NumericalInstability refusal"
     );
 }
-
-// ============================================================================
-// Momentum Constraint
-// ============================================================================
 
 #[test]
 fn test_adm_momentum_with_matter() {
@@ -278,4 +207,234 @@ fn test_adm_inverse_spatial_metric_wrong_size() {
         ),
         "expected a DimensionMismatch refusal"
     );
+}
+
+// ============================================================================
+// Solutions of the constraints
+// ============================================================================
+
+/// A closed Friedmann universe with scale factor a and expansion rate H has `K_ij = -H γ_ij`,
+/// `R = 6/a²` and the density `ρ = 3(H² + 1/a²) / 8π`, on any axes.
+#[test]
+fn test_constraints_of_a_friedmann_universe() {
+    let (a, rate) = (2.0, 0.3);
+    let state = slice(
+        tensor(&OBLIQUE),
+        tensor(&OBLIQUE.map(|row| row.map(|g| -rate * g))),
+        6.0 / (a * a),
+    );
+    let mean = state.mean_curvature().unwrap();
+    assert_eq!(mean.shape(), &[1]);
+    assert!((mean.as_slice()[0] + 3.0 * rate).abs() < 1e-14);
+
+    let rho = 3.0 * (rate * rate + 1.0 / (a * a)) / (8.0 * PI);
+    let rho = CausalTensor::from_vec(vec![rho], &[1]);
+    let h = state.hamiltonian_constraint(Some(&rho)).unwrap();
+    assert_eq!(h.shape(), &[1]);
+    assert!(h.as_slice()[0].abs() < 1e-13, "{:?}", h.as_slice());
+}
+
+/// The Painlevé–Gullstrand slice of a black hole is flat space with
+/// `K_ij = v/r (δ_ij - 3/2 n_i n_j)` and `v² = 2M/r`. It solves the vacuum constraint.
+#[test]
+fn test_hamiltonian_constraint_of_a_black_hole() {
+    let (mass, r) = (1.0_f64, 5.0_f64);
+    let rate = (2.0 * mass / r).sqrt() / r;
+    let n = [2.0 / 7.0, 3.0 / 7.0, 6.0 / 7.0];
+    let k: Matrix = core::array::from_fn(|i| {
+        core::array::from_fn(|j| rate * (f64::from(i == j) - 1.5 * n[i] * n[j]))
+    });
+    let state = slice(CausalTensor::identity(&[3, 3]).unwrap(), tensor(&k), 0.0);
+    assert!((state.mean_curvature().unwrap().as_slice()[0] - 1.5 * rate).abs() < 1e-15);
+    assert!(state.hamiltonian_constraint(None).unwrap().as_slice()[0].abs() < 1e-16);
+}
+
+/// The Jacobian ∂x/∂(r, θ, φ) of spherical coordinates.
+fn jacobian([r, theta, phi]: [f64; 3]) -> Matrix {
+    let ((st, ct), (sp, cp)) = (theta.sin_cos(), phi.sin_cos());
+    [
+        [st * cp, r * ct * cp, -r * st * sp],
+        [st * sp, r * ct * sp, r * st * cp],
+        [ct, -r * st, 0.0],
+    ]
+}
+
+/// `Jᵀ A J`, the spherical components of a covariant tensor.
+fn pull_back(a: &Matrix, j: &Matrix) -> Matrix {
+    core::array::from_fn(|m| {
+        core::array::from_fn(|n| {
+            (0..9)
+                .map(|i| j[i / 3][m] * a[i / 3][i % 3] * j[i % 3][n])
+                .sum()
+        })
+    })
+}
+
+/// A tensor that is constant in Cartesian coordinates has no divergence, so in spherical
+/// coordinates the connection terms cancel the derivatives `∂_j T^j_i`, which are differenced here.
+#[test]
+fn test_momentum_constraint_connection_terms_in_spherical_coordinates() {
+    let k = [[0.3, 0.1, -0.7], [0.1, -0.2, 0.4], [-0.7, 0.4, 0.5]];
+    let trace = 0.6;
+    let mut t = k;
+    (0..3).for_each(|i| t[i][i] -= trace);
+    let point = [2.0_f64, 1.1, 0.7];
+    let inverse = |x: [f64; 3]| [1.0, x[0].powi(-2), (x[0] * x[1].sin()).powi(-2)];
+    let mixed = |x: [f64; 3], j: usize, i: usize| inverse(x)[j] * pull_back(&t, &jacobian(x))[j][i];
+
+    let (r, (st, ct)) = (point[0], point[1].sin_cos());
+    let mut christoffel = vec![0.0; 27];
+    for (a, b, c, value) in [
+        (0, 1, 1, -r),
+        (0, 2, 2, -r * st * st),
+        (1, 0, 1, 1.0 / r),
+        (1, 2, 2, -st * ct),
+        (2, 0, 2, 1.0 / r),
+        (2, 1, 2, ct / st),
+    ] {
+        christoffel[a * 9 + b * 3 + c] = value;
+        christoffel[a * 9 + c * 3 + b] = value;
+    }
+    let j = jacobian(point);
+    let identity = core::array::from_fn(|a| core::array::from_fn(|b| f64::from(a == b)));
+    let state = AdmState::with_christoffel(
+        tensor(&pull_back(&identity, &j)),
+        tensor(&pull_back(&k, &j)),
+        CausalTensor::ones(&[1]),
+        CausalTensor::zeros(&[3]),
+        0.0,
+        CausalTensor::from_vec(christoffel, &[3, 3, 3]),
+    );
+
+    let m = state.momentum_constraint(None).unwrap();
+    assert_eq!(m.shape(), &[3]);
+    let h = 1e-4;
+    for i in 0..3 {
+        let divergence: f64 = (0..3)
+            .map(|j| {
+                let (mut above, mut below) = (point, point);
+                above[j] += h;
+                below[j] -= h;
+                (mixed(above, j, i) - mixed(below, j, i)) / (2.0 * h)
+            })
+            .sum();
+        assert!(divergence.abs() > 1e-2, "component {i} tests nothing");
+        let got = m.as_slice()[i];
+        assert!(
+            (got + divergence).abs() < 1e-7,
+            "{got} against {divergence}"
+        );
+    }
+}
+
+/// The determinant of a metric scales with the unit of length and says nothing about its rank.
+#[test]
+fn test_mean_curvature_of_a_metric_in_small_units() {
+    let gamma = OBLIQUE.map(|row| row.map(|g| 1e-10 * g));
+    let state = slice(tensor(&gamma), tensor(&gamma), 0.0);
+    let mean = state.mean_curvature().unwrap().as_slice()[0];
+    assert!((mean - 3.0).abs() < 1e-12, "{mean}");
+}
+
+/// The transposed view holds the same elements in another storage order.
+#[test]
+fn test_constraints_read_permuted_tensors_by_index() {
+    let k = [[0.3, 0.1, -0.7], [0.5, -0.2, 0.4], [0.9, 0.2, 0.5]];
+    let transposed: Matrix = core::array::from_fn(|i| core::array::from_fn(|j| k[j][i]));
+    let permuted = tensor(&transposed).permute_axes(&[1, 0]).unwrap();
+    let skew = [[2.0, 0.5, 0.1], [0.2, 3.0, -1.0], [0.0, -0.4, 4.0]];
+    let direct = slice(tensor(&skew), tensor(&k), 0.0);
+    let viewed = slice(tensor(&skew), permuted, 0.0);
+    assert_eq!(
+        direct.hamiltonian_constraint(None).unwrap(),
+        viewed.hamiltonian_constraint(None).unwrap()
+    );
+}
+
+// ============================================================================
+// Refusals
+// ============================================================================
+
+#[test]
+fn test_constraints_refuse_a_metric_that_is_not_finite() {
+    let mut gamma = OBLIQUE;
+    gamma[1][1] = f64::NAN;
+    let state = slice(tensor(&gamma), CausalTensor::zeros(&[3, 3]), 0.0);
+    assert_numerical_instability(state.hamiltonian_constraint(None));
+    assert_numerical_instability(state.mean_curvature());
+}
+
+#[test]
+fn test_constraints_refuse_an_extrinsic_curvature_of_another_size() {
+    let state = AdmState::with_christoffel(
+        tensor(&OBLIQUE),
+        CausalTensor::zeros(&[2, 2]),
+        CausalTensor::ones(&[1]),
+        CausalTensor::zeros(&[3]),
+        0.0,
+        CausalTensor::zeros(&[3, 3, 3]),
+    );
+    assert_dimension_mismatch(state.hamiltonian_constraint(None));
+    assert_dimension_mismatch(state.mean_curvature());
+    assert_dimension_mismatch(state.momentum_constraint(None));
+}
+
+#[test]
+fn test_hamiltonian_constraint_refuses_a_density_of_another_size() {
+    let state = slice(tensor(&OBLIQUE), CausalTensor::zeros(&[3, 3]), 0.0);
+    for size in [0, 2] {
+        let rho = CausalTensor::from_vec(vec![1.0; size], &[size]);
+        assert_dimension_mismatch(state.hamiltonian_constraint(Some(&rho)));
+    }
+}
+
+#[test]
+fn test_momentum_constraint_refuses_a_matter_momentum_of_another_size() {
+    let state = AdmState::with_christoffel(
+        tensor(&OBLIQUE),
+        CausalTensor::zeros(&[3, 3]),
+        CausalTensor::ones(&[1]),
+        CausalTensor::zeros(&[3]),
+        0.0,
+        CausalTensor::zeros(&[3, 3, 3]),
+    );
+    for size in [2, 4] {
+        let j = CausalTensor::from_vec(vec![1.0; size], &[size]);
+        assert_dimension_mismatch(state.momentum_constraint(Some(&j)));
+    }
+}
+
+#[test]
+fn test_momentum_constraint_needs_christoffel_symbols() {
+    let state = slice(tensor(&OBLIQUE), CausalTensor::zeros(&[3, 3]), 0.0);
+    assert!(matches!(
+        state.momentum_constraint(None).unwrap_err().0,
+        PhysicsErrorEnum::CalculationError(_)
+    ));
+}
+
+#[test]
+fn test_a_degenerate_f32_metric_is_refused() {
+    // Metrics of rank two, γ = u uᵀ + w wᵀ, whose determinant is rounding noise in `f32`.
+    for i in 1..200 {
+        let t = i as f32 * 0.037;
+        let (u, w) = ([1.0, t.sin(), t.cos()], [0.3 * t, 1.1, 0.7]);
+        let gamma: Vec<f32> = (0..9)
+            .map(|k| u[k / 3] * u[k % 3] + w[k / 3] * w[k % 3])
+            .collect();
+        let state = AdmState::new(
+            CausalTensor::from_vec(gamma, &[3, 3]),
+            CausalTensor::ones(&[3, 3]),
+            CausalTensor::ones(&[1]),
+            CausalTensor::zeros(&[3]),
+            0.0,
+        );
+        assert!(
+            matches!(
+                state.mean_curvature().unwrap_err().0,
+                PhysicsErrorEnum::NumericalInstability(_)
+            ),
+            "metric {i}"
+        );
+    }
 }

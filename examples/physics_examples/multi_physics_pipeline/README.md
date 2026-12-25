@@ -25,23 +25,26 @@ Stage 2: QCD String Creation
   q̄:  (E=250.0, pz=-250.0) GeV
 
 Stage 3: Lund String Fragmentation
-  Produced 101 hadrons (61 physical)
+  Produced 15 hadrons
   Sample hadrons:
-    [ 1] π⁺ (PDG 211): E = 167.91 GeV
-    [ 2] π⁻ (PDG -211): E = 147.19 GeV
+    [ 1] ω (PDG 223): E = 145.96 GeV
+    [ 2] ρ⁰ (PDG 113): E = 82.51 GeV
     ...
 
 Stage 4: Thermalization
-  Initial temp: 500.0 MeV
-  Equilibrium:  455.0 MeV
+  Initial temp: 250.0 MeV
+  Equilibrium:  227.5 MeV
 
 Stage 5: Quantum Detection
   Critical temp: T_c = 170 MeV
-  |ψ⟩ = 0.853|QGP⟩ + 0.522|hadron⟩
-  P(QGP detection) = 0.7280
+  |ψ⟩ = 0.757|QGP⟩ + 0.654|hadron⟩
+  P(QGP detection) = 0.5723
 
 [SUCCESS] Modular Pipeline Completed.
 ```
+
+The random generator draws from the operating system, so the hadrons differ from run to run. Their total energy is
+the string energy in every run, so stages 4 and 5 print the same values.
 
 ---
 
@@ -95,7 +98,7 @@ The example is a **teaching demonstration**.
 | Aspect                  | This Example           | Production Reality             |
 |-------------------------|------------------------|--------------------------------|
 | **Collision system**    | e⁺e⁻ → q-q̄ (1 string) | Pb-Pb → QGP (1000s of partons) |
-| **Hadron multiplicity** | ~60 hadrons            | ~10,000+ in heavy-ion          |
+| **Hadron multiplicity** | ~15 hadrons            | ~10,000+ in heavy-ion          |
 | **QGP formation**       | Instant                | Thermalization ~1 fm/c         |
 | **Temperature**         | Scaled from energy     | From particle spectra fits     |
 | **Detection**           | Simple P = T/(T+T_c)   | Jet quenching, flow, spectra   |

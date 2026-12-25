@@ -3,6 +3,9 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use core::fmt::Debug;
+use deep_causality_algebra::RealField;
+use deep_causality_num::{BFloat16, Float106, FromPrimitive};
 use deep_causality_physics::{
     PhysicsErrorEnum, StiffnessTensor, Strain, StressTensor, Temperature, hookes_law_kernel,
     thermal_expansion_kernel, von_mises_stress_kernel,
@@ -116,8 +119,9 @@ fn test_von_mises_stress_kernel_valid() {
     let result = von_mises_stress_kernel(&stress);
     assert!(result.is_ok());
 
+    // The von Mises stress of a uniaxial state is the axial stress.
     let vm_stress = result.unwrap();
-    assert!(vm_stress.value() > 0.0);
+    assert!((vm_stress.value() - 100e6).abs() < 1e-6);
 }
 
 #[test]
@@ -217,13 +221,101 @@ fn test_thermal_expansion_kernel_zero_temp() {
     );
 }
 
-// NOTE on defensively-unreachable extraction arms in `von_mises_stress_kernel`:
-//   * mechanics.rs:70, 74 — the trace-extraction `else` arm. `EinSumOp::trace`
-//     of a [3,3] tensor over axes (0,1) always produces a rank-0 / [1] scalar,
-//     so `trace_tensor.shape()` is always scalar and the "Trace failed" arm at
-//     line 74 never runs (line 70 is its non-taken predicate operand).
-//   * mechanics.rs:95, 99-101 — the J2-extraction `else` arm. The double-axis
-//     `EinSumOp::contraction` of the deviatoric stress with itself over (0,1),
-//     (0,1) likewise yields a scalar, so "J2 calculation failed" is unreachable.
-// Both guards require the einsum layer to return a non-scalar from a full
-// contraction, which it never does for the fixed 3×3 inputs here.
+fn check_isotropic_hooke<R: RealField + FromPrimitive + Debug + Default>() {
+    // C_ijkl = L d_ij d_kl + M (d_ik d_jl + d_il d_jk) gives sigma = L tr(eps) I + 2 M eps for a
+    // symmetric strain. L = 3, M = 2.
+    let r = |x: f64| R::from_f64(x).unwrap();
+    let d = |a: usize, b: usize| if a == b { 1.0 } else { 0.0 };
+    let mut c = Vec::with_capacity(81);
+    for i in 0..3 {
+        for j in 0..3 {
+            for k in 0..3 {
+                for l in 0..3 {
+                    c.push(r(
+                        3.0 * d(i, j) * d(k, l) + 2.0 * (d(i, k) * d(j, l) + d(i, l) * d(j, k))
+                    ));
+                }
+            }
+        }
+    }
+    let eps = [1.0, 4.0, -2.0, 4.0, 2.0, 5.0, -2.0, 5.0, -6.0];
+    let stress = hookes_law_kernel(
+        &StiffnessTensor::new(CausalTensor::new(c, vec![3, 3, 3, 3]).unwrap()),
+        &Strain::new(CausalTensor::new(eps.map(r).to_vec(), vec![3, 3]).unwrap()),
+    )
+    .unwrap();
+    // tr(eps) = -3, so sigma = -9 I + 4 eps.
+    let want = [-5.0, 16.0, -8.0, 16.0, -1.0, 20.0, -8.0, 20.0, -33.0];
+    assert_eq!(stress.inner().shape(), &[3, 3]);
+    assert_eq!(stress.inner().as_slice(), want.map(r));
+}
+
+#[test]
+fn test_hookes_law_for_an_isotropic_solid() {
+    check_isotropic_hooke::<BFloat16>();
+    check_isotropic_hooke::<f32>();
+    check_isotropic_hooke::<f64>();
+    check_isotropic_hooke::<Float106>();
+}
+
+#[test]
+fn test_hookes_law_contracts_the_last_index_pair() {
+    // C_ijkl = 27 i + 9 j + 3 k + l has no symmetry, so with eps_01 = 1 alone
+    // sigma_ij = C_ij01 = 27 i + 9 j + 1.
+    let c = (0..81).map(f64::from).collect();
+    let mut eps = vec![0.0; 9];
+    eps[1] = 1.0;
+    let stress = hookes_law_kernel(
+        &StiffnessTensor::new(CausalTensor::new(c, vec![3, 3, 3, 3]).unwrap()),
+        &Strain::new(CausalTensor::new(eps, vec![3, 3]).unwrap()),
+    )
+    .unwrap();
+    let want: Vec<f64> = (0..9).map(|ij| 9.0 * f64::from(ij) + 1.0).collect();
+    assert_eq!(stress.inner().as_slice(), want);
+}
+
+fn check_von_mises<R: RealField + FromPrimitive + Debug + Default>() {
+    // sigma_vm^2 = [(xx - yy)^2 + (yy - zz)^2 + (zz - xx)^2] / 2 + 3 (xy^2 + yz^2 + zx^2).
+    // (5, 3, -2; 3, -1, 4; -2, 4, 7): (36 + 64 + 4) / 2 + 3 (9 + 16 + 4) = 139.
+    // Pure shear t = 6 alone: sqrt(3) t.
+    let r = |x: f64| R::from_f64(x).unwrap();
+    for (s, squared) in [
+        ([5.0, 3.0, -2.0, 3.0, -1.0, 4.0, -2.0, 4.0, 7.0], 139.0),
+        ([0.0, 6.0, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0, 0.0], 108.0),
+    ] {
+        let stress = StressTensor::new(CausalTensor::new(s.map(r).to_vec(), vec![3, 3]).unwrap());
+        let vm = von_mises_stress_kernel(&stress).unwrap().value();
+        let want = r(squared).sqrt();
+        assert!(
+            (vm - want).abs() <= want * R::epsilon() * r(8.0),
+            "{vm:?}, expected {want:?}"
+        );
+    }
+}
+
+#[test]
+fn test_von_mises_stress_of_a_general_state() {
+    check_von_mises::<BFloat16>();
+    check_von_mises::<f32>();
+    check_von_mises::<f64>();
+    check_von_mises::<Float106>();
+}
+
+#[test]
+fn test_materials_kernels_refuse_a_non_finite_result() {
+    let mut s = vec![0.0; 9];
+    s[1] = f64::NAN;
+    let stress = StressTensor::new(CausalTensor::new(s.clone(), vec![3, 3]).unwrap());
+    let stiffness = StiffnessTensor::new(CausalTensor::new(vec![1.0; 81], vec![3; 4]).unwrap());
+    let strain = Strain::new(CausalTensor::new(s, vec![3, 3]).unwrap());
+    for err in [
+        von_mises_stress_kernel(&stress).unwrap_err(),
+        hookes_law_kernel(&stiffness, &strain).unwrap_err(),
+        thermal_expansion_kernel(f64::INFINITY, Temperature::new(1.0).unwrap()).unwrap_err(),
+    ] {
+        assert!(matches!(
+            err.0,
+            PhysicsErrorEnum::NumericalInstability { .. }
+        ));
+    }
+}

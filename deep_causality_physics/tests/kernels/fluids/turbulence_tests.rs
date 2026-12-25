@@ -3,6 +3,8 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use deep_causality_algebra::Real;
+use deep_causality_num::{Float106, FromPrimitive};
 use deep_causality_physics::{
     KinematicViscosity, PhysicsErrorEnum, ReynoldsStress, StrainRateTensor, Velocity3,
     VelocityGradient, dissipation_rate_kernel, eddy_viscosity_boussinesq_kernel,
@@ -354,4 +356,94 @@ fn test_taylor_identity_f32() {
     let lhs = lambda.value() * lambda.value() * eps;
     let rhs = 15.0 * nu.value() * k;
     assert!((lhs - rhs).abs() < 1.0e-4 * rhs);
+}
+
+// =============================================================================
+// Hand-worked values
+// =============================================================================
+
+#[test]
+fn test_turbulence_kernels_on_full_inputs() {
+    let u = Velocity3::<f64>::new([3.0, 4.0, 12.0]).unwrap();
+    assert_eq!(turbulent_kinetic_energy_kernel(&u).unwrap(), 84.5);
+
+    // S = [[1, 3, 5], [3, 5, 7], [5, 7, 10]] has S:S = 126 + 2·83 = 292, and 2ν = ½.
+    let nu = KinematicViscosity::<f64>::new(0.25).unwrap();
+    let g =
+        VelocityGradient::<f64>::new([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 10.0]]).unwrap();
+    assert_eq!(dissipation_rate_kernel(&nu, &g).unwrap(), 146.0);
+}
+
+#[test]
+fn test_kolmogorov_scales_known_values() {
+    // ν = 2 and ε = ½: η = (8/½)^¼ = 2, τ_η = (2/½)^½ = 2 and u_η = (2·½)^¼ = 1.
+    let nu = KinematicViscosity::<f64>::new(2.0).unwrap();
+    assert!((kolmogorov_length_kernel(&nu, 0.5).unwrap().value() - 2.0).abs() < 1e-15);
+    assert_eq!(kolmogorov_time_kernel(&nu, 0.5).unwrap(), 2.0);
+    assert_eq!(kolmogorov_velocity_kernel(&nu, 0.5).unwrap().value(), 1.0);
+}
+
+#[test]
+fn test_eddy_viscosity_recovers_the_coefficient_of_a_boussinesq_stress() {
+    // R = (2/3)k·I − 2ν_t·S with k = 3, ν_t = 0.1 and a trace-free S.
+    let s =
+        StrainRateTensor::<f64>::new([[1.0, 2.0, 0.0], [2.0, -3.0, 1.0], [0.0, 1.0, 2.0]]).unwrap();
+    let r = ReynoldsStress::<f64>::new([[1.8, -0.4, 0.0], [-0.4, 2.6, -0.2], [0.0, -0.2, 1.6]])
+        .unwrap();
+    let nu_t = eddy_viscosity_boussinesq_kernel(&r, &s, 3.0).unwrap();
+    assert!((nu_t.value() - 0.1).abs() < 1e-15, "{}", nu_t.value());
+    // The strain has a trace here, so the isotropic part of R contributes unless it is removed.
+    let s =
+        StrainRateTensor::<f64>::new([[1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 4.0]]).unwrap();
+    let r =
+        ReynoldsStress::<f64>::new([[1.8, 0.0, 0.0], [0.0, 1.6, 0.0], [0.0, 0.0, 1.2]]).unwrap();
+    let nu_t = eddy_viscosity_boussinesq_kernel(&r, &s, 3.0).unwrap();
+    assert!((nu_t.value() - 0.1).abs() < 1e-15, "{}", nu_t.value());
+}
+
+#[test]
+fn test_turbulence_scales_refuse_a_non_finite_dissipation_rate() {
+    let nu = KinematicViscosity::<f64>::new(1.0e-5).unwrap();
+    for bad in [f64::NAN, f64::INFINITY] {
+        for err in [
+            kolmogorov_length_kernel(&nu, bad).unwrap_err(),
+            kolmogorov_time_kernel(&nu, bad).unwrap_err(),
+            kolmogorov_velocity_kernel(&nu, bad).unwrap_err(),
+            taylor_microscale_kernel(1.0, bad, &nu).unwrap_err(),
+            integral_length_scale_kernel(1.0, bad).unwrap_err(),
+        ] {
+            assert!(
+                matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m)
+                    if m.contains("epsilon: argument must be > 0 and finite")),
+                "{err:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_length_scales_vanish_without_turbulent_kinetic_energy() {
+    let nu = KinematicViscosity::<f64>::new(1.0e-5).unwrap();
+    assert_eq!(
+        taylor_microscale_kernel(0.0, 0.5, &nu).unwrap().value(),
+        0.0
+    );
+    assert_eq!(integral_length_scale_kernel(0.0, 0.5).unwrap().value(), 0.0);
+}
+
+#[test]
+fn test_eddy_viscosity_resolves_float106() {
+    // R = (2/3)k·I − 2ν_t·S with k = 1, ν_t = 1 and S = diag(1, 0, 0): R = diag(−4/3, 2/3, 2/3).
+    let r = |x: f64| Float106::from_f64(x).unwrap();
+    let zero = r(0.0);
+    let third = r(1.0) / r(3.0);
+    let stress = ReynoldsStress::new([
+        [r(-4.0) * third, zero, zero],
+        [zero, r(2.0) * third, zero],
+        [zero, zero, r(2.0) * third],
+    ])
+    .unwrap();
+    let s = StrainRateTensor::new([[r(1.0), zero, zero], [zero; 3], [zero; 3]]).unwrap();
+    let nu_t = eddy_viscosity_boussinesq_kernel(&stress, &s, r(1.0)).unwrap();
+    assert!((nu_t.value() - r(1.0)).abs() < r(1e-30), "{nu_t:?}");
 }

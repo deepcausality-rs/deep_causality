@@ -6,6 +6,11 @@
 //! SI base and derived scalar quantities shared across multiple physics domains.
 //! Any type that belongs to the International System of Units and is used by
 //! more than one domain kernel lives here rather than in a domain-specific file.
+//!
+//! # References
+//! * Thompson, A., & Taylor, B. N., "Guide for the Use of the International System of Units (SI),"
+//!   NIST SP 811 (2008), Appendix B.8: Fahrenheit to kelvin, thermochemical calorie, kilowatt hour.
+//! * CODATA 2022, <https://physics.nist.gov/cuu/Constants/>: electron volt.
 
 use crate::PhysicsError;
 use deep_causality_algebra::RealField;
@@ -22,6 +27,9 @@ impl<R: RealField> Default for Length<R> {
 }
 
 impl<R: RealField> Length<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -35,6 +43,8 @@ impl<R: RealField> Length<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Length` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -60,6 +70,9 @@ impl<R: RealField> Default for Area<R> {
 }
 
 impl<R: RealField> Area<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -73,6 +86,8 @@ impl<R: RealField> Area<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Area` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -98,6 +113,9 @@ impl<R: RealField> Default for Volume<R> {
 }
 
 impl<R: RealField> Volume<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -111,6 +129,8 @@ impl<R: RealField> Volume<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Volume` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -136,6 +156,9 @@ impl<R: RealField> Default for Mass<R> {
 }
 
 impl<R: RealField> Mass<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -149,6 +172,8 @@ impl<R: RealField> Mass<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Mass` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -174,6 +199,9 @@ impl<R: RealField> Default for Speed<R> {
 }
 
 impl<R: RealField> Speed<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -187,6 +215,8 @@ impl<R: RealField> Speed<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Speed` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -212,6 +242,9 @@ impl<R: RealField> Default for Frequency<R> {
 }
 
 impl<R: RealField> Frequency<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -225,6 +258,8 @@ impl<R: RealField> Frequency<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Frequency` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -244,6 +279,8 @@ impl<R: RealField + Into<f64>> From<Frequency<R>> for f64 {
 pub struct Temperature<R: RealField>(R);
 
 const ZERO_CELSIUS_IN_KELVIN: f64 = 273.15;
+/// Absolute zero is −459.67 °F.
+const ZERO_FAHRENHEIT_IN_RANKINE: f64 = 459.67;
 
 impl<R: RealField> Default for Temperature<R> {
     fn default() -> Self {
@@ -252,14 +289,25 @@ impl<R: RealField> Default for Temperature<R> {
 }
 
 impl<R: RealField> Temperature<R> {
-    /// Creates a new `Temperature` from Kelvin. Negative values are rejected.
+    /// Creates a new `Temperature` from Kelvin.
+    ///
+    /// # Errors
+    /// * `PhysicsError::PhysicalInvariantBroken` if `val` is NaN or infinite.
+    /// * `PhysicsError::ZeroKelvinViolation` if `val` is negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        if !val.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "Temperature must be finite".into(),
+            ));
+        }
         if val < R::zero() {
             return Err(PhysicsError::ZeroKelvinViolation());
         }
         Ok(Self(val))
     }
 
+    /// Creates a new `Temperature` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -277,14 +325,21 @@ impl<R: RealField + FromPrimitive> Temperature<R> {
         Self::new(celsius + k)
     }
 
+    /// Creates a new `Temperature` from degrees Fahrenheit: `K = (°F + 459.67) · 5/9`.
+    ///
+    /// # Errors
+    /// The errors of [`Temperature::new`], applied to the value in Kelvin.
     pub fn from_fahrenheit(fahrenheit: R) -> Result<Self, PhysicsError> {
-        let thirty_two = R::from_f64(32.0)
-            .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(32) failed".into()))?;
+        let offset = R::from_f64(ZERO_FAHRENHEIT_IN_RANKINE).ok_or_else(|| {
+            PhysicsError::NumericalInstability(
+                "R::from_f64(ZERO_FAHRENHEIT_IN_RANKINE) failed".into(),
+            )
+        })?;
         let five = R::from_f64(5.0)
             .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(5) failed".into()))?;
         let nine = R::from_f64(9.0)
             .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(9) failed".into()))?;
-        Self::from_celsius((fahrenheit - thirty_two) * (five / nine))
+        Self::new((fahrenheit + offset) * five / nine)
     }
 
     pub fn as_celsius(&self) -> R {
@@ -318,7 +373,15 @@ impl<R: RealField> Default for Time<R> {
 }
 
 impl<R: RealField> Time<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        if !val.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "Time must be finite".into(),
+            ));
+        }
         if val < R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Time cannot be negative (relative time duration assumed positive)".into(),
@@ -327,6 +390,8 @@ impl<R: RealField> Time<R> {
         Ok(Self(val))
     }
 
+    /// Creates a new `Time` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -356,6 +421,10 @@ impl<R: RealField + FromPrimitive> Time<R> {
         Self::new(days * k)
     }
 
+    /// Creates a new `Time` from Julian years of 365.25 days.
+    ///
+    /// # Errors
+    /// The errors of [`Time::new`], applied to the value in seconds.
     pub fn from_years(years: R) -> Result<Self, PhysicsError> {
         let k = R::from_f64(31_557_600.0).ok_or_else(|| {
             PhysicsError::NumericalInstability("R::from_f64(31557600) failed".into())
@@ -405,10 +474,20 @@ impl<R: RealField> Default for Energy<R> {
 }
 
 impl<R: RealField> Energy<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        if !val.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "Energy must be finite".into(),
+            ));
+        }
         Ok(Self(val))
     }
 
+    /// Creates a new `Energy` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -426,6 +505,10 @@ impl<R: RealField + FromPrimitive> Energy<R> {
         Self::new(ev * k)
     }
 
+    /// Creates a new `Energy` from thermochemical calories (4.184 J).
+    ///
+    /// # Errors
+    /// The errors of [`Energy::new`], applied to the value in Joules.
     pub fn from_calories(cal: R) -> Result<Self, PhysicsError> {
         let k = R::from_f64(JOULES_PER_CALORIE).ok_or_else(|| {
             PhysicsError::NumericalInstability("R::from_f64(JOULES_PER_CALORIE) failed".into())

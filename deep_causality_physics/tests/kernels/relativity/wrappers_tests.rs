@@ -32,10 +32,10 @@ fn test_einstein_tensor_wrapper_success() {
 #[test]
 fn test_geodesic_deviation_wrapper_success() {
     // Riemann tensor [4, 4, 4, 4]
-    let riemann = CausalTensor::new(vec![0.0f64; 256], vec![4, 4, 4, 4]).unwrap();
+    let riemann = CausalTensor::new((0..256).map(f64::from).collect(), vec![4, 4, 4, 4]).unwrap();
     // Velocity and separation as slices
-    let velocity: [f64; 4] = [1.0, 0.0, 0.0, 0.0];
-    let separation: [f64; 4] = [0.0, 1.0, 0.0, 0.0];
+    let velocity: [f64; 4] = [1.0, 0.5, 0.0, 0.0];
+    let separation: [f64; 4] = [0.0, 1.0, 0.0, 2.0];
 
     // Delegation, not merely success.
     let effect = geodesic_deviation(&riemann, &velocity, &separation);
@@ -115,7 +115,7 @@ fn test_time_dilation_angle_wrapper_success() {
     .unwrap();
     let t2 = CausalMultiVector::new(
         vec![
-            0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+            0.0, 2.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
         ],
         Metric::Minkowski(4),
     )

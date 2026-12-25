@@ -79,3 +79,15 @@ fn test_index_of_refraction_into_f64() {
     let val: f64 = n.into();
     assert!((val - 1.5).abs() < 1e-10);
 }
+
+#[test]
+fn test_index_of_refraction_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        match IndexOfRefraction::<f64>::new(bad).unwrap_err().0 {
+            PhysicsErrorEnum::PhysicalInvariantBroken(msg) => {
+                assert!(msg.contains("Index of Refraction must be finite"), "{msg}")
+            }
+            other => panic!("expected PhysicalInvariantBroken, got {other:?}"),
+        }
+    }
+}

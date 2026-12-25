@@ -31,6 +31,10 @@ pub struct RadiativeCorrections<T> {
 /// ```text
 /// Δρ = (3 · G_F · m_t²) / (8 · π² · √2)
 /// ```
+///
+/// # References
+/// * Navas, S., et al. (Particle Data Group), "Review of Particle Physics," Phys. Rev. D 110, 030001
+///   (2024), Sec. 10, Eq. (10.23), where it is `ρ_t`.
 pub fn calculate_delta_rho<T>(top_mass: T) -> T
 where
     T: RealField + FromPrimitive,
@@ -53,6 +57,10 @@ where
 /// ```text
 /// Δr_weak ≈ - (cos²θ_W / sin²θ_W) · Δρ
 /// ```
+///
+/// # References
+/// * Navas, S., et al. (Particle Data Group), "Review of Particle Physics," Phys. Rev. D 110, 030001
+///   (2024), Sec. 10.2.4: `Δr ∼ Δr₀ - ρ_t / tan²θ_W`.
 pub fn calculate_delta_r_weak<T>(sin2_theta_w: T, delta_rho: T) -> T
 where
     T: RealField + FromPrimitive,
@@ -71,6 +79,11 @@ where
 /// ```text
 /// sin²θ_eff ≈ sin²θ_W + cos²θ_W · Δρ
 /// ```
+///
+/// # References
+/// * Navas, S., et al. (Particle Data Group), "Review of Particle Physics," Phys. Rev. D 110, 030001
+///   (2024), Sec. 10, Eq. (10.25): `ŝ_Z² = c s_W²` with
+///   the top-mass dependence `c ∼ 1 + ρ_t / tan²θ_W`.
 pub fn calculate_effective_angle<T>(sin2_theta_w: T, delta_rho: T) -> T
 where
     T: RealField + FromPrimitive,
@@ -92,6 +105,18 @@ where
 ///
 /// Returns a `RadiativeCorrections` struct containing the *Standard* Δr (referenced to α(0))
 /// for consistency with standard reporting.
+///
+/// The iteration starts at 80.30 GeV and stops when a step is below 1e-6 GeV, or below 4 units of
+/// rounding of `M_W` where the scalar type cannot resolve that.
+///
+/// # Errors
+/// * [`PhysicsError::NumericalInstability`] if the equation has no real solution for the inputs.
+/// * [`PhysicsError::NotConverged`] if 20 iterations do not reach the target accuracy, as for a
+///   non-finite input.
+///
+/// # References
+/// * Navas, S., et al. (Particle Data Group), "Review of Particle Physics," Phys. Rev. D 110, 030001
+///   (2024), Sec. 10, Eqs. (10.22a) and (10.22b).
 pub fn solve_w_mass<T>(
     mz: T,
     top_mass: T,
@@ -107,7 +132,11 @@ where
 
     // 2. Initial guess
     let mut mw = lift::<T>(80.30);
-    let target_accuracy = lift::<T>(1e-6);
+    let rounding = lift::<T>(4.0) * T::epsilon() * mw;
+    let mut target_accuracy = lift::<T>(1e-6);
+    if rounding > target_accuracy {
+        target_accuracy = rounding;
+    }
     let max_iters = 20;
 
     let mut delta_r_weak = lift::<T>(0.0);
@@ -162,8 +191,7 @@ where
     // the iterate is not known to be the solution. It is refused rather than returned.
     if !converged {
         return Err(PhysicsError::NotConverged(alloc::format!(
-            "the electroweak W-mass fixed point did not converge in {max_iters} iterations to the \
-             target accuracy 1e-6"
+            "the electroweak W-mass fixed point did not converge in {max_iters} iterations"
         )));
     }
 

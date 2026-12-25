@@ -29,7 +29,7 @@ use deep_causality_num::FromPrimitive;
 /// # Arguments
 /// * `radius` — distance `r` from the central body's centre of mass (m, > 0).
 /// * `speed` — inertial-frame speed `v` (m/s, ≥ 0). **Must** be measured in a non-rotating frame (ECI for
-///   Earth); a body-fixed velocity silently omits the Sagnac term.
+///   Earth); a body-fixed velocity silently omits the frame-rotation terms.
 /// * `gravitational_parameter` — `GM` of the central body (m³/s², > 0).
 ///
 /// # Assumptions
@@ -38,11 +38,13 @@ use deep_causality_num::FromPrimitive;
 /// 1PN terms by orders of magnitude; FS-3 reproduces the GPS split to sub-µs/day without them).
 ///
 /// # Errors
-/// [`PhysicsError::Singularity`] / [`PhysicsError::PhysicalInvariantBroken`] on non-positive `radius`/`GM`
-/// or negative `speed`; numeric-conversion failures.
+/// [`PhysicsError::NumericalInstability`] on a non-finite input; [`PhysicsError::Singularity`] on a
+/// non-positive `radius`; [`PhysicsError::PhysicalInvariantBroken`] on a non-positive `GM` or a negative
+/// `speed`.
 ///
 /// # References
-/// * Ashby, N., "Relativity in the Global Positioning System," *Living Reviews in Relativity* 6, 1 (2003).
+/// * Ashby, N., "Relativity in the Global Positioning System," *Living Reviews in Relativity* 6, 1 (2003),
+///   Eq. (27).
 /// * IERS Conventions (2010), IERS Technical Note 36 — relativistic time scales.
 pub fn relativistic_clock_drift_rate_kernel<R>(
     radius: R,
@@ -52,6 +54,11 @@ pub fn relativistic_clock_drift_rate_kernel<R>(
 where
     R: RealField + FromPrimitive,
 {
+    if !(radius.is_finite() && speed.is_finite() && gravitational_parameter.is_finite()) {
+        return Err(PhysicsError::NumericalInstability(
+            "Radius, speed and GM must be finite".into(),
+        ));
+    }
     if radius <= R::zero() {
         return Err(PhysicsError::Singularity(
             "Radius must be positive for the relativistic clock rate".into(),

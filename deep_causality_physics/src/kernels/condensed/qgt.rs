@@ -36,13 +36,20 @@ use deep_causality_tensor::CausalTensor;
 /// # Arguments
 /// *   `eigenvalues` - Energy eigenvalues $E_n$ (Rank 1 Tensor).
 /// *   `eigenvectors` - Matrix of eigenstates $U$ (Rank 2 Tensor [basis, states]).
-/// *   `velocity_i` - Velocity matrix $v_i$ components in the eigenbasis (Rank 2).
-/// *   `velocity_j` - Velocity matrix $v_j$ components in the eigenbasis (Rank 2).
+/// *   `velocity_i` - The product $v_i U$: column $m$ is $v_i |m\rangle$ in the basis of `eigenvectors` (Rank 2 Tensor [basis, states]).
+/// *   `velocity_j` - The product $v_j U$, in the same layout.
 /// *   `band_n` - The target band index $n$.
-/// *   `regularization` - Small $\epsilon$ parameter to regularize the denominator at band crossing points (degeneracies).
+/// *   `regularization` - Small $\epsilon$ parameter to regularize the denominator at band crossing points (degeneracies). Must be finite and not negative.
 ///
 /// # Errors
-/// *   `DimensionMismatch` - If input tensor shapes are inconsistent.
+/// *   `DimensionMismatch` - If input tensor shapes are inconsistent or `band_n` is out of bounds.
+/// *   `PhysicalInvariantBroken` - If `regularization` is negative or not finite.
+/// *   `Singularity` - If another band is degenerate with band $n$ and `regularization` is zero.
+/// *   `NumericalInstability` - If an eigenvalue or the result is not finite.
+///
+/// # References
+/// * Kang, M., et al., "Measurements of the quantum geometric tensor in solids," Nature Physics 21,
+///   110-117 (2025), arXiv:2412.17809, Eqs. 1-3.
 pub fn quantum_geometric_tensor_kernel<R>(
     eigenvalues: &CausalTensor<R>,
     eigenvectors: &QuantumEigenvector<R>,
@@ -70,15 +77,35 @@ where
 
     if band_n >= num_states {
         return Err(PhysicsError::DimensionMismatch(format!(
-            "Band index {} out of bounds (max {})",
-            band_n,
-            num_states - 1
+            "Band index {band_n} out of bounds ({num_states} bands)"
         )));
     }
 
     if energies.len() != num_states {
         return Err(PhysicsError::DimensionMismatch(
             "Eigenvalues length mismatch".into(),
+        ));
+    }
+
+    // An infinite gap would drop the band from the sum.
+    if energies.iter().any(|e| !e.is_finite()) {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite eigenvalue in the quantum geometric tensor".into(),
+        ));
+    }
+
+    if velocity_i.inner().shape() != shape || velocity_j.inner().shape() != shape {
+        return Err(PhysicsError::DimensionMismatch(format!(
+            "Velocity shapes {:?} and {:?} differ from the eigenvector shape {:?}",
+            velocity_i.inner().shape(),
+            velocity_j.inner().shape(),
+            shape
+        )));
+    }
+
+    if !regularization.is_finite() || regularization < R::zero() {
+        return Err(PhysicsError::PhysicalInvariantBroken(
+            "Regularization must be finite and not negative".into(),
         ));
     }
 
@@ -109,6 +136,11 @@ where
         let diff = e_n - e_m;
         // Regularized denominator: (E_n - E_m)^2 + epsilon
         let denom = diff * diff + regularization;
+        if denom == R::zero() {
+            return Err(PhysicsError::Singularity(format!(
+                "Bands {band_n} and {m} are degenerate and the regularization is zero"
+            )));
+        }
 
         // <n | v_i | m>
         let term1 = inner_prod(band_n, vi_data, m);
@@ -117,6 +149,12 @@ where
 
         let numerator = term1 * term2;
         q_sum += numerator / denom;
+    }
+
+    if !q_sum.re.is_finite() || !q_sum.im.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite quantum geometric tensor".into(),
+        ));
     }
 
     Ok(q_sum)
@@ -129,8 +167,11 @@ where
 /// correspond to experimentally accessible quantities (see Kang et al., arXiv:2412.17809).
 /// This makes the Quasi-QGT a crucial bridge between theoretical QGT and experimental probes.
 ///
-/// *   $\\text{Re}(q_{ij})$ maps to the band Drude weight (BDW).
-/// *   $\\text{Im}(q_{ij})$ maps to the intrinsic orbital angular momentum (OAM).
+/// *   $\text{Re}(q_{ij})$ maps to the band Drude weight (BDW).
+/// *   $\text{Im}(q_{ij})$ maps to the intrinsic orbital angular momentum (OAM).
+///
+/// # Errors
+/// As [`quantum_geometric_tensor_kernel`].
 pub fn quasi_qgt_kernel<R>(
     eigenvalues: &CausalTensor<R>,
     eigenvectors: &QuantumEigenvector<R>,
@@ -168,13 +209,17 @@ where
 /// # Arguments
 /// *   `energy_n` - Energy of the target band $E_n$.
 /// *   `energy_0` - Reference energy (e.g., adjacent remote band) to define the gap $E_{\text{gap}} = |E_n - E_0|$.
-/// *   `curvature_ii` - Dimensionless band curvature.
+/// *   `curvature_ii` - Band curvature $\partial^2 E / \partial \tilde{k}^2$ in the dimensionless momentum $\tilde{k} = k a$, in the units of energy of $E_n$.
 /// *   `quantum_metric` - Dimensionless Quantum Metric component $\tilde{g}_{ii}$.
 /// *   `lattice_const` - Lattice constant $a$. Scales the result to physical units ($D \sim \text{Energy} \cdot \text{Length}^2$).
 ///     *   If inputs are already physical, pass $a=1.0$.
 ///
 /// # Returns
-/// *   `Result<BandDrudeWeight<f64>, PhysicsError>` - The physical Drude Weight.
+/// *   `Result<BandDrudeWeight<R>, PhysicsError>` - The physical Drude Weight.
+///
+/// # Errors
+/// *   `PhysicalInvariantBroken` - If the lattice constant is not positive.
+/// *   `NumericalInstability` - If the curvature or the result is not finite.
 pub fn effective_band_drude_weight_kernel<R>(
     energy_n: Energy<R>,
     energy_0: Energy<R>,
@@ -204,12 +249,12 @@ where
     // Geometric contribution
     let geom_term = gap * quantum_metric.value();
 
-    // Total dimensionless weight
-    let dimensionless_weight = curvature_ii + geom_term;
+    // Total weight per unit cell area, in units of energy
+    let energy_weight = curvature_ii + geom_term;
 
     // Scale to physical units
     let scale_factor = a * a;
-    let physical_weight = dimensionless_weight * scale_factor;
+    let physical_weight = energy_weight * scale_factor;
 
     if !physical_weight.is_finite() {
         return Err(PhysicsError::NumericalInstability(

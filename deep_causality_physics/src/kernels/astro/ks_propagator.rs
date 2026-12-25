@@ -21,6 +21,8 @@
 //! # References
 //! * Stiefel, E. L. & Scheifele, G., *Linear and Regular Celestial Mechanics*, Springer (1971).
 //! * Battin, R. H., *An Introduction to the Mathematics and Methods of Astrodynamics*, AIAA (1999).
+//! * Breiter, S., & Langner, K., "Kustaanheimo-Stiefel transformation with an arbitrary defining
+//!   vector," arXiv:1701.02147 (2017), Eqs. (6), (9) and (12).
 
 use crate::PhysicsError;
 use deep_causality_algebra::RealField;
@@ -29,7 +31,8 @@ use deep_causality_num::FromPrimitive;
 
 /// An exact 3-D two-body (Kepler) propagator via KS regularisation, built from a single physical
 /// state. Propagation is the constant-generator matrix exponential in the KS fictitious time; it is
-/// exact to floating-point round-off for any `dt`, with no step-size error.
+/// exact to floating-point round-off, with no step-size error; the phase error is the rounding of
+/// `n·dt`, which grows with the number of revolutions in `dt`.
 #[derive(Clone, Copy, Debug)]
 pub struct KsPropagator<R> {
     gravitational_parameter: R,
@@ -55,9 +58,15 @@ where
     /// gravitational parameter `gm = GM`.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] if `gm ≤ 0` or the state is not bound (`energy ≥ 0`);
-    /// [`PhysicsError::Singularity`] on a non-positive radius; numeric-conversion failures.
+    /// [`PhysicsError::NumericalInstability`] if an input is not finite or the orbital energy overflows
+    /// the scalar type; [`PhysicsError::PhysicalInvariantBroken`] if `gm ≤ 0` or the state is not bound
+    /// (`energy ≥ 0`); [`PhysicsError::Singularity`] on a non-positive radius.
     pub fn from_state(position: [R; 3], velocity: [R; 3], gm: R) -> Result<Self, PhysicsError> {
+        if !(gm.is_finite() && position.iter().chain(&velocity).all(|x| x.is_finite())) {
+            return Err(PhysicsError::NumericalInstability(
+                "Position, velocity and GM must be finite".into(),
+            ));
+        }
         if gm <= R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Gravitational parameter GM must be positive".into(),
@@ -74,6 +83,11 @@ where
         }
         let v2 = velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2];
         let energy = v2 / two - gm / radius;
+        if !energy.is_finite() {
+            return Err(PhysicsError::NumericalInstability(
+                "Orbital energy is not finite in the working scalar type".into(),
+            ));
+        }
         if energy >= R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "State is not a bound orbit (energy >= 0); only ellipses are supported".into(),
@@ -110,10 +124,10 @@ where
         })
     }
 
-    /// The state `(position, velocity)` at time `dt` after the epoch — exact for any `dt`.
+    /// The state `(position, velocity)` at time `dt` after the epoch; negative `dt` steps back.
     ///
     /// # Errors
-    /// Numeric-conversion failures.
+    /// [`PhysicsError::NotConverged`] if `t(s) = dt` is not solved, as for a non-finite `dt`.
     pub fn propagate(&self, dt: R) -> Result<([R; 3], [R; 3]), PhysicsError> {
         let s = self.solve_fictitious_time(dt)?;
         let phi = self.omega * s;
@@ -150,9 +164,8 @@ where
     }
     /// Mean motion `n = √(GM/a³)` (rad/s).
     pub fn mean_motion(&self) -> R {
-        (self.gravitational_parameter
-            / (self.semi_major_axis * self.semi_major_axis * self.semi_major_axis))
-            .sqrt()
+        // Without forming a³, which overflows `f32` from a ≈ 7e12 m.
+        (self.gravitational_parameter / self.semi_major_axis).sqrt() / self.semi_major_axis
     }
     /// Orbital period `T = 2π/n` (s).
     ///
@@ -209,6 +222,11 @@ where
         // below what `f32` can reach at all and meaningless in `BFloat16`.
         let tol = Self::lit(8.0)? * R::epsilon();
         let bound = tol * (dt.abs() + R::one());
+        // Below the time resolution the linear guess is the answer. It may underflow to zero, which
+        // the doubling search for a bracket could not leave.
+        if dt.abs() <= bound {
+            return Ok(s);
+        }
 
         // `t(s)` is strictly monotone. Keep every Newton proposal inside a bracket so a last-bit
         // difference in sin/cos cannot send it into a different oscillation.

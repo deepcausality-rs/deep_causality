@@ -8,7 +8,9 @@ use deep_causality_physics::{
     resistive_diffusion_kernel,
 };
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{Manifold, PointCloud, ReggeGeometry, SimplicialManifold};
+use deep_causality_topology::{
+    Manifold, PointCloud, ReggeGeometry, SimplicialComplex, SimplicialManifold,
+};
 
 /// The dummy manifold with caller-supplied data, so the diffusion term is not identically zero.
 fn manifold_with_data(data: Vec<f64>) -> SimplicialManifold<f64, f64> {
@@ -50,8 +52,6 @@ fn create_dummy_manifold() -> SimplicialManifold<f64, f64> {
 
 #[test]
 fn test_resistive_diffusion_vanishes_for_a_zero_field() {
-    // The flat case. The comment used to concede that the answer is zero whatever the algebra
-    // does, so on its own this pins nothing; it sits beside the two tests below.
     let m = create_dummy_manifold();
     let eta = Diffusivity::<f64>::new(0.1).unwrap();
 
@@ -85,8 +85,7 @@ fn test_resistive_diffusion_is_linear_in_the_diffusivity() {
 
 #[test]
 fn test_resistive_diffusion_is_non_zero_and_linear_in_the_field() {
-    // A non-zero field must produce a non-zero rate, and doubling the field doubles it. The
-    // previous fixture was an all-zero field, where every implementation returns zero.
+    // A non-zero field must produce a non-zero rate, and doubling the field doubles it.
     let data = vec![1.0, -2.0, 3.0, 0.5, -1.5, 2.5, 4.0];
     let eta = Diffusivity::<f64>::new(0.25).unwrap();
 
@@ -189,4 +188,116 @@ fn test_reconnection_rate_follows_the_sweet_parker_exponent() {
         "M = {}, expected 1e-3",
         at(1.0e6) / va.value()
     );
+}
+
+#[test]
+fn test_resistive_diffusion_decays_the_field() {
+    // The Hodge Laplacian is positive semi-definite, so the rate opposes the field:
+    // <B, dB/dt> <= 0. On one face the inner product is a single product of the two values.
+    let m = manifold_with_data(vec![1.0, -2.0, 3.0, 0.5, -1.5, 2.5, 4.0]);
+    let rate = resistive_diffusion_kernel(&m, Diffusivity::<f64>::new(0.25).unwrap()).unwrap();
+    assert_eq!(rate.shape(), &[1]);
+    assert!(rate.as_slice()[0] < -1e-9, "rate = {:?}", rate.as_slice());
+}
+
+#[test]
+fn test_resistive_diffusion_refuses_what_the_laplacian_cannot_take() {
+    let eta = Diffusivity::<f64>::new(0.1).unwrap();
+    let cloud = |points: Vec<f64>, n: usize| {
+        let d = points.len() / n;
+        PointCloud::new(
+            CausalTensor::new(points, vec![n, d]).unwrap(),
+            CausalTensor::new(vec![0.0; n], vec![n]).unwrap(),
+            0,
+        )
+        .unwrap()
+        .triangulate(1.1)
+        .unwrap()
+    };
+    let bare = |complex: deep_causality_topology::SimplicialComplex<f64>| {
+        let n = complex.total_simplices();
+        Manifold::new(
+            complex,
+            CausalTensor::new(vec![1.0; n], vec![n]).unwrap(),
+            0,
+        )
+        .unwrap()
+    };
+
+    let no_metric = bare(cloud(vec![0.0, 0.0, 1.0, 0.0, 0.5, 0.866], 3));
+    let err = resistive_diffusion_kernel(&no_metric, eta).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::CalculationError(m) if m.contains("with_metric")),
+        "{err:?}"
+    );
+
+    let no_faces = bare(cloud(vec![0.0, 0.0, 1.0, 0.0], 2));
+    assert!(matches!(
+        resistive_diffusion_kernel(&no_faces, eta).unwrap_err().0,
+        PhysicsErrorEnum::DimensionMismatch { .. }
+    ));
+
+    let overflowing = manifold_with_data(vec![1.0, 1.0, 1.0, 1.0, 1.0, 1.0, f64::MAX]);
+    assert!(matches!(
+        resistive_diffusion_kernel(&overflowing, Diffusivity::<f64>::new(1.0e3).unwrap())
+            .unwrap_err()
+            .0,
+        PhysicsErrorEnum::NumericalInstability { .. }
+    ));
+}
+
+#[test]
+fn test_reconnection_rate_refuses_a_nan_lundquist_number() {
+    let va = AlfvenSpeed::<f64>::new(100.0).unwrap();
+    assert!(matches!(
+        magnetic_reconnection_rate_kernel(va, f64::NAN)
+            .unwrap_err()
+            .0,
+        PhysicsErrorEnum::Singularity { .. }
+    ));
+}
+
+#[test]
+fn test_resistive_diffusion_of_an_ideal_conductor_vanishes() {
+    let m = manifold_with_data(vec![1.0, -2.0, 3.0, 0.5, -1.5, 2.5, 4.0]);
+    let rate = resistive_diffusion_kernel(&m, Diffusivity::<f64>::new(0.0).unwrap()).unwrap();
+    assert!(rate.as_slice().iter().all(|v| *v == 0.0));
+}
+
+#[test]
+fn test_resistive_diffusion_needs_the_boundary_operator_of_the_tetrahedra() {
+    // On a tetrahedron the term delta d applies the third boundary operator, and
+    // `Manifold::laplacian` reads an absent one as zero.
+    let points = CausalTensor::new(
+        vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        vec![4, 3],
+    )
+    .unwrap();
+    let full = PointCloud::new(points, CausalTensor::<f64>::zeros(&[4]), 0)
+        .unwrap()
+        .triangulate(1.5)
+        .unwrap();
+    let rate = |operators: usize| {
+        let complex = SimplicialComplex::new(
+            full.skeletons().clone(),
+            full.boundary_operators()[..operators].to_vec(),
+            full.coboundary_operators().clone(),
+            full.hodge_star_operators().unwrap().clone(),
+        );
+        let data = (0..15).map(|i| f64::from(i * i) - 20.0).collect();
+        let regge = ReggeGeometry::new(CausalTensor::new(vec![1.0; 6], vec![6]).unwrap());
+        let manifold = Manifold::with_metric(
+            complex,
+            CausalTensor::new(data, vec![15]).unwrap(),
+            Some(regge),
+            0,
+        )
+        .unwrap();
+        resistive_diffusion_kernel(&manifold, Diffusivity::<f64>::new(0.1).unwrap())
+    };
+    assert_eq!(rate(3).unwrap().shape(), &[4]);
+    assert!(matches!(
+        rate(2).unwrap_err().0,
+        PhysicsErrorEnum::CalculationError(m) if m.contains("need 3 boundary operators, have 2")
+    ));
 }

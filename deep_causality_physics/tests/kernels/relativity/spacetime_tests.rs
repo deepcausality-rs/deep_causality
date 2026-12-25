@@ -9,24 +9,39 @@ use deep_causality_physics::{
     time_dilation_angle_kernel,
 };
 
+/// A Minkowski (+---) vector. Blades are bitmask-indexed, so the axes sit at 1, 2, 4 and 8.
+fn vector(t: f64, x: f64, y: f64, z: f64) -> CausalMultiVector<f64> {
+    let mut data = vec![0.0; 16];
+    (data[1], data[2], data[4], data[8]) = (t, x, y, z);
+    CausalMultiVector::new(data, Metric::Minkowski(4)).unwrap()
+}
+
+/// The unit timelike vector with rapidity `eta` along the x axis.
+fn observer(eta: f64) -> CausalMultiVector<f64> {
+    vector(eta.cosh(), eta.sinh(), 0.0, 0.0)
+}
+
 // =============================================================================
 // spacetime_interval_kernel Tests
 // =============================================================================
 
 #[test]
-fn test_spacetime_interval_kernel_valid() {
-    // Minkowski 4D vector: [t, x, y, z] with 16 components for 4D GA
-    let mv = CausalMultiVector::new(
-        vec![
-            0.0, 5.0, 3.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-        ],
-        Metric::Minkowski(4),
-    )
-    .unwrap();
-    let metric = Metric::Minkowski(4);
+fn test_spacetime_interval_is_time_squared_minus_length_squared() {
+    let interval = |v| spacetime_interval_kernel(&v, &Metric::Minkowski(4)).unwrap();
+    // 36 - (4 + 9 + 1) = 22.
+    assert_eq!(interval(vector(6.0, 2.0, 3.0, 1.0)), 22.0);
+    // A light ray: 9 = 1 + 4 + 4.
+    assert_eq!(interval(vector(3.0, 1.0, 2.0, 2.0)), 0.0);
+}
 
-    let result = spacetime_interval_kernel(&mv, &metric);
-    assert!(result.is_ok());
+#[test]
+fn test_spacetime_interval_is_invariant_under_a_boost() {
+    let (t, x, y, z) = (6.0, 2.0, 3.0, 1.0);
+    // β = 0.6, γ = 1.25.
+    let (g, gb) = (1.25, 0.75);
+    let boosted = vector(g * t - gb * x, g * x - gb * t, y, z);
+    let s2 = spacetime_interval_kernel(&boosted, &Metric::Minkowski(4)).unwrap();
+    assert!((s2 - 22.0).abs() < 1e-13, "got {s2}");
 }
 
 #[test]
@@ -53,26 +68,40 @@ fn test_spacetime_interval_kernel_metric_mismatch() {
 // =============================================================================
 
 #[test]
-fn test_time_dilation_angle_parallel_vectors() {
-    // Two parallel timelike vectors should have zero rapidity
-    let t1 = CausalMultiVector::new(
-        vec![
-            0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-        ],
-        Metric::Minkowski(4),
-    )
-    .unwrap();
-    let t2 = CausalMultiVector::new(
-        vec![
-            0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-        ],
-        Metric::Minkowski(4),
-    )
-    .unwrap();
+fn test_time_dilation_angle_of_a_boost_is_its_rapidity() {
+    // β = 0.6 has γ = 1.25 and rapidity artanh(0.6) = ln 2, whatever the lengths of the vectors.
+    let eta = time_dilation_angle_kernel(&vector(2.0, 0.0, 0.0, 0.0), &vector(5.0, 0.0, 3.0, 0.0))
+        .unwrap();
+    assert!((eta.value() - std::f64::consts::LN_2).abs() < 1e-15);
+}
 
-    let result = time_dilation_angle_kernel(&t1, &t2);
-    // Parallel vectors with gamma~1 => eta~0
-    assert!(result.is_ok());
+#[test]
+fn test_rapidities_along_one_axis_add() {
+    let angle = |a: f64, b: f64| {
+        time_dilation_angle_kernel(&observer(a), &observer(b))
+            .unwrap()
+            .value()
+    };
+    assert!((angle(-0.4, 0.3) - 0.7).abs() < 1e-14);
+    assert!((angle(0.3, 1.5) - 1.2).abs() < 1e-14);
+    assert!((angle(-0.4, 1.5) - angle(-0.4, 0.3) - angle(0.3, 1.5)).abs() < 1e-14);
+}
+
+#[test]
+fn test_grade_test_is_relative_to_the_vector_lengths() {
+    // t2 has a bivector part as large as its vector part. Scaling both inputs down must not make
+    // the non-scalar part of the inner product negligible.
+    for scale in [1.0, 1e-6] {
+        let t1 = vector(scale, 0.0, 0.0, 0.0);
+        let mut data = vector(2.0 * scale, 0.0, 0.0, 0.0).data().clone();
+        data[3] = scale; // e0 ∧ e1
+        let t2 = CausalMultiVector::new(data, Metric::Minkowski(4)).unwrap();
+        let err = time_dilation_angle_kernel(&t1, &t2).unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::PhysicalInvariantBroken(_)),
+            "scale {scale}: {err}"
+        );
+    }
 }
 
 #[test]
@@ -173,31 +202,20 @@ fn test_time_dilation_angle_causality_violation() {
 // =============================================================================
 
 #[test]
-fn test_chronometric_volume_kernel_valid() {
-    let a = CausalMultiVector::new(
-        vec![
-            0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-        ],
-        Metric::Minkowski(4),
-    )
-    .unwrap();
-    let b = CausalMultiVector::new(
-        vec![
-            0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-        ],
-        Metric::Minkowski(4),
-    )
-    .unwrap();
-    let c = CausalMultiVector::new(
-        vec![
-            0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-        ],
-        Metric::Minkowski(4),
-    )
-    .unwrap();
-
-    let result = chronometric_volume_kernel(&a, &b, &c);
-    assert!(result.is_ok());
+fn test_chronometric_volume_is_the_determinant_on_its_blade() {
+    // In the t, x, y subspace a ∧ b ∧ c = det[a, b, c] e0 ∧ e1 ∧ e2, and that blade is index 7.
+    // det [[1, 2, 0], [0, 1, 3], [2, 0, 1]] = 1*(1 - 0) - 2*(0 - 6) = 13.
+    let (a, b, c) = (
+        vector(1.0, 2.0, 0.0, 0.0),
+        vector(0.0, 1.0, 3.0, 0.0),
+        vector(2.0, 0.0, 1.0, 0.0),
+    );
+    let volume = chronometric_volume_kernel(&a, &b, &c).unwrap();
+    for (i, v) in volume.0.data().iter().enumerate() {
+        assert_eq!(*v, if i == 7 { 13.0 } else { 0.0 }, "blade {i}");
+    }
+    let swapped = chronometric_volume_kernel(&b, &a, &c).unwrap();
+    assert_eq!(swapped.0.data()[7], -13.0);
 }
 
 #[test]
@@ -244,6 +262,19 @@ fn test_schwarzschild_metric_success() {
 }
 
 #[test]
+fn test_schwarzschild_metric_rejects_non_finite_components() {
+    for slot in 0..4 {
+        for bad in [f64::NAN, f64::NEG_INFINITY] {
+            let mut g = [-0.5, 2.0, 10.0, 5.0];
+            g[slot] = bad;
+            let err = deep_causality_physics::generate_schwarzschild_metric(g[0], g[1], g[2], g[3])
+                .unwrap_err();
+            assert!(matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)));
+        }
+    }
+}
+
+#[test]
 fn test_schwarzschild_metric_values_check() {
     // Ensure that inputs are exactly propagated
     let result =
@@ -257,7 +288,7 @@ fn test_schwarzschild_metric_values_check() {
 // =============================================================================
 
 use deep_causality_physics::{parallel_transport_kernel, proper_time_kernel};
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 
 #[test]
 fn test_parallel_transport_flat_space() {
@@ -507,6 +538,90 @@ fn test_proper_time_spacelike_path() {
     assert!((tau - 5.0).abs() < 1e-10, "Expected τ = 5.0, got {}", tau);
 }
 
+/// The (-+++) Minkowski metric in the t-x plane.
+fn minkowski_2d() -> CausalTensor<f64> {
+    CausalTensor::new(vec![-1.0, 0.0, 0.0, 1.0], vec![2, 2]).unwrap()
+}
+
+#[test]
+fn test_proper_time_of_a_moving_clock_is_shorter_by_the_lorentz_factor() {
+    // The twin paradox: out and back at 0.6 c for 10 units of coordinate time ages the traveller
+    // by 10/γ = 8.
+    let path = [vec![0.0, 0.0], vec![5.0, 3.0], vec![10.0, 0.0]];
+    let tau = proper_time_kernel(&path, &minkowski_2d()).unwrap();
+    assert!((tau - 8.0).abs() < 1e-14, "got {tau}");
+}
+
+#[test]
+fn test_proper_time_uses_the_off_diagonal_metric() {
+    // ds² = -4 dt² + 2·(1/2) dt dx + dx² at (1, 1) is -2.
+    let metric = CausalTensor::new(vec![-4.0, 0.5, 0.5, 1.0], vec![2, 2]).unwrap();
+    let tau: f64 = proper_time_kernel(&[vec![0.0, 0.0], vec![1.0, 1.0]], &metric).unwrap();
+    assert!((tau - 2.0f64.sqrt()).abs() < 1e-15, "got {tau}");
+}
+
+#[test]
+fn test_proper_time_refuses_a_path_that_leaves_the_light_cone() {
+    // Timelike, then spacelike. The length of the second segment is not a time.
+    let path = [vec![0.0, 0.0], vec![1.0, 0.0], vec![2.0, 5.0]];
+    let err = proper_time_kernel(&path, &minkowski_2d()).unwrap_err();
+    assert!(
+        matches!(err.0, PhysicsErrorEnum::CausalityViolation(_)),
+        "{err}"
+    );
+    let reversed: Vec<_> = path.iter().rev().cloned().collect();
+    assert!(proper_time_kernel(&reversed, &minkowski_2d()).is_err());
+}
+
+#[test]
+fn test_proper_time_accepts_null_segments() {
+    // A light ray adds no proper time, and the rounding of its ds² has no meaningful sign.
+    let null = 0.1 + 0.2;
+    let metric = CausalTensor::new(
+        vec![-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        vec![3, 3],
+    )
+    .unwrap();
+    for k in 1..40 {
+        let (x, y) = (null * k as f64, 0.7);
+        let t = (x * x + y * y).sqrt();
+        let path = [vec![0.0; 3], vec![1.0, 0.0, 0.0], vec![1.0 + t, x, y]];
+        let tau = proper_time_kernel(&path, &metric).unwrap_or_else(|err| panic!("k = {k}: {err}"));
+        assert!((tau - 1.0).abs() < 1e-6, "k = {k}: {tau}");
+    }
+}
+
+#[test]
+fn test_proper_time_validates_the_metric_for_a_short_path() {
+    let metric = CausalTensor::new(vec![1.0, 0.0], vec![2]).unwrap();
+    for path in [vec![], vec![vec![0.0, 0.0]]] {
+        let err = proper_time_kernel(&path, &metric).unwrap_err();
+        assert!(matches!(err.0, PhysicsErrorEnum::DimensionMismatch(_)));
+    }
+}
+
+#[test]
+fn test_tensors_are_read_in_index_order_after_a_permutation() {
+    // `permute_axes` changes the strides and leaves the storage as it was. The permuted tensor
+    // equals the one built element by element, so both must give the same answer.
+    let storage: Vec<f64> = (1..=8).map(|i| 0.01 * (i * i) as f64).collect();
+    let permuted = CausalTensor::new(storage.clone(), vec![2, 2, 2])
+        .unwrap()
+        .permute_axes(&[2, 0, 1])
+        .unwrap();
+    let mut direct = vec![0.0; 8];
+    for (i, value) in storage.iter().enumerate() {
+        let (a, b, c) = (i / 4, (i / 2) % 2, i % 2);
+        direct[c * 4 + a * 2 + b] = *value;
+    }
+    let direct = CausalTensor::new(direct, vec![2, 2, 2]).unwrap();
+    let path = [vec![0.0, 0.0], vec![1.0, 2.0]];
+    assert_eq!(
+        parallel_transport_kernel(&[1.0, -3.0], &path, &permuted).unwrap(),
+        parallel_transport_kernel(&[1.0, -3.0], &path, &direct).unwrap()
+    );
+}
+
 #[test]
 fn test_proper_time_wrong_metric_rank() {
     let path = vec![vec![0.0, 0.0], vec![1.0, 0.0]];
@@ -622,5 +737,68 @@ fn test_time_dilation_angle_non_scalar_grade_error() {
             assert!(msg.contains("scalar grade"), "unexpected message: {}", msg);
         }
         other => panic!("Expected PhysicalInvariantBroken, got {:?}", other),
+    }
+}
+
+#[test]
+fn test_time_dilation_angle_refuses_a_light_ray_in_either_place() {
+    let (clock, light) = (observer(0.3), vector(1.0, 1.0, 0.0, 0.0));
+    let metric = clock.metric();
+    assert_eq!(metric, light.metric());
+    for (a, b) in [(&clock, &light), (&light, &clock)] {
+        let err = time_dilation_angle_kernel(a, b).unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::CausalityViolation(_)),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn test_time_dilation_angle_refuses_lengths_that_overflow() {
+    let long = vector(1e200, 0.0, 0.0, 0.0);
+    let err = time_dilation_angle_kernel(&long, &long).unwrap_err();
+    assert!(err.to_string().contains("Invalid normalization"), "{err}");
+}
+
+#[test]
+fn test_parallel_transport_refuses_each_wrong_extent() {
+    let path = [vec![0.0; 2], vec![1.0, 0.0]];
+    for shape in [[3, 2, 2], [2, 3, 2], [2, 2, 3]] {
+        let christoffel = CausalTensor::<f64>::zeros(&shape);
+        let err = parallel_transport_kernel(&[1.0, 0.0], &path, &christoffel).unwrap_err();
+        assert!(matches!(err.0, PhysicsErrorEnum::DimensionMismatch(_)));
+    }
+}
+
+/// A clock that stays at one event adds nothing, in either sign convention.
+#[test]
+fn test_proper_time_accepts_a_repeated_point() {
+    let path = [vec![0.0, 0.0], vec![0.0, 0.0], vec![2.0, 0.0]];
+    let west = CausalTensor::new(vec![1.0, 0.0, 0.0, -1.0], vec![2, 2]).unwrap();
+    for metric in [minkowski_2d(), west] {
+        assert_eq!(proper_time_kernel(&path, &metric).unwrap(), 2.0);
+    }
+}
+
+#[test]
+fn test_proper_time_of_a_light_ray_far_from_the_origin() {
+    // Each step is null up to the rounding of coordinates near 1e9.
+    let metric = CausalTensor::from_vec(
+        vec![
+            -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ],
+        &[4, 4],
+    );
+    for k in 1..200 {
+        let step = 0.1 * f64::from(k);
+        let path: Vec<Vec<f64>> = (0..4)
+            .map(|i| {
+                let d = step * f64::from(i);
+                vec![1.0e9 + d, 0.6 * d, 0.8 * d, 0.0]
+            })
+            .collect();
+        let tau = proper_time_kernel(&path, &metric).unwrap_or_else(|e| panic!("step {step}: {e}"));
+        assert!(tau < 1e-2, "step {step}: {tau}");
     }
 }

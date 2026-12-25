@@ -23,6 +23,10 @@ use deep_causality_num::FromPrimitive;
 /// * $A$ is the vector potential.
 /// * $J$ is the source current density.
 /// * $\nabla$ is the vector derivative (gradient).
+///
+/// # References
+/// * Dressel, J., Bliokh, K. Y., and Nori, F., "Spacetime algebra as a powerful tool for
+///   electromagnetism," Physics Reports 589, 1-71 (2015), arXiv:1411.5002, Eqs. 6.4, 6.5 and 7.1.
 pub struct MaxwellSolver;
 
 impl MaxwellSolver {
@@ -48,6 +52,12 @@ impl MaxwellSolver {
     /// Calculates the Lorenz Gauge scalar.
     ///
     /// $L = \nabla \cdot A$
+    ///
+    /// # Errors
+    /// * `DimensionMismatch` - The metrics differ.
+    /// * `PhysicalInvariantBroken` - An argument carries a component outside grade 1 larger than
+    ///   $\sqrt{\epsilon}$ times its largest component, $\epsilon$ the machine epsilon of `R`.
+    /// * `NumericalInstability` - A non-finite input or result.
     pub fn calculate_potential_divergence<R>(
         gradient: &CausalMultiVector<R>,
         potential: &CausalMultiVector<R>,
@@ -88,9 +98,10 @@ impl MaxwellSolver {
         Ok(j)
     }
 
-    /// Calculates the Poynting Flux Vector $S$.
+    /// Calculates the Poynting flux as the bivector $E \wedge B$.
     ///
-    /// $S = E \times B$
+    /// In three dimensions $E \wedge B = I S$, the dual of the vector $S = E \times B$: the
+    /// coefficients of $e_{12}$, $e_{13}$, $e_{23}$ are $S_3$, $-S_2$, $S_1$.
     pub fn calculate_poynting_flux<R>(
         e_field: &CausalMultiVector<R>,
         b_field: &CausalMultiVector<R>,
@@ -146,12 +157,17 @@ impl MaxwellSolver {
         context: &str,
     ) -> Result<(), PhysicsError>
     where
-        R: RealField + FromPrimitive,
+        R: RealField,
     {
-        let eps = R::from_f64(1e-10)
-            .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(1e-10)".into()))?;
+        Self::validate_finiteness(mv, context)?;
+        let largest = mv
+            .data()
+            .iter()
+            .fold(R::zero(), |m, v| if v.abs() > m { v.abs() } else { m });
+        // Two components of this relative size contribute at most epsilon to a product.
+        let tolerance = R::epsilon().sqrt() * largest;
         for (i, &val) in mv.data().iter().enumerate() {
-            if val.abs() > eps {
+            if val.abs() > tolerance {
                 let grade = i.count_ones();
                 if grade != expected_grade {
                     return Err(PhysicsError::PhysicalInvariantBroken(format!(

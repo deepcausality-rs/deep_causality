@@ -17,13 +17,18 @@
 //!   two-temperature model, and the high-temperature vibrational limiting
 //!   correction that this module carries constants for but does not apply (see
 //!   the `PARK_LIMITING_*` block below).
+//! * Gnoffo, Gupta & Shinn, "Conservation Equations and Physical Models for
+//!   Hypersonic Air Flows in Thermal and Chemical Nonequilibrium," NASA TP-2867
+//!   (1989): the Millikan–White form (eq. 55), the rate-controlling temperatures
+//!   (p. 15) and the Park and Dunn–Kang rate sets (Tables III and IV).
 //! * Park, "Review of Chemical-Kinetic Problems of Future NASA Missions, I:
 //!   Earth Entries," J. Thermophys. Heat Transfer 7(3):385 (1993).
 //!
 //! Note on rate-set sensitivity: published air-chemistry rate sets disagree on
-//! the associative-ionization pre-exponential/exponent (Gupta RP-1232:
-//! Cf = 9.03e9, η = 0.5, θd = 32,400 K; Park lineage: ~8.8e8, η ≈ 0.5,
-//! θd = 31,900 K; Dunn–Kang: 5.3e12, η = 0, θd = 17,778 K). The Tier-A slice
+//! the associative-ionization pre-exponential/exponent (Gupta RP-1232 Table II:
+//! Cf = 9.03e9, η = 0.5, θd = 32,400 K; Park, TP-2867 Table III: 1.53e9,
+//! η = 0.37, θd = 32,000 K; Dunn–Kang, TP-2867 Table IV: 1.4e6, η = 1.5,
+//! θd = 31,900 K). The Tier-A slice
 //! uses the **RP-1232 primary-table values** (verified from the downloaded PDF)
 //! and the verification tolerance is set wide enough to absorb this rate-set
 //! sensitivity (see `add-park2t-blackout-tier-a`).
@@ -45,7 +50,8 @@ pub const PARK_NO_IONIZATION_EXPONENT: f64 = 0.5;
 pub const PARK_NO_IONIZATION_ACTIVATION_TEMP: f64 = 32_400.0;
 
 /// First ionization energy of NO (the dominant air ionization channel), used by
-/// the Saha-equilibrium target. Unit: eV. (NO → NO⁺ + e⁻; ≈ 9.26 eV.)
+/// the Saha-equilibrium target. Unit: eV. NO → NO⁺ + e⁻; the NIST Chemistry WebBook
+/// lists 9.2642 eV.
 pub const NO_IONIZATION_ENERGY_EV: f64 = 9.26;
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -61,9 +67,9 @@ pub const NO_IONIZATION_ENERGY_EV: f64 = 9.26;
 // shipped value is 1.16e-3 / ln 10 = 5.038e-4. Read A and C as independently
 // rounded natural-log constants, not as one ×ln 10 conversion of a
 // (5.0e-4, 8.00) pair.
-// Source: Millikan & White (1963); Park (1990) rearrangement, both listed in
-// the module header. Neither is present in `deep_causality_physics/papers/`,
-// so no equation number is cited here.
+// Source: Millikan & White (1963). B = 0.015 and C = 18.42 are printed in NASA
+// TP-2867, eq. (55); its Table I lists A_sr = 220 for N₂, against 221.3 from
+// the A above with μ_sr = 14 amu.
 // ─────────────────────────────────────────────────────────────────────────
 
 /// Millikan–White `A_sr` prefactor coefficient (natural-log form). Combined with
@@ -92,8 +98,8 @@ pub const MILLIKAN_WHITE_LOG_OFFSET: f64 = 18.42;
 // T_ve chases T_tr faster than the Park two-temperature model intends, and the
 // downstream T_a = sqrt(T_tr · T_ve) and n_e come out high. Magnitude at the
 // RAM-C post-shock state (T = 8044 K, n ≈ 2.6e22 m⁻³): σ_v ≈ 3.9e-20 m²,
-// c̄ ≈ 2.7e3 m/s, τ_park ≈ 3.6e-7 s against τ_MW ≈ 1.9e-5 s, about two
-// percent. The ratio grows with temperature, since τ_MW falls exponentially in
+// c̄ ≈ 2.5e3 m/s, τ_park ≈ 4.0e-7 s against τ_MW ≈ 3.6e-5 s (N₂–N₂), about
+// one percent. The ratio grows with temperature, since τ_MW falls exponentially in
 // T^(−1/3) while τ_park rises with T at fixed number density.
 //
 // The two constants are retained as the reference values for the correction
@@ -111,7 +117,9 @@ pub const PARK_LIMITING_REFERENCE_TEMP: f64 = 50_000.0;
 // ─────────────────────────────────────────────────────────────────────────
 // Characteristic vibrational temperatures θ_v of the principal air species,
 // used by the Millikan–White A_sr term. θ_v = h·c·ω_e / k_B.
-// Source: Park (1990); standard spectroscopic constants (Vincenti & Kruger).
+// Source: ω_e of the ground states from Huber & Herzberg, "Constants of Diatomic
+// Molecules" (1979), as listed in the NIST Chemistry WebBook: N₂ 2358.57,
+// O₂ 1580.19, NO 1904.20 cm⁻¹.
 // ─────────────────────────────────────────────────────────────────────────
 
 /// Characteristic vibrational temperature of N₂. Unit: K.
@@ -150,7 +158,7 @@ pub const RP1232_NO_DR_ACTIVATION_TEMP: f64 = 0.0;
 
 // Reaction 8 forward: O + e⁻ → O⁺ + e⁻ + e⁻ (electron-impact ionization).
 // Table II states the central value with a ±33 percent spread; the source
-// notes (page 10) these rates come from expansion-flow data and tend to be
+// notes (page 11) these rates come from expansion-flow data and tend to be
 // lower than compressive-flow data. Both are absorbed by the validation band.
 
 /// Pre-exponential factor for O + e⁻ → O⁺ + 2e⁻. Unit: cm³·mol⁻¹·s⁻¹.
@@ -391,12 +399,14 @@ pub const RP1232_ZELDOVICH_EXPONENT: f64 = 0.0;
 /// Activation temperature for N₂ + O → NO + N. Unit: K.
 pub const RP1232_ZELDOVICH_ACTIVATION_TEMP: f64 = 3.75e4;
 
-/// Park's classic controlling-temperature exponent for **dissociation**,
-/// `T_q = T^q · T_v^(1−q)` with `q = 0.7` (Park 1990; the geometric mean
-/// `q = 0.5` is the alternative). The controlling-temperature choice is the
-/// largest closure divergence among production codes (DPLR/LAURA/US3D); this
-/// model adopts the Park lineage's own published exponent for the Park rate
-/// set. The *ionization* controller keeps the calibrated geometric mean.
+/// Controlling-temperature exponent for **dissociation**,
+/// `T_q = T^q · T_v^(1−q)` with `q = 0.7`. NASA TP-2867 (1989), p. 15, takes
+/// this value from Sharma, Huo & Park, AIAA-88-2714 (1988); Park's 1987 model
+/// uses the geometric mean `q = 0.5` (TP-2867 eq. 45, RP-1232 eq. 6a), and
+/// RP-1232, p. 12, quotes `q = 0.6` from Sharma et al. The
+/// controlling-temperature choice is the largest closure divergence among
+/// production codes (DPLR/LAURA/US3D). The *ionization* controller keeps the
+/// calibrated geometric mean.
 pub const PARK_DISSOCIATION_Q: f64 = 0.7;
 
 /// Returns [`RP1232_ZELDOVICH_PREFACTOR`] at the target real-field precision `R`.

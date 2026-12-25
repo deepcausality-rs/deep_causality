@@ -21,8 +21,8 @@ fn test_radioactive_decay_wrapper_success() {
     assert!(effect.is_ok());
 
     let n = effect.value_cloned().unwrap();
-    assert!(n.value() > 0.0);
-    assert!(n.value() < 1000.0);
+    // Half a half-life: 1000 / sqrt(2).
+    assert!((n.value() - 707.106_781_186_547_5).abs() < 1e-10);
 }
 
 // =============================================================================
@@ -56,12 +56,13 @@ fn test_binding_energy_wrapper_success() {
     assert!(effect.is_ok());
 
     let energy = effect.value_cloned().unwrap();
-    assert!(energy.value() > 0.0);
+    // c^2 = 8.987551787e16 m^2/s^2.
+    assert!((energy.value() - 8.987_551_787e-11_f64).abs() < 1e-19);
 }
 
-// NOTE on nuclear/wrappers.rs:34 — the `Err(e)` arm of `binding_energy`.
-// `binding_energy_kernel` computes `Energy::new(mass_defect · c²)`. `Energy::new`
-// is infallible (energy may be any finite or non-finite value; it performs no
-// validation and unconditionally returns `Ok`), and `R::from_f64(SPEED_OF_LIGHT)`
-// is infallible for f64. The kernel therefore always returns `Ok`, so the
-// wrapper's error arm is unreachable.
+#[test]
+fn test_binding_energy_wrapper_error() {
+    let effect = binding_energy(&Mass::<f64>::new(f64::MAX).unwrap());
+    let err = effect.error().expect("the call must fail");
+    assert!(err.to_string().contains("Numerical Instability"), "{err}");
+}

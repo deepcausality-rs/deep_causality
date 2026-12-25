@@ -6,6 +6,8 @@
 #[cfg(feature = "topology")]
 use crate::LorentzianMetric;
 use crate::PhysicsError;
+#[cfg(feature = "topology")]
+use crate::kernels::em::fields::require_codifferential;
 use alloc::vec;
 use core::fmt::Debug;
 use core::iter::Sum;
@@ -60,6 +62,12 @@ use deep_causality_topology::SimplicialManifold;
 ///
 /// # Returns
 /// Current density 1-form J as a `CausalTensor<R>`, indexed by the 1-simplices.
+///
+/// # References
+/// * Desbrun, M., Hirani, A. N., Leok, M., and Marsden, J. E., "Discrete Exterior Calculus,"
+///   arXiv:math/0508341 (2005), Def. 6.2 (the discrete codifferential).
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eq. 1.77, there in Gaussian units.
 #[cfg(feature = "topology")]
 pub fn relativistic_current_kernel<R, M>(
     em_manifold: &SimplicialManifold<R, R>,
@@ -86,15 +94,8 @@ where
         )));
     }
 
-    // 2. `codifferential_of` panics on a manifold with no metric, so refuse one here instead.
-    // `Manifold::new` builds exactly that, and it is the constructor callers reach for first.
-    if em_manifold.metric().is_none() {
-        return Err(PhysicsError::CalculationError(
-            "relativistic current reads the mass matrices a Regge geometry vends; this manifold \
-             carries no metric. Construct it with Manifold::with_metric"
-                .into(),
-        ));
-    }
+    // 2. The codifferential of the 2-form needs a metric and the boundary operator.
+    require_codifferential(em_manifold, 2, "Relativistic current")?;
 
     // 3. The operator counts stand in for the complex's own dimension: a 2-form on spacetime
     // needs a complex that carries 3-simplices, which a 4D metric alone does not establish.
@@ -108,16 +109,7 @@ where
         )));
     }
 
-    // `codifferential_of` applies the boundary operator ∂₂ and reads an absent one as zero, which
-    // would return J = 0 for any F.
-    if complex.boundary_operators().len() < 2 {
-        return Err(PhysicsError::CalculationError(format!(
-            "Missing boundary operator ∂₂: need 2 boundary operators, have {}",
-            complex.boundary_operators().len()
-        )));
-    }
-
-    // 3. Extract F as 2-form data from manifold
+    // 4. Extract F as 2-form data from manifold
     // Data layout: [0-simplices | 1-simplices | 2-simplices | ...]
     let n0 = skeletons[0].simplices().len();
     let n1 = skeletons[1].simplices().len();
@@ -132,12 +124,15 @@ where
 
     let f_2form = &data[n0 + n1..n0 + n1 + n2];
 
-    // 4. J = δF, a 1-form on the 1-simplices.
+    // 5. J = δF, a 1-form on the 1-simplices.
     Ok(em_manifold.codifferential_of(f_2form, 2))
 }
 
 /// Calculates the electromagnetic stress-energy tensor $T^{\mu\nu}_{EM}$.
 /// $$ T^{\mu\nu} = F^{\mu\alpha}F^\nu_\alpha - \frac{1}{4} g^{\mu\nu} F_{\alpha\beta}F^{\alpha\beta} $$
+///
+/// The formula belongs to the signature $(-,+,+,+)$, where $T^{00}$ is the energy density. With
+/// $(+,-,-,-)$ it gives $-T^{\mu\nu}$.
 ///
 /// # Arguments
 /// *   `em_tensor` - Electromagnetic tensor $F^{\mu\nu}$ (Rank 2, Contravariant).
@@ -145,6 +140,15 @@ where
 ///
 /// # Returns
 /// *   `Result<CausalTensor<R>, PhysicsError>` - Stress-energy tensor $T^{\mu\nu}$.
+///
+/// # Errors
+/// * `DimensionMismatch` - A tensor that is not rank 2.
+/// * `NumericalInstability` - A non-finite result.
+/// * The tensor error of a failed product or of a singular metric.
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997), Eq. 1.111,
+///   there in Gaussian units.
 pub fn energy_momentum_tensor_em_kernel<R>(
     em_tensor: &CausalTensor<R>,
     metric: &CausalTensor<R>,
@@ -166,15 +170,11 @@ where
     let f2_op =
         EinSumOp::<R>::contraction(em_tensor.clone(), f_lower.clone(), vec![0, 1], vec![0, 1]);
     let f2_tensor = CausalTensor::ein_sum(&f2_op)?;
-    let f2_val = if f2_tensor.shape().is_empty()
-        || (f2_tensor.shape().len() == 1 && f2_tensor.shape()[0] == 1)
-    {
-        f2_tensor.data()[0]
-    } else {
-        return Err(PhysicsError::CalculationError(
-            "Scalar contraction failed".into(),
-        ));
-    };
+    let f2_val = f2_tensor
+        .as_slice()
+        .first()
+        .copied()
+        .ok_or_else(|| PhysicsError::CalculationError("Scalar contraction failed".into()))?;
 
     // 3. Compute Term 1: T1^uv = F^ua * F^v_a
     let f_mixed = em_tensor.matmul(metric)?;
@@ -190,6 +190,12 @@ where
 
     // 5. Result T = Term1 - Term2
     let stress_energy = term1 - term2;
+
+    if stress_energy.as_slice().iter().any(|v| !v.is_finite()) {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite electromagnetic stress-energy tensor".into(),
+        ));
+    }
 
     Ok(stress_energy)
 }

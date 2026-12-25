@@ -13,10 +13,17 @@
 //! - Mass generation and ρ-parameter
 //! - Cross-section calculations
 
+use deep_causality_algebra::RealField;
+use deep_causality_num::{BFloat16, Float106, FromPrimitive};
 use deep_causality_physics::theories::{ElectroweakField, ElectroweakOps, ElectroweakParams};
-use deep_causality_physics::{ALPHA_EM, EM_COUPLING, HIGGS_MASS, PhysicsErrorEnum, TOP_MASS};
+use deep_causality_physics::{
+    ALPHA_EM, EM_COUPLING, FERMI_CONSTANT, HIGGS_MASS, HIGGS_VEV, PhysicsErrorEnum, SIN2_THETA_W,
+    TOP_MASS, Z_MASS,
+};
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{BaseTopology, Manifold, Simplex, SimplicialComplexBuilder};
+use deep_causality_topology::{
+    BaseTopology, GaugeField, Manifold, Simplex, SimplicialComplexBuilder,
+};
 
 // ============================================================================
 // Test Helpers
@@ -132,22 +139,12 @@ fn test_tan_theta_relation() {
 // Mass Generation Tests
 // ============================================================================
 
+/// The tree-level masses follow from `e`, `v` and the angle: `M_W = e v / (2 sin θ)`.
 #[test]
 fn test_w_mass_computed() {
     let params: ElectroweakParams<f64> = ElectroweakParams::standard_model();
-
-    // M_W = g v / 2
-    let m_w = params.w_mass_computed();
-    let g = params.g_coupling();
-    let v = params.higgs_vev();
-    let expected = g * v / 2.0;
-
-    assert!(
-        (m_w - expected).abs() < 1.0,
-        "M_W = {} should equal gv/2 = {}",
-        m_w,
-        expected
-    );
+    let expected = EM_COUPLING * HIGGS_VEV / (2.0 * SIN2_THETA_W.sqrt());
+    assert!((params.w_mass_computed() - expected).abs() < 1e-12);
 }
 
 #[test]
@@ -185,31 +182,30 @@ fn test_fermion_mass() {
 // Symmetry Breaking Tests (T-5)
 // ============================================================================
 
+/// The minimum lies at `|φ| = v/√2` with the value `-λ v⁴/4 = -M_H² v²/8`, and the curvature of
+/// the potential of the canonical field `h = √2 |φ|` there is `M_H²`.
 #[test]
 fn test_higgs_potential_minimum() {
     let params: ElectroweakParams<f64> = ElectroweakParams::standard_model();
+    assert_eq!(params.higgs_potential(0.0), 0.0);
+    let potential = |h: f64| params.higgs_potential(h / 2.0_f64.sqrt());
+    let v = HIGGS_VEV;
+    let depth = -(HIGGS_MASS * v).powi(2) / 8.0;
+    assert!((potential(v) / depth - 1.0).abs() < 1e-13);
 
-    // V(φ) has minimum at |φ| = v/√2
-    let v_over_sqrt2 = params.higgs_vev() / 2.0_f64.sqrt();
-
-    // Potential at minimum should be negative
-    let v_min = params.higgs_potential(v_over_sqrt2);
-    assert!(v_min < 0.0, "V(v/√2) = {} should be negative", v_min);
-
-    // Potential at zero should be zero
-    let v_zero = params.higgs_potential(0.0);
-    assert!(v_zero.abs() < 1e-10, "V(0) should be 0");
+    let h = 0.1;
+    let (above, below) = (potential(v + h), potential(v - h));
+    let slope = (above - below) / (2.0 * h);
+    assert!((slope / depth).abs() < 1e-7, "{slope}");
+    let curvature = (above + below - 2.0 * potential(v)) / (h * h);
+    assert!((curvature / HIGGS_MASS.powi(2) - 1.0).abs() < 1e-5);
 }
 
 #[test]
-fn test_symmetry_breaking_verified() {
-    let params: ElectroweakParams<f64> = ElectroweakParams::standard_model();
-
-    // VEV should satisfy potential minimum condition
-    assert!(
-        params.symmetry_breaking_verified(),
-        "VEV should satisfy ∂V/∂|φ| = 0"
-    );
+fn test_symmetry_breaking_verified_in_each_scalar_type() {
+    assert!(ElectroweakParams::<f64>::standard_model().symmetry_breaking_verified());
+    assert!(ElectroweakParams::<f32>::standard_model().symmetry_breaking_verified());
+    assert!(ElectroweakParams::<BFloat16>::standard_model().symmetry_breaking_verified());
 }
 
 #[test]
@@ -289,47 +285,89 @@ fn test_rho_deviation() {
 // Gauge Boson Mixing Tests
 // ============================================================================
 
-#[test]
-fn test_extract_photon() {
-    let ew = create_electroweak_field();
-
-    let photon = ew.extract_photon();
-    assert!(photon.is_ok(), "Photon extraction should succeed");
-
-    let qed = photon.unwrap();
-    assert!(
-        qed.gauge_group_name().contains("U(1)"),
-        "Photon should be U(1) field"
-    );
-    assert!(qed.is_abelian(), "Photon field should be abelian");
+/// A field whose neutral components `W³` and `B` have different values in every slot, in the
+/// connection and in the field strength.
+fn neutral_field(w3: impl Fn(usize) -> f64, b: impl Fn(usize) -> f64) -> ElectroweakField<f64> {
+    let slots =
+        |count: usize| -> Vec<f64> { (0..count).flat_map(|i| [7.0, -9.0, w3(i), b(i)]).collect() };
+    let zero = create_electroweak_field();
+    GaugeField::new(
+        zero.base().clone(),
+        zero.metric(),
+        CausalTensor::from_vec(slots(4), &[1, 4, 4]),
+        CausalTensor::from_vec(slots(16), &[1, 4, 4, 4]),
+    )
+    .unwrap()
 }
 
+/// The direction `(sin θ, cos θ)` of `(W³, B)` stays unbroken: it is the photon and has no Z part.
 #[test]
-fn test_extract_z() {
-    let ew = create_electroweak_field();
+fn test_the_unbroken_direction_is_the_photon() {
+    let (sin, cos) = (SIN2_THETA_W.sqrt(), (1.0 - SIN2_THETA_W).sqrt());
+    let field = neutral_field(|i| sin * i as f64, |i| cos * i as f64);
+    let (photon, z) = (field.extract_photon().unwrap(), field.extract_z().unwrap());
+    assert!(photon.is_abelian());
+    assert_eq!(photon.connection().len(), 4);
+    assert_eq!(photon.field_strength().len(), 16);
+    for (a, z) in [
+        (photon.connection(), z.connection()),
+        (photon.field_strength(), z.field_strength()),
+    ] {
+        for (i, (&a, &z)) in a.as_slice().iter().zip(z.as_slice()).enumerate() {
+            assert!((a - i as f64).abs() < 1e-14, "photon {i}: {a}");
+            assert!(z.abs() < 1e-14, "Z {i}: {z}");
+        }
+    }
+}
 
-    let z = ew.extract_z();
-    assert!(z.is_ok(), "Z extraction should succeed");
-
-    let z_field = z.unwrap();
-    assert!(
-        z_field.gauge_group_name().contains("U(1)"),
-        "Z should be U(1) neutral current"
-    );
+/// `Z = cos θ W³ - sin θ B`, so a pure `W³` has a Z part of cos θ and a pure B one of -sin θ.
+#[test]
+fn test_extract_z_from_each_neutral_field() {
+    let (sin, cos) = (SIN2_THETA_W.sqrt(), (1.0 - SIN2_THETA_W).sqrt());
+    for (field, expected) in [
+        (neutral_field(|_| 1.0, |_| 0.0), cos),
+        (neutral_field(|_| 0.0, |_| 1.0), -sin),
+    ] {
+        let z = field.extract_z().unwrap();
+        for value in z
+            .connection()
+            .as_slice()
+            .iter()
+            .chain(z.field_strength().as_slice())
+        {
+            assert!((value - expected).abs() < 1e-15);
+        }
+    }
 }
 
 // ============================================================================
 // Cross-Section Tests
 // ============================================================================
 
+/// Inverse muon decay on an electron at rest has `σ = 17.23e-42 cm²` for each GeV of the neutrino.
+/// At 1 TeV `s = 2 m_e E = 1.022 GeV²`, and 1 pb is 1e-36 cm².
 #[test]
 fn test_neutrino_electron_cross_section() {
     let params: ElectroweakParams<f64> = ElectroweakParams::standard_model();
+    let s: f64 = 2.0 * 0.51099895e-3 * 1000.0;
+    let sigma = params.neutrino_electron_cross_section(s.sqrt()).unwrap();
+    assert!((sigma / 0.01723 - 1.0).abs() < 1e-3, "{sigma}");
+}
 
-    // At 10 GeV
-    let sigma = params.neutrino_electron_cross_section(10.0);
-    assert!(sigma.is_ok(), "Cross section should compute");
-    assert!(sigma.unwrap() > 0.0, "Cross section should be positive");
+#[test]
+fn test_cross_sections_refuse_an_energy_without_a_finite_square() {
+    let params: ElectroweakParams<f64> = ElectroweakParams::standard_model();
+    for energy in [f64::NAN, f64::INFINITY, 1e200] {
+        for result in [
+            params.neutrino_electron_cross_section(energy),
+            params.z_resonance_cross_section(energy, 2.5),
+        ] {
+            assert!(matches!(
+                result.unwrap_err().0,
+                PhysicsErrorEnum::NumericalInstability(_)
+            ));
+        }
+    }
 }
 
 #[test]
@@ -346,25 +384,24 @@ fn test_neutrino_electron_cross_section_invalid() {
     );
 }
 
+/// The hadronic cross section at the pole was measured at LEP as 41.48 nb. Half a width below it
+/// has fallen to about a half.
 #[test]
 fn test_z_resonance_cross_section() {
-    let params: ElectroweakParams<f64> = ElectroweakParams::standard_model();
+    let params = ElectroweakParams::<f64>::standard_model_precision();
+    let sigma = |energy: f64| params.z_resonance_cross_section(energy, 2.5).unwrap();
+    let peak = sigma(Z_MASS);
+    assert!((peak / 41.48 - 1.0).abs() < 0.005, "{peak}");
 
-    // At Z pole
-    let m_z = params.z_mass();
-    let gamma_z = 2.5; // approximate width
-
-    let sigma = params.z_resonance_cross_section(m_z, gamma_z);
-    assert!(sigma.is_ok(), "Resonance cross section should compute");
-
-    // At resonance, σ(M_Z) should be at maximum
-    let sigma_at_pole = sigma.unwrap();
-    let sigma_off_pole = params.z_resonance_cross_section(50.0, gamma_z).unwrap();
-
-    assert!(
-        sigma_at_pole > sigma_off_pole,
-        "σ at pole should be larger than off-pole"
-    );
+    let gamma = params.z_total_width_computed();
+    for energy in [60.0, Z_MASS - gamma / 2.0, 95.0, 200.0_f64] {
+        // The line shape with a width that grows as s, in x = s / M_Z².
+        let x = (energy / Z_MASS).powi(2);
+        let line = x / ((x - 1.0).powi(2) + (x * gamma / Z_MASS).powi(2));
+        let expected = peak * (gamma / Z_MASS).powi(2) * line;
+        assert!((sigma(energy) / expected - 1.0).abs() < 1e-12, "{energy}");
+    }
+    assert!((sigma(Z_MASS - gamma / 2.0) / peak - 0.5).abs() < 0.02);
 }
 
 // ============================================================================
@@ -438,12 +475,24 @@ fn test_with_mixing_angle_greater_than_one_error() {
     );
 }
 
+/// The coupling e does not depend on the angle.
 #[test]
 fn test_with_mixing_angle_valid() {
-    let result = ElectroweakParams::<f64>::with_mixing_angle(0.23);
-    assert!(result.is_ok(), "Valid sin²θ_W should succeed");
-    let params = result.unwrap();
-    assert!((params.sin2_theta_w() - 0.23).abs() < 1e-10);
+    let params = ElectroweakParams::<f64>::with_mixing_angle(0.36).unwrap();
+    assert_eq!(params.sin2_theta_w(), 0.36);
+    assert_eq!(params.higgs_vev(), HIGGS_VEV);
+    assert!((params.g_coupling() * 0.6 - EM_COUPLING).abs() < 1e-15);
+    assert!((params.g_prime_coupling() * 0.8 - EM_COUPLING).abs() < 1e-15);
+}
+
+#[test]
+fn test_with_mixing_angle_nan_error() {
+    assert!(matches!(
+        ElectroweakParams::with_mixing_angle(f64::NAN)
+            .unwrap_err()
+            .0,
+        PhysicsErrorEnum::DimensionMismatch(_)
+    ));
 }
 
 #[test]
@@ -459,46 +508,27 @@ fn test_rho_parameter_computed() {
     );
 }
 
+/// `ρ_eff - 1 = 3 G_F m_t² / (8 √2 π²)`, which is 3.1337e-3 for each (100 GeV)².
 #[test]
 fn test_rho_effective() {
     let params: ElectroweakParams<f64> = ElectroweakParams::standard_model();
-
-    // Without radiative corrections, ρ_eff = 1.0
-    assert_eq!(
-        params.rho_effective(),
-        1.0,
-        "ρ_eff should be 1.0 without corrections"
-    );
-
-    // With precision mode, ρ_eff = 1 + Δρ > 1
-    let precision_params = ElectroweakParams::<f64>::standard_model_precision();
-    let rho_eff = precision_params.rho_effective();
-    assert!(
-        rho_eff > 1.0,
-        "ρ_eff = {} should be > 1 with radiative corrections",
-        rho_eff
-    );
+    assert_eq!(params.rho_effective(), 1.0);
+    let precision = ElectroweakParams::<f64>::standard_model_precision();
+    let expected = 1.0 + 3.1337e-3 * (TOP_MASS / 100.0).powi(2);
+    assert!((precision.rho_effective() - expected).abs() < 1e-6);
 }
 
 #[test]
 fn test_corrections_accessor() {
-    // Standard model without precision has no corrections
-    let params = ElectroweakParams::<f64>::standard_model();
     assert!(
-        params.corrections().is_none(),
-        "Standard model should have no corrections"
+        ElectroweakParams::<f64>::standard_model()
+            .corrections()
+            .is_none()
     );
-
-    // Precision mode has corrections
-    let precision_params = ElectroweakParams::<f64>::standard_model_precision();
-    let corrections = precision_params.corrections();
-    assert!(
-        corrections.is_some(),
-        "Precision mode should have corrections"
-    );
-
-    let c = corrections.unwrap();
-    assert!(c.delta_rho > 0.0, "Δρ should be positive");
+    let precision = ElectroweakParams::<f64>::standard_model_precision();
+    let c = precision.corrections().unwrap();
+    assert_eq!(c.w_mass_corrected, precision.w_mass_computed());
+    assert_eq!(1.0 + c.delta_rho, precision.rho_effective());
 }
 
 #[test]
@@ -531,8 +561,7 @@ fn test_z_resonance_cross_section_zero_energy_error() {
 fn test_z_resonance_cross_section_no_singularity_across_sweep() {
     // The Breit-Wigner denominator is (s - M_Z²)² + s²·Γ_Z²/M_Z². For any positive
     // energy this is strictly positive (the second term never vanishes because
-    // Γ_Z > 0 and M_Z > 0), so the singularity guard at electroweak_params.rs
-    // lines 416-418 is a defensive branch that is unreachable through this public
+    // Γ_Z > 0 and M_Z > 0), so the refusal of a vanishing denominator is unreachable through this public
     // API. This test asserts that invariant: every positive energy, including
     // values extremely close to zero and exactly on the pole, yields Ok(..).
     let params: ElectroweakParams<f64> = ElectroweakParams::standard_model();
@@ -556,72 +585,29 @@ fn test_z_resonance_cross_section_no_singularity_across_sweep() {
     }
 }
 
+/// The measured partial widths are 83.91 MeV for the electron and 499.0 ± 1.5 MeV for the three
+/// neutrinos together.
 #[test]
-fn test_standard_model_precision_masses() {
+fn test_z_partial_width_fermion() {
     let params = ElectroweakParams::<f64>::standard_model_precision();
-
-    // W mass should be physical (80.3 - 80.4 GeV)
-    let m_w = params.w_mass_computed();
-    assert!(
-        m_w > 80.0 && m_w < 81.0,
-        "M_W = {} should be in physical range",
-        m_w
-    );
-
-    // Z mass should be fixed at PDG value
-    let m_z = params.z_mass_computed();
-    assert!(
-        (m_z - 91.1876).abs() < 0.01,
-        "M_Z = {} should be ~91.19 GeV",
-        m_z
-    );
+    let electron = params.z_partial_width_fermion(false, -0.5, -1.0);
+    assert!((electron / 0.08391 - 1.0).abs() < 0.005, "{electron}");
+    let invisible = 3.0 * params.z_partial_width_fermion(false, 0.5, 0.0);
+    assert!((invisible / 0.499 - 1.0).abs() < 0.01, "{invisible}");
+    // Three colours and the QCD factor 1.038 for the same couplings.
+    let ratio = params.z_partial_width_fermion(true, -0.5, -1.0) / electron;
+    assert!((ratio - 3.114).abs() < 1e-12, "{ratio}");
 }
 
+/// The measured widths are 2495.5 ± 2.3 MeV in total and 1744.4 ± 2.0 MeV into hadrons. The
+/// leading top correction reproduces them within one percent.
 #[test]
-fn test_z_partial_width_fermion_coverage() {
+fn test_z_total_and_hadronic_width() {
     let params = ElectroweakParams::<f64>::standard_model_precision();
-
-    // Test quark channel (with color factor and QCD corrections)
-    let gamma_u = params.z_partial_width_fermion(true, 0.5, 2.0 / 3.0);
-    assert!(gamma_u > 0.0, "Up quark width should be positive");
-
-    // Test lepton channel
-    let gamma_e = params.z_partial_width_fermion(false, -0.5, -1.0);
-    assert!(gamma_e > 0.0, "Electron width should be positive");
-
-    // Quarks should have larger width due to color factor
-    assert!(
-        gamma_u > gamma_e,
-        "Quark width {} should be > lepton width {}",
-        gamma_u,
-        gamma_e
-    );
-}
-
-#[test]
-fn test_z_total_width_computed_physical() {
-    let params = ElectroweakParams::<f64>::standard_model_precision();
-    let gamma_z = params.z_total_width_computed();
-
-    // PDG value: Γ_Z ≈ 2.4952 GeV
-    assert!(
-        gamma_z > 2.4 && gamma_z < 2.6,
-        "Γ_Z = {} should be ~2.5 GeV",
-        gamma_z
-    );
-}
-
-#[test]
-fn test_z_hadronic_width_computed() {
-    let params = ElectroweakParams::<f64>::standard_model_precision();
-    let gamma_had = params.z_hadronic_width_computed();
-
-    // Hadronic width is the dominant contribution (~1.7 GeV)
-    assert!(
-        gamma_had > 1.5 && gamma_had < 2.0,
-        "Γ_had = {} should be ~1.7 GeV",
-        gamma_had
-    );
+    let total = params.z_total_width_computed();
+    assert!((total / 2.4955 - 1.0).abs() < 0.01, "{total}");
+    let hadronic = params.z_hadronic_width_computed();
+    assert!((hadronic / 1.7444 - 1.0).abs() < 0.01, "{hadronic}");
 }
 
 // ============================================================================
@@ -705,7 +691,7 @@ fn test_z_mass_constant() {
     // z_mass() returns the PDG constant value
     let m_z = params.z_mass();
     assert!(
-        (m_z - 91.1876).abs() < 0.1,
+        (m_z - 91.1880).abs() < 0.1,
         "Z mass constant = {} should be ~91.19 GeV",
         m_z
     );
@@ -777,24 +763,28 @@ fn test_electroweak_ops_z_mass() {
     // Test ElectroweakOps trait method z_mass
     let m_z = ew.z_mass();
     assert!(
-        (m_z - 91.1876).abs() < 0.1,
+        (m_z - 91.1880).abs() < 0.1,
         "M_Z from field = {} should be ~91.19 GeV",
         m_z
     );
 }
 
-#[test]
-fn test_w_mass_computed_with_precision() {
-    // Precision mode uses radiative corrections
-    let params = ElectroweakParams::<f64>::standard_model_precision();
+/// Every scalar type solves for the W mass to its own accuracy.
+fn check_precision_masses<T: RealField + FromPrimitive + Into<f64>>() {
+    let params = ElectroweakParams::<T>::standard_model_precision();
+    // PDG 2024, Eq. (10.62): M_W = 80.3692 ± 0.0133 GeV.
+    let accuracy = 0.0133 + 16.0 * 80.4 * T::epsilon().into();
+    let m_w: f64 = params.w_mass_computed().into();
+    assert!((m_w - 80.3692).abs() < accuracy, "{m_w}");
+    assert!(params.corrections().is_some());
+}
 
-    // w_mass_computed should return the corrected mass
-    let m_w = params.w_mass_computed();
-    assert!(
-        m_w > 80.3 && m_w < 80.5,
-        "M_W corrected = {} should be ~80.38 GeV",
-        m_w
-    );
+#[test]
+fn test_precision_masses_in_each_scalar_type() {
+    check_precision_masses::<f32>();
+    check_precision_masses::<f64>();
+    check_precision_masses::<BFloat16>();
+    check_precision_masses::<Float106>();
 }
 
 #[test]
@@ -804,27 +794,21 @@ fn test_z_mass_computed_with_precision() {
 
     let m_z = params.z_mass_computed();
     assert!(
-        (m_z - 91.1876).abs() < 0.001,
-        "M_Z computed = {} should be exactly 91.1876 GeV",
+        (m_z - 91.1880).abs() < 0.001,
+        "M_Z computed = {} should be exactly 91.1880 GeV",
         m_z
     );
 }
 
+/// The tree-level width of a neutrino is `G_F M_Z³ / (12 √2 π)`, with the mass computed from the
+/// tree-level relation.
 #[test]
 fn test_z_partial_width_without_corrections() {
-    // Standard model without precision should use tree-level angle
     let params: ElectroweakParams<f64> = ElectroweakParams::standard_model();
-
-    // Neutrino width (invisible channel)
-    let gamma_nu = params.z_partial_width_fermion(false, 0.5, 0.0);
-    assert!(gamma_nu > 0.0, "Neutrino width should be positive");
-
-    // For neutrinos (Q=0), g_V = g_A = I3/2, so width is non-zero
-    assert!(
-        gamma_nu > 0.15 && gamma_nu < 0.20,
-        "Γ_ν = {} should be ~0.167 GeV",
-        gamma_nu
-    );
+    let width = params.z_partial_width_fermion(false, 0.5, 0.0);
+    let expected = FERMI_CONSTANT * params.z_mass_computed().powi(3)
+        / (12.0 * 2.0_f64.sqrt() * core::f64::consts::PI);
+    assert!((width / expected - 1.0).abs() < 1e-13, "{width}");
 }
 
 #[test]
@@ -841,28 +825,6 @@ fn test_yukawa_coupling() {
         "Roundtrip mass = {} should equal original {}",
         recovered_mass,
         test_mass
-    );
-}
-
-#[test]
-fn test_higgs_potential_values() {
-    let params: ElectroweakParams<f64> = ElectroweakParams::standard_model();
-
-    // Test potential at various field values
-    let v = params.higgs_vev();
-
-    // At large |φ|, potential should be positive (quartic dominates)
-    let v_large = params.higgs_potential(v * 2.0);
-    assert!(v_large > 0.0, "V(2v) should be positive");
-
-    // Potential increases symmetrically from minimum
-    let v_half = params.higgs_potential(v / 4.0);
-    let v_min = params.higgs_potential(v / (2.0_f64).sqrt());
-    assert!(
-        v_half > v_min,
-        "V(v/4) = {} should be > V(v/√2) = {}",
-        v_half,
-        v_min
     );
 }
 
@@ -886,4 +848,49 @@ fn test_standard_model_precision_couplings() {
     let e = params.em_coupling();
     let sin = params.sin_theta_w();
     assert!((e - g * sin).abs() < 1e-3, "e = g sin θ_W should hold");
+}
+
+/// Δr refers the coupling to zero momentum, so the corrected g keeps `g² sin²θ_W = 4π α(0)`.
+#[test]
+fn test_precision_couplings_keep_the_low_energy_charge() {
+    let params = ElectroweakParams::<f64>::standard_model_precision();
+    let e = (4.0 * core::f64::consts::PI * ALPHA_EM).sqrt();
+    assert!((params.em_coupling() / e - 1.0).abs() < 1e-4);
+    assert!((params.g_prime_coupling() * params.cos_theta_w() / e - 1.0).abs() < 1e-4);
+}
+
+/// The minimum lies at a positive |φ|, which a vanishing or negative v cannot be.
+#[test]
+fn test_symmetry_breaking_is_not_verified_without_a_positive_vev() {
+    for vev in [0.0, -246.0, f64::NAN] {
+        assert!(!ElectroweakParams::new(0.23, vev, 0.65, 0.35).symmetry_breaking_verified());
+    }
+}
+
+/// PDG 2024, Table 10.6: `Γ(Z → e⁺e⁻) = 83.955 MeV` and `Γ_Z = 2494.0 MeV` in the Standard Model. The
+/// formula leaves out the vertex corrections and gives the total 0.7 % too large.
+#[test]
+fn test_z_widths_match_the_published_standard_model_values() {
+    let params = ElectroweakParams::<f64>::standard_model_precision();
+    let electron = params.z_partial_width_fermion(false, -0.5, -1.0);
+    assert!((electron / 0.083955 - 1.0).abs() < 5e-3, "{electron}");
+    let total = params.z_total_width_computed();
+    assert!((total / 2.4940 - 1.0).abs() < 1e-2, "{total}");
+}
+
+/// ALEPH, DELPHI, L3, OPAL, SLD, Phys. Rept. 427, 257 (2006), hep-ex/0509008: the combined LEP pole
+/// cross section is `σ⁰_had = 41.540 ± 0.037 nb`.
+#[test]
+fn test_z_pole_cross_section_matches_the_lep_value() {
+    let params = ElectroweakParams::<f64>::standard_model_precision();
+    let sigma = params.z_resonance_cross_section(91.1880, 2.5).unwrap();
+    assert!((sigma / 41.540 - 1.0).abs() < 5e-3, "{sigma}");
+}
+
+/// In `f32` the denominator overflows although `s` does not.
+#[test]
+fn test_z_resonance_cross_section_refuses_an_overflowing_denominator() {
+    let params = ElectroweakParams::<f32>::standard_model_precision();
+    let error = params.z_resonance_cross_section(1e10, 2.5).unwrap_err();
+    assert!(matches!(error.0, PhysicsErrorEnum::NumericalInstability(_)));
 }

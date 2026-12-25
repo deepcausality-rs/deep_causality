@@ -33,6 +33,11 @@ use std::f64::consts::PI;
 /// - W, Z: from gauge-Higgs coupling
 /// - Fermions: from Yukawa couplings y_f
 /// - Higgs: M_H = √(2λ) v
+///
+/// # References
+/// * Navas, S., et al. (Particle Data Group), "Review of Particle Physics," Phys. Rev. D 110, 030001
+///   (2024), Sec. 10, Eqs. (10.1)–(10.7). Its quartic coupling `λ_PDG` in Eq. (10.1) is
+///   related to the one used here by `λ = λ_PDG² / 2`.
 #[derive(Debug, Clone, Copy)]
 pub struct ElectroweakParams<T> {
     /// sin²θ_W (Weinberg angle)
@@ -45,6 +50,21 @@ pub struct ElectroweakParams<T> {
     g_prime: T,
     /// Radiative corrections container
     corrections: Option<RadiativeCorrections<T>>,
+}
+
+/// Refuses a collision energy that is not positive, or whose square is not finite.
+fn check_energy<T: RealField>(energy: T) -> Result<(), PhysicsError> {
+    if !(energy * energy).is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "Energy and its square must be finite".into(),
+        ));
+    }
+    if energy <= T::zero() {
+        return Err(PhysicsError::DimensionMismatch(
+            "Energy must be positive".into(),
+        ));
+    }
+    Ok(())
 }
 
 impl<T> ElectroweakParams<T>
@@ -83,10 +103,14 @@ where
     /// Uses α(M_Z) ≈ 1/128 instead of low-energy α ≈ 1/137.
     /// - M_W ≈ 80.37 - 80.38 GeV (Corrected)
     /// - M_Z ≈ 91.19 GeV (PDG Input)
+    ///
+    /// # Panics
+    /// If [`solve_w_mass`] does not converge for the built-in constants. The solver scales its
+    /// accuracy to the scalar type.
     pub fn standard_model_precision() -> Self {
         // Use PDG values as input for precision calculation
-        let mz = lift::<T>(Z_MASS); // 91.1876
-        let top = lift::<T>(TOP_MASS); // 172.5
+        let mz = lift::<T>(Z_MASS); // 91.1880
+        let top = lift::<T>(TOP_MASS); // 172.57
 
         // Critical: Use ALPHA_EM_MZ (High Energy) for Mass Solver
         let alpha_mz = lift::<T>(ALPHA_EM_MZ);
@@ -96,15 +120,8 @@ where
         let gf = lift::<T>(FERMI_CONSTANT); // 1.166e-5
 
         // Solve for M_W using one-loop corrections (High Energy Input)
-        let corrections = solve_w_mass(mz, top, alpha_mz, alpha_0, gf).unwrap_or_else(|_| {
-            let z = T::zero();
-            RadiativeCorrections {
-                delta_rho: z,
-                delta_r: z,
-                w_mass_corrected: z,
-                sin2_theta_eff: z,
-            }
-        });
+        let corrections = solve_w_mass(mz, top, alpha_mz, alpha_0, gf)
+            .expect("the W mass iteration converges for the Standard Model constants");
         let mw = corrections.w_mass_corrected;
 
         // Derive effective mixing angle from the physical masses
@@ -118,8 +135,7 @@ where
 
         // Calculate Couplings using Renormalized Scheme
         // g = (2 * M_W / v) * sqrt(1 - \Delta r)
-        // This gives the physical High-Energy coupling (~0.665)
-        // rather than the tree-level fitted coupling (~0.653)
+        // Δr is referred to α(0), so g sin θ_W is the low-energy charge √(4π α(0)): g ≈ 0.641.
         let delta_r = corrections.delta_r;
         let vev = lift::<T>(HIGGS_VEV);
         let g_coupling = (lift::<T>(2.0) * mw / vev) * (one - delta_r).sqrt();
@@ -136,10 +152,14 @@ where
         }
     }
 
+    /// Creates tree-level parameters with the given `sin²θ_W` and the low-energy coupling e.
+    ///
+    /// # Errors
+    /// [`PhysicsError::DimensionMismatch`] unless `sin2_theta_w` lies strictly between 0 and 1.
     pub fn with_mixing_angle(sin2_theta_w: T) -> Result<Self, PhysicsError> {
         let zero = lift::<T>(0.0);
         let one = lift::<T>(1.0);
-        if sin2_theta_w <= zero || sin2_theta_w >= one {
+        if !(sin2_theta_w > zero && sin2_theta_w < one) {
             return Err(PhysicsError::DimensionMismatch(
                 "sin²θ_W must be in (0, 1)".into(),
             ));
@@ -237,15 +257,21 @@ where
         lift::<T>(2.0).sqrt() * mass / self.higgs_vev
     }
 
+    /// Computes `σ = G_F² s / π` in picobarns, the charged-current neutrino–electron cross section
+    /// for `s` far below `M_W²`.
+    ///
+    /// # Errors
+    /// [`PhysicsError::NumericalInstability`] if the energy or its square is not finite;
+    /// [`PhysicsError::DimensionMismatch`] if it is not positive.
+    ///
+    /// # References
+    /// * Navas, S., et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024), Sec. 51, Eq. (51.14):
+    ///   the isotropic `dσ/dΩ = G_F² s / (4π²)` of `ν d → ℓ⁻ u`, integrated over the sphere.
     pub fn neutrino_electron_cross_section(
         &self,
         center_of_mass_energy: T,
     ) -> Result<T, PhysicsError> {
-        if center_of_mass_energy <= lift::<T>(0.0) {
-            return Err(PhysicsError::DimensionMismatch(
-                "Energy must be positive".into(),
-            ));
-        }
+        check_energy(center_of_mass_energy)?;
         let s = center_of_mass_energy * center_of_mass_energy;
         let gf = lift::<T>(FERMI_CONSTANT);
         let sigma = gf * gf * s / lift::<T>(PI);
@@ -266,6 +292,10 @@ where
     /// - `is_quark`: true for quarks (adds color factor 3), false for leptons.
     /// - `i3`: Isospin of the fermion (+1/2 or -1/2).
     /// - `q`: Charge of the fermion in units of e.
+    ///
+    /// # References
+    /// * Navas, S., et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024), Sec. 10, Eq. (10.76c),
+    ///   and Sec. 51, Eq. (51.24).
     pub fn z_partial_width_fermion(&self, is_quark: bool, i3: T, q: T) -> T {
         let mz = self.z_mass_computed();
 
@@ -324,7 +354,8 @@ where
     /// 2. **Leptonic Width**: 3 generations of charged leptons (e, μ, τ).
     /// 3. **Hadronic Width**: 5 generations of quarks (u, d, s, c, b) with Color (x3).
     ///
-    /// Summing these components yields the signature Z width of ~2.495 GeV.
+    /// For [`Self::standard_model_precision`] the sum is 2.511 GeV, 0.7 % above the Standard Model value
+    /// 2.494 GeV (PDG 2024, Table 10.6): fermion masses and the vertex corrections are left out.
     pub fn z_total_width_computed(&self) -> T {
         // 1. Invisible Width (3 generations of Neutrinos)
         // Neutrinos have I3 = 1/2, Q = 0.
@@ -368,16 +399,23 @@ where
     /// ```text
     /// σ(s) = (12π/M_Z²) · (s · Γ_ee · Γ_had) / ((s - M_Z²)² + s² Γ_Z² / M_Z²)
     /// ```
+    ///
+    /// `_width` is not used: Γ_Z is [`Self::z_total_width_computed`].
+    ///
+    /// # Errors
+    /// [`PhysicsError::NumericalInstability`] if the energy, its square or the denominator is not
+    /// finite, or the denominator vanishes;
+    /// [`PhysicsError::DimensionMismatch`] if the energy is not positive.
+    ///
+    /// # References
+    /// * ALEPH, DELPHI, L3, OPAL, SLD, "Precision electroweak measurements on the Z resonance," Phys.
+    ///   Rept. 427, 257 (2006), arXiv:hep-ex/0509008, Eqs. (1.40) and (1.42).
     pub fn z_resonance_cross_section(
         &self,
         center_of_mass_energy: T,
         _width: T, // Ignored in favor of computed width
     ) -> Result<T, PhysicsError> {
-        if center_of_mass_energy <= lift::<T>(0.0) {
-            return Err(PhysicsError::DimensionMismatch(
-                "Energy must be positive".into(),
-            ));
-        }
+        check_energy(center_of_mass_energy)?;
 
         let s = center_of_mass_energy * center_of_mass_energy;
         let mz = self.z_mass_computed();
@@ -389,8 +427,9 @@ where
         let gamma_had = self.z_hadronic_width_computed();
 
         // Relativistic Breit-Wigner with s-dependent width
-        let denominator = (s - mz2).powf(lift::<T>(2.0)) + s * s * gamma_z * gamma_z / mz2;
-        if denominator.abs() < lift::<T>(1e-30) {
+        let detuning = s - mz2;
+        let denominator = detuning * detuning + s * s * gamma_z * gamma_z / mz2;
+        if !denominator.is_finite() || denominator.abs() < lift::<T>(1e-30) {
             return Err(PhysicsError::NumericalInstability(
                 "Singularity in cross section".into(),
             ));
@@ -441,7 +480,11 @@ where
     /// Returns true if the VEV satisfies the potential minimum condition.
     pub fn symmetry_breaking_verified(&self) -> bool {
         let v_over_sqrt2 = self.higgs_vev / lift::<T>(2.0).sqrt();
-        let epsilon = lift::<T>(1e-6);
+        let rounding = lift::<T>(16.0) * T::epsilon();
+        let mut epsilon = lift::<T>(1e-6);
+        if rounding > epsilon {
+            epsilon = rounding;
+        }
 
         // At the minimum, derivative should be zero
         // dV/d|φ| = -2μ²|φ| + 4λ|φ|³ = 0

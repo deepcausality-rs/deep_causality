@@ -3,6 +3,8 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use deep_causality_algebra::Real;
+use deep_causality_num::{Float106, FromPrimitive};
 use deep_causality_physics::{
     PhysicsErrorEnum, StrainRateTensor, Viscosity, newtonian_viscous_stress_kernel,
     newtonian_viscous_stress_with_bulk_kernel, power_law_apparent_viscosity_kernel,
@@ -256,4 +258,63 @@ fn test_newtonian_viscous_stress_with_bulk_errors_on_non_finite_div_u() {
         ),
         "expected a PhysicalInvariantBroken refusal"
     );
+}
+
+#[test]
+fn test_viscous_stress_on_a_full_strain_rate() {
+    // 2μ = 1, so τ = S − (∇·u/3)·I + ζ(∇·u)·I with ∇·u = tr S = 11. Without bulk viscosity the
+    // stress is trace-free. With ζ = 2 its trace is 3ζ∇·u = 66.
+    let mu = Viscosity::<f64>::new(0.5).unwrap();
+    let raw = [[1.0, 2.0, 3.0], [2.0, 4.0, 5.0], [3.0, 5.0, 6.0]];
+    let s = StrainRateTensor::<f64>::new(raw).unwrap();
+    let stokes = newtonian_viscous_stress_kernel(&mu, &s, 11.0).unwrap();
+    let bulk =
+        newtonian_viscous_stress_with_bulk_kernel(&mu, &Viscosity::new(2.0).unwrap(), &s, 11.0)
+            .unwrap();
+    for (i, row) in raw.iter().enumerate() {
+        for (j, s_ij) in row.iter().enumerate() {
+            let (shift, bulk_shift) = if i == j {
+                (11.0 / 3.0, 22.0)
+            } else {
+                (0.0, 0.0)
+            };
+            let want = s_ij - shift;
+            assert!((stokes.value()[i][j] - want).abs() < 1e-14, "[{i}][{j}]");
+            assert!(
+                (bulk.value()[i][j] - want - bulk_shift).abs() < 1e-13,
+                "bulk [{i}][{j}]"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_power_law_refuses_non_finite_inputs() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        for result in [
+            power_law_apparent_viscosity_kernel(bad, 0.5, 4.0),
+            power_law_apparent_viscosity_kernel(2.0, bad, 4.0),
+            power_law_apparent_viscosity_kernel(2.0, 0.5, bad),
+        ] {
+            let err = result.unwrap_err();
+            assert!(
+                matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m)
+                    if m.contains("inputs must be finite")),
+                "{err:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_viscous_stress_resolves_float106() {
+    // μ = 1, S = 0 and ∇·u = 1: the diagonal is −2/3, and −2/3 + ζ = 1/3 with ζ = 1.
+    let r = |x: f64| Float106::from_f64(x).unwrap();
+    let one = Viscosity::new(r(1.0)).unwrap();
+    let s = StrainRateTensor::<Float106>::default();
+    let tol = r(1e-30);
+    let tau = newtonian_viscous_stress_kernel(&one, &s, r(1.0)).unwrap();
+    assert!((tau.value()[0][0] + r(2.0) / r(3.0)).abs() < tol);
+    let tau = newtonian_viscous_stress_with_bulk_kernel(&one, &one, &s, r(1.0)).unwrap();
+    assert!((tau.value()[0][0] - r(1.0) / r(3.0)).abs() < tol);
 }

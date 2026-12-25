@@ -96,3 +96,20 @@ fn rejects_zero_position() {
         "expected a Singularity refusal"
     );
 }
+
+#[test]
+fn rejects_non_finite_vectors() {
+    let u = [2.0, 1.0, -0.5, 0.3];
+    let w = [0.1, -0.4, 0.9, 1.2];
+    for i in 0..4 {
+        let (mut bad_u, mut bad_w) = (u, w);
+        bad_u[i] = f64::NAN;
+        bad_w[i] = f64::INFINITY;
+        for result in [ks_project_velocity(bad_u, w), ks_project_velocity(u, bad_w)] {
+            assert!(matches!(
+                result.unwrap_err().0,
+                PhysicsErrorEnum::NumericalInstability { .. }
+            ));
+        }
+    }
+}

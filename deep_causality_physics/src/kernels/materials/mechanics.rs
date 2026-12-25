@@ -15,10 +15,19 @@ use deep_causality_tensor::{CausalTensor, EinSumOp, Tensor};
 ///
 /// # Arguments
 /// * `stiffness` - Stiffness tensor $C$ (Rank 4).
-/// * `strain` - Strain tensor $\epsilon$ (Rank 2).
+/// * `strain` - Strain tensor $\epsilon$ (Rank 2), with tensor shear components
+///   $\epsilon_{12} = \gamma_{12}/2$.
 ///
 /// # Returns
 /// * `Ok(StressTensor<R>)` - Stress tensor $\sigma$ (Rank 2).
+///
+/// # Errors
+/// * `DimensionMismatch` - If the ranks are not 4 and 2.
+/// * `NumericalInstability` - If a component of the stress is not finite.
+/// * The tensor error if the last two extents of $C$ differ from those of $\epsilon$.
+///
+/// # References
+/// * Landau, L. D., & Lifshitz, E. M., "Theory of Elasticity," 2nd ed., Pergamon (1970).
 pub fn hookes_law_kernel<R>(
     stiffness: &StiffnessTensor<R>,
     strain: &Strain<R>,
@@ -42,7 +51,24 @@ where
     );
 
     let res = CausalTensor::ein_sum(&op)?;
+    if res.as_slice().iter().any(|v| !v.is_finite()) {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite stress in Hooke's Law".into(),
+        ));
+    }
     Ok(StressTensor::new(res))
+}
+
+/// The value of a full contraction, which leaves a single entry.
+fn scalar_of<R>(tensor: &CausalTensor<R>) -> Result<R, PhysicsError>
+where
+    R: RealField,
+{
+    tensor
+        .as_slice()
+        .first()
+        .copied()
+        .ok_or_else(|| PhysicsError::CalculationError("A full contraction left no entry".into()))
 }
 
 /// Calculates Von Mises Stress from a 3x3 Stress Tensor.
@@ -54,12 +80,20 @@ where
 ///
 /// # Returns
 /// * `Ok(Stress<R>)` - Von Mises stress scalar.
+///
+/// # Errors
+/// * `DimensionMismatch` - If the stress is not a 3x3 tensor.
+/// * `NumericalInstability` - If the result is not finite.
+///
+/// # References
+/// * von Mises, R., "Mechanik der festen Körper im plastisch-deformablen Zustand," Nachr. Ges.
+///   Wiss. Göttingen, Math.-Phys. Kl. 1913:582–592.
 pub fn von_mises_stress_kernel<R>(stress: &StressTensor<R>) -> Result<Stress<R>, PhysicsError>
 where
     R: RealField + Default + FromPrimitive,
 {
     let s = stress.inner();
-    if s.num_dim() != 2 || s.shape() != [3, 3] {
+    if s.shape() != [3, 3] {
         return Err(PhysicsError::DimensionMismatch(
             "Von Mises requires 3x3 Stress Tensor".into(),
         ));
@@ -68,13 +102,7 @@ where
     // 1. Mean (hydrostatic) stress sigma_m = tr(sigma) / 3
     let trace_op = EinSumOp::<R>::trace(s.clone(), 0, 1);
     let trace_tensor = CausalTensor::ein_sum(&trace_op)?;
-    let trace_val = if trace_tensor.shape().is_empty()
-        || (trace_tensor.shape().len() == 1 && trace_tensor.shape()[0] == 1)
-    {
-        trace_tensor.data()[0]
-    } else {
-        return Err(PhysicsError::CalculationError("Trace failed".into()));
-    };
+    let trace_val = scalar_of(&trace_tensor)?;
 
     let three = R::from_f64(3.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(3.0) failed".into()))?;
@@ -93,15 +121,7 @@ where
         vec![0, 1],
     );
     let j2_tensor = CausalTensor::ein_sum(&j2_op)?;
-    let j2_val = if j2_tensor.shape().is_empty()
-        || (j2_tensor.shape().len() == 1 && j2_tensor.shape()[0] == 1)
-    {
-        j2_tensor.data()[0]
-    } else {
-        return Err(PhysicsError::CalculationError(
-            "J2 calculation failed".into(),
-        ));
-    };
+    let j2_val = scalar_of(&j2_tensor)?;
 
     let half = R::from_f64(0.5)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5) failed".into()))?;
@@ -109,26 +129,42 @@ where
 
     // 4. Sigma_vm = sqrt(3 * J2)
     let vm = (three * j2).sqrt();
+    if !vm.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite von Mises stress".into(),
+        ));
+    }
     Stress::new(vm)
 }
 
 /// Calculates thermal expansion strain: $\epsilon = \alpha \Delta T$.
 ///
 /// # Arguments
-/// * `coeff` - Thermal expansion coefficient $\alpha$.
-/// * `delta_temp` - Change in temperature $\Delta T$.
+/// * `coeff` - Linear thermal expansion coefficient $\alpha$.
+/// * `delta_temp` - Rise in temperature $\Delta T \ge 0$.
 ///
 /// # Returns
 /// * `Ok(CausalTensor<R>)` - Isotropic strain tensor (3x3).
+///
+/// # Errors
+/// `NumericalInstability` if the strain is not finite.
+///
+/// # References
+/// * Nye, J. F., "Physical Properties of Crystals," Oxford University Press (1957).
 pub fn thermal_expansion_kernel<R>(
     coeff: R,
     delta_temp: Temperature<R>,
 ) -> Result<CausalTensor<R>, PhysicsError>
 where
-    R: deep_causality_algebra::RealField + Default + PartialOrd,
+    R: RealField + Default + PartialOrd,
 {
     // epsilon_ij = alpha * dT * delta_ij
     let val = coeff * delta_temp.value();
+    if !val.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite thermal strain".into(),
+        ));
+    }
     let identity = CausalTensor::<R>::identity(&[3, 3])?;
     let strain = identity * val;
     Ok(strain)

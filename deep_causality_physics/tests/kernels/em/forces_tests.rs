@@ -68,6 +68,17 @@ fn test_lorentz_force_is_antisymmetric_in_its_arguments() {
 }
 
 #[test]
+fn test_lorentz_force_is_the_dual_of_the_cross_product() {
+    // J = (1, 2, 3), B = (4, -5, 6): J x B = (27, 6, -13), and J ^ B has the coefficients
+    // e12 (3) = -13, e13 (5) = -6, e23 (6) = 27.
+    let metric = Metric::Euclidean(3);
+    let j = CausalMultiVector::new(vec![0.0, 1.0, 2.0, 0.0, 3.0, 0.0, 0.0, 0.0], metric).unwrap();
+    let b = CausalMultiVector::new(vec![0.0, 4.0, -5.0, 0.0, 6.0, 0.0, 0.0, 0.0], metric).unwrap();
+    let f = lorentz_force_kernel::<f64>(&j, &b).unwrap();
+    assert_eq!(f.data(), &[0.0, 0.0, 0.0, -13.0, 0.0, -6.0, 27.0, 0.0]);
+}
+
+#[test]
 fn test_lorentz_force_vanishes_when_a_vector_is_wedged_with_itself() {
     // J ^ J = 0 identically. This is the nilpotency of the outer product, and it fails for the
     // geometric product, whose scalar part is |J|^2.
@@ -82,61 +93,6 @@ fn test_lorentz_force_vanishes_when_a_vector_is_wedged_with_itself() {
     for (i, v) in d.iter().enumerate() {
         assert!(v.abs() < 1e-12, "J ^ J blade {i} = {v}, must be zero");
     }
-}
-
-#[test]
-fn test_lorentz_force_kernel_parallel_vectors() {
-    // Parallel J and B should give zero force
-    let j = CausalMultiVector::new(
-        vec![0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        Metric::Euclidean(3),
-    )
-    .unwrap();
-    let b = CausalMultiVector::new(
-        vec![0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        Metric::Euclidean(3),
-    )
-    .unwrap();
-
-    let result = lorentz_force_kernel(&j, &b);
-    assert!(result.is_ok());
-    // Outer product of parallel vectors is zero
-}
-
-#[test]
-fn test_lorentz_force_kernel_zero_current() {
-    let j = CausalMultiVector::new(
-        vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        Metric::Euclidean(3),
-    )
-    .unwrap();
-    let b = CausalMultiVector::new(
-        vec![0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        Metric::Euclidean(3),
-    )
-    .unwrap();
-
-    let result = lorentz_force_kernel(&j, &b);
-    assert!(result.is_ok());
-    // Zero current gives zero force
-}
-
-#[test]
-fn test_lorentz_force_kernel_zero_field() {
-    let j = CausalMultiVector::new(
-        vec![0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        Metric::Euclidean(3),
-    )
-    .unwrap();
-    let b = CausalMultiVector::new(
-        vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        Metric::Euclidean(3),
-    )
-    .unwrap();
-
-    let result = lorentz_force_kernel(&j, &b);
-    assert!(result.is_ok());
-    // Zero field gives zero force
 }
 
 #[test]

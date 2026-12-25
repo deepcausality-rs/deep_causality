@@ -23,6 +23,9 @@ use deep_causality_multivector::{CausalMultiVector, MultiVector};
 /// # Returns
 /// * `Ok(CausalMultiVector<R>)` - Force bivector ($J \wedge B$).
 /// * `Err(PhysicsError)` - If dimension mismatch occurs.
+///
+/// # References
+/// * Tong, D., "Electromagnetism," lecture notes, University of Cambridge (2015), Eq. 1.3.
 pub fn lorentz_force_kernel<R>(
     j: &CausalMultiVector<R>,
     b: &CausalMultiVector<R>,

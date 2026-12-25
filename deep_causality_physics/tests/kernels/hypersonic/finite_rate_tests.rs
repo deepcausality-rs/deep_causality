@@ -12,8 +12,9 @@ use deep_causality_physics::{
     RP1232_NO_DR_PREFACTOR, Temperature, arrhenius_rate_kernel,
     dissociation_equilibrium_fraction_kernel, electron_impact_ionization_n_rate_kernel,
     electron_impact_ionization_o_rate_kernel, finite_rate_ionization_fixed_point_kernel,
-    n2_dissociation_equilibrium_kernel, no_dissociative_recombination_rate_kernel,
-    o2_dissociation_equilibrium_kernel,
+    n2_dissociation_equilibrium_kernel, no_associative_ionization_rate_kernel,
+    no_dissociative_recombination_rate_kernel, o2_dissociation_equilibrium_kernel,
+    park_controlling_temperature_kernel, zeldovich_exchange_rate_kernel,
 };
 
 // ── Dissociative recombination (Table II, reaction 7 backward) ────────────
@@ -245,7 +246,6 @@ fn kernels_are_pure_and_dynamic() {
 fn zeldovich_opens_three_decades_before_direct_dissociation() {
     use deep_causality_physics::{
         RP1232_N2_DISS_ACTIVATION_TEMP, RP1232_N2_DISS_EXPONENT, RP1232_N2_DISS_PREFACTOR,
-        zeldovich_exchange_rate_kernel,
     };
     let t = Temperature::new(6_000.0_f64).unwrap();
     let k_z = zeldovich_exchange_rate_kernel(t).unwrap().value();
@@ -265,7 +265,7 @@ fn zeldovich_opens_three_decades_before_direct_dissociation() {
 
 #[test]
 fn the_dissociation_controller_sits_between_its_temperatures() {
-    use deep_causality_physics::{PARK_DISSOCIATION_Q, park_controlling_temperature_kernel};
+    use deep_causality_physics::PARK_DISSOCIATION_Q;
     let t_tr = Temperature::new(8_044.0_f64).unwrap();
     let t_ve = Temperature::new(4_000.0_f64).unwrap();
     let t_q = park_controlling_temperature_kernel(t_tr, t_ve, PARK_DISSOCIATION_Q)
@@ -292,7 +292,6 @@ fn the_dissociation_controller_sits_between_its_temperatures() {
 
 #[test]
 fn a_nan_controlling_exponent_is_rejected() {
-    use deep_causality_physics::park_controlling_temperature_kernel;
     let t_tr = Temperature::new(8_044.0_f64).unwrap();
     let t_ve = Temperature::new(4_000.0_f64).unwrap();
     // NaN fails both sides of an exclusion test (`q < 0 || q > 1`), so the
@@ -306,5 +305,169 @@ fn a_nan_controlling_exponent_is_rejected() {
             PhysicsErrorEnum::PhysicalInvariantBroken { .. }
         ),
         "expected a PhysicalInvariantBroken refusal"
+    );
+}
+
+// ── Values from RP-1232 Table II, and refusals ────────────────────────────
+
+/// Asserts a relative error below `1e-12`.
+#[track_caller]
+fn assert_close(got: f64, want: f64, what: &str) {
+    assert!(
+        (got - want).abs() < 1e-12 * want,
+        "{what}: {got:e} vs {want:e}"
+    );
+}
+
+#[test]
+fn rates_match_the_printed_table_rows() {
+    // The coefficients of RP-1232 Table II, read from the printed page and evaluated in 40-digit
+    // decimal arithmetic at 5000 K and 10000 K (cm³·mol⁻¹·s⁻¹).
+    for (t, dr, ei_n, ei_o, assoc, zeldovich) in [
+        (
+            5_000.0_f64,
+            3.6e15,
+            5.590_792_619_969_733e5,
+            1.171_100_482_764_942e7,
+            9.793_648_429_632_261e8,
+            3.733_319_498_497_877e10,
+        ),
+        (
+            10_000.0,
+            1.8e15,
+            1.386_168_230_293_392e12,
+            1.133_573_505_254_804e13,
+            3.536_499_727_438_533e10,
+            1.587_447_845_280_615e12,
+        ),
+    ] {
+        let t_e = ElectronTemperature::new(t).unwrap();
+        let t_h = Temperature::new(t).unwrap();
+        let rate = no_dissociative_recombination_rate_kernel(t_e).unwrap();
+        assert_close(rate.value(), dr, "reaction 7 backward");
+        let rate = electron_impact_ionization_n_rate_kernel(t_e).unwrap();
+        assert_close(rate.value(), ei_n, "reaction 9 forward");
+        let rate = electron_impact_ionization_o_rate_kernel(t_e).unwrap();
+        assert_close(rate.value(), ei_o, "reaction 8 forward");
+        let rate = no_associative_ionization_rate_kernel(t_h).unwrap();
+        assert_close(rate.value(), assoc, "reaction 7 forward");
+        let rate = zeldovich_exchange_rate_kernel(t_h).unwrap();
+        assert_close(rate.value(), zeldovich, "reaction 6 forward");
+    }
+}
+
+#[test]
+fn dissociation_constants_match_the_printed_table_rows() {
+    // K = k_f/k_b (mol/cm³) of reactions 1 and 2, as above.
+    for (t, o2, n2) in [
+        (
+            5_000.0_f64,
+            1.174_998_356_455_898e-4,
+            2.643_221_450_697_975e-9,
+        ),
+        (10_000.0, 3.156_686_724_304_867e-2, 2.157_764_980_557_707e-4),
+    ] {
+        let t = Temperature::new(t).unwrap();
+        let k = o2_dissociation_equilibrium_kernel(t).unwrap();
+        assert_close(k.value(), o2, "O2");
+        let k = n2_dissociation_equilibrium_kernel(t).unwrap();
+        assert_close(k.value(), n2, "N2");
+    }
+}
+
+#[test]
+fn dissociation_constants_agree_with_the_partition_function_fit() {
+    // RP-1232 eq. 5d with the Table III coefficients B..F at 1e17 particles/cm³ (A = 0) fits the
+    // constants computed from partition functions. The Table II rate pairs stay within a factor
+    // of two of it from 4000 K to 10000 K.
+    let fit = |c: [f64; 5], t: f64| {
+        let z = (1.0e4 / t).ln();
+        c.iter().fold(0.0, |acc, &a| acc * z + a).exp()
+    };
+    let o2_fit = [-0.538034, -1.76687, -0.214344, -6.55629, -3.94645];
+    let n2_fit = [-1.11597, -2.60376, -1.81730, -12.8199, -8.90679];
+    for t in [4_000.0, 5_000.0, 6_000.0, 8_000.0, 10_000.0] {
+        let temp = Temperature::new(t).unwrap();
+        let o2 = o2_dissociation_equilibrium_kernel(temp).unwrap().value() / fit(o2_fit, t);
+        let n2 = n2_dissociation_equilibrium_kernel(temp).unwrap().value() / fit(n2_fit, t);
+        for ratio in [o2, n2] {
+            assert!((0.5..2.0).contains(&ratio), "T = {t}: O2 {o2}, N2 {n2}");
+        }
+    }
+}
+
+#[test]
+fn dissociation_fraction_is_accurate_from_bound_to_fully_dissociated() {
+    // The root of 2n·x² + K·x − K = 0 at n = 1e-6 mol/cm³, in 40-digit decimal arithmetic.
+    // K/n runs from 1e-14 to 1e9.
+    for (k, want) in [
+        (0.0_f64, 0.0),
+        (1.0e-20, 7.071_067_561_865_48e-8),
+        (1.0e-7, 0.2),
+        (1.0e-2, 9.998_000_799_600_224e-1),
+        (1.0e3, 9.999_999_980_000_001e-1),
+    ] {
+        let x =
+            dissociation_equilibrium_fraction_kernel(EquilibriumConstant::new(k).unwrap(), 1.0e-6)
+                .unwrap()
+                .value();
+        assert!(
+            (x - want).abs() <= 4e-16 * want,
+            "K = {k:e}: {x:e} vs {want:e}"
+        );
+        let x = dissociation_equilibrium_fraction_kernel(
+            EquilibriumConstant::new(k as f32).unwrap(),
+            1.0e-6_f32,
+        )
+        .unwrap()
+        .value();
+        assert!(
+            (x as f64 - want).abs() <= 4e-7 * want,
+            "f32, K = {k:e}: {x:e} vs {want:e}"
+        );
+    }
+}
+
+#[test]
+fn park_controlling_temperature_matches_its_definition() {
+    // 8000^0.7 · 1000^0.3 in 40-digit decimal arithmetic. q = 1 and q = 0 select one temperature.
+    let t_tr = Temperature::new(8_000.0_f64).unwrap();
+    let t_ve = Temperature::new(1_000.0_f64).unwrap();
+    for (q, want) in [(0.7, 4_287.093_850_145_173), (1.0, 8_000.0), (0.0, 1_000.0)] {
+        let t = park_controlling_temperature_kernel(t_tr, t_ve, q).unwrap();
+        assert_close(t.value(), want, "T_q");
+    }
+}
+
+#[test]
+fn finite_rate_kernels_refuse_non_finite_inputs() {
+    let k = EquilibriumConstant::new(1.0_f64).unwrap();
+    for bad in [f64::NAN, f64::INFINITY] {
+        let err = dissociation_equilibrium_fraction_kernel(k, bad).unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::Singularity(m) if m.contains("Nuclei density")),
+            "{err:?}"
+        );
+        for result in [
+            finite_rate_ionization_fixed_point_kernel(bad, 0.0, 1.0),
+            finite_rate_ionization_fixed_point_kernel(1.0, bad, 1.0),
+        ] {
+            let err = result.unwrap_err();
+            assert!(
+                matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m)
+                    if m.contains("Production terms")),
+                "{err:?}"
+            );
+        }
+        let err = finite_rate_ionization_fixed_point_kernel(1.0, 0.0, bad).unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::Singularity(m) if m.contains("loss coefficient")),
+            "{err:?}"
+        );
+    }
+    let err = finite_rate_ionization_fixed_point_kernel(1.0_f64, -1.0, 1.0).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(_)),
+        "{err:?}"
     );
 }

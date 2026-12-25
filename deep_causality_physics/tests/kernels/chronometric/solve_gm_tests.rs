@@ -12,17 +12,17 @@
 //! A round trip against a forward model written in this file would only assert that the two
 //! expressions agree, so `test_the_forward_model_agrees_with_the_shipped_drift_rate_kernel` ties
 //! that model to `relativistic_clock_drift_rate_kernel`, which `forward_clock_tests.rs` validates
-//! against the published GPS relativistic split (Ashby 2003). The J2 term has no comparable
-//! published value to hand, and `test_j2_sensitivity_changes_result` pins it by showing that
-//! inverting with the wrong J2 biases the recovered GM.
+//! against printed values of Ashby (2003). `test_published_geoid_potential_recovers_earth_gm` pins
+//! the J2 term with the published geoid potential, and `test_j2_sensitivity_changes_result` shows
+//! that inverting with the wrong J2 biases the recovered GM.
 
 use deep_causality_num_dual::Dual;
 use deep_causality_physics::utils_tests::{
     chronometric_build_coord as build_coord, chronometric_forward_drift_rate as forward_drift_rate,
 };
 use deep_causality_physics::{
-    CentralBody, EARTH_GM, PhysicsErrorEnum, SpaceTimeCoordinate,
-    relativistic_clock_drift_rate_kernel, solve_gm_analytical_kernel,
+    CentralBody, EARTH_GM, EARTH_ROTATION_RATE, PhysicsErrorEnum, SPEED_OF_LIGHT,
+    SpaceTimeCoordinate, relativistic_clock_drift_rate_kernel, solve_gm_analytical_kernel,
 };
 
 /// Inverse-relative tolerance for the round-trip GM recovery.
@@ -53,9 +53,9 @@ fn test_the_forward_model_agrees_with_the_shipped_drift_rate_kernel() {
     // the round trip asserts only that one expression inverts another written in the same file.
     //
     // At J2 = 0 the model reduces to Φ/c² − v²/(2c²) with Φ = −GM/r, which is exactly
-    // `relativistic_clock_drift_rate_kernel`. That kernel is checked against Ashby 2003's GPS
-    // split (+45.7, −7.2, +38.5 µs/day) in `forward_clock_tests.rs`, so agreeing with it puts
-    // the spherical half of the oracle on published ground.
+    // `relativistic_clock_drift_rate_kernel`. That kernel is checked against printed values of
+    // Ashby (2003) in `forward_clock_tests.rs`, so agreeing with it puts the spherical half of the
+    // oracle on published ground.
     let body = CentralBody::<f64>::new(EARTH_GM, 6.378e6, 0.0); // J2 = 0
     for (r, v) in [
         (6.378e6_f64, 0.0_f64),
@@ -77,6 +77,30 @@ fn test_the_forward_model_agrees_with_the_shipped_drift_rate_kernel() {
 // =============================================================================
 // Round-trip recovery — spherical body (J2 = 0)
 // =============================================================================
+
+#[test]
+fn test_published_geoid_potential_recovers_earth_gm() {
+    // Ashby (2003) prints Φ0/c² = 6.969290134e-10 for a clock at rest on the rotating geoid, with
+    // a1 = 6.3781370e6 m, J2 = 1.0826300e-3 and GM = 3.986004418e14 m³/s². An equatorial clock
+    // and a clock at rest far away return that GM. J2 is 5.4e-4 of the potential there, so a
+    // missing or reversed quadrupole term misses the tolerance by a factor of 100 and more.
+    let a1 = 6.378_137_0e6;
+    let body = CentralBody::<f64>::new(EARTH_GM, a1, 1.082_63e-3);
+    let coord = |r: f64, v: f64, rate: f64| SpaceTimeCoordinate::<f64> {
+        timestamp: 0,
+        sat_id: 0,
+        r_m: r,
+        v_ms: v,
+        clock_bias_s: 0.0,
+        position: [r, 0.0, 0.0],
+        velocity: [0.0, v, 0.0],
+        clock_drift_rate: rate,
+    };
+    let geoid = coord(a1, EARTH_ROTATION_RATE * a1, -6.969_290_134e-10);
+    let far = coord(1.0e15, 0.0, 0.0);
+    let gm = solve_gm_analytical_kernel(&geoid, &far, &body).unwrap();
+    assert_relative(gm, 3.986_004_418e14, 5e-6);
+}
 
 #[test]
 fn test_round_trip_recovery_spherical_earth_equatorial() {
@@ -446,33 +470,72 @@ fn test_higher_altitude_clock_drifts_higher() {
 }
 
 // =============================================================================
-// Magnitude sanity: kernel returns a positive value of expected scale
+// The separation guard is relative to the resolution of the scalar type
 // =============================================================================
 
 #[test]
-fn test_recovered_gm_positive_and_correct_scale() {
-    let body = CentralBody::EARTH_JGM3;
-    let coord_a = build_coord(
-        EARTH_GM,
-        2.93e7,
-        3650.0,
-        [2.93e7, 0.0, 0.0],
-        [0.0, 3650.0, 0.0],
-        &body,
+fn test_laboratory_height_difference_is_accepted() {
+    // Two clocks 1 mm apart at the Earth's surface: 1/r differs by 1.6e-10 relative, far above
+    // rounding. The drift difference is g*h/c^2.
+    let body = CentralBody::<f64>::new(EARTH_GM, 6.378e6, 0.0);
+    let (r, h) = (6.378e6, 1.0e-3);
+    let low = build_coord(EARTH_GM, r, 0.0, [r, 0.0, 0.0], [0.0; 3], &body);
+    let mut high = build_coord(EARTH_GM, r + h, 0.0, [r + h, 0.0, 0.0], [0.0; 3], &body);
+    let g = EARTH_GM / (r * r);
+    high.clock_drift_rate = low.clock_drift_rate + g * h / SPEED_OF_LIGHT.powi(2);
+    let gm = solve_gm_analytical_kernel(&low, &high, &body).unwrap();
+    assert_relative(gm, EARTH_GM, 1e-5);
+}
+
+#[test]
+fn test_separation_is_judged_relative_to_the_radius() {
+    // Radii a factor of two apart are well separated whatever the length unit: at 1e21 m the
+    // difference of 1/r is 5e-22.
+    let body = CentralBody::<f64>::new(1e30, 1.0, 0.0);
+    let (ra, rb) = (1.0e21, 2.0e21);
+    let a = build_coord(1e30, ra, 0.0, [ra, 0.0, 0.0], [0.0; 3], &body);
+    let b = build_coord(1e30, rb, 0.0, [rb, 0.0, 0.0], [0.0; 3], &body);
+    assert_relative(
+        solve_gm_analytical_kernel(&a, &b, &body).unwrap(),
+        1e30,
+        1e-12,
     );
-    let coord_b = build_coord(
-        EARTH_GM,
-        2.95e7,
-        3640.0,
-        [2.95e7, 0.0, 0.0],
-        [0.0, 3640.0, 0.0],
-        &body,
-    );
-    let gm = solve_gm_analytical_kernel(&coord_a, &coord_b, &body).unwrap();
-    assert!(gm > 0.0);
-    // Within an order of magnitude of EARTH_GM.
-    assert!(gm > 1.0e14);
-    assert!(gm < 1.0e15);
+
+    // Neighbouring f32 radii differ by rounding only, though 1/r_a - 1/r_b is 2e-15.
+    let body = CentralBody::<f32>::new(EARTH_GM as f32, 6.378e6, 0.0);
+    let coord = |r: f32| SpaceTimeCoordinate::<f32> {
+        timestamp: 0,
+        sat_id: 0,
+        r_m: r,
+        v_ms: 0.0,
+        clock_bias_s: 0.0,
+        position: [r, 0.0, 0.0],
+        velocity: [0.0; 3],
+        clock_drift_rate: 0.0,
+    };
+    let r = 7.0e6f32;
+    let err = solve_gm_analytical_kernel(&coord(r), &coord(r.next_up()), &body).unwrap_err();
+    assert!(matches!(err.0, PhysicsErrorEnum::TopologyError(_)), "{err}");
+}
+
+#[test]
+fn test_error_non_finite_inputs() {
+    let body = CentralBody::<f64>::new(EARTH_GM, 6.378e6, 0.0);
+    let a = build_coord(EARTH_GM, 2.0e7, 4e3, [2.0e7, 0.0, 0.0], [0.0; 3], &body);
+    let b = build_coord(EARTH_GM, 4.0e7, 3e3, [4.0e7, 0.0, 0.0], [0.0; 3], &body);
+    for slot in 0..3 {
+        let mut bad = b;
+        match slot {
+            0 => bad.r_m = f64::NAN,
+            1 => bad.v_ms = f64::INFINITY,
+            _ => bad.clock_drift_rate = f64::NAN,
+        }
+        let err = solve_gm_analytical_kernel(&a, &bad, &body).unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)),
+            "slot {slot}: {err}"
+        );
+    }
 }
 
 // =============================================================================

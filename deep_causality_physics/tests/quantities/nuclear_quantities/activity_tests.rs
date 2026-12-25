@@ -45,3 +45,15 @@ fn test_activity_default() {
     let a: Activity<f64> = Activity::default();
     assert_eq!(a.value(), 0.0);
 }
+
+#[test]
+fn test_activity_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        match Activity::<f64>::new(bad).unwrap_err().0 {
+            PhysicsErrorEnum::PhysicalInvariantBroken(msg) => {
+                assert!(msg.contains("Activity must be finite"), "{msg}")
+            }
+            other => panic!("expected PhysicalInvariantBroken, got {other:?}"),
+        }
+    }
+}

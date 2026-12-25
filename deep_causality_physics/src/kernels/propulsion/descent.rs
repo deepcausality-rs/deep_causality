@@ -25,9 +25,12 @@ use deep_causality_num::FromPrimitive;
 ///   stop; that input is rejected, not extrapolated.
 ///
 /// # References
-/// * Closed-form constant-acceleration kinematics; Klumpp, A. R., "Apollo
-///   Lunar Descent Guidance," Automatica 10(2), 1974, and Açıkmeşe, B., &
-///   Ploen, S. R., JGCD 30(5), 2007, as the guidance upgrade path.
+/// * Ling, S. J., Sanny, J., & Moebs, W., "University Physics Volume 1,"
+///   OpenStax (2016), Sec. 3.4, Eq. (3.14) `v² = v₀² + 2a(x − x₀)` with `v = 0`.
+/// * Guidance upgrade path: Klumpp, A. R., "Apollo Lunar Descent Guidance,"
+///   Automatica 10(2):133–146, 1974; Açıkmeşe, B., & Ploen, S. R., "Convex
+///   Programming Approach to Powered Descent Guidance for Mars Landing,"
+///   J. Guidance, Control, and Dynamics 30(5):1353–1366, 2007.
 pub fn stopping_distance_kernel<R>(
     speed: Speed<R>,
     net_deceleration: Acceleration<R>,
@@ -64,8 +67,8 @@ where
 /// * `margin` — additive altitude margin `h_margin` (m, ≥ 0).
 ///
 /// # References
-/// * Closed-form constant-acceleration kinematics (see
-///   [`stopping_distance_kernel`]).
+/// * Ling, Sanny & Moebs, "University Physics Volume 1," OpenStax (2016),
+///   Sec. 3.4, Eq. (3.14), applied to the net deceleration `a_T − g`.
 pub fn ignition_altitude_kernel<R>(
     speed: Speed<R>,
     thrust_acceleration: Acceleration<R>,
@@ -107,8 +110,8 @@ where
 /// * `gravity` — local gravitational acceleration `g` (m/s², > 0).
 ///
 /// # References
-/// * Closed-form constant-acceleration kinematics (see
-///   [`stopping_distance_kernel`]).
+/// * Ling, Sanny & Moebs, "University Physics Volume 1," OpenStax (2016),
+///   Sec. 3.4, Eq. (3.14), solved for the deceleration, plus gravity.
 pub fn suicide_burn_deceleration_kernel<R>(
     speed: Speed<R>,
     altitude: Length<R>,

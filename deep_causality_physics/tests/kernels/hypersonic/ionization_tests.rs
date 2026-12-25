@@ -3,21 +3,71 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use deep_causality_num::BFloat16;
 use deep_causality_physics::{
     IonizationFraction, NO_IONIZATION_ENERGY_EV, PhysicsErrorEnum, Temperature,
     electron_density_kernel, park2t_ionization_surrogate_kernel, saha_ionization_fraction_kernel,
 };
 
 #[test]
-fn test_saha_fraction_in_unit_interval() {
+fn test_saha_fraction_matches_the_saha_equation() {
+    // α²/(1−α) = g·(2π·m_e·k_B·T/h²)^(3/2)·exp(−E/(k_B·T))/n, solved in 40-digit decimal
+    // arithmetic. The rows span weak ionization, the transition and full ionization.
+    for (t, n, e_ion, g, want) in [
+        (6_000.0, 1.0e20, 13.6, 1.0, 6.484_585_172_479_33e-3),
+        (8_000.0, 1.0e22, 9.26, 2.0, 5.023_088_951_733_157e-1),
+        (12_000.0, 1.0e20, 9.26, 2.0, 9.998_780_277_920_478e-1),
+        (20_000.0, 1.0e14, 9.26, 2.0, 9.999_999_999_984_225e-1),
+    ] {
+        let alpha =
+            saha_ionization_fraction_kernel(Temperature::<f64>::new(t).unwrap(), n, e_ion, g)
+                .unwrap()
+                .value();
+        assert!(
+            (alpha - want).abs() < 1e-13 * want,
+            "T = {t}: {alpha:e} vs {want:e}"
+        );
+
+        let (t, n, e_ion, g) = (t as f32, n as f32, e_ion as f32, g as f32);
+        let alpha =
+            saha_ionization_fraction_kernel(Temperature::<f32>::new(t).unwrap(), n, e_ion, g)
+                .unwrap()
+                .value();
+        assert!(
+            (alpha as f64 - want).abs() < 2e-5 * want,
+            "f32, T = {t}: {alpha:e} vs {want:e}"
+        );
+    }
+}
+
+#[test]
+fn test_saha_fraction_in_bfloat16() {
+    // Eight significant bits: the exponent E/(k_B·T) = 13.4 carries a rounding error of about
+    // 0.05, so α is known to about 5 %.
+    let lift = |x: f64| BFloat16::round_from_f64(x);
     let alpha = saha_ionization_fraction_kernel(
-        Temperature::<f64>::new(8000.0).unwrap(),
+        Temperature::new(lift(8_000.0)).unwrap(),
+        lift(1.0e22),
+        lift(NO_IONIZATION_ENERGY_EV),
+        lift(2.0),
+    )
+    .unwrap()
+    .value()
+    .to_f64();
+    assert!((alpha - 0.5023).abs() < 0.05, "{alpha}");
+}
+
+#[test]
+fn test_saha_fraction_of_a_cold_gas_is_zero() {
+    // exp(−E/(k_B·T)) = exp(−1.07e5) is below the smallest f64.
+    let alpha = saha_ionization_fraction_kernel(
+        Temperature::<f64>::new(1.0).unwrap(),
         1.0e22,
         NO_IONIZATION_ENERGY_EV,
         2.0,
     )
     .unwrap();
-    assert!(alpha.value() >= 0.0 && alpha.value() <= 1.0);
+    assert_eq!(alpha.value(), 0.0);
 }
 
 #[test]
@@ -109,4 +159,50 @@ fn test_electron_density_rejects_negative_density() {
         ),
         "expected a PhysicalInvariantBroken refusal"
     );
+}
+
+#[test]
+fn test_ionization_kernels_reject_non_finite_inputs() {
+    let t = Temperature::<f64>::new(8000.0).unwrap();
+    let alpha = IonizationFraction::<f64>::new(0.01).unwrap();
+    for bad in [f64::NAN, f64::INFINITY] {
+        let err = saha_ionization_fraction_kernel(t, bad, 9.26, 2.0).unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::Singularity(m) if m.contains("number density")),
+            "{err:?}"
+        );
+        for result in [
+            saha_ionization_fraction_kernel(t, 1.0e22, bad, 2.0),
+            saha_ionization_fraction_kernel(t, 1.0e22, 9.26, bad),
+        ] {
+            let err = result.unwrap_err();
+            assert!(
+                matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m)
+                    if m.contains("Ionization energy and partition ratio")),
+                "{err:?}"
+            );
+        }
+        let err = electron_density_kernel(alpha, bad).unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m)
+                if m.contains("Total number density")),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
+fn test_saha_rejects_zero_temperature() {
+    let zero = Temperature::<f64>::new(0.0).unwrap();
+    let err = saha_ionization_fraction_kernel(zero, 1.0e22, 9.26, 2.0).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::Singularity(m) if m.contains("Temperature")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn test_electron_density_of_an_empty_gas_is_zero() {
+    let alpha = IonizationFraction::<f64>::new(0.01).unwrap();
+    assert_eq!(electron_density_kernel(alpha, 0.0).unwrap().value(), 0.0);
 }

@@ -28,6 +28,11 @@ use deep_causality_num::FromPrimitive;
 ///
 /// # Errors
 /// * `Singularity` - If `half_life` is zero (infinite decay rate).
+/// * `NumericalInstability` - If the remaining amount is not finite.
+///
+/// # References
+/// * Ling, S. J., Sanny, J., and Moebs, W., "University Physics," Vol. 3, OpenStax (2016),
+///   Eqs. 10.11, 10.12 and 10.15.
 pub fn radioactive_decay_kernel<R>(
     n0: &AmountOfSubstance<R>,
     half_life: &HalfLife<R>,
@@ -48,6 +53,11 @@ where
     let decay_ratio = time.value() / half_life.value();
     let remaining = n0.value() * two.powf(-decay_ratio);
 
+    if !remaining.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite remaining amount in radioactive decay".into(),
+        ));
+    }
     AmountOfSubstance::new(remaining)
 }
 
@@ -58,11 +68,23 @@ where
 ///
 /// # Returns
 /// * `Ok(Energy)` - Binding energy $E$.
+///
+/// # Errors
+/// * `NumericalInstability` - If the energy is not finite.
+///
+/// # References
+/// * Ling, S. J., Sanny, J., and Moebs, W., "University Physics," Vol. 3, OpenStax (2016),
+///   Eq. 10.5.
 pub fn binding_energy_kernel<R>(mass_defect: &Mass<R>) -> Result<Energy<R>, PhysicsError>
 where
     R: RealField + FromPrimitive,
 {
     let c = speed_of_light::<R>();
     let e = mass_defect.value() * c * c;
+    if !e.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "Non-finite binding energy".into(),
+        ));
+    }
     Energy::new(e)
 }

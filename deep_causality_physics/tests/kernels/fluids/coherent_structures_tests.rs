@@ -3,8 +3,10 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use deep_causality_algebra::Real;
+use deep_causality_num::{Float106, FromPrimitive};
 use deep_causality_physics::{
-    VelocityGradient, delta_criterion_kernel, lambda2_kernel, q_criterion_kernel,
+    PhysicsErrorEnum, VelocityGradient, delta_criterion_kernel, lambda2_kernel, q_criterion_kernel,
     rotation_rate_tensor_kernel, strain_rate_tensor_kernel, swirling_strength_kernel,
 };
 
@@ -259,5 +261,102 @@ fn test_swirling_strength_consistent_with_delta_sign() {
         } else if delta < -TOL_F64 {
             assert!(lci.abs() < TOL_F64, "delta={} lci={}", delta, lci);
         }
+    }
+}
+
+// =============================================================================
+// Closed forms on general gradients
+// =============================================================================
+
+/// A gradient with the eigenvalues `a ± ib` and `c`. The entry that couples the swirl plane to the
+/// axis does not change the eigenvalues.
+fn swirl_with_axis(a: f64, b: f64, c: f64) -> VelocityGradient<f64> {
+    VelocityGradient::new([[a, -b, 5.0], [b, a, 0.0], [0.0, 0.0, c]]).unwrap()
+}
+
+#[test]
+fn test_q_and_lambda2_on_a_full_gradient() {
+    // tr(G²) = 1 + 25 + 100 + 2·(2·4 + 3·7 + 6·8) = 280, so Q = −140.
+    let g =
+        VelocityGradient::<f64>::new([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 10.0]]).unwrap();
+    assert_eq!(q_criterion_kernel(&g).unwrap(), -140.0);
+    // The middle root of det(S² + Ω² − λI) = 0, in 50-digit decimal arithmetic.
+    let g = VelocityGradient::<f64>::new([[0.5, 1.0, -2.0], [3.0, 0.0, 0.5], [-1.5, 4.0, 2.0]])
+        .unwrap();
+    let l2 = lambda2_kernel(&g).unwrap();
+    assert!((l2 - 8.298_028_361_767_011).abs() < 1e-13, "{l2}");
+}
+
+#[test]
+fn test_delta_is_the_scaled_discriminant_of_the_eigenvalues() {
+    // Δ = −Π(λ_i − λ_j)²/108. The eigenvalues 1 ± 2i and −1 give 256/27, and 1, 2, 3 give −1/27.
+    // Neither trace is zero, so the trace shift is part of both values.
+    let delta = delta_criterion_kernel(&swirl_with_axis(1.0, 2.0, -1.0)).unwrap();
+    assert!((delta - 256.0 / 27.0).abs() < 1e-13, "{delta}");
+    let g =
+        VelocityGradient::<f64>::new([[1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 3.0]]).unwrap();
+    let delta = delta_criterion_kernel(&g).unwrap();
+    assert!((delta + 1.0 / 27.0).abs() < 1e-14, "{delta}");
+}
+
+#[test]
+fn test_swirling_strength_is_the_imaginary_part_of_the_eigenvalue_pair() {
+    for (a, b, c) in [(1.0, 2.0, -1.0), (0.5, 3.0, 4.0), (-2.0, 0.25, 1.0)] {
+        let lci = swirling_strength_kernel(&swirl_with_axis(a, b, c)).unwrap();
+        assert!((lci - b).abs() < 1e-13, "a = {a}, b = {b}, c = {c}: {lci}");
+    }
+}
+
+#[test]
+fn test_swirling_strength_is_accurate_where_the_linear_coefficient_vanishes() {
+    // The trace-free gradient with the eigenvalues a ± ib and −2a, a = ±1, has the depressed cubic
+    // y³ + (b² − 3)·y + 2a(1 + b²). At b near √3 the linear coefficient is a small number.
+    for scale in [1.0 + 1e-6, 1.0 + 1e-3] {
+        let b = 3.0_f64.sqrt() * scale;
+        for a in [1.0, -1.0] {
+            let g = VelocityGradient::<f64>::new([[a, -b, 0.0], [b, a, 0.0], [0.0, 0.0, -2.0 * a]])
+                .unwrap();
+            let lci = swirling_strength_kernel(&g).unwrap();
+            assert!((lci - b).abs() < 1e-14, "a = {a}: {lci} vs {b}");
+
+            let (a, b) = (a as f32, b as f32);
+            let g = VelocityGradient::<f32>::new([[a, -b, 0.0], [b, a, 0.0], [0.0, 0.0, -2.0 * a]])
+                .unwrap();
+            let lci = swirling_strength_kernel(&g).unwrap();
+            assert!((lci - b).abs() < 1e-6, "f32, a = {a}: {lci} vs {b}");
+        }
+    }
+}
+
+#[test]
+fn test_delta_and_swirling_strength_resolve_float106() {
+    // The eigenvalues 1 ± 2i and −1: Δ = 256/27 and λ_ci = 2.
+    let r = |x: f64| Float106::from_f64(x).unwrap();
+    let g = VelocityGradient::new([
+        [r(1.0), r(-2.0), r(5.0)],
+        [r(2.0), r(1.0), r(0.0)],
+        [r(0.0), r(0.0), r(-1.0)],
+    ])
+    .unwrap();
+    let tol = r(1e-28);
+    let delta = delta_criterion_kernel(&g).unwrap();
+    assert!((delta - r(256.0) / r(27.0)).abs() < tol, "{delta:?}");
+    let lci = swirling_strength_kernel(&g).unwrap();
+    assert!((lci - r(2.0)).abs() < tol, "{lci:?}");
+}
+
+#[test]
+fn test_delta_and_swirling_strength_refuse_an_overflowing_discriminant() {
+    // A rotation at 1e7 1/s: the discriminant is about 1e42/27, above the range of f32.
+    let g =
+        VelocityGradient::<f32>::new([[0.0, -1e7, 0.0], [1e7, 0.0, 0.0], [0.0, 0.0, 0.0]]).unwrap();
+    for err in [
+        delta_criterion_kernel(&g).unwrap_err(),
+        swirling_strength_kernel(&g).unwrap_err(),
+    ] {
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)),
+            "{err:?}"
+        );
     }
 }

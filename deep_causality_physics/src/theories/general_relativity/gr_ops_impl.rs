@@ -7,6 +7,7 @@
 // GrOps Implementation for GR (GaugeField<Lorentz, f64, f64>)
 // =============================================================================
 
+use crate::kernels::relativity::gravity::row_major;
 use crate::theories::general_relativity::gr_lie_mapping::expand_lie_to_riemann;
 use crate::theories::general_relativity::gr_utils;
 use crate::{
@@ -31,7 +32,7 @@ where
         let metric_sig = EastCoastMetric::minkowski_4d().into_metric();
 
         // Expand Lie-algebra storage [points, 4, 4, 6] to geometric [4, 4, 4, 4]
-        let riemann = expand_lie_to_riemann(lie_fs)?;
+        let riemann = single_point_riemann(lie_fs)?;
 
         let ct = CurvatureTensor::<S>::new(riemann, metric_sig, CurvatureSymmetry::Riemann, dim);
 
@@ -47,17 +48,7 @@ where
         let ricci = self.ricci_tensor()?;
         let scalar = contract_ricci(&ricci, self.metric_tensor())?;
 
-        // The 4x4 metric block of the first point, without the padding of the connection.
-        let metric = self.metric_tensor();
-        let stride = metric.shape().last().copied().unwrap_or(4);
-        let g: Vec<S> = metric
-            .as_slice()
-            .chunks(stride)
-            .take(4)
-            .flat_map(|row| row.iter().take(4).copied())
-            .collect();
-
-        einstein_tensor_kernel(&ricci, scalar, &CausalTensor::from_vec(g, &[4, 4]))
+        einstein_tensor_kernel(&ricci, scalar, &metric_4x4(self.metric_tensor())?)
     }
 
     fn kretschmann_scalar(&self) -> Result<S, PhysicsError> {
@@ -66,7 +57,7 @@ where
         let metric_sig = EastCoastMetric::minkowski_4d().into_metric();
 
         // Expand Lie-algebra storage [points, 4, 4, 6] to geometric [4, 4, 4, 4]
-        let riemann = expand_lie_to_riemann(lie_fs)?;
+        let riemann = single_point_riemann(lie_fs)?;
 
         // Get Inverse Metric for index raising
         let metric = self.metric_tensor();
@@ -80,7 +71,7 @@ where
     }
 
     fn geodesic_deviation(&self, velocity: &[S], separation: &[S]) -> Result<Vec<S>, PhysicsError> {
-        let riemann = expand_lie_to_riemann(self.field_strength())?;
+        let riemann = single_point_riemann(self.field_strength())?;
         geodesic_deviation_kernel(&riemann, velocity, separation)
     }
 
@@ -101,7 +92,7 @@ where
     }
 
     fn proper_time(&self, path: &[Vec<S>]) -> Result<S, PhysicsError> {
-        proper_time_kernel(path, self.metric_tensor())
+        proper_time_kernel(path, &metric_4x4(self.metric_tensor())?)
     }
 
     fn parallel_transport(
@@ -132,276 +123,101 @@ where
         extrinsic_curvature: &CausalTensor<S>,
         matter_momentum: Option<&CausalTensor<S>>,
     ) -> Result<CausalTensor<S>, PhysicsError> {
-        // =========================================================================
-        // ADM Momentum Constraint: M_i = D_j(K^j_i - δ^j_i K) - 8πj_i
-        // =========================================================================
-
-        // -------------------------------------------------------------------------
-        // 1. INPUT VALIDATION
-        // -------------------------------------------------------------------------
-        let k_shape = extrinsic_curvature.shape();
-
-        // Validate K_ij tensor shape: [N, 3, 3] or [3, 3]
-        let (num_points, is_batched) = match k_shape.len() {
-            2 => {
-                if k_shape[0] != 3 || k_shape[1] != 3 {
-                    return Err(PhysicsError::DimensionMismatch(format!(
-                        "Expected K_ij shape [3, 3], got {:?}",
-                        k_shape
-                    )));
-                }
-                (1, false)
-            }
-            3 => {
-                if k_shape[1] != 3 || k_shape[2] != 3 {
-                    return Err(PhysicsError::DimensionMismatch(format!(
-                        "Expected K_ij shape [N, 3, 3], got {:?}",
-                        k_shape
-                    )));
-                }
-                (k_shape[0], true)
-            }
+        let metric = self.metric_tensor();
+        let points = match *metric.shape() {
+            [points, 4, 6] => points,
             _ => {
                 return Err(PhysicsError::DimensionMismatch(format!(
-                    "K_ij must be 2D [3,3] or 3D [N,3,3], got {:?}",
-                    k_shape
+                    "Metric must be stored in shape [N, 4, 6], got {:?}",
+                    metric.shape()
                 )));
             }
         };
-
-        // Validate matter momentum if provided
-        if let Some(j) = matter_momentum {
-            let expected_size = num_points * 3;
-            if j.as_slice().len() != expected_size {
+        let k_shape = extrinsic_curvature.shape();
+        let output_shape = match *k_shape {
+            [3, 3] => vec![3],
+            [n, 3, 3] if n == points => vec![n, 3],
+            _ => {
                 return Err(PhysicsError::DimensionMismatch(format!(
-                    "Matter momentum j_i size mismatch: expected {}, got {}",
-                    expected_size,
-                    j.as_slice().len()
+                    "K_ij must have shape [3, 3] or [{points}, 3, 3], got {k_shape:?}"
                 )));
             }
+        };
+        let components: usize = output_shape.iter().product();
+        let momentum = match matter_momentum {
+            Some(j) => row_major(j),
+            None => vec![S::zero(); components],
+        };
+        if momentum.len() != components {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "Matter momentum j_i size mismatch: expected {}, got {}",
+                components,
+                momentum.len()
+            )));
         }
 
-        let k_data = extrinsic_curvature.as_slice();
-
-        // -------------------------------------------------------------------------
-        // 2. EXTRACT SPATIAL 3-METRIC FROM 4D METRIC
-        // -------------------------------------------------------------------------
-        // The 4D metric g_μν is stored in self.connection() (semantic overload).
-        // In ADM form: ds² = -α²dt² + γ_ij(dx^i + β^i dt)(dx^j + β^j dt)
-        // For the spatial slice: γ_ij = g_ij (i,j ∈ {1,2,3} → indices 1,2,3 of 4D metric)
-
-        let metric_4d = self.connection().as_slice();
-        let metric_shape = self.connection().shape();
-
-        // Determine metric stride based on storage format
-        let metric_stride = if metric_shape.len() >= 2 {
-            metric_shape[metric_shape.len() - 2] * metric_shape[metric_shape.len() - 1]
-        } else {
-            16 // Fallback: 4x4 metric
-        };
-
-        // Helper: Extract γ_ij (3x3 spatial metric) from g_μν
-        let extract_spatial_metric = |p: usize| -> [[S; 3]; 3] {
-            let base = p * metric_stride;
-
-            // If metric is 4x4 (stride=16), extract spatial components g_{i+1,j+1}
-            if metric_stride >= 16 {
-                let mut gamma = [[S::zero(); 3]; 3];
-                for (i, row) in gamma.iter_mut().enumerate() {
-                    for (j, val) in row.iter_mut().enumerate() {
-                        let idx = base + (i + 1) * 4 + (j + 1);
-                        *val = metric_4d.get(idx).copied().unwrap_or(if i == j {
-                            S::one()
-                        } else {
-                            S::zero()
-                        });
-                    }
-                }
-                gamma
-            } else {
-                // Fallback: identity metric (flat space)
-                [
-                    [S::one(), S::zero(), S::zero()],
-                    [S::zero(), S::one(), S::zero()],
-                    [S::zero(), S::zero(), S::one()],
-                ]
-            }
-        };
-
-        // -------------------------------------------------------------------------
-        // 3. COMPUTE COVARIANT DIVERGENCE USING MANIFOLD TOPOLOGY
-        // -------------------------------------------------------------------------
-        // D_j T^j_i = ∂_j T^j_i + Γ^j_jk T^k_i - Γ^k_ji T^j_k
-
-        let base_manifold = self.base();
-        let complex = base_manifold.complex();
-
-        // Allocate result: M_i for each point
-        let mut result = vec![S::zero(); num_points * 3];
-
-        for p in 0..num_points {
-            let k_offset = if is_batched { p * 9 } else { 0 };
-
-            // Extract spatial metric and its inverse at this point
-            let gamma = extract_spatial_metric(p);
-            let gamma_inv = gr_utils::invert_3x3(gamma)?;
-
-            // Compute trace K = γ^ij K_ij
-            let mut k_trace = S::zero();
-            for (i, row) in gamma_inv.iter().enumerate() {
-                for (j, &g_inv_ij) in row.iter().enumerate() {
-                    let k_ij = k_data
-                        .get(k_offset + i * 3 + j)
-                        .copied()
-                        .unwrap_or(S::zero());
-                    k_trace += g_inv_ij * k_ij;
-                }
-            }
-
-            // Compute mixed tensor K^j_i = γ^jk K_ki
-            let mut k_mixed = [[S::zero(); 3]; 3];
-            for (j, row) in k_mixed.iter_mut().enumerate() {
-                for (i, val) in row.iter_mut().enumerate() {
-                    for (k, &g_inv_jk) in gamma_inv[j].iter().enumerate() {
-                        let k_ki = k_data
-                            .get(k_offset + k * 3 + i)
-                            .copied()
-                            .unwrap_or(S::zero());
-                        *val += g_inv_jk * k_ki;
-                    }
-                }
-            }
-
-            // Compute T^j_i = K^j_i - δ^j_i K
-            let mut t_tensor = [[S::zero(); 3]; 3];
-            for j in 0..3 {
-                for i in 0..3 {
-                    let delta = if i == j { S::one() } else { S::zero() };
-                    t_tensor[j][i] = k_mixed[j][i] - delta * k_trace;
-                }
-            }
-
-            // Get neighbor indices from manifold topology
-            let neighbors: Vec<usize> = complex.skeletons()[0]
-                .simplices()
-                .iter()
-                .enumerate()
-                .filter(|(idx, _)| *idx != p && *idx < num_points)
-                .take(6)
-                .map(|(idx, _)| idx)
-                .collect();
-
-            // Compute spatial Christoffel symbols Γ^k_ij from metric derivatives
-            let mut christoffel = [[[S::zero(); 3]; 3]; 3];
-
-            if !neighbors.is_empty() {
-                for n_idx in &neighbors {
-                    let gamma_n = extract_spatial_metric(*n_idx);
-                    let weight = S::one() / lift::<S>(neighbors.len() as f64);
-                    let half = lift::<S>(0.5);
-
-                    for k in 0..3 {
-                        for i in 0..3 {
-                            for j in 0..3 {
-                                for l in 0..3 {
-                                    let d_gamma_jl = (gamma_n[j][l] - gamma[j][l]) * weight;
-                                    let d_gamma_il = (gamma_n[i][l] - gamma[i][l]) * weight;
-                                    let d_gamma_ij = (gamma_n[i][j] - gamma[i][j]) * weight;
-
-                                    christoffel[k][i][j] += half
-                                        * gamma_inv[k][l]
-                                        * (d_gamma_jl + d_gamma_il - d_gamma_ij);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Compute ∂_j T^j_i using finite differences with neighbors
-            let mut partial_div = [S::zero(); 3];
-
-            if !neighbors.is_empty() {
-                for n_idx in &neighbors {
-                    let n_k_offset = if is_batched { n_idx * 9 } else { 0 };
-                    let gamma_n = extract_spatial_metric(*n_idx);
-                    let gamma_n_inv = gr_utils::invert_3x3(gamma_n)?;
-
-                    // Compute T^j_i at neighbor
-                    let mut k_trace_n = S::zero();
-                    for (i, row) in gamma_n_inv.iter().enumerate() {
-                        for (j, &g_n_inv_ij) in row.iter().enumerate() {
-                            let k_ij = k_data
-                                .get(n_k_offset + i * 3 + j)
-                                .copied()
-                                .unwrap_or(S::zero());
-                            k_trace_n += g_n_inv_ij * k_ij;
-                        }
-                    }
-
-                    let mut k_mixed_n = [[S::zero(); 3]; 3];
-                    for (j, row) in k_mixed_n.iter_mut().enumerate() {
-                        for (i, val) in row.iter_mut().enumerate() {
-                            for (k, &g_n_inv_jk) in gamma_n_inv[j].iter().enumerate() {
-                                let k_ki = k_data
-                                    .get(n_k_offset + k * 3 + i)
-                                    .copied()
-                                    .unwrap_or(S::zero());
-                                *val += g_n_inv_jk * k_ki;
-                            }
-                        }
-                    }
-
-                    let mut t_n = [[S::zero(); 3]; 3];
-                    for j in 0..3 {
-                        for i in 0..3 {
-                            let delta = if i == j { S::one() } else { S::zero() };
-                            t_n[j][i] = k_mixed_n[j][i] - delta * k_trace_n;
-                        }
-                    }
-
-                    let weight = S::one() / lift::<S>(neighbors.len() as f64);
-                    for i in 0..3 {
-                        for j in 0..3 {
-                            partial_div[i] += (t_n[j][i] - t_tensor[j][i]) * weight;
-                        }
-                    }
-                }
-            }
-
-            // Compute connection terms: Γ^j_jk T^k_i - Γ^k_ji T^j_k
-            let mut connection_term = [S::zero(); 3];
-            for i in 0..3 {
-                for j in 0..3 {
-                    for k in 0..3 {
-                        connection_term[i] += christoffel[j][j][k] * t_tensor[k][i];
-                        connection_term[i] -= christoffel[k][j][i] * t_tensor[j][k];
-                    }
-                }
-            }
-
-            // -------------------------------------------------------------------------
-            // 4. ASSEMBLE MOMENTUM CONSTRAINT
-            // -------------------------------------------------------------------------
-            let eight_pi = lift::<S>(8.0 * std::f64::consts::PI);
-
-            for i in 0..3 {
-                let j_i = match matter_momentum {
-                    Some(j) => j.as_slice().get(p * 3 + i).copied().unwrap_or(S::zero()),
-                    None => S::zero(),
-                };
-
-                result[p * 3 + i] = partial_div[i] + connection_term[i] - eight_pi * j_i;
-            }
+        // The spatial metric γ_ij is the block of rows and columns 1 to 3 of g_μν.
+        let gamma: Vec<S> = row_major(metric)
+            .chunks(24)
+            .flat_map(|g| [7, 8, 9, 13, 14, 15, 19, 20, 21].map(|i| g[i]))
+            .collect();
+        gr_utils::check_spatial_metric(&core::array::from_fn(|i| {
+            core::array::from_fn(|j| gamma[i * 3 + j])
+        }))?;
+        if !is_uniform(&gamma) || !is_uniform(&row_major(extrinsic_curvature)) {
+            return Err(PhysicsError::CalculationError(
+                "The momentum constraint of a field that varies between points needs the grid spacing"
+                    .into(),
+            ));
         }
 
-        let output_shape = if is_batched {
-            vec![num_points, 3]
-        } else {
-            vec![3]
-        };
-        Ok(CausalTensor::from_vec(result, &output_shape))
+        // Every derivative of a uniform field vanishes, and with it the divergence.
+        let eight_pi = lift::<S>(8.0 * std::f64::consts::PI);
+        let constraint = momentum
+            .into_iter()
+            .map(|j_i| S::zero() - eight_pi * j_i)
+            .collect();
+        Ok(CausalTensor::from_vec(constraint, &output_shape))
     }
+}
+
+/// Whether the 3×3 matrices stored one after the other in `matrices` agree to rounding. A matrix that
+/// is not finite agrees with nothing.
+fn is_uniform<S: Float + Copy + FromPrimitive>(matrices: &[S]) -> bool {
+    let first = &matrices[..9];
+    let scale = first.iter().fold(S::zero(), |max, x| max.max(x.abs()));
+    let tolerance = lift::<S>(16.0) * S::epsilon() * scale;
+    matrices.chunks(9).all(|m| {
+        m.iter()
+            .zip(first)
+            .all(|(&x, &y)| (x - y).abs() <= tolerance)
+    })
+}
+
+/// The metric of a single-point field as a `[4, 4]` tensor.
+fn metric_4x4<S: Copy>(metric: &CausalTensor<S>) -> Result<CausalTensor<S>, PhysicsError> {
+    let block = gr_utils::metric_block(metric)?;
+    Ok(CausalTensor::from_vec(
+        block.into_iter().flatten().collect(),
+        &[4, 4],
+    ))
+}
+
+/// The Riemann tensor `[4, 4, 4, 4]` of a field with a single point.
+fn single_point_riemann<S>(
+    field_strength: &CausalTensor<S>,
+) -> Result<CausalTensor<S>, PhysicsError>
+where
+    S: Field + Float + Copy,
+{
+    let riemann = expand_lie_to_riemann(field_strength)?;
+    if riemann.shape() != [4, 4, 4, 4] {
+        return Err(PhysicsError::DimensionMismatch(format!(
+            "Curvature contractions need a field with a single point, got field strength shape {:?}",
+            field_strength.shape()
+        )));
+    }
+    Ok(riemann)
 }
 
 /// The scalar curvature `R = g^μν R_μν`, with the inverse of the given metric.

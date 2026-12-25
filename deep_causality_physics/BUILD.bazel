@@ -345,6 +345,28 @@ rust_test_suite(
 )
 
 rust_test_suite(
+    name = "kernels_nuclear_lund",
+    srcs = glob([
+        "tests/kernels/nuclear/lund/*_tests.rs",
+    ]),
+    crate_features = [
+        "std",
+        "alloc",
+    ],
+    tags = [
+        "unit-test",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        # Crate to test
+        ":deep_causality_physics",
+    ] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+rust_test_suite(
     name = "kernels_photonics",
     srcs = glob([
         "tests/kernels/photonics/*_tests.rs",

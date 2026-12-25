@@ -12,7 +12,6 @@ use crate::{CentralBody, PhysicsError, SPEED_OF_LIGHT, SpaceTimeCoordinate};
 
 /// Recovers GM within the weak-field 1PN limit from two space-time coordinates.
 ///
-///
 /// Inverts the relativistic clock equation
 ///
 /// $\dot\tau = 1 + \Phi(r,\theta)/c^2 - v^2/(2c^2)$
@@ -49,10 +48,12 @@ use crate::{CentralBody, PhysicsError, SPEED_OF_LIGHT, SpaceTimeCoordinate};
 ///
 /// 4. **Inertial-frame velocity**: `coord.v_ms` *must* be measured against
 ///    an inertial (non-rotating) frame, e.g. ECI for Earth. Passing a
-///    body-fixed/rotating-frame velocity (e.g. ECEF) silently corrupts the
-///    result via the omitted Sagnac term $-2(\vec r \cdot \vec v)/c^2$ — at
-///    Earth's equator this can bias recovered $GM$ by up to ~1%, far worse
-///    than any of the truncated GR terms. The caller is responsible for the
+///    body-fixed/rotating-frame velocity $\vec v'$ (e.g. ECEF) silently corrupts
+///    the result, because the kinetic term then lacks
+///    $\vec v' \cdot (\vec\omega \times \vec r) + |\vec\omega \times \vec r|^2/2$.
+///    For a GPS satellite crossing the equator, paired with a ground clock,
+///    this biases the recovered $GM$ by about 5%, far more than any of the
+///    truncated GR terms. The caller is responsible for the
 ///    frame transform.
 ///
 /// 5. **Body-fixed `position` orientation**: `position[2]` ($z$) is assumed
@@ -64,7 +65,7 @@ use crate::{CentralBody, PhysicsError, SPEED_OF_LIGHT, SpaceTimeCoordinate};
 /// 6. **Truncation order (1PN)**: drops $O(\Phi^2/c^4)$ (2PN Schwarzschild
 ///    correction), cross terms $O(\Phi v^2/c^4)$, frame-dragging
 ///    (gravitomagnetic / Lense–Thirring), and gravitational-wave back-reaction.
-///    At Earth scale all of these are $\lesssim 10^{-19}$, irrelevant for any
+///    At Earth scale all of these are $\lesssim 10^{-18}$, irrelevant for any
 ///    current clock metrology, but begin to matter near the Sun's limb (Shapiro
 ///    delay) and dominate near compact objects.
 ///
@@ -95,7 +96,7 @@ use crate::{CentralBody, PhysicsError, SPEED_OF_LIGHT, SpaceTimeCoordinate};
 /// |-----------|----------------|-----------------------------------|-----------------------------------------------------------------------|
 /// | LEO       | 200–2000 km    | ISS/ACES, GRACE-FO, LEO-PNT       | $J_2$ contribution ~10× stronger than at GNSS; drag perturbs orbit   |
 /// | MEO       | 20–35k km      | Galileo, GPS, GLONASS, BeiDou     | Design-target regime                                                  |
-/// | GEO       | 35,786 km      | Telecom satellites with onboard clocks | $\Phi/c^2 \sim 10^{-11}$, smaller signal but cleaner $J_2$        |
+/// | GEO       | 35,786 km      | Telecom satellites with onboard clocks | $|\Phi|/c^2 \sim 10^{-10}$, smaller signal but cleaner $J_2$        |
 /// | HEO       | varies         | Molniya, TESS-like elliptical orbits | One orbit naturally probes a wide $r$ range — favorable for GM recovery |
 /// | Lab/tower | 1 mm – 1 km    | Pound–Rebka, optical clock height comparisons | $J_2$ irrelevant at this scale; needs $\sim 10^{-15}$ or better clock stability |
 ///
@@ -153,8 +154,17 @@ use crate::{CentralBody, PhysicsError, SPEED_OF_LIGHT, SpaceTimeCoordinate};
 ///
 /// # Errors
 ///
-/// Returns [`PhysicsError`] if either input has a non-positive radius, or if
-/// the effective radial separation is below numerical precision.
+/// * [`PhysicsError::TopologyError`] if either radius is not positive, or if
+///   `1/r_eff,a` and `1/r_eff,b` agree to within 16 units of rounding of the
+///   scalar type, so that their difference carries no information.
+/// * [`PhysicsError::NumericalInstability`] if the recovered GM is not finite,
+///   as for a NaN input or an infinite speed or drift rate.
+///
+/// # References
+///
+/// * Ashby, N., "Relativity in the Global Positioning System," *Living Reviews in
+///   Relativity* 6, 1 (2003): the $J_2$ geopotential is Eq. (13), the proper time of
+///   a moving clock Eq. (27). The two-clock solution for $GM$ is their rearrangement.
 pub fn solve_gm_analytical_kernel<R>(
     coord_a: &SpaceTimeCoordinate<R>,
     coord_b: &SpaceTimeCoordinate<R>,
@@ -178,14 +188,21 @@ where
     let inv_r_eff_b = inv_r_effective(coord_b, body)?;
     let term_potential = inv_r_eff_a - inv_r_eff_b;
 
-    let epsilon: R = lift::<R>(1e-20);
-    if term_potential.abs() < epsilon {
+    let resolution =
+        lift::<R>(16.0) * R::epsilon() * (inv_r_eff_a.abs() + inv_r_eff_b.abs()) * half;
+    if term_potential.abs() <= resolution {
         return Err(PhysicsError::TopologyError(
             "Insufficient effective radial separation for GM derivation".to_string(),
         ));
     }
 
-    Ok((term_time + term_kinetic) / term_potential)
+    let gm = (term_time + term_kinetic) / term_potential;
+    if !gm.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "Recovered GM is not finite".to_string(),
+        ));
+    }
+    Ok(gm)
 }
 
 /// Computes 1/r_eff = 1/r − J2 · R_eq² · P₂(cos θ) / r³

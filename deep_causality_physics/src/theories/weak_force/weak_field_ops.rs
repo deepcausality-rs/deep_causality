@@ -34,6 +34,13 @@ use deep_causality_topology::LatticeComplex;
 /// ```text
 /// Γ = G_F² m⁵ / (192 π³)
 /// ```
+///
+/// # References
+/// * Navas, S., et al. (Particle Data Group), "Review of Particle Physics," Phys. Rev. D 110, 030001
+///   (2024), Sec. 10, Eqs. (10.9) (muon lifetime, here without `F(ρ)` and the radiative
+///   corrections) and (10.76a)–(10.76c) (W and Z widths, here without QCD corrections).
+/// * Peskin, M. E., & Schroeder, D. V., "An Introduction to Quantum Field Theory," Addison-Wesley
+///   (1995), Sec. 20.2 (the Glashow-Weinberg-Salam theory).
 pub trait WeakFieldOps<S>
 where
     S: RealField + Clone + FromPrimitive + Into<f64>,
@@ -50,7 +57,17 @@ where
     fn w_mass(&self) -> S;
     fn z_mass(&self) -> S;
     fn sin2_theta_w(&self) -> S;
+    /// The W propagator factor `1 / (q² - M_W²)`.
+    ///
+    /// # Errors
+    /// [`PhysicsError::NumericalInstability`] if `q²` is not finite, or equals `M_W²` to within 16
+    /// units of rounding of the scalar type.
     fn charged_current_propagator(momentum_transfer_sq: S) -> Result<S, PhysicsError>;
+    /// The Z propagator factor `(g_V² + g_A²) / (q² - M_Z²)` for the couplings of `fermion`.
+    ///
+    /// # Errors
+    /// [`PhysicsError::NumericalInstability`] if `q²` is not finite, or equals `M_Z²` to within 16
+    /// units of rounding of the scalar type.
     fn neutral_current_propagator(
         momentum_transfer_sq: S,
         fermion: &crate::WeakIsospin,

@@ -17,8 +17,8 @@ use deep_causality_num::FromPrimitive;
 use deep_causality_physics::{
     AmountOfSubstance, Energy, HalfLife, LundParameters, Mass, SPEED_OF_LIGHT, Time,
     all_structure_constants, binding_energy_kernel, confinement_potential_kernel,
-    covariant_derivative_kernel, gell_mann_matrices, radioactive_decay_kernel, real_from_f64,
-    running_coupling_kernel, speed_of_light, structure_constant, wilson_loop_kernel,
+    gell_mann_matrices, radioactive_decay_kernel, real_from_f64, speed_of_light,
+    structure_constant, wilson_loop_kernel,
 };
 
 // ---------------------------------------------------------------------------
@@ -76,37 +76,7 @@ fn qcd_constants_f64() {
 }
 
 // ---------------------------------------------------------------------------
-// QCD: covariant derivative
-// ---------------------------------------------------------------------------
-
-fn run_covariant_derivative<R: RealField + FromPrimitive>() {
-    let zero = R::zero();
-    let mut psi = vec![zero; 6];
-    psi[0] = R::one(); // color-0 real part
-    let psi_gradient = vec![zero; 24];
-    let mut gluon_field = vec![zero; 32];
-    gluon_field[2] = real_from_f64::<R>(0.5); // some λ_3 contribution
-    let coupling = real_from_f64::<R>(1.2);
-
-    let res = covariant_derivative_kernel::<R>(&psi, &psi_gradient, &gluon_field, coupling);
-    assert!(res.is_ok());
-    let d = res.unwrap();
-    assert_eq!(d.len(), 24);
-    assert!(d.iter().all(|v| v.is_finite()));
-}
-
-#[test]
-fn covariant_derivative_f32() {
-    run_covariant_derivative::<f32>();
-}
-
-#[test]
-fn covariant_derivative_f64() {
-    run_covariant_derivative::<f64>();
-}
-
-// ---------------------------------------------------------------------------
-// QCD: Wilson loop, confinement potential, running coupling
+// QCD: Wilson loop, confinement potential
 // ---------------------------------------------------------------------------
 
 fn run_qcd_observables<R: RealField + FromPrimitive>() {
@@ -124,11 +94,6 @@ fn run_qcd_observables<R: RealField + FromPrimitive>() {
     let r = real_from_f64::<R>(2.0);
     let v = confinement_potential_kernel::<R>(r, sigma, None).unwrap();
     assert!((v - sigma * r).abs() < tol);
-
-    // Running coupling at Q² = 100 GeV², Λ = 0.2, n_f = 5.
-    let alpha = running_coupling_kernel::<R>(real_from_f64::<R>(100.0), real_from_f64::<R>(0.2), 5)
-        .unwrap();
-    assert!(alpha.is_finite() && alpha > R::zero());
 }
 
 #[test]
@@ -190,10 +155,11 @@ fn run_physics<R: RealField + FromPrimitive>() {
     let n = radioactive_decay_kernel::<R>(&n0, &half_life, &time).unwrap();
     assert!((n.value() - real_from_f64::<R>(500.0)).abs() < real_from_f64::<R>(1.0));
 
-    // Binding energy E = Δm c² must be positive for positive mass defect.
+    // One gram carries 8.987551787e13 J.
     let dm = Mass::new(real_from_f64::<R>(1.0e-3)).unwrap();
     let e: Energy<R> = binding_energy_kernel::<R>(&dm).unwrap();
-    assert!(e.value() > R::zero());
+    let want = real_from_f64::<R>(8.987_551_787e13);
+    assert!((e.value() - want).abs() < want * real_from_f64::<R>(1.0e-6));
 }
 
 #[test]

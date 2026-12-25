@@ -116,3 +116,34 @@ fn test_time_into_f64() {
 // so these conversions never return `None` and the defensive error closures are
 // unreachable for the f64 monomorphisation. The success paths are covered by
 // the unit-conversion tests above.
+
+#[test]
+fn test_time_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        match Time::<f64>::new(bad).unwrap_err().0 {
+            PhysicsErrorEnum::PhysicalInvariantBroken(msg) => {
+                assert!(msg.contains("Time must be finite"), "{msg}")
+            }
+            other => panic!("expected PhysicalInvariantBroken, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn test_conversions_apply_the_constructor_checks() {
+    type Conversion = fn(f64) -> Result<Time<f64>, deep_causality_physics::PhysicsError>;
+    let from: [Conversion; 4] = [
+        Time::from_minutes,
+        Time::from_hours,
+        Time::from_days,
+        Time::from_years,
+    ];
+    for convert in from {
+        for bad in [-1.0, f64::NAN, f64::INFINITY] {
+            assert!(matches!(
+                convert(bad).unwrap_err().0,
+                PhysicsErrorEnum::PhysicalInvariantBroken(_)
+            ));
+        }
+    }
+}
