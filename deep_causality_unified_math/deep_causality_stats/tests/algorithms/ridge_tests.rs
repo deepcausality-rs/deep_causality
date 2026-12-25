@@ -1818,6 +1818,28 @@ fn test_fit_ridge_reports_an_overflow_beside_a_finite_normal_matrix() {
     check_overflow_beside_a_finite_normal_matrix::<Float106>(1e150, 1e300);
 }
 
+/// Finite coefficients do not make the variance finite. The rows `(1, 0)` and `(1, m)` have
+/// `Xᵀy = m`, `β = m/2` and two residuals of `m/2`, whose squares leave the type.
+fn check_overflow_of_the_residual_variance<T: RealField + FromPrimitive>(max: f64) {
+    let x = design::<T>(&[&[1.0], &[1.0]]);
+    let y = lift_array::<T>(&[0.0, max]);
+    let config = RidgeConfig::new(T::zero());
+    for err in [
+        err_of(fit_ridge(&x, &y, &config)),
+        err_of(fit_ridge_streaming(stream_rows(&x, &y), &config, 1)),
+    ] {
+        assert!(matches!(err, StatsErrorEnum::Overflow(_)), "{err:?}");
+    }
+}
+
+#[test]
+fn test_fit_ridge_refuses_a_residual_variance_that_overflows() {
+    check_overflow_of_the_residual_variance::<BFloat16>(1e30);
+    check_overflow_of_the_residual_variance::<f32>(1e30);
+    check_overflow_of_the_residual_variance::<f64>(1e200);
+    check_overflow_of_the_residual_variance::<Float106>(1e200);
+}
+
 /// As many rows as columns leaves no degrees of freedom, and the divisor is one.
 ///
 /// By hand for the row `(2)` with response 4 at `λ = 4`: `β = 8/(4 + 4) = 1`, the residual is 2

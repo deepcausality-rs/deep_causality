@@ -24,6 +24,9 @@ const NORMAL_EQUATIONS_OVERFLOW: &str = "the products of the design with itself 
 const COEFFICIENT_OVERFLOW: &str =
     "a coefficient leaves the working scalar in the solve: rescale the response or the columns";
 
+/// The coefficients are finite when this is reported.
+const VARIANCE_OVERFLOW: &str = "the squared residuals leave the working scalar, so the fit has no variance: rescale the response";
+
 /// Fits `β = (XᵀX + λI)⁻¹ Xᵀy` over a materialised design.
 ///
 /// At `λ = 0` a rank-deficient design has no unique solution and is refused. The penalty is what
@@ -37,7 +40,8 @@ const COEFFICIENT_OVERFLOW: &str =
 ///
 /// [`StatsError::RankDeficient`] when the design has no unique solution at the penalty given.
 ///
-/// [`StatsError::Overflow`] when the normal equations or a coefficient leave the working scalar.
+/// [`StatsError::Overflow`] when the normal equations, a coefficient or the sum of the squared
+/// residuals leave the working scalar.
 pub fn fit_ridge<T>(
     x: &[alloc::vec::Vec<T>],
     y: &[T],
@@ -192,6 +196,9 @@ where
         rss_acc.push(e * e);
     }
     let rss = rss_acc.total();
+    if !rss.is_finite() {
+        return Err(StatsError::Overflow(VARIANCE_OVERFLOW));
+    }
     let dof = T::from_usize(if n > p { n - p } else { 1 }).ok_or_else(|| {
         StatsError::ConversionFailed(
             "a degrees-of-freedom count is not representable in the working scalar",
@@ -333,6 +340,9 @@ where
         rss_acc.push(e * e);
     }
     let rss = rss_acc.total();
+    if !rss.is_finite() {
+        return Err(StatsError::Overflow(VARIANCE_OVERFLOW));
+    }
     let dof = T::from_usize(if n > columns { n - columns } else { 1 }).ok_or_else(|| {
         StatsError::ConversionFailed(
             "a degrees-of-freedom count is not representable in the working scalar",

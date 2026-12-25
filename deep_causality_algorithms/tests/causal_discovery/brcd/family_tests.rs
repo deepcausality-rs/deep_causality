@@ -263,3 +263,35 @@ fn mixture_with_nonfinite_parent_falls_back_to_the_prior_gate() {
     // NaN parent row may be non-finite, but the all-finite rows must score finite.
     assert!(out[0].is_finite() && out[5].is_finite(), "{out:?}");
 }
+
+/// A fit beyond the range of the scalar is an error in every branch. One without a unique solution
+/// is scored with the constant mean of its regime, as if the node had no parents.
+#[test]
+fn an_overflowing_fit_is_an_error_and_a_singular_one_uses_the_constant_mean() {
+    let node = [1.0, 2.0, 4.0, 3.0, 5.0, 9.0, 7.0, 8.0];
+    let f = [false, false, false, false, true, true, true, true];
+    let huge: Vec<Vec<f64>> = (1..=8).map(|i| vec![f64::from(i) * 1e200]).collect();
+    // Equal columns have no unique solution without a penalty.
+    let equal: Vec<Vec<f64>> = (1..=8).map(|i| vec![f64::from(i); 2]).collect();
+    let no_ridge = GaussianFamilyConfig {
+        ridge: 0.0,
+        ..cfg()
+    };
+    for (f, f_is_parent) in [(None, false), (Some(&f[..]), true), (Some(&f[..]), false)] {
+        assert_eq!(
+            gaussian_family_logdensity(&node, &huge, f, f_is_parent, &cfg()).err(),
+            Some(BrcdError(BrcdErrorEnum::Overflow))
+        );
+        let singular = gaussian_family_logdensity(&node, &equal, f, f_is_parent, &no_ridge);
+        assert!(
+            singular
+                .as_ref()
+                .is_ok_and(|v| v.iter().all(|d| d.is_finite())),
+            "{singular:?}"
+        );
+        if f.is_none() || f_is_parent {
+            let no_parents = gaussian_family_logdensity(&node, &[], f, f_is_parent, &no_ridge);
+            assert_eq!(singular, no_parents);
+        }
+    }
+}
