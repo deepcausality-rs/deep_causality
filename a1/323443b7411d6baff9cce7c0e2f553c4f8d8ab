@@ -1,0 +1,71 @@
+.cargo/mutants.toml
+  s_98a5bd66dd13a5::t_87a96e4467eb8c 509-512
+deep_causality_core/src/traits/causal_monad/mod.rs
+  s_98a5bd66dd13a5::t_381219dff602da 36-40
+deep_causality_core/src/types/causal_effect_propagation_process/mod.rs
+  s_98a5bd66dd13a5::t_924e533f274fe5 127-128
+deep_causality_core/src/types/io/read_csv.rs
+  s_98a5bd66dd13a5::t_09beaffce9c9f8 15-20
+deep_causality_core/src/types/propagating_effect/hkt.rs
+  s_98a5bd66dd13a5::t_8baa242933481f 27-28,59,85,99,110-112,119-120,130
+deep_causality_core/tests/formalization_lean/alternatable_tests.rs
+  s_98a5bd66dd13a5::t_72904bb03b767e 95-100,103-107
+deep_causality_core/tests/formalization_lean/causal_flow_tests.rs
+  s_98a5bd66dd13a5::t_597ae90c100882 52,86-87,120-123
+deep_causality_core/tests/formalization_lean/consistency_tests.rs
+  s_98a5bd66dd13a5::t_bfabf3f25e5f63 66,80-81
+deep_causality_core/tests/formalization_lean/csv_tests.rs
+  s_98a5bd66dd13a5::t_4b763d89d013fd 9-11
+deep_causality_core/tests/iso/effect_process_consistency_tests.rs
+  s_98a5bd66dd13a5::t_3fe3b2c121df96 6,13-14,16-17,33-34,36,40-203
+deep_causality_core/tests/traits/alternatable_context_tests.rs
+  s_98a5bd66dd13a5::t_829ebebf59ca58 46-49,58-60,79-82,88-95,104-107
+deep_causality_core/tests/traits/alternatable_state_tests.rs
+  s_98a5bd66dd13a5::t_6bd8586f95a50f 46-49,58-60,70-73
+deep_causality_core/tests/traits/alternatable_tests.rs
+  s_98a5bd66dd13a5::t_36fe8f9a5c3c63 33-93
+deep_causality_core/tests/traits/alternatable_value_tests.rs
+  s_98a5bd66dd13a5::t_a477bb68dc3367 35-38,49,54,63-65,68-86
+deep_causality_core/tests/types/causal_arrow/causal_arrow_tests.rs
+  s_98a5bd66dd13a5::t_9f48e718109a8a 7-8,53,107,183,191-244
+deep_causality_core/tests/types/causal_effect_propagation_process/causal_effect_propagation_process_explain_tests.rs
+  s_98a5bd66dd13a5::t_3346c5727fa1d0 22,35-38,50-57,62-63,72-78,88,91,93-101
+deep_causality_core/tests/types/causal_effect_propagation_process/causal_effect_propagation_process_hkt_tests.rs
+  s_98a5bd66dd13a5::t_7cbd405a7ad7cc 81,154-156
+deep_causality_core/tests/types/causal_effect_propagation_process/causal_effect_propagation_process_tests.rs
+  s_98a5bd66dd13a5::t_dc10904b6bd605 6-10,59-61,64-65,67-69,103-106,120,130-131,142-143,154,160-163,170-238
+deep_causality_core/tests/types/causal_flow/branch_tests.rs
+  s_98a5bd66dd13a5::t_4b2254cd2a7cc4 42,58,108,124,154,166,184-245,248-249
+deep_causality_core/tests/types/causal_flow/flow_tests.rs
+  s_98a5bd66dd13a5::t_78198498bc27c8 10,17-29,51,80,84,94-96,109,327,331-333,340-345,385-390,395-397,404,427-428,444,448-488,490-654,683
+deep_causality_core/tests/types/causal_flow/io_tests.rs
+  s_98a5bd66dd13a5::t_a17710c65496ea 6-9,31-36,42-43,102-103,111-113,115,118-166,168-172,182-183
+deep_causality_core/tests/types/causal_flow/iterate_tests.rs
+  s_98a5bd66dd13a5::t_e6e08e7b7b4e2e 10-14,17-56,88-89,94-95,111,118-121,127-128,133-136,143-161,166-189,201-205,210-211,216-220
+deep_causality_core/tests/types/causal_monad/causal_monad_tests.rs
+  s_98a5bd66dd13a5::t_9a7a30aa697596 8,102-106,200-204,229-317,320-321,324-325,331-332,336-345,347-355,357,359-361,363-376,378-439
+deep_causality_core/tests/types/effect_log/effect_log_tests.rs
+  s_98a5bd66dd13a5::t_2fd8d3bbb582d3 8,31-77,93,99,105
+deep_causality_core/tests/types/io/io_tests.rs
+  s_98a5bd66dd13a5::t_8a97c6040e031e 92,94-113,115-123,127,129-151
+deep_causality_core/tests/types/propagating_effect/propagating_effect_hkt_tests.rs
+  s_98a5bd66dd13a5::t_5c5cfd90e22885 85,219-222,292-295
+deep_causality_core/tests/types/propagating_process/propagating_process_hkt_tests.rs
+  s_98a5bd66dd13a5::t_fa67b7e6bc7546 8,10,18,20-21,57,96,134,138-140,144,152-179,228-231,289-292,348-351,409-412,466-469,523-526
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a1323443b7411d6baff9cce7c0e2f553c4f8d8ab",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
