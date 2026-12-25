@@ -103,7 +103,7 @@ impl fmt::Display for DeonticError {
             DeonticError::InconclusiveVerdict => {
                 write!(
                     f,
-                    "Deontic inference failed: The norms gave no conclusive verdict, or one of them could not be evaluated."
+                    "Deontic inference failed: The norms gave no conclusive verdict, a norm could not be evaluated, or the total cost overflowed."
                 )
             }
             DeonticError::MissingContext => {

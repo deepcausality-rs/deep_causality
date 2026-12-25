@@ -103,7 +103,7 @@ fn test_inconclusive_verdict() {
     let error = DeonticError::InconclusiveVerdict;
     assert_eq!(
         format!("{}", error),
-        "Deontic inference failed: The norms gave no conclusive verdict, or one of them could not be evaluated."
+        "Deontic inference failed: The norms gave no conclusive verdict, a norm could not be evaluated, or the total cost overflowed."
     );
     let cloned_error = error.clone();
     assert_eq!(error, cloned_error);

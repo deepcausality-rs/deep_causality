@@ -61,7 +61,7 @@ pub fn evaluate_hypothesis<R: RandScalar>(
 
     if threshold.is_nan() || epsilon.is_nan() || epsilon < zero {
         return Err(UncertainError::ConfidenceError(
-            "the threshold must be a number and epsilon must not be negative".to_string(),
+            "the threshold must be a number and epsilon a non-negative number".to_string(),
         ));
     }
 
