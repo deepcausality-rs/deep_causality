@@ -139,7 +139,7 @@ re-pinning and an exact-RH interface (design D9), the named open remainder.
 
 **Internal-invariant only** is the fourth tier, and `qtt_park2t_blackout` is its sole member. Its six gates
 test the LER coupling itself: relaxation stability at `τ = Δt/1000`, the closed-form kernel against an
-independently sub-stepped integration of `dx/dt = (x_eq − x)/τ`, a wide `10⁴–10⁵ K` Rankine–Hugoniot band,
+independently sub-stepped integration of `dx/dt = (x_eq − x)/τ`, a wide `10⁴–10⁵ K` total-temperature band,
 that the ionization lag is real and `τ_ion` varies with `T`, counterfactual path-dependence, and `n_e > 0`.
 Not one of them compares a marched quantity against flight data. The harness runs on the incompressible
 rollout at perfect-gas `γ = 1.4`, the Saha surrogate saturates at `α = 1`, and its peak `n_e = 1.000e22 m⁻³`
@@ -379,8 +379,8 @@ them compares a marched quantity against RAM-C II or any other flight measuremen
 demands at least 100×). (ii) `ler_step` agrees with a 10⁶-substep forward-Euler integration of
 `dx/dt = (x_eq − x)/τ` to `1e-6` relative. That is the one `[reference]`-class gate here, because the
 integration is a separate derivation; the tolerance is sized from the reference's own
-truncation error, `a²/2N ≈ 4.5e-8`, not from the measurement. (iii) The total temperature `T_0` lands inside
-`(1e4, 1e5) K`. (iv) The Arrhenius rate rises with `T` and the lagged `α` sits below `α_eq`. (v) Two
+truncation error, `a²/2N ≈ 4.5e-8`, not from the measurement. (iii) The recovery stage gives `T_0` inside
+`(1e4, 1e5) K` at rest and the Rankine–Hugoniot static temperature at the post-shock speed. (iv) The Arrhenius rate rises with `T` and the lagged `α` sits below `α_eq`. (v) Two
 temperature histories reaching the same target carry different `α`. (vi) Marched `n_e > 0`. Gates (i) and
 (iii)–(vi) are `[tripwire]`.
 

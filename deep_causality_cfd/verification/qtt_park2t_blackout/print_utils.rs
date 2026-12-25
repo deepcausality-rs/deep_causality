@@ -8,12 +8,18 @@
 
 use crate::FloatType;
 use crate::config;
-use deep_causality_cfd::{EvidenceClass, Report, ler_step};
+use deep_causality_cfd::{
+    Ambient, CoupledField, EvidenceClass, PhysicsStage, RecoveryTemperatureStage, Report,
+    StepContext, ler_step,
+};
 use deep_causality_physics::{
     PARK_NO_IONIZATION_ACTIVATION_TEMP, PARK_NO_IONIZATION_EXPONENT, PARK_NO_IONIZATION_PREFACTOR,
-    Temperature, arrhenius_rate_kernel, park2t_ionization_surrogate_kernel,
-    total_temperature_isentropic_kernel,
+    PhysicsError, Temperature, arrhenius_rate_kernel, park2t_ionization_surrogate_kernel,
+    rankine_hugoniot_temperature_kernel,
 };
+
+/// Relative tolerance of the recovery temperature against the shock relations.
+const SHOCK_TOL: f64 = 1.0e-9;
 
 /// (i) Unconditional stability at stiffness: `τ = Δt/1000` stays bounded/monotone where an explicit
 /// Euler rate step diverges.
@@ -69,16 +75,36 @@ fn gate_exponential_exactness() -> bool {
     rel < LER_REFERENCE_TOL
 }
 
-/// (iii) The total temperature `T_0` of the flight condition lands in the ~10⁴ K band at `M ≈ 25`.
-fn gate_total_temperature_band() -> bool {
-    let t_inf = match Temperature::new(config::T_INF) {
-        Ok(t) => t,
-        Err(_) => return false,
-    };
-    match total_temperature_isentropic_kernel(&t_inf, config::MACH, config::GAMMA) {
-        Ok(t_total) => t_total.value() > 1.0e4 && t_total.value() < 1.0e5,
-        Err(_) => false,
-    }
+/// (iii) The recovery-temperature stage gives a total temperature in the ~10⁴ K band at rest, and the
+/// static temperature of the Rankine–Hugoniot relations at the speed behind the shock.
+fn gate_recovery_temperature() -> bool {
+    recovery_and_shock_temperature()
+        .map(|(at_rest, behind_shock, t2)| {
+            at_rest > 1.0e4 && at_rest < 1.0e5 && (behind_shock / t2 - 1.0).abs() < SHOCK_TOL
+        })
+        .unwrap_or(false)
+}
+
+/// The stage's temperature at rest and at the post-shock speed, and the static post-shock temperature
+/// of the Rankine–Hugoniot kernel (K).
+fn recovery_and_shock_temperature() -> Result<(f64, f64, f64), PhysicsError> {
+    let (mach, gamma) = (config::MACH, config::GAMMA);
+    let m2 = mach * mach;
+    // For a perfect gas a² = (γ−1)·c_p·T, and the shock slows the flow by the density ratio.
+    let compression = (gamma + 1.0) * m2 / ((gamma - 1.0) * m2 + 2.0);
+    let u2 = mach * ((gamma - 1.0) * config::C_P * config::T_INF).sqrt() / compression;
+
+    let mut field = CoupledField::new(Ambient::new(config::NU, 0.0, None));
+    field.set_scalar("speed", vec![0.0, u2]);
+    let stage = RecoveryTemperatureStage::new(mach, gamma, config::T_INF, config::C_P);
+    stage.apply(&StepContext::<2, f64>::qtt(config::DT, 1), &mut field)?;
+    let t_tr = field.scalar("T_tr").ok_or_else(|| {
+        PhysicsError::PhysicalInvariantBroken("the stage published no temperature".into())
+    })?;
+
+    let t_inf = Temperature::new(config::T_INF)?;
+    let t2 = rankine_hugoniot_temperature_kernel(t_inf, mach, gamma)?;
+    Ok((t_tr[0], t_tr[1], t2.value()))
 }
 
 /// (iv) The ionization lag is real and `τ_ion` is grounded in the dominant rate (it varies with `T`).
@@ -158,9 +184,9 @@ pub fn verify(report: &Report<FloatType>) -> bool {
             gate_exponential_exactness(),
         ),
         (
-            "(iii) total temperature T_0 in ~10⁴ K band",
+            "(iii) recovery temperature: T_0 in ~10⁴ K band, shock state met",
             EvidenceClass::Tripwire,
-            gate_total_temperature_band(),
+            gate_recovery_temperature(),
         ),
         (
             "(iv)  ionization lag real + rate grounded in T",

@@ -38,7 +38,7 @@ defines the convention):
 |---|---|---|
 | (i)   | `[tripwire]` | **Stability at stiffness** — at `τ = Δt/1000` the relaxation stays monotone inside `[x, x_eq]` over 50 steps and settles to within 1.0 of `x_eq`, where a single explicit Euler rate step overshoots past `100·x_eq` |
 | (ii)  | `[reference]` | **Relaxation kernel vs an independent reference** — `ler_step` agrees with a 10⁶-substep forward-Euler integration of `dx/dt = (x_eq − x)/τ` to `1e-6` relative |
-| (iii) | `[tripwire]` | **Total-temperature band** — `T_0` at `M = 25` lands inside `(1e4, 1e5) K` |
+| (iii) | `[tripwire]` | **Recovery temperature** — `RecoveryTemperatureStage` gives `T_0` inside `(1e4, 1e5) K` at rest, and at the post-shock speed the static temperature of the Rankine–Hugoniot relations to `1e-9` relative |
 | (iv)  | `[tripwire]` | **Ionization lag real, rate grounded in `T`** — the associative-ionization Arrhenius rate is higher at 9000 K than at 6000 K, and a short step leaves `α` strictly below `α_eq` |
 | (v)   | `[tripwire]` | **Counterfactual path-dependence** — two temperature histories reaching the same target carry different ionization (the LER memory) |
 | (vi)  | `[tripwire]` | **Ionized species present** — the marched electron density is strictly positive |

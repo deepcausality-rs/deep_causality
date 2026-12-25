@@ -580,6 +580,20 @@ fn field_with(name: &str, cells: Vec<f64>) -> CoupledField<f64> {
 }
 
 #[test]
+fn recovery_temperature_holds_below_the_speed_of_sound() {
+    // T0 = T1 (1 + 0.2 M^2): 200 K at rest and 210 K at M = 0.5. At 100 m/s the flow energy removes
+    // 100^2 / 2000 = 5 K.
+    for (mach, t0) in [(0.0, 200.0), (0.5, 210.0)] {
+        let stage = RecoveryTemperatureStage::new(mach, 1.4, 200.0, 1_000.0);
+        let mut field = field_with("speed", vec![0.0, 100.0]);
+        stage.apply(&qtt_ctx(1.0e-6), &mut field).expect("applies");
+        let t = field.scalar("T_tr").expect("T_tr");
+        assert!((t[0] - t0).abs() < 1e-9, "M = {mach}: {}", t[0]);
+        assert!((t[1] - (t0 - 5.0)).abs() < 1e-9, "M = {mach}: {}", t[1]);
+    }
+}
+
+#[test]
 fn recovery_temperature_conserves_the_total_temperature_across_the_shock() {
     // The total temperature is the same on both sides of a normal shock. At u = 0 the stage gives
     // T0 = T1 (1 + (gamma - 1)/2 M1^2), and at the post-shock speed it gives the static T2 of the

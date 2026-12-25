@@ -21,8 +21,9 @@ The verification SHALL gate (exit non-zero on break) on the LER criteria from th
 stability at stiffness (`τ = Δt/1000` stays bounded/monotone where explicit Euler diverges); (ii) the
 closed-form relaxation kernel agrees with an **independently-derived** reference — a converged
 sub-stepped integration of `dx/dt = (x_eq − x)/τ`, compared within a documented tolerance, never an
-equality check against a re-transcription of `ler_step`'s own body; (iii) the total
-temperature `T_0` of the flight condition lands in the ~10⁴ K band at `M ≈ 25`;
+equality check against a re-transcription of `ler_step`'s own body; (iii) the
+recovery-temperature stage gives a total temperature `T_0` in the ~10⁴ K band at `M ≈ 25`, and at the
+post-shock speed the static temperature of the Rankine–Hugoniot relations;
 (iv) the ionization lag is real and `τ_ion` is grounded in the dominant rate, and the lag reproduces the
 qualitative electron-density **overshoot** signature (`n_e` rising above its local-equilibrium value on a
 rise-then-relax temperature history; Lin et al. 1962); (v) counterfactual path-dependence (two histories →
@@ -43,8 +44,8 @@ Every bound used by these gates SHALL declare its evidence class, and no bound p
 measurement SHALL be presented as agreement with published two-temperature data.
 
 #### Scenario: A broken gate fails the run
-- **WHEN** any one of the six gates is violated (e.g. the RH jump is omitted and the temperature is too cold to
-  ionize, or `τ_ion` is replaced by a free constant)
+- **WHEN** any one of the six gates is violated (e.g. the flow energy is subtracted from the static
+  post-shock temperature instead of the total temperature, or `τ_ion` is replaced by a free constant)
 - **THEN** the verification exits non-zero and names the failing gate
 
 #### Scenario: All gates pass on the built slice
