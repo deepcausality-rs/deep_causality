@@ -30,9 +30,17 @@ fn test_empty() {
 
 #[test]
 fn test_default() {
-    let window: SlidingWindow<ArrayStorage<Data, SIZE, CAPACITY>, Data> =
+    let mut window: SlidingWindow<ArrayStorage<Data, SIZE, CAPACITY>, Data> =
         window_type::default_array_storage();
     assert_eq!(window.size(), SIZE);
+    assert!(window.empty());
+
+    for i in 0..=CAPACITY as i32 {
+        window.push(Data { dats: i });
+    }
+    let end = CAPACITY as i32;
+    let expected = [end - 3, end - 2, end - 1, end].map(|dats| Data { dats });
+    assert_eq!(window.arr(), Ok(expected));
 }
 
 #[test]
@@ -159,7 +167,6 @@ fn test_filled() {
     window.push(d);
     assert!(window.filled());
 
-    // Rewinds b/c max capacity of 8 was reached
     window.push(d);
     assert!(window.filled());
 
@@ -365,4 +372,22 @@ fn test_drop_old_values() {
     window.push(9);
     let vec = window.vec().unwrap();
     assert_eq!(vec, vec![7, 8, 9]);
+}
+
+#[test]
+fn test_error_messages() {
+    const NOT_FILLED: &str =
+        "Sliding window is not yet filled. Add some elements to the array first";
+    let mut window = get_sliding_window();
+    assert_eq!(window.first(), Err("Array is empty"));
+
+    for i in 0..SIZE as i32 {
+        assert_eq!(window.last(), Err("Array is not yet filled"));
+        assert_eq!(window.slice(), Err(NOT_FILLED));
+        assert_eq!(window.arr::<SIZE>(), Err(NOT_FILLED));
+        #[cfg(feature = "alloc")]
+        assert_eq!(window.vec(), Err(NOT_FILLED));
+        window.push(Data { dats: i });
+    }
+    assert_eq!(window.last(), Ok(Data { dats: 3 }));
 }

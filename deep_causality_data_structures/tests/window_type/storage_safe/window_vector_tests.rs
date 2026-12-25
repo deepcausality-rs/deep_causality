@@ -84,7 +84,6 @@ fn test_filled() {
     window.push(d);
     assert!(window.filled());
 
-    // Rewinds b/c max capacity of 8 was reached
     window.push(d);
     assert!(window.filled());
 
@@ -217,22 +216,23 @@ fn test_rewind_behavior() {
     }
     assert!(window.filled());
 
-    // Push more elements to test rewind
-    for i in SIZE..(SIZE * 2) {
+    // The capacity is SIZE * MULT; the next push rewinds.
+    let pushed = SIZE * MULT + 2;
+    for i in SIZE..pushed {
         window.push(Data { dats: i as i32 });
     }
 
     // Verify the window contains the latest SIZE elements
     let slice = window.slice().unwrap();
     assert_eq!(slice.len(), SIZE);
-    let start = SIZE * 2 - SIZE;
+    let start = pushed - SIZE;
     for (i, item) in slice.iter().enumerate() {
         assert_eq!(item.dats, (start + i) as i32);
     }
 
     // Test first and last elements
     assert_eq!(window.first().unwrap().dats, start as i32);
-    assert_eq!(window.last().unwrap().dats, (SIZE * 2 - 1) as i32);
+    assert_eq!(window.last().unwrap().dats, (pushed - 1) as i32);
 }
 
 #[test]
@@ -404,10 +404,10 @@ fn test_push_boundary_conditions() {
     assert_eq!(storage.vec().unwrap(), vec![2, 3]);
 
     storage.push(4);
-    assert_eq!(storage.vec().unwrap(), vec![2, 3, 4]);
+    assert_eq!(storage.vec().unwrap(), vec![3, 4]);
 
     storage.push(5);
-    assert_eq!(storage.vec().unwrap(), vec![3, 4, 5]);
+    assert_eq!(storage.vec().unwrap(), vec![4, 5]);
 }
 
 #[test]
@@ -456,42 +456,36 @@ fn test_rewind_with_different_sizes() {
         for &mult in mults.iter() {
             let mut storage = VectorStorage::<i32>::new(size, mult);
 
-            // Fill the storage
-            for i in 0..size {
+            // Two rewinds: at push `capacity + 1` and `capacity - size + 1` pushes later.
+            let pushed = 2 * size * mult + 1;
+            for i in 0..pushed {
                 storage.push(i as i32);
             }
 
-            // Verify the content
-            let expected: Vec<i32> = (0..size).map(|x| x as i32).collect();
+            let expected: Vec<i32> = (pushed - size..pushed).map(|x| x as i32).collect();
             assert_eq!(storage.vec().unwrap(), expected);
         }
     }
 }
 
 #[test]
-fn test_performance_scaling() {
-    use std::time::Instant;
-
-    // Test with different capacity multipliers
+fn test_large_windows_filled_to_capacity() {
     let sizes = [100, 1000, 10000];
     let multipliers = [2, 4, 8];
 
     for &size in &sizes {
         for &mult in &multipliers {
             let mut storage = VectorStorage::<i32>::new(size, mult);
-            let start = Instant::now();
 
             // Push elements up to capacity
             for i in 0..size * mult {
                 storage.push(i as i32);
             }
 
-            let duration = start.elapsed();
-            println!("Size: {size}, Multiplier: {mult}, Duration: {duration:?}");
-
-            // Verify correctness
-            assert_eq!(storage.last().unwrap(), ((size * mult - 1) as i32));
             assert!(storage.filled());
+            assert_eq!(storage.tail(), size * mult);
+            assert_eq!(storage.first().unwrap(), (size * mult - size) as i32);
+            assert_eq!(storage.last().unwrap(), (size * mult - 1) as i32);
         }
     }
 }

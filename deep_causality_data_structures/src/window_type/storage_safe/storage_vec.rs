@@ -11,12 +11,11 @@ use alloc::vec::Vec;
 /// # Type Parameters
 /// * `T` - The type of elements stored in the window. Must implement `PartialEq` and `Copy`.
 ///
-/// # Performance Optimizations
-/// - Cache line alignment for better CPU cache utilization
-/// - Pre-allocated capacity with default values
-/// - Fast path for common operations
-/// - Efficient memory reuse during rewind
-/// - Branchless arithmetic where possible
+/// # Implementation Notes
+/// - The struct is aligned to a 64-byte cache line
+/// - The whole capacity is allocated and filled with default values on construction
+/// - A push writes at the tail; when the tail reaches the capacity, a rewind moves the window
+///   to the start of the vector
 #[repr(align(64))]
 #[derive(Debug)]
 pub struct VectorStorage<T>
@@ -43,13 +42,21 @@ where
     /// # Returns
     /// A new instance of VectorStorage
     ///
+    /// # Panics
+    /// If `size` or `multiple` is zero, if `size * multiple` overflows `usize`, or if the storage
+    /// would exceed `isize::MAX` bytes.
+    ///
     /// # Implementation Notes
     /// - Pre-allocates memory for the entire capacity upfront
     /// - Initializes with default values to avoid reallocation
     /// - Aligns the structure to cache line boundaries
     #[inline(always)]
     pub fn new(size: usize, multiple: usize) -> Self {
-        let capacity = size * multiple;
+        assert!(size > 0, "size must be greater than zero");
+        assert!(multiple > 0, "multiple must be greater than zero");
+        let capacity = size
+            .checked_mul(multiple)
+            .expect("size * multiple overflows usize");
         let mut vec = Vec::with_capacity(capacity);
         vec.resize(capacity, T::default());
         Self {
@@ -72,27 +79,22 @@ where
     /// * `value` - The value to push into the window
     ///
     /// # Implementation Notes
-    /// - Uses a fast path for the common case
-    /// - Employs branchless arithmetic for head updates
-    /// - Efficiently rewinds using copy_within when needed
+    /// When the tail is at the capacity, the newest `size - 1` elements move to the start of the
+    /// vector, and `value` completes the window behind them. A push therefore takes amortized
+    /// constant time for a multiple of two or more. With a multiple of one, every push to a
+    /// filled window moves `size - 1` elements.
     #[inline(always)]
     fn push(&mut self, value: T) {
-        // Fast path: just append if there's space
-        if self.tail < self.capacity {
-            self.vec[self.tail] = value;
-            self.tail += 1;
-            if self.tail - self.head > self.size {
-                self.head += 1;
-            }
-            return;
+        if self.tail == self.capacity {
+            // The capacity is at least `size`, so the start index is at least one.
+            self.vec
+                .copy_within(self.tail - (self.size - 1)..self.tail, 0);
+            self.tail = self.size - 1;
         }
 
-        // Slow path: rewind needed
-        self.vec.copy_within(self.head..self.head + self.size, 0);
-        self.head = 0;
-        self.tail = self.size;
         self.vec[self.tail] = value;
         self.tail += 1;
+        self.head = self.tail.saturating_sub(self.size);
     }
 
     /// Returns the first element in the sliding window.
@@ -164,7 +166,7 @@ where
     ///
     /// # Returns
     /// * `true` - If the window contains the maximum number of elements
-    /// * `false` - If the window is not yet filled to capacity
+    /// * `false` - If the window holds fewer elements
     #[inline(always)]
     fn filled(&self) -> bool {
         self.tail >= self.size

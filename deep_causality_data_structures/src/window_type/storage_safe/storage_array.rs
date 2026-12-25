@@ -40,10 +40,14 @@ where
     /// # Returns
     /// * `Self` - A new ArrayStorage instance with initialized array and pointers
     ///
+    /// # Panics
+    /// If `SIZE` is zero or `CAPACITY` is not greater than `SIZE`.
+    ///
     /// # Implementation Note
     /// Initializes a fixed-size array with default values and sets up window tracking
     #[inline(always)]
     pub fn new() -> Self {
+        assert!(SIZE > 0, "SIZE must be greater than zero");
         assert!(CAPACITY > SIZE, "CAPACITY must be greater than SIZE");
         Self {
             arr: [T::default(); CAPACITY],
@@ -75,6 +79,10 @@ where
     T: PartialEq + Copy + Default,
     [T; SIZE]: Sized,
 {
+    /// Same as [`ArrayStorage::new`].
+    ///
+    /// # Panics
+    /// If `SIZE` is zero or `CAPACITY` is not greater than `SIZE`.
     #[inline(always)]
     fn default() -> Self {
         Self::new()
@@ -100,11 +108,10 @@ where
             self.rewind();
         }
 
-        // Direct array access is faster than indexing
         self.arr[self.tail] = value;
         self.tail += 1;
 
-        // Use saturating_sub to avoid potential overflow
+        // Until the window is filled, the head stays at zero
         if self.tail >= self.size {
             self.head = self.tail - self.size;
         }

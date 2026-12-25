@@ -35,8 +35,8 @@ cache-aligned, which makes ArrayGrid faster than a tensor.
 
 
 The sliding window over-allocates, trading memory for time by delaying the rewind when it reaches
-the end of the underlying storage. A sliding window of size N holds approximately C-1 elements
-without any array copy, where the capacity C is NxM with N the window size and M a multiple.
+the end of the underlying storage. A sliding window of size N takes C elements before the first
+array copy, where the capacity C is NxM with N the window size and M a multiple.
 The crate implements the window over a vector and over a const generic array; the const generic
 version is significantly faster.
 

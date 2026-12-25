@@ -144,8 +144,8 @@ signature. X, Y, Z are the 3D coordinates and T is time, the fourth dimension:
 /// A point used to index a GridArray up to four dimensions.
 #[derive(Debug, Clone, Copy)]
 pub struct PointIndex {
-    pub x: usize, // Height 
-    pub y: usize, // Width
+    pub x: usize, // Width
+    pub y: usize, // Height
     pub z: usize, // Depth
     pub t: usize, // Time
 }
@@ -207,8 +207,9 @@ impl<T, const W: usize, const H: usize> Storage<T> for [[T; W]; H]
 
 Besides `get` and `set`, the 2D array implements `height` and overrides `width` to expose the
 array boundaries. Indexing stays bounds-checked, so an out-of-range index panics; each type returns
-all its applicable bounds so a caller can check an index first. The 3D and 4D types follow the same
-pattern.
+all its applicable bounds so a caller can check an index first. The 1D array reads `x` alone and
+reports its length as `height`. Coordinates of axes the array does not have are ignored; an index
+out of bounds on an axis it has still panics. The 3D and 4D types follow the same pattern.
 
 ## Grid Type
 
@@ -220,7 +221,7 @@ The grid type abstracts over the specific storage through the storage trait. Thr
   value, because it cannot return a reference into the `RefCell`.
 
 ```rust
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Grid<S, T>
     where
         T: Copy,
