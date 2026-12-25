@@ -46,6 +46,8 @@ pub struct SurdConfigured<T> {
 #[derive(Debug, Clone)]
 pub struct SurdData<T> {
     pub tensor: CausalTensor<T>,
+    /// The name of each column of `tensor`.
+    pub column_names: Vec<String>,
     pub records_count: usize,
     pub config: SurdLoaderConfig<T>,
 }
@@ -54,6 +56,8 @@ pub struct SurdData<T> {
 #[derive(Debug)]
 pub struct SurdCleaned<T> {
     pub tensor: CausalTensor<Option<T>>,
+    /// The name of each column of `tensor`.
+    pub column_names: Vec<String>,
     pub records_count: usize,
     pub config: SurdLoaderConfig<T>,
 }
@@ -61,7 +65,12 @@ pub struct SurdCleaned<T> {
 /// SURD state after feature selection has been applied.
 #[derive(Debug, Clone)]
 pub struct SurdFeatures<T> {
+    /// The selected columns, in selection order.
     pub tensor: CausalTensor<Option<T>>,
+    /// The target column.
+    pub target: Vec<Option<T>>,
+    /// The name of the target, then the name of each selected column.
+    pub variables: Vec<String>,
     pub selection_result: MrmrResult,
     pub records_count: usize,
     pub config: SurdLoaderConfig<T>,
@@ -70,7 +79,10 @@ pub struct SurdFeatures<T> {
 /// SURD state after the SURD algorithm has run.
 #[derive(Debug)]
 pub struct SurdResults<T> {
+    /// The decomposition. Variable `i` in its keys is `variables[i]`.
     pub surd_result: SurdResult<T>,
+    /// The name of the target, then the name of each source.
+    pub variables: Vec<String>,
     pub selection_result: MrmrResult,
     pub records_count: usize,
     pub config: SurdLoaderConfig<T>,
@@ -109,6 +121,8 @@ pub struct WithAnalysis<T> {
     pub analysis: ProcessAnalysis,
     pub outcome: CdlDiscoveryOutcome<T>,
     pub feature_selection: Option<MrmrResult>,
+    /// SURD: the name of the target, then the name of each source. BRCD: empty.
+    pub variables: Vec<String>,
     pub records_count: usize,
     pub dataset_path: String,
 }

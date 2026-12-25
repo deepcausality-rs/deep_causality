@@ -349,3 +349,37 @@ fn test_a_locked_cache_makes_the_next_run_wait() {
     assert_eq!(run.join().unwrap(), vec![1usize]);
     assert!(load_cpdag_csv(&cache_path).is_ok());
 }
+
+/// Runs that can only read the cache share the lock, so a reader does not wait for another one.
+#[test]
+fn test_a_read_only_cache_is_hit_by_several_readers() {
+    let normal = write_chain(0.0, 0x2121_4343);
+    let anomalous = write_chain(4.0, 0x6565_8787);
+    let dir = TempDir::new().unwrap();
+    let cache_path = dir.path().join("cache.csv").to_str().unwrap().to_string();
+    let config = CdlConfigBuilder::build_brcd_config()
+        .with_normal_path(normal.path().to_str().unwrap())
+        .with_anomalous_path(anomalous.path().to_str().unwrap())
+        .with_brcd_config(BrcdConfig::<f64>::continuous(7))
+        .with_cpdag_cache_path(&cache_path)
+        .build()
+        .expect("files exist");
+    let learned = run_top(&config);
+
+    let key_path = sidecar(&cache_path);
+    let mut permissions = std::fs::metadata(&key_path).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&key_path, permissions).unwrap();
+
+    // The superuser may write to a read-only file, so there is no read-only cache to test.
+    if std::fs::File::options().write(true).open(&key_path).is_ok() {
+        return;
+    }
+
+    let reader = std::fs::File::open(&key_path).unwrap();
+    reader.lock_shared().unwrap();
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(run_top(&config)));
+    let hit = finished.recv_timeout(std::time::Duration::from_secs(20));
+    assert_eq!(hit.expect("a reader must not wait for a reader"), learned);
+}

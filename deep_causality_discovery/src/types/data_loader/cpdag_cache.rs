@@ -98,18 +98,27 @@ fn sidecar_path(cache_path: &str) -> String {
 }
 
 /// Opens the sidecar, creating it if it is missing, and locks it until the handle is dropped.
-/// A sidecar without write permission opens for reading, so that a read-only cache can be hit.
+/// A sidecar without write permission opens for reading with a shared lock, so that a read-only
+/// cache can be hit.
 fn lock_sidecar(cache_path: &str) -> std::io::Result<File> {
     let path = sidecar_path(cache_path);
-    let sidecar = File::options()
+    let writable = File::options()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(&path)
-        .or_else(|_| File::open(&path))?;
-    sidecar.lock()?;
-    Ok(sidecar)
+        .open(&path);
+    match writable {
+        Ok(sidecar) => {
+            sidecar.lock()?;
+            Ok(sidecar)
+        }
+        Err(_) => {
+            let sidecar = File::open(&path)?;
+            sidecar.lock_shared()?;
+            Ok(sidecar)
+        }
+    }
 }
 
 /// Reads the stored key, returning `None` if it is missing or unparseable (treated as a cache

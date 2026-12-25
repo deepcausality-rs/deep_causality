@@ -84,7 +84,10 @@ fn binning_error(error: StatsError) -> PreprocessError {
 ///
 /// An empty column and a non-finite value are a `BinningError`; fewer than two bins, or more bins
 /// than observations, are a `ConfigError`.
-fn bin_equal_width<T: Precision>(data: &[T], num_bins: usize) -> Result<Vec<T>, PreprocessError> {
+pub(crate) fn bin_equal_width<T: Precision>(
+    data: &[T],
+    num_bins: usize,
+) -> Result<Vec<T>, PreprocessError> {
     deep_causality_stats::bin_equal_width(data, num_bins).map_err(binning_error)
 }
 

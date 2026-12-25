@@ -32,11 +32,12 @@ use deep_causality_discovery::*;
 
 fn main() {
     // 1. Build the run config (the single source of truth).
-    //    A CSV with columns s1, s2, s3, target; target is column 3.
+    //    A CSV with columns valve_opening, pump_speed, ambient_temp, flow; flow is column 3.
     let config = CdlConfigBuilder::build_surd_config::<f64>()
         .with_path("./test_data.csv")
         .with_target_index(3)
-        .with_num_features(3)                                   // MRMR keeps 3 features
+        .with_num_features(2)                                   // MRMR keeps 2 features
+        .with_num_bins(4)                                       // states per column for SURD
         .with_max_order(MaxOrder::Max)                          // SURD interaction order
         .with_analyze(SurdAnalyzeConfig::new(0.01, 0.01, 0.01)) // strength thresholds
         .build()
@@ -45,9 +46,9 @@ fn main() {
     // 2. Run the SURD lineage. Every stage reads its parameters from the config.
     let result_effect = CdlBuilder::build_surd(&config)
         .surd_load_input()                  // load the CSV into a tensor
-        .clean_data(OptionNoneDataCleaner)  // drop rows with missing values
+        .clean_data(OptionNoneDataCleaner)  // mark missing values
         .feature_select()                   // MRMR(num_features, target) from config
-        .surd_discover()                    // surd_states_cdl(max_order) from config
+        .surd_discover()                    // bin the columns, then SURD-states
         .surd_analyze()                     // rank contributions against the thresholds
         .finalize();
 
@@ -65,10 +66,12 @@ error, not a runtime one.
 ## What each SURD stage does
 
 `surd_load_input` reads the CSV (path, target index, and column filter all come from the config) into a tensor.
-`clean_data` takes a cleaning strategy; `OptionNoneDataCleaner` drops rows with a missing value, and a project that
-prefers imputation supplies its own cleaner here. `feature_select` runs MRMR (Minimum Redundancy, Maximum Relevance)
-with the config's feature count and target, keeping the chosen subset so SURD stays cheap. `surd_discover` runs SURD with
-the config's `MaxOrder`. `surd_analyze` ranks each contribution against the thresholds; `finalize` packages the report;
+`clean_data` takes a cleaning strategy; `OptionNoneDataCleaner` marks missing values, and a project that prefers
+imputation supplies its own cleaner here. `feature_select` runs MRMR (Minimum Redundancy, Maximum Relevance)
+with the config's feature count and target, keeping the chosen subset so SURD stays cheap. `surd_discover` divides
+the target and the chosen features into bins, counts their combinations into a joint distribution, and runs SURD on it
+with the config's `MaxOrder`. It leaves out rows with a missing value and warns when there are too few rows for the number
+of combinations. `surd_analyze` ranks each contribution against the thresholds; `finalize` packages the report;
 `print_results` writes it to stdout.
 
 ## The BRCD pipeline
@@ -110,8 +113,9 @@ cargo run --release -p causal_discovery_examples --example example_brcd_discover
 cargo run --release -p causal_discovery_examples --example example_brcd_boss_discovery
 ```
 
-The SURD example ships a small synthetic CSV where `s2` tracks the target closely and `s1`, `s3` track it loosely; expect
-MRMR to favor `s2` and SURD to report it as the dominant contributor. The BRCD examples load the real Sock Shop data from
+The SURD example simulates 600 readings of a pump station whose flow is the product of valve opening and pump speed. MRMR
+drops the ambient temperature, and SURD reports 0.58 bits unique to the valve opening and 0.55 bits that only valve and
+speed hold together. The BRCD examples load the real Sock Shop data from
 the crate's `data/` folder (resolved via `CARGO_MANIFEST_DIR`, so they run from any machine).
 
 ## Where to take it next

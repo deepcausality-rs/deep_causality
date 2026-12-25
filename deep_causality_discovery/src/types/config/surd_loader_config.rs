@@ -20,6 +20,7 @@ pub struct SurdLoaderConfig<T> {
     target_index: usize,
     exclude_indices: Vec<usize>,
     num_features: usize,
+    num_bins: usize,
     max_order: MaxOrder,
     analyze: SurdAnalyzeConfig,
     csv: CsvConfig,
@@ -34,6 +35,7 @@ impl<T> SurdLoaderConfig<T> {
         target_index: usize,
         exclude_indices: Vec<usize>,
         num_features: usize,
+        num_bins: usize,
         max_order: MaxOrder,
         analyze: SurdAnalyzeConfig,
         csv: CsvConfig,
@@ -43,6 +45,7 @@ impl<T> SurdLoaderConfig<T> {
             target_index,
             exclude_indices,
             num_features,
+            num_bins,
             max_order,
             analyze,
             csv,
@@ -74,6 +77,11 @@ impl<T> SurdLoaderConfig<T> {
         self.num_features
     }
 
+    /// The largest number of states per column in the table that SURD decomposes.
+    pub fn num_bins(&self) -> usize {
+        self.num_bins
+    }
+
     /// The maximum SURD interaction order.
     pub fn max_order(&self) -> MaxOrder {
         self.max_order
@@ -94,8 +102,8 @@ impl<T> fmt::Display for SurdLoaderConfig<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "SurdLoaderConfig(path: {}, target: {}, num_features: {}, max_order: {})",
-            self.path, self.target_index, self.num_features, self.max_order
+            "SurdLoaderConfig(path: {}, target: {}, num_features: {}, num_bins: {}, max_order: {})",
+            self.path, self.target_index, self.num_features, self.num_bins, self.max_order
         )
     }
 }

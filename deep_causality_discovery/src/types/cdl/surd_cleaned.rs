@@ -32,10 +32,25 @@ impl<T: Precision + Debug + 'static> CDL<SurdCleaned<T>> {
             }
         };
 
+        let target_index = config.target_index();
+        let target = (0..tensor.shape()[0])
+            .map(|row| tensor.get(&[row, target_index]).copied().flatten())
+            .collect();
+        let column_names = &self.state.column_names;
+        let variables = std::iter::once(target_index)
+            .chain(mrmr_result.iter().map(|(column, _)| *column))
+            .map(|column| match column_names.get(column) {
+                Some(name) => name.clone(),
+                None => format!("column {column}"),
+            })
+            .collect();
+
         match retain_selected(&tensor, &mrmr_result) {
             Ok(filtered_tensor) => CdlBuilder::pure(CDL {
                 state: SurdFeatures {
                     tensor: filtered_tensor,
+                    target,
+                    variables,
                     selection_result: mrmr_result,
                     records_count: self.state.records_count,
                     config,

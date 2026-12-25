@@ -26,6 +26,7 @@ impl<T: Precision> CDL<SurdData<T>> {
             Ok(tensor) => CdlBuilder::pure(CDL {
                 state: SurdData {
                     tensor,
+                    column_names: self.state.column_names,
                     records_count: self.state.records_count,
                     config: self.state.config,
                 },
@@ -46,6 +47,7 @@ impl<T: Precision> CDL<SurdData<T>> {
             Ok(t) => CdlBuilder::pure(CDL {
                 state: SurdCleaned {
                     tensor: t,
+                    column_names: self.state.column_names,
                     records_count: self.state.records_count,
                     config: self.state.config,
                 },
@@ -111,6 +113,7 @@ impl<T: Precision> CDL<SurdData<T>> {
             Ok(new_tensor) => CdlBuilder::pure(CDL {
                 state: SurdData {
                     tensor: new_tensor,
+                    column_names: self.state.column_names,
                     records_count: new_row_count,
                     config: self.state.config,
                 },

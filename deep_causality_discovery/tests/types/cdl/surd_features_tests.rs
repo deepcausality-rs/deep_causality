@@ -26,6 +26,7 @@ fn test_surd_discover_produces_result() {
         .with_path(file.path().to_str().unwrap())
         .with_target_index(3)
         .with_num_features(3)
+        .with_num_bins(4)
         .with_max_order(MaxOrder::Max)
         .with_analyze(SurdAnalyzeConfig::new(0.01, 0.01, 0.01))
         .build()
@@ -46,21 +47,27 @@ fn test_surd_discover_produces_result() {
 #[test]
 fn test_surd_discover_refuses_an_order_beyond_the_sources() {
     let file = write_csv("a,b,t\n1,2,1.5\n2,4.1,3.6\n3,6.2,5.4\n4,8.1,7.6");
-    let cfg = CdlConfigBuilder::build_surd_config::<f64>()
-        .with_path(file.path().to_str().unwrap())
-        .with_target_index(2)
-        .with_num_features(2)
-        .with_max_order(MaxOrder::Some(9))
-        .with_analyze(SurdAnalyzeConfig::default())
-        .build()
-        .expect("file exists");
-    let effect = CdlBuilder::build_surd(&cfg)
-        .surd_load_input()
-        .clean_data(OptionNoneDataCleaner)
-        .feature_select()
-        .surd_discover();
+    // Two sources: order 2 is the highest that exists.
+    let discover = |order| {
+        let cfg = CdlConfigBuilder::build_surd_config::<f64>()
+            .with_path(file.path().to_str().unwrap())
+            .with_target_index(2)
+            .with_num_features(2)
+            .with_num_bins(4)
+            .with_max_order(MaxOrder::Some(order))
+            .with_analyze(SurdAnalyzeConfig::default())
+            .build()
+            .expect("file exists");
+        CdlBuilder::build_surd(&cfg)
+            .surd_load_input()
+            .clean_data(OptionNoneDataCleaner)
+            .feature_select()
+            .surd_discover()
+            .inner
+    };
+    assert!(discover(2).is_ok());
     assert!(matches!(
-        effect.inner,
+        discover(3),
         Err(CdlError::CausalDiscoveryError(
             CausalDiscoveryError::TensorError(CausalTensorError::InvalidParameter(_))
         ))

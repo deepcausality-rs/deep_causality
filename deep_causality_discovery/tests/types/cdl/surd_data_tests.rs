@@ -36,6 +36,7 @@ fn config(path: &str) -> deep_causality_discovery::SurdLoaderConfig<f64> {
         .with_path(path)
         .with_target_index(3)
         .with_num_features(3)
+        .with_num_bins(4)
         .with_max_order(MaxOrder::Max)
         .with_analyze(SurdAnalyzeConfig::new(0.01, 0.01, 0.01))
         .build()
@@ -85,6 +86,7 @@ fn test_filter_cohort_reads_a_permuted_view_by_its_axes() {
         .unwrap();
     let cdl = CDL {
         state: SurdData {
+            column_names: Vec::new(),
             tensor,
             records_count: 3,
             config: config(file.path().to_str().unwrap()),
@@ -152,6 +154,7 @@ fn test_filter_cohort_rejects_a_non_2d_tensor() {
     let tensor = CausalTensor::new(vec![1.0_f64, 2.0, 3.0], vec![3]).unwrap(); // rank 1
     let cdl = CDL {
         state: SurdData {
+            column_names: Vec::new(),
             tensor,
             records_count: 3,
             config: cfg,

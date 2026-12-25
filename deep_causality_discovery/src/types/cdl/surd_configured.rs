@@ -4,12 +4,8 @@
  */
 
 use crate::types::cdl::{SurdConfigured, SurdData};
-use crate::types::data_loader::cast::cast_loaded_tensor;
-use crate::{
-    CDL, CdlBuilder, CdlEffect, CdlError, CsvConfig, CsvDataLoader, DataLoader, DataLoaderConfig,
-    DataLoadingError, Precision,
-};
-use deep_causality_tensor::CausalTensor;
+use crate::types::data_loader::{cast::cast_loaded_tensor, csv::load_csv};
+use crate::{CDL, CdlBuilder, CdlEffect, CdlError, CsvConfig, DataLoadingError, Precision};
 
 // SURD entry state: load the dataset named by the carried run config.
 impl<T: Precision> CDL<SurdConfigured<T>> {
@@ -31,18 +27,20 @@ impl<T: Precision> CDL<SurdConfigured<T>> {
             Some(config.target_index()),
             [config.exclude_indices(), csv.exclude_indices()].concat(),
         );
-        let loader_config = DataLoaderConfig::Csv(csv);
 
-        let load_result: Result<CausalTensor<T>, DataLoadingError> = CsvDataLoader
-            .load(config.path(), &loader_config)
-            .and_then(|raw| cast_loaded_tensor::<T>(raw).map_err(DataLoadingError::CsvError));
+        let load_result = load_csv(config.path(), &csv).and_then(|(raw, column_names)| {
+            cast_loaded_tensor::<T>(raw)
+                .map(|tensor| (tensor, column_names))
+                .map_err(DataLoadingError::CsvError)
+        });
 
         match load_result {
-            Ok(tensor) => {
+            Ok((tensor, column_names)) => {
                 let records_count = tensor.shape()[0];
                 CdlBuilder::pure(CDL {
                     state: SurdData {
                         tensor,
+                        column_names,
                         records_count,
                         config,
                     },
