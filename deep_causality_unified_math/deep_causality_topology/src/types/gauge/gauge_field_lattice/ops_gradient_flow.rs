@@ -47,17 +47,23 @@ impl<R: RealField + FromPrimitive> FlowParams<R> {
         }
     }
 
-    /// Checks `epsilon > 0` and `t_max >= 0`. NaN fails both.
+    /// Checks that `epsilon > 0`, `t_max >= 0`, both are finite, and a step of `epsilon` still
+    /// advances a flow time as large as `t_max`. NaN fails the first two.
     fn validate(&self) -> Result<(), TopologyError> {
+        let reject = |message: &str| Err(TopologyError::LatticeGaugeError(message.to_string()));
+
         if self.epsilon.is_nan() || self.epsilon <= R::zero() {
-            return Err(TopologyError::LatticeGaugeError(
-                "Flow epsilon must be > 0".to_string(),
-            ));
+            return reject("Flow epsilon must be > 0");
         }
         if self.t_max.is_nan() || self.t_max < R::zero() {
-            return Err(TopologyError::LatticeGaugeError(
-                "Flow t_max must be >= 0".to_string(),
-            ));
+            return reject("Flow t_max must be >= 0");
+        }
+        if !self.epsilon.is_finite() || !self.t_max.is_finite() {
+            return reject("Flow epsilon and t_max must be finite");
+        }
+        // Rounding is coarsest at the largest flow time, so this covers every earlier step.
+        if self.t_max + self.epsilon <= self.t_max {
+            return reject("Flow epsilon is below the rounding of t_max");
         }
         Ok(())
     }
@@ -100,7 +106,8 @@ impl<
     ///   P(\Omega) = \tfrac{1}{2}(\Omega - \Omega^\dagger)
     ///             - \tfrac{1}{2N} \text{Tr}(\Omega - \Omega^\dagger)$$
     ///
-    /// For $N = 1$ the trace is not subtracted: the Lie algebra of U(1) is the imaginary line.
+    /// In a product gauge group the trace is subtracted in every SU(n) factor on its own. A U(1)
+    /// factor keeps it: the Lie algebra of U(1) is the imaginary line.
     ///
     /// The integration takes steps of size $\epsilon$ and shortens the last one to end at
     /// $t_{max}$.
@@ -121,7 +128,9 @@ impl<
     ///
     /// # Errors
     ///
-    /// Returns error if flow computation fails.
+    /// Returns error if `epsilon` is not positive, `t_max` is negative, either is not finite, or
+    /// `epsilon` is too small to advance a flow time of `t_max` at the precision of `R`. Returns
+    /// error if flow computation fails.
     pub fn try_flow(&self, params: &FlowParams<R>) -> Result<Self, TopologyError>
     where
         M: Field + DivisionAlgebra<R> + ComplexField<R>,
@@ -153,28 +162,16 @@ impl<
     fn try_euler_update(&self, epsilon: R) -> Result<Self, TopologyError> {
         let shape = *self.lattice.shape();
         let mut new_links = alloc_slots(&shape);
-        let n = G::matrix_dim();
-        let n_t = R::from_f64(n as f64).ok_or_else(|| {
-            TopologyError::LatticeGaugeError("Failed to convert matrix dimension to T".to_string())
-        })?;
-        let minus_one = M::zero() - M::one();
-        let half_step = M::from_re_im(-epsilon / (R::one() + R::one()), R::zero());
+        let step = M::from_re_im(-epsilon, R::zero());
 
         for (edge, u) in self.iter_links() {
             // Ω closes the plaquettes through U at the base site, so P(Ω) is in the Lie algebra
             // there and transforms like the link's left end.
             let omega = u.mul(&self.try_staple(&edge)?);
-            let mut force = omega.add(&omega.dagger().scale(&minus_one));
-            if n > 1 {
-                let mean = force.trace() / M::from_re_im(n_t, R::zero());
-                for i in 0..n {
-                    let entry = &mut force.matrix_mut()[i * n + i];
-                    *entry = *entry - mean;
-                }
-            }
+            let force = omega.lie_algebra_part().map_err(TopologyError::from)?;
 
             if let Some(i) = link_index(&self.lattice, &edge) {
-                new_links[i] = Some(u.add(&force.scale(&half_step).mul(u)));
+                new_links[i] = Some(u.add(&force.scale(&step).mul(u)));
             }
         }
 
@@ -277,7 +274,7 @@ impl<
             .project_to_group()
     }
 
-    /// Project whole field to SU(N).
+    /// Project whole field to the gauge group.
     fn project_to_group(&self) -> Result<Self, TopologyError>
     where
         M: Field + DivisionAlgebra<R> + ComplexField<R>,
@@ -303,8 +300,16 @@ impl<
     ///
     /// # Mathematics
     ///
-    /// $$E(t) = \frac{1}{2} \langle \text{Tr}(F_{\mu\nu} F_{\mu\nu}) \rangle
-    ///         \approx \sum_p \left(1 - \frac{1}{N}\text{ReTr} U_p\right)$$
+    /// $$E = 2 \sum_{\mu < \nu} \langle \text{Re Tr} (1 - U_{\mu\nu}(x)) \rangle_x$$
+    ///
+    /// M. Lüscher, JHEP 08 (2010) 071, arXiv:1006.4518, eq. 3.1, averaged over the sites. In the
+    /// classical continuum limit it is $E = \frac{1}{4} F^a_{\mu\nu} F^a_{\mu\nu} = \frac{1}{2}
+    /// \text{Tr}(F_{\mu\nu} F_{\mu\nu})$ summed over all $\mu, \nu$, for the Hermitian
+    /// $F_{\mu\nu} = F^a_{\mu\nu} T^a$ with $\text{Tr}(T^a T^b) = \frac{1}{2} \delta^{ab}$, in units
+    /// of $a^{-4}$. The trace is not divided by $N$.
+    ///
+    /// The average in a plane runs over the sites whose plaquette lies on the lattice, all of them
+    /// on a periodic lattice. A plane without any plaquette contributes zero.
     ///
     /// # Physics
     ///
@@ -313,7 +318,7 @@ impl<
     ///
     /// # Returns
     ///
-    /// The average energy density.
+    /// The energy density per site.
     ///
     /// # Errors
     ///
@@ -327,24 +332,23 @@ impl<
         let n_t = R::from_f64(n as f64).ok_or_else(|| {
             TopologyError::LatticeGaugeError("Failed to convert matrix dimension to T".to_string())
         })?;
-        let one = R::one();
 
-        let mut sum = R::zero();
-        let mut count = 0usize;
-
+        // The sum of Re Tr(1 - U) and the number of plaquettes, per plane.
+        let mut planes = vec![(R::zero(), 0usize); D * D];
         for (site, mu, nu) in self.plaquettes() {
-            sum += one - self.try_plaquette(&site, mu, nu)?.re_trace() / n_t;
-            count += 1;
+            let (sum, count) = &mut planes[mu * D + nu];
+            *sum += n_t - self.try_plaquette(&site, mu, nu)?.re_trace();
+            *count += 1;
         }
 
-        if count == 0 {
-            return Ok(R::zero());
+        let mut density = R::zero();
+        for (sum, count) in planes.into_iter().filter(|(_, count)| *count > 0) {
+            let count_t = R::from_f64(count as f64).ok_or_else(|| {
+                TopologyError::LatticeGaugeError("Failed to convert count to T".to_string())
+            })?;
+            density += sum / count_t;
         }
-
-        let count_t = R::from_f64(count as f64).ok_or_else(|| {
-            TopologyError::LatticeGaugeError("Failed to convert count to T".to_string())
-        })?;
-        Ok(sum / count_t)
+        Ok((R::one() + R::one()) * density)
     }
 
     /// Compute t² E(t) for scale setting.
@@ -366,7 +370,9 @@ impl<
     /// Find t₀ scale where t² E(t) = 0.3.
     ///
     /// The scale t₀ provides a non-perturbative reference scale for lattice QCD,
-    /// defined by the condition $t^2 \langle E(t) \rangle |_{t=t_0} = 0.3$.
+    /// defined by the condition $t^2 \langle E(t) \rangle |_{t=t_0} = 0.3$ (M. Lüscher, JHEP 08
+    /// (2010) 071, arXiv:1006.4518, eq. 3.3), with the density of
+    /// [`try_energy_density`](Self::try_energy_density). The flow time is in units of $a^2$.
     ///
     /// # Physics
     ///
@@ -398,6 +404,7 @@ impl<
     /// # Errors
     ///
     /// Returns error if:
+    /// - [`try_flow`](Self::try_flow) rejects the parameters
     /// - Flow computation fails
     /// - t² E(t) never reaches 0.3 within t_max
     pub fn try_find_t0(&self, params: &FlowParams<R>) -> Result<R, TopologyError>

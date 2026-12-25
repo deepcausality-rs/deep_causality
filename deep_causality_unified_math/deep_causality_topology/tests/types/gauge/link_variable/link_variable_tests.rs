@@ -237,9 +237,37 @@ fn test_link_variable_try_from_phase_su2() {
     assert!(s[2].norm() < 1e-10);
 }
 
+/// SU(3) has no U(1) factor: `diag(e^{iφ}, e^{-iφ/2}, e^{-iφ/2})`, of determinant one.
+#[test]
+fn test_link_variable_try_from_phase_su3() {
+    use deep_causality_topology::SU3;
+    let phi = 0.7_f64;
+    let link: LinkVariable<SU3, Complex<f64>, f64> =
+        LinkVariable::try_from_phase(phi).expect("phase su3");
+    for (i, angle) in [phi, -phi / 2.0, -phi / 2.0].into_iter().enumerate() {
+        let got = link.as_slice()[i * 4];
+        assert!((got - Complex::new(angle.cos(), angle.sin())).norm() < 1e-15);
+    }
+    assert!((link.determinant() - Complex::new(1.0, 0.0)).norm() < 1e-15);
+}
+
+/// The phase goes into the U(1) entry of the Standard Model group; both other factors are one.
+#[test]
+fn test_link_variable_try_from_phase_standard_model() {
+    use deep_causality_topology::SU3_SU2_U1;
+    let phi = 0.7_f64;
+    let link: LinkVariable<SU3_SU2_U1, Complex<f64>, f64> =
+        LinkVariable::try_from_phase(phi).expect("phase of the Standard Model group");
+    let mut want: LinkVariable<SU3_SU2_U1, Complex<f64>, f64> = LinkVariable::identity();
+    want.matrix_mut()[35] = Complex::new(phi.cos(), phi.sin());
+    for (got, want) in link.as_slice().iter().zip(want.as_slice()) {
+        assert!((*got - *want).norm() < 1e-15);
+    }
+}
+
 #[test]
 fn test_link_variable_try_from_phase_su2_u1() {
-    // n=3 branch: identity in the 2x2 SU(2) block, the phase in the U(1) entry.
+    // Identity in the 2x2 SU(2) block, the phase in the U(1) entry.
     use deep_causality_topology::SU2_U1;
     let phi = 0.7;
     let link: LinkVariable<SU2_U1, Complex<f64>, f64> =

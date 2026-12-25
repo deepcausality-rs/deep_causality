@@ -39,11 +39,18 @@ impl<
     ///
     /// where $Q_{\mu\nu}$ is the sum of four plaquettes ("clover") around x.
     ///
-    /// For the naive (asymmetric) discretization used here:
+    /// For the naive (asymmetric) discretization used here, with $\Delta = U_{\mu\nu}(x) -
+    /// U_{\mu\nu}^\dagger(x)$:
     ///
-    /// $$F_{\mu\nu}(x) \approx \frac{1}{2ia^2}\left[U_{\mu\nu}(x) - U_{\mu\nu}^\dagger(x)\right]$$
+    /// $$i a^2 F_{\mu\nu}(x) \approx \frac{1}{2} \Delta - \frac{1}{2N} \text{Tr} \Delta$$
     ///
-    /// This has $O(a^2)$ discretization errors.
+    /// The sign follows $U_{\mu\nu} = \exp(i a^2 F_{\mu\nu})$ with a Hermitian $F_{\mu\nu}$. The
+    /// anti-Hermitian traceless part of the plaquette is the field tensor of M. Lüscher,
+    /// *Properties and uses of the Wilson flow in lattice QCD*, JHEP 08 (2010) 071,
+    /// arXiv:1006.4518, fig. 1, taken there of the average of four plaquettes.
+    ///
+    /// The trace is subtracted in every SU(n) factor of the gauge group. A U(1) factor keeps it,
+    /// because its Lie algebra is the imaginary line.
     ///
     /// # Physics
     ///
@@ -62,7 +69,8 @@ impl<
     ///
     /// # Returns
     ///
-    /// The anti-Hermitian traceless matrix approximating $ia^2 F_{\mu\nu}$.
+    /// The element of the Lie algebra of the gauge group approximating $ia^2 F_{\mu\nu}$: an
+    /// anti-Hermitian matrix, traceless in every SU(n) factor.
     ///
     /// # Errors
     ///
@@ -85,24 +93,7 @@ impl<
         // Get plaquette U_μν
         let u_munu = self.try_plaquette(site, mu, nu)?;
 
-        // F_μν ≈ (U_μν - U_μν†) / 2
-        // This gives the anti-Hermitian part (proportional to ia²F)
-        let u_dag = u_munu.dagger();
-        let neg_one = M::from_re_im(
-            R::from_f64(-1.0).ok_or_else(|| {
-                TopologyError::LatticeGaugeError("Failed to convert -1 to T".to_string())
-            })?,
-            R::zero(),
-        );
-        let diff = u_munu.add(&u_dag.scale(&neg_one));
-        let half = M::from_re_im(
-            R::from_f64(0.5).ok_or_else(|| {
-                TopologyError::LatticeGaugeError("Failed to convert 0.5 to T".to_string())
-            })?,
-            R::zero(),
-        );
-
-        Ok(diff.scale(&half))
+        u_munu.lie_algebra_part().map_err(TopologyError::from)
     }
 
     /// Compute the topological charge density q(x).
@@ -114,7 +105,14 @@ impl<
     /// In 4D, the topological charge density is:
     ///
     /// $$q(x) = \frac{1}{32\pi^2} \epsilon_{\mu\nu\rho\sigma}
-    ///          \text{Tr}\left[F_{\mu\nu}(x) F_{\rho\sigma}(x)\right]$$
+    ///          \text{Tr}\left[F_{\mu\nu}(x) F_{\rho\sigma}(x)\right],
+    ///   \qquad \epsilon_{0123} = +1$$
+    ///
+    /// with the Hermitian $F_{\mu\nu}$ of $U_{\mu\nu} = \exp(i a^2 F_{\mu\nu})$. The density is
+    /// positive where the field is self-dual ($F_{01} = F_{23}$, $F_{02} = -F_{13}$,
+    /// $F_{03} = F_{12}$), so an instanton has $Q = +1$: A. A. Belavin, A. M. Polyakov,
+    /// A. S. Schwartz, Yu. S. Tyupkin, *Pseudoparticle solutions of the Yang-Mills equations*,
+    /// Phys. Lett. B 59 (1975) 85. Exchanging two of the four directions reverses the sign.
     ///
     /// The total topological charge $Q = \sum_x q(x)$ is quantized to integers
     /// for smooth configurations.
@@ -128,9 +126,9 @@ impl<
     ///
     /// # Note
     ///
-    /// $F_{\mu\nu}$ is the anti-Hermitian matrix that [`try_field_strength`](Self::try_field_strength)
-    /// returns, so the trace of a product of two field strengths is negative where the fields are
-    /// parallel.
+    /// [`try_field_strength`](Self::try_field_strength) returns the anti-Hermitian matrix
+    /// $i a^2 F_{\mu\nu}$. The trace of a product of two of them is
+    /// $-a^4 \text{Tr}[F_{\mu\nu} F_{\rho\sigma}]$, which the density takes with the opposite sign.
     ///
     /// This implementation requires D ≥ 4 for the full definition.
     /// For D < 4, returns 0.
@@ -166,12 +164,12 @@ impl<
         //
         // the signs coming from ε_0123 = +1, ε_0213 = −1 and ε_0312 = +1. The three-term sum
         // below is therefore an eighth of the contraction the docstring states, and the constant
-        // absorbs the eight: 8/(32π²) = 1/(4π²).
+        // absorbs the eight: 8/(32π²) = 1/(4π²). Its minus sign is the i² of the two factors iF.
         let mut q = R::zero();
         let four = R::from_f64(4.0).ok_or_else(|| {
             TopologyError::LatticeGaugeError("Failed to convert normalization to T".to_string())
         })?;
-        let normalization = R::one() / (four * R::pi() * R::pi());
+        let normalization = -R::one() / (four * R::pi() * R::pi());
 
         // F_01 * F_23
         let f01 = self.try_field_strength(site, 0, 1)?;

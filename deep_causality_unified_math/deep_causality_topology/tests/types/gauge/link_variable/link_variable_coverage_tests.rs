@@ -9,7 +9,7 @@
 use deep_causality_num_complex::Complex;
 use deep_causality_stats::Xoshiro256;
 use deep_causality_topology::{
-    GaugeGroup, LinkVariable, LinkVariableError, RandomField, SE3, SO3_1, SU2, SU3, SU3_SU2_U1,
+    GaugeGroup, LinkVariable, LinkVariableError, RandomField, SE3, SO3_1, SU2, SU3,
 };
 
 // ============================================================================
@@ -213,12 +213,9 @@ fn test_project_sun_random_4x4_is_special_unitary() {
 }
 
 #[test]
-fn test_try_random_for_groups_above_three() {
+fn test_try_random_at_dimension_four() {
     let mut rng = Xoshiro256::from_seed(5);
     let u: LinkVariable<SE3, Complex<f64>, f64> = LinkVariable::try_random(&mut rng).unwrap();
-    assert_special_unitary(&u, 1e-9);
-    let u: LinkVariable<SU3_SU2_U1, Complex<f64>, f64> =
-        LinkVariable::try_random(&mut rng).unwrap();
     assert_special_unitary(&u, 1e-9);
 }
 
@@ -269,6 +266,21 @@ fn test_project_sun_accepts_ill_conditioned_non_singular_input() {
         .project_sun()
         .expect("an invertible input has a unitary polar factor");
     assert_special_unitary(&u, 1e-9);
+}
+
+/// For `diag(1, 1e-8)` the residual falls below `√ε` with the 50th Newton–Schulz step, the last one
+/// allowed. The smaller singular value grows by 3/2 per step, so a slightly smaller one needs more.
+#[test]
+fn test_project_sun_accepts_convergence_at_the_last_step() {
+    let diagonal = |s: f64| -> LinkVariable<SU2, Complex<f64>, f64> {
+        LinkVariable::try_from_matrix(vec![c(1.0, 0.0), c(0.0, 0.0), c(0.0, 0.0), c(s, 0.0)])
+            .unwrap()
+    };
+    let u = diagonal(1e-8).project_sun().expect("50 steps are enough");
+    for (got, want) in u.as_slice().iter().zip([1.0, 0.0, 0.0, 1.0]) {
+        assert!((*got - c(want, 0.0)).norm() < 1e-15, "{got} against {want}");
+    }
+    assert_projection_rejected(&diagonal(5e-9));
 }
 
 #[test]

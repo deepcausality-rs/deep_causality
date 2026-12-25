@@ -17,8 +17,7 @@ use deep_causality_algebra::Field;
 use deep_causality_metric::{EastCoastMetric, LorentzianMetric};
 use deep_causality_num::{Float, FromPrimitive, lift};
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::GaugeFieldOps;
-use deep_causality_topology::{CurvatureSymmetry, CurvatureTensor};
+use deep_causality_topology::{CurvatureSymmetry, CurvatureTensor, GaugeFieldOps, LatticeComplex};
 
 impl<S> GrOps<S> for GR<S>
 where
@@ -117,10 +116,15 @@ where
         self.connection()
     }
 
-    fn compute_riemann_from_christoffel(&self) -> CausalTensor<S> {
+    fn compute_riemann_from_christoffel(
+        &self,
+        lattice: &LatticeComplex<4, S>,
+        spacing: &[S; 4],
+    ) -> Result<CausalTensor<S>, PhysicsError> {
         // The coupling constant for GR is effectively 1.0
         // (structure constants encode the non-abelian part)
-        GaugeFieldOps::compute_field_strength_non_abelian(self, S::one())
+        GaugeFieldOps::compute_field_strength_non_abelian(self, S::one(), lattice, spacing)
+            .map_err(|e| PhysicsError::TopologyError(e.to_string()))
     }
 
     fn momentum_constraint_field(

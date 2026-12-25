@@ -27,14 +27,15 @@ impl GaugeGroup for U1 {
 
 // ---- the epsilon normalization ----------------------------------------------------------------
 
-/// A hand-built U(1) configuration whose charge density works out to `1/(16*pi^2)` on paper.
+/// A hand-built U(1) configuration whose charge density works out to `-1/(16*pi^2)` on paper.
 ///
 /// For U(1) a link variable is a single complex phase, so the whole chain is analytic. The
 /// plaquette at the origin in the `(mu, nu)` plane is
 /// `U_mu(0) U_nu(e_mu) conj(U_mu(e_nu)) conj(U_nu(0))`. On pure phases that is `exp(i*Theta)`
 /// with `Theta_mu_nu = phi_mu(0) + phi_nu(e_mu) - phi_mu(e_nu) - phi_nu(0)`, the field strength
 /// `(U - U^dag)/2` is the pure imaginary number `i*sin(Theta)`, and the trace of a product of two
-/// field strengths is `-sin(Theta_mu_nu) * sin(Theta_rho_sigma)`.
+/// field strengths is `-sin(Theta_mu_nu) * sin(Theta_rho_sigma)`. The density is defined with the
+/// Hermitian `F` of `U = exp(iF)`, whose products have the opposite sign.
 ///
 /// The six perturbed links are chosen to move one plaquette angle each. A link at site `e_nu`
 /// pointing in direction `mu < nu` lies on the far edge of the `(mu, nu)` plaquette at the origin
@@ -50,7 +51,7 @@ impl GaugeGroup for U1 {
 /// so `Tr[F01 F23] - Tr[F02 F13] + Tr[F03 F12] = -1/2 + 1 - 1/4 = 1/4`. The epsilon contraction
 /// runs over 24 permutations of four distinct indices, eight per unordered pairing, and each of
 /// the eight contributes the same term. The density is therefore
-/// `q = (1/(32*pi^2)) * 8 * (1/4) = 1/(16*pi^2) ~ 0.006332573977646111`.
+/// `q = -(1/(32*pi^2)) * 8 * (1/4) = -1/(16*pi^2) ~ -0.006332573977646111`.
 ///
 /// That number comes from the six phases and nothing else; no part of it is produced by
 /// `try_field_strength`. The test therefore constrains the three pairing signs together with the
@@ -98,11 +99,11 @@ fn test_topological_charge_density_uses_the_full_epsilon_normalization() {
         );
     }
 
-    let expected = 1.0 / (16.0 * PI * PI);
+    let expected = -1.0 / (16.0 * PI * PI);
     let got = field.try_topological_charge_density(&site).unwrap();
 
     assert!(
-        (got - expected).abs() <= expected * 1e-12,
+        (got - expected).abs() <= expected.abs() * 1e-12,
         "expected {expected}, got {got}; the constant 1/(32*pi^2) on the three-term sum would \
          give {}",
         expected / 8.0

@@ -118,6 +118,7 @@ fn assert_loops_follow_the_area<G: GaugeGroup>(re_trace_over_n: impl Fn(f64) -> 
     let volume = 20.0;
     let s1 = 1.0 - re_trace_over_n(f);
     let s2 = 1.0 - re_trace_over_n(2.0 * f);
+    let n = G::matrix_dim() as f64;
 
     assert_close(field.try_average_plaquette().unwrap(), 1.0 - s1, "<P>");
     assert_close(field.try_wilson_action().unwrap(), beta * volume * s1, "S");
@@ -126,8 +127,10 @@ fn assert_loops_follow_the_area<G: GaugeGroup>(re_trace_over_n: impl Fn(f64) -> 
         beta * s1,
         "S_p",
     );
-    assert_close(field.try_energy_density().unwrap(), s1, "E");
-    assert_close(field.try_t2_energy(3.0).unwrap(), 9.0 * s1, "t^2 E");
+    // One plaquette per site: E = 2 Re Tr(1 - U).
+    let energy = 2.0 * n * s1;
+    assert_close(field.try_energy_density().unwrap(), energy, "E");
+    assert_close(field.try_t2_energy(3.0).unwrap(), 9.0 * energy, "t^2 E");
 
     // One plaquette and two rectangles per site.
     let coeffs = ActionCoeffs::custom(0.7, -0.2);
@@ -190,8 +193,8 @@ fn double_flux<G: GaugeGroup>(
 }
 
 /// Two orthogonal constant fluxes carry `ε_{μνρσ} Tr F_μν F_ρσ = 8 sign Tr F_a F_b`, so
-/// `Q = -sign · V · sin F_a sin F_b / (4π²)` with the anti-Hermitian field strength, where `sign`
-/// is that of the permutation `(plane a, plane b)`.
+/// `Q = sign · V · sin F_a sin F_b / (4π²)`, where `sign` is that of the permutation
+/// `(plane a, plane b)`.
 #[test]
 fn test_topological_charge_of_two_orthogonal_fluxes() {
     let shape = [3, 4, 5, 2];
@@ -202,7 +205,7 @@ fn test_topological_charge_of_two_orthogonal_fluxes() {
         ([(0, 3), (1, 2)], 1.0),
     ] {
         let (field, [fa, fb]) = double_flux::<U1>(shape, planes, [1, 2]);
-        let want = -sign * volume * fa.sin() * fb.sin() / (4.0 * PI * PI);
+        let want = sign * volume * fa.sin() * fb.sin() / (4.0 * PI * PI);
         assert!(want.abs() > 0.1, "the fixture has a charge");
         assert_close(field.try_topological_charge().unwrap(), want, "Q");
         assert_close(
@@ -217,19 +220,87 @@ fn test_topological_charge_of_two_orthogonal_fluxes() {
     }
 }
 
-/// `|Q|` tends to the product of the flux numbers as the lattice is refined, with an error of
-/// second order in the spacing.
+/// `Q` tends to the product of the flux numbers as the lattice is refined, sign included:
+/// `F_01 F_23 > 0` is the self-dual orientation, and reversing one flux reverses the charge.
 #[test]
 fn test_topological_charge_tends_to_an_integer() {
-    let deficit = |l: usize| {
-        let (field, _) = double_flux::<U1>([l; 4], [(0, 1), (2, 3)], [1, 2]);
-        2.0 - field.try_topological_charge().unwrap().abs()
+    let charge = |l: usize, fluxes: [i32; 2]| {
+        let (field, _) = double_flux::<U1>([l; 4], [(0, 1), (2, 3)], fluxes);
+        field.try_topological_charge().unwrap()
     };
+    let deficit = |l: usize| 2.0 - charge(l, [1, 2]);
     let (coarse, fine) = (deficit(5), deficit(10));
     // F ~ 1/L², and sin F = F (1 - F²/6): halving the spacing divides the error by 2⁴.
     let order = (coarse / fine).log2();
     assert!(fine > 0.0 && fine < 0.01, "deficit {fine}");
     assert!((order - 4.0).abs() < 0.1, "order {order}");
+
+    let reversed = charge(10, [-1, 2]);
+    assert!((reversed + 2.0).abs() < 0.01, "charge {reversed}");
+}
+
+/// `E = 2 Σ_{μ<ν} Re Tr(1 - U_μν)` adds the planes and does not divide by `N`. For weak flux it is
+/// the continuum density `½ Tr F_μν F_μν`, which is `F_a² + F_b²` per diagonal entry.
+#[test]
+fn test_energy_density_adds_the_planes() {
+    fn check<G: GaugeGroup>(charged_entries: f64) {
+        let shape = [3, 4, 5, 2];
+        let (field, [fa, fb]) = double_flux::<G>(shape, [(0, 2), (1, 3)], [1, 1]);
+        let want = 2.0 * charged_entries * ((1.0 - fa.cos()) + (1.0 - fb.cos()));
+        assert!(want > 0.1, "the fixture has a field");
+        assert_close(field.try_energy_density().unwrap(), want, "E");
+
+        let (field, [fa, fb]) = double_flux::<G>([12; 4], [(0, 2), (1, 3)], [1, 1]);
+        let continuum = charged_entries * (fa * fa + fb * fb);
+        let ratio = field.try_energy_density().unwrap() / continuum;
+        // 1 - cos F = F²/2 (1 - F²/12) with F = 2π/144.
+        assert!((ratio - 1.0).abs() < 2e-4, "{}: ratio {ratio}", G::name());
+    }
+    check::<U1>(1.0);
+    check::<SU2>(2.0);
+    check::<SU3>(2.0);
+}
+
+/// Planes with different numbers of plaquettes: each is averaged over its own, so constant fluxes
+/// give the density they have on a torus.
+#[test]
+fn test_energy_density_averages_every_plane_on_its_own() {
+    let (f01, f12) = (0.4_f64, 0.9_f64);
+    // 1 * 4 * 5 plaquettes in the plane (0, 1) and 2 * 4 * 5 in the plane (1, 2).
+    let field: Field<U1, 3> = from_angles(
+        LatticeComplex::new([2, 5, 5], [false, false, true]),
+        1.0,
+        |site, mu| match mu {
+            1 => f01 * site[0] as f64,
+            2 => f12 * site[1] as f64,
+            _ => 0.0,
+        },
+    );
+    let want = 2.0 * ((1.0 - f01.cos()) + (1.0 - f12.cos()));
+    assert_close(field.try_energy_density().unwrap(), want, "E");
+}
+
+/// The plaquette `diag(e^{iα}, e^{iβ}, e^{-i(α+β)})` has the anti-Hermitian part
+/// `i diag(sin α, sin β, -sin(α+β))`, whose trace is not zero; the field strength is without it.
+#[test]
+fn test_su3_field_strength_is_traceless() {
+    let (alpha, beta) = (0.7_f64, 1.1_f64);
+    let mut link = LinkVariable::<SU3, Complex<f64>, f64>::identity();
+    for (i, angle) in [alpha, beta, -(alpha + beta)].into_iter().enumerate() {
+        link.matrix_mut()[i * 4] = phase(angle);
+    }
+    let mut field: Field<SU3, 2> = Field::identity(Arc::new(LatticeComplex::torus([3, 3])), 1.0);
+    field.set_link(LatticeCell::edge([0, 0], 0), link);
+
+    let f = field.try_field_strength(&[0, 0], 0, 1).unwrap();
+    let sines = [alpha.sin(), beta.sin(), -(alpha + beta).sin()];
+    let mean = sines.iter().sum::<f64>() / 3.0;
+    assert!(mean > 0.1, "the plaquette has a trace to subtract");
+    for (i, sine) in sines.into_iter().enumerate() {
+        let got = f.as_slice()[i * 4];
+        assert!((got - Complex::new(0.0, sine - mean)).norm() < TOL, "{got}");
+    }
+    assert!(f.trace().norm() < TOL);
 }
 
 #[test]
@@ -306,7 +377,7 @@ fn test_sums_on_an_open_axis_run_over_existing_loops() {
 
     assert_close(field.try_wilson_action().unwrap(), beta * 15.0 * s1, "S");
     assert_close(field.try_average_plaquette().unwrap(), f.cos(), "<P>");
-    assert_close(field.try_energy_density().unwrap(), s1, "E");
+    assert_close(field.try_energy_density().unwrap(), 2.0 * s1, "E");
     // 3 * 5 rectangles two units long on the periodic axis, 2 * 5 on the open one.
     assert_close(
         field
@@ -387,7 +458,7 @@ fn test_topological_charge_on_an_open_axis() {
         _ => 0.0,
     });
     let sites = (2 * 3 * 4) as f64;
-    let want = -sites * fa.sin() * fb.sin() / (4.0 * PI * PI);
+    let want = sites * fa.sin() * fb.sin() / (4.0 * PI * PI);
     assert_close(field.try_topological_charge().unwrap(), want, "Q");
 }
 

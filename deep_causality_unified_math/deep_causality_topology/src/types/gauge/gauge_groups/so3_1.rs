@@ -9,7 +9,7 @@
 //! When used as a gauge group, it provides the frame bundle for spacetime.
 
 use crate::traits::gauge_group::GaugeGroup;
-use deep_causality_metric::Metric;
+use deep_causality_metric::{EastCoastMetric, LorentzianMetric, Metric};
 
 /// Lorentz SO(3,1) gauge group marker.
 ///
@@ -46,12 +46,9 @@ impl GaugeGroup for SO3_1 {
         "SO(3,1)"
     }
 
-    /// East Coast convention (-+++) for GR.
+    /// East Coast convention (-+++) for GR: index 0 is time and squares to -1.
     fn default_metric() -> Metric {
-        // East Coast: time is negative, space is positive
-        // Metric::Generic { p, q, r } where p=positive, q=negative, r=degenerate
-        // For East Coast (-+++): three +1 (space), one -1 (time)
-        Metric::Generic { p: 3, q: 1, r: 0 }
+        EastCoastMetric::minkowski_4d().into_metric()
     }
 
     /// SO(3,1) acts on 4D spacetime, so matrices are 4×4.

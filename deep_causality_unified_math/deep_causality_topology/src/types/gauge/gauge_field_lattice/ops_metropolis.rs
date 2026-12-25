@@ -34,7 +34,7 @@ impl<
     ///
     /// # Algorithm
     ///
-    /// 1. Propose: U' = R · U where R is a random SU(N) element near identity
+    /// 1. Propose: U' = R · U where R is a random element of the gauge group near identity
     /// 2. Compute: ΔS = `S[U'] - S[U]` using the local action change
     /// 3. Accept with probability: min(1, e^{-ΔS})
     ///
@@ -177,10 +177,11 @@ impl<
         Ok(accepted as f64 / total as f64)
     }
 
-    /// Generate a small SU(N) element near identity for Metropolis proposals.
+    /// Generate a small gauge group element near identity for Metropolis proposals.
     ///
     /// Creates `R ≈ 𝟙 + iεX`, the first-order expansion of `exp(iεX)`, where `X` is a random
-    /// traceless Hermitian matrix.
+    /// Hermitian matrix with the blocks of [`GaugeGroup::block_dims`], traceless in every SU(n)
+    /// factor.
     ///
     /// # Why the generator enters multiplied by `i`
     ///
@@ -217,38 +218,43 @@ impl<
         // Create a traceless Hermitian matrix X in `new_data` buffer
         let mut x_data = vec![M::zero(); n * n];
 
-        let mut diagonal_sum = M::zero();
+        // Each factor of the group has a generator of its own, in its diagonal block.
+        let mut start = 0;
+        for size in G::block_dims() {
+            let end = start + size;
 
-        // 1. Fill off-diagonal elements (upper triangular) and mirror to lower triangular (Hermitian)
-        for i in 0..n {
-            for j in (i + 1)..n {
-                let r_val = M::generate_uniform(rng);
-                x_data[i * n + j] = r_val;
-                x_data[j * n + i] = ComplexField::conjugate(&r_val);
-            }
-        }
-
-        // 2. Fill diagonal elements.
-        //
-        // U(1) is not SU(1). Its generator is a phase, so the Lie algebra is the real line,
-        // whereas the *traceless* Hermitian 1x1 matrices are {0}. Applying the SU(N) traceless
-        // constraint at n = 1 would therefore zero X, make every proposal the identity, and
-        // freeze the field at 100% acceptance. The two cases are kept apart for that reason.
-        if n == 1 {
-            let r_val = M::generate_uniform(rng);
-            x_data[0] = r_val + ComplexField::conjugate(&r_val);
-        } else {
-            // For i < n-1, fill with random real values (imaginary part = 0 for Hermitian
-            // diagonal). For i == n-1, set the value that makes the trace vanish.
-            for i in 0..(n - 1) {
-                let r_val = M::generate_uniform(rng);
-                let val = r_val + ComplexField::conjugate(&r_val);
-                x_data[i * n + i] = val;
-                diagonal_sum = diagonal_sum + val;
+            // 1. Fill off-diagonal elements (upper triangular) and mirror to lower triangular
+            //    (Hermitian)
+            for i in start..end {
+                for j in (i + 1)..end {
+                    let r_val = M::generate_uniform(rng);
+                    x_data[i * n + j] = r_val;
+                    x_data[j * n + i] = ComplexField::conjugate(&r_val);
+                }
             }
 
-            // Set last diagonal element to -sum(others) to ensure Tr(X) = 0
-            x_data[(n - 1) * n + (n - 1)] = M::zero() - diagonal_sum;
+            // 2. Fill diagonal elements.
+            //
+            // U(1) is not SU(1). Its generator is a phase, so the Lie algebra is the real line,
+            // whereas the *traceless* Hermitian 1x1 matrices are {0}. Applying the SU(N) traceless
+            // constraint at size 1 would therefore zero X, make every proposal the identity, and
+            // freeze the field at 100% acceptance. The two cases are kept apart for that reason.
+            if size == 1 {
+                let r_val = M::generate_uniform(rng);
+                x_data[start * n + start] = r_val + ComplexField::conjugate(&r_val);
+            } else if size >= 2 {
+                // Every element but the last is a random real value (imaginary part = 0 for a
+                // Hermitian diagonal). The last one makes the trace vanish.
+                let mut diagonal_sum = M::zero();
+                for i in start..(end - 1) {
+                    let r_val = M::generate_uniform(rng);
+                    let val = r_val + ComplexField::conjugate(&r_val);
+                    x_data[i * n + i] = val;
+                    diagonal_sum = diagonal_sum + val;
+                }
+                x_data[(end - 1) * n + (end - 1)] = M::zero() - diagonal_sum;
+            }
+            start = end;
         }
 
         // 3. Compute U' = I + i·epsilon·X, the first-order expansion of exp(i·epsilon·X).
@@ -256,7 +262,7 @@ impl<
             new_data[i] = new_data[i] + eps_m * x_data[i];
         }
 
-        // Create perturbed matrix and project to SU(N). `new_data` is already the row-major
+        // Create perturbed matrix and project to the gauge group. `new_data` is already the row-major
         // `n x n` buffer a link holds, so it is handed over directly.
         let perturbed = LinkVariable::from_matrix_unchecked(new_data);
         perturbed.project_sun().map_err(TopologyError::from)

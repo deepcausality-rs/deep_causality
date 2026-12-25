@@ -50,6 +50,10 @@ impl GaugeGroup for SU2_U1 {
         3
     }
 
+    fn block_dims() -> impl Iterator<Item = usize> {
+        [2, 1].into_iter()
+    }
+
     /// Returns the structure constant f^{abc} of su(2) ⊕ u(1).
     ///
     /// Generators 0-2 are the SU(2) factor and 3 is the U(1) hypercharge, which commutes with

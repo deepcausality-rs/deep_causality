@@ -11,7 +11,9 @@ use deep_causality_algebra::RealField;
 use deep_causality_metric::{LorentzianMetric, WestCoastMetric};
 use deep_causality_num::{FromPrimitive, lift};
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{BaseTopology, GaugeField, GaugeFieldOps, SimplicialManifold};
+use deep_causality_topology::{
+    BaseTopology, GaugeField, GaugeFieldOps, LatticeComplex, SimplicialManifold,
+};
 use std::f64::consts::PI;
 
 impl<S> WeakFieldOps<S> for WeakField<S>
@@ -169,11 +171,16 @@ where
         factor * width
     }
 
-    fn weak_field_strength(&self) -> CausalTensor<S> {
+    fn weak_field_strength(
+        &self,
+        lattice: &LatticeComplex<4, S>,
+        spacing: &[S; 4],
+    ) -> Result<CausalTensor<S>, PhysicsError> {
         // g = 2 M_W / v
         let two = lift::<S>(2.0);
         let vev = lift::<S>(HIGGS_VEV);
         let g = two * self.w_mass() / vev;
-        GaugeFieldOps::compute_field_strength_non_abelian(self, g)
+        GaugeFieldOps::compute_field_strength_non_abelian(self, g, lattice, spacing)
+            .map_err(|e| PhysicsError::TopologyError(e.to_string()))
     }
 }

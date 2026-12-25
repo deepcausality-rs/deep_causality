@@ -19,7 +19,9 @@ use deep_causality_physics::{
     FERMI_CONSTANT, HIGGS_VEV, PhysicsErrorEnum, SIN2_THETA_W, W_MASS, Z_MASS,
 };
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{BaseTopology, Manifold, Simplex, SimplicialComplexBuilder};
+use deep_causality_topology::{
+    BaseTopology, LatticeComplex, Manifold, Simplex, SimplicialComplexBuilder,
+};
 
 // ============================================================================
 // Test Helpers
@@ -510,6 +512,11 @@ fn weak_field_with_connection(conn_data: Vec<f64>) -> WeakField<f64> {
     WeakField::new_field(base, conn).expect("Failed to create WeakField")
 }
 
+/// The grid of a field on a single point.
+fn one_point() -> LatticeComplex<4, f64> {
+    LatticeComplex::open([1; 4])
+}
+
 /// An SU(2) connection with two independent non-zero components.
 ///
 /// Index layout is `[point, mu, a]`, flattened as `mu * 3 + a` for a single point.
@@ -527,7 +534,7 @@ fn test_weak_field_strength_vanishes_for_a_zero_connection() {
     // The flat limit. It pins neither term on its own, so it sits beside the tests below rather
     // than standing in for them.
     let weak = create_weak_field();
-    let f = weak.weak_field_strength();
+    let f = weak.weak_field_strength(&one_point(), &[1.0; 4]).unwrap();
 
     assert_eq!(f.shape(), &[1, 4, 4, 3]);
     for val in f.as_slice() {
@@ -539,7 +546,9 @@ fn test_weak_field_strength_vanishes_for_a_zero_connection() {
 fn test_weak_field_strength_is_antisymmetric_in_its_spacetime_indices() {
     // F^a_{mu nu} = -F^a_{nu mu} for any connection, and the diagonal vanishes. Both are
     // structural, hold in every convention, and need no oracle.
-    let f = weak_field_with_connection(su2_connection(1.0)).weak_field_strength();
+    let f = weak_field_with_connection(su2_connection(1.0))
+        .weak_field_strength(&one_point(), &[1.0; 4])
+        .unwrap();
     let d = f.as_slice();
     let idx = |mu: usize, nu: usize, a: usize| mu * (4 * 3) + nu * 3 + a;
 
@@ -562,11 +571,39 @@ fn test_weak_field_strength_is_antisymmetric_in_its_spacetime_indices() {
 
 #[test]
 fn test_weak_field_strength_is_non_zero_for_a_non_zero_connection() {
-    let f = weak_field_with_connection(su2_connection(1.0)).weak_field_strength();
+    let f = weak_field_with_connection(su2_connection(1.0))
+        .weak_field_strength(&one_point(), &[1.0; 4])
+        .unwrap();
     assert!(
         f.as_slice().iter().any(|v: &f64| v.abs() > 1e-9),
         "a non-zero SU(2) connection must produce a non-zero field strength"
     );
+}
+
+/// A uniform connection has the self-interaction alone: `F_12 = g A_1 × A_2 = 6 g ê_3` with
+/// `g = 2 M_W / v`, and every other component vanishes.
+#[test]
+fn test_weak_field_strength_of_a_uniform_connection() {
+    let f = weak_field_with_connection(su2_connection(1.0))
+        .weak_field_strength(&one_point(), &[1.0; 4])
+        .unwrap();
+    let want = 6.0 * 2.0 * W_MASS / HIGGS_VEV;
+    for (i, value) in f.as_slice().iter().enumerate() {
+        let want = match i {
+            20 => want,  // F_12^2 at (1 * 4 + 2) * 3 + 2
+            29 => -want, // F_21^2 at (2 * 4 + 1) * 3 + 2
+            _ => 0.0,
+        };
+        assert!((value - want).abs() < 1e-12, "entry {i}: {value}, {want}");
+    }
+}
+
+#[test]
+fn test_weak_field_strength_rejects_a_grid_of_another_size() {
+    let error = create_weak_field()
+        .weak_field_strength(&LatticeComplex::open([1, 1, 2, 1]), &[1.0; 4])
+        .unwrap_err();
+    assert!(matches!(error.0, PhysicsErrorEnum::TopologyError(_)));
 }
 
 #[test]
@@ -580,8 +617,12 @@ fn test_weak_field_strength_is_not_linear_in_the_connection() {
     //
     // A U(1)-style field strength, or one that dropped the commutator, is exactly linear in A and
     // leaves this difference at zero. A non-zero difference is the commutator, isolated.
-    let f1 = weak_field_with_connection(su2_connection(1.0)).weak_field_strength();
-    let f2 = weak_field_with_connection(su2_connection(2.0)).weak_field_strength();
+    let f1 = weak_field_with_connection(su2_connection(1.0))
+        .weak_field_strength(&one_point(), &[1.0; 4])
+        .unwrap();
+    let f2 = weak_field_with_connection(su2_connection(2.0))
+        .weak_field_strength(&one_point(), &[1.0; 4])
+        .unwrap();
 
     let commutator: Vec<f64> = f2
         .as_slice()

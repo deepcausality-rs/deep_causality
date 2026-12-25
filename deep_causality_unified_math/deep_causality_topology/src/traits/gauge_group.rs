@@ -97,6 +97,18 @@ pub trait GaugeGroup: Clone + Debug {
         }
     }
 
+    /// Sizes of the diagonal blocks of the matrix representation, one per factor of the group.
+    ///
+    /// The sizes sum to [`matrix_dim`](Self::matrix_dim) and are listed in the order of the
+    /// blocks. A block of size one is a U(1) factor, whose element is a phase; a block of size
+    /// `n >= 2` is an SU(n) factor with determinant one.
+    ///
+    /// The default is a single block, the representation of a simple group or of U(1). A product
+    /// group lists its factors, `[2, 1]` for SU(2)×U(1).
+    fn block_dims() -> impl Iterator<Item = usize> {
+        core::iter::once(Self::matrix_dim())
+    }
+
     /// Returns the structure constant f^{abc} for the Lie algebra.
     ///
     /// Defined by the commutator relation: [T^a, T^b] = i f^{abc} T^c

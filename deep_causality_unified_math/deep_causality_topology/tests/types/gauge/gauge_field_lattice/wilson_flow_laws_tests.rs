@@ -169,12 +169,12 @@ fn test_action_decreases_along_the_flow() {
     }
 }
 
-/// The interpolated `t₀` solves `t² E(t) = 0.3` with `E = 1 - cos φ(t)` of the exact solution.
+/// The interpolated `t₀` solves `t² E(t) = 0.3` with `E = 2 (1 - cos φ(t))` of the exact solution.
 #[test]
 fn test_find_t0_on_the_exact_solution() {
     // tan(φ(0)/2) = e⁴ keeps the energy up long enough for t² E to reach 0.3.
     let phi = 2.0 * 4.0_f64.exp().atan();
-    let t2_energy = |t: f64| t * t * (1.0 - exact_angle(phi, t).cos());
+    let t2_energy = |t: f64| t * t * 2.0 * (1.0 - exact_angle(phi, t).cos());
     let (mut low, mut high) = (0.0, 0.5);
     assert!(t2_energy(high) > 0.3);
     for _ in 0..60 {
@@ -205,6 +205,13 @@ fn test_find_t0_on_the_exact_solution() {
         .try_find_t0(&params(FlowMethod::RungeKutta3, 0.005, 0.9 * low))
         .unwrap_err();
     assert!(error.to_string().contains("did not reach 0.3"));
+
+    // SU(2) has two charged entries, so its energy is twice as large and t₀ earlier.
+    let su2 = staggered::<SU2>(phi, 1.0)
+        .try_find_t0(&params(FlowMethod::RungeKutta3, 0.005, 0.6))
+        .unwrap();
+    let reached = 2.0 * t2_energy(su2);
+    assert!((reached - 0.3).abs() < 1e-4, "t² E = {reached} at {su2}");
 }
 
 #[test]
@@ -230,6 +237,28 @@ fn test_flow_rejects_nan_parameters() {
                 .to_string()
                 .contains(message)
         );
+    }
+}
+
+/// An infinite flow time is never reached, and neither is one at which a step is rounded away.
+#[test]
+fn test_flow_rejects_parameters_that_never_reach_t_max() {
+    let field = staggered::<U1>(1.0, 1.0);
+    for (epsilon, t_max, message) in [
+        (0.1, f64::INFINITY, "must be finite"),
+        (f64::INFINITY, 1.0, "must be finite"),
+        (0.1, f64::MAX, "below the rounding"),
+        (1e-17, 1.0, "below the rounding"),
+    ] {
+        for method in [FlowMethod::Euler, FlowMethod::RungeKutta3] {
+            let p = params(method, epsilon, t_max);
+            for error in [
+                field.try_flow(&p).unwrap_err(),
+                field.try_find_t0(&p).unwrap_err(),
+            ] {
+                assert!(error.to_string().contains(message), "{error}");
+            }
+        }
     }
 }
 

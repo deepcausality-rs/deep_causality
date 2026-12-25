@@ -104,6 +104,8 @@ fn test_with_default_metric_uses_the_metric_of_the_group() {
     )
     .expect("matching shapes");
     assert_eq!(lorentz.metric(), SO3_1::default_metric());
+    assert!(lorentz.is_east_coast());
+    assert!(!lorentz.is_west_coast());
 }
 
 /// East Coast is `(-, +, ..)` and West Coast `(+, -, ..)` on the first two axes.

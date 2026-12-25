@@ -7,7 +7,7 @@
 //!
 //! Covers U1, SU2, SU3, Electroweak, StandardModel, and Lorentz groups.
 
-use deep_causality_metric::Metric;
+use deep_causality_metric::{EastCoastMetric, LorentzianMetric, Metric};
 use deep_causality_topology::{GaugeGroup, SE3, SO3_1, SU2, SU2_U1, SU3, SU3_SU2_U1, U1};
 
 // ============================================================================
@@ -225,8 +225,9 @@ fn test_lorentz_matrix_dim() {
 #[test]
 fn test_lorentz_default_metric_east_coast() {
     let metric = SO3_1::default_metric();
-    // East Coast: p=3 (positive spatial), q=1 (negative time)
-    assert!(matches!(metric, Metric::Generic { p: 3, q: 1, r: 0 }));
+    // Index 0 is time. The physics crate builds its GR fields with the same metric.
+    assert_eq!([0, 1, 2, 3].map(|i| metric.sign_of_sq(i)), [-1, 1, 1, 1]);
+    assert_eq!(metric, EastCoastMetric::minkowski_4d().into_metric());
 }
 
 #[test]

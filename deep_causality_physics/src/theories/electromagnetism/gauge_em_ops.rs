@@ -183,14 +183,11 @@ where
     /// ```
     fn intensity(&self) -> Result<S, PhysicsError>;
 
-    /// Computes the field strength tensor F_μν from the gauge potential A_μ.
+    /// Returns the stored field strength tensor F_μν.
     ///
-    /// # Mathematical Definition (Single Source of Truth via GaugeFieldOps)
-    /// ```text
-    /// F_μν = ∂_μ A_ν - ∂_ν A_μ
-    /// ```
-    /// Uses `GaugeFieldOps::compute_field_strength_abelian()` as the
-    /// canonical implementation for abelian gauge theories.
+    /// The constructors of this trait set F_μν from E and B and leave the potential at zero, so
+    /// F_μν is not derived from it. `GaugeFieldOps::compute_field_strength_abelian` computes
+    /// F_μν = ∂_μ A_ν - ∂_ν A_μ of a potential given on a grid.
     ///
     /// # Returns
     /// Field strength tensor of shape [num_points, 4, 4, 1]

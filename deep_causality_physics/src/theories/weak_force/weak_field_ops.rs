@@ -11,6 +11,7 @@ use crate::PhysicsError;
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
 use deep_causality_tensor::CausalTensor;
+use deep_causality_topology::LatticeComplex;
 
 /// Operations for the Weak Force — SU(2)_L gauge theory.
 ///
@@ -58,5 +59,28 @@ where
     fn muon_lifetime() -> S;
     fn w_boson_width() -> S;
     fn z_boson_width() -> S;
-    fn weak_field_strength(&self) -> CausalTensor<S>;
+
+    /// Computes the SU(2) field strength from the connection, with the coupling `g = 2 M_W / v`.
+    ///
+    /// ```text
+    /// W_μν^a = ∂_μ W_ν^a - ∂_ν W_μ^a + g ε^{abc} W_μ^b W_ν^c
+    /// ```
+    ///
+    /// `lattice` and `spacing` describe the grid the points of the field lie on, as in
+    /// `GaugeFieldOps::compute_field_strength_non_abelian`. On a lattice of shape `[1, 1, 1, 1]`
+    /// the field is uniform and only the self-interaction is left.
+    ///
+    /// # Returns
+    ///
+    /// The field strength, shape `[N, 4, 4, 3]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `PhysicsError::TopologyError` if the lattice does not have one vertex per point of
+    /// the field, or if a spacing is not positive and finite.
+    fn weak_field_strength(
+        &self,
+        lattice: &LatticeComplex<4, S>,
+        spacing: &[S; 4],
+    ) -> Result<CausalTensor<S>, PhysicsError>;
 }

@@ -2,9 +2,8 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
-use crate::{BaseTopology, GaugeField, GaugeGroup, TopologyError};
-use deep_causality_algebra::Field;
-use deep_causality_algebra::RealField;
+use crate::{BaseTopology, GaugeField, GaugeGroup, LatticeComplex, TopologyError};
+use deep_causality_algebra::{Field, Module, RealField};
 use deep_causality_num::{FromPrimitive, lift};
 use deep_causality_tensor::{CausalTensor, Tensor};
 use std::marker::PhantomData;
@@ -27,6 +26,41 @@ fn row_major<M: Clone>(tensor: &CausalTensor<M>) -> Vec<M> {
         .reshape(tensor.shape())
         .expect("a tensor reshapes to its own shape")
         .into_vec()
+}
+
+/// The finite difference for the first derivative at `position` on an axis with `extent` points and
+/// spacing `h`, as pairs of a position on the axis and its weight.
+///
+/// See [`GaugeFieldOps::compute_field_strength_abelian`] for the choice of the difference.
+fn derivative_stencil<R: RealField>(
+    position: usize,
+    extent: usize,
+    periodic: bool,
+    h: R,
+) -> Vec<(usize, R)> {
+    let one = R::one();
+    let two = one + one;
+    let half = one / (two * h);
+    let last = extent - 1;
+
+    if extent == 1 {
+        Vec::new()
+    } else if periodic {
+        vec![
+            ((position + 1) % extent, half),
+            ((position + last) % extent, -half),
+        ]
+    } else if extent == 2 {
+        vec![(1, one / h), (0, -one / h)]
+    } else if position == 0 {
+        let three = two + one;
+        vec![(0, -three * half), (1, two / h), (2, -half)]
+    } else if position == last {
+        let three = two + one;
+        vec![(last, three * half), (last - 1, -two / h), (last - 2, half)]
+    } else {
+        vec![(position + 1, half), (position - 1, -half)]
+    }
 }
 
 // ============================================================================
@@ -156,105 +190,64 @@ where
     /// F_μν = ∂_μ A_ν - ∂_ν A_μ
     /// ```
     ///
-    /// This is the exterior derivative of the connection 1-form: F = dA.
+    /// This is the exterior derivative of the connection 1-form: F = dA. `A_μ` is the component
+    /// with the lower index, and `∂_μ` differentiates along lattice axis `μ`.
     ///
-    /// # Implementation
+    /// # Discretization
     ///
-    /// Uses finite differences to approximate derivatives between adjacent
-    /// spacetime points. For single-point fields, uses the connection values
-    /// directly to construct the antisymmetric field strength tensor.
+    /// Point `p` of the field is vertex `p` of `lattice.cells(0)`, the order in which axis 0
+    /// varies fastest. Along an axis with spacing `h` the derivative is
+    ///
+    /// - the central difference `(A(x+h) - A(x-h)) / 2h` inside the lattice, and at every point of
+    ///   a periodic axis,
+    /// - the one-sided three-point difference `±(-3 A(x) + 4 A(x±h) - A(x±2h)) / 2h` at the two
+    ///   ends of an open axis,
+    /// - the difference of the two values, over `h`, on an open axis with two points,
+    /// - zero on an axis with one point: the field does not vary along it.
+    ///
+    /// The error is of second order in `h`, and of first order on an open axis with two points.
+    /// Derivatives along different axes commute, so `A_μ → A_μ + ∂_μ χ` with the same difference
+    /// `∂_μ` leaves `F` unchanged up to rounding.
+    ///
+    /// # Arguments
+    ///
+    /// * `field` - The abelian gauge field
+    /// * `lattice` - Shape and boundary conditions of the grid the points lie on, one axis per
+    ///   spacetime dimension
+    /// * `spacing` - Distance of neighbouring points along each axis
     ///
     /// # Returns
     ///
-    /// - `Some(F_μν)` for abelian gauge groups
-    /// - `None` for non-abelian groups (require additional A∧A term)
-    pub fn compute_field_strength_abelian<G, R>(
+    /// The field strength, shape `[num_points, dim, dim, lie_dim]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `TopologyError::GaugeFieldError` if the group is not abelian, if `D` is not
+    /// `G::SPACETIME_DIM`, if the lattice does not have one vertex per point of the field, or if a
+    /// spacing is not positive and finite.
+    pub fn compute_field_strength_abelian<G, R, const D: usize>(
         field: &GaugeField<G, T, R>,
-    ) -> Option<CausalTensor<T>>
+        lattice: &LatticeComplex<D, R>,
+        spacing: &[R; D],
+    ) -> Result<CausalTensor<T>, TopologyError>
     where
         G: GaugeGroup,
-        T: Field + Copy + Default + PartialOrd, // T is from impl bounds
+        T: Module<R>,
         R: RealField,
     {
         if !G::IS_ABELIAN {
-            return None;
+            return Err(TopologyError::GaugeFieldError(format!(
+                "{} is not abelian: its field strength has a self-interaction term",
+                G::name()
+            )));
         }
 
-        // For abelian: F_μν = ∂_μA_ν - ∂_νA_μ
-        let connection = field.connection();
-        let dim = G::SPACETIME_DIM;
-        let lie_dim = G::LIE_ALGEBRA_DIM;
-
-        // `GaugeField::new` guarantees num_points * spacetime_dim * lie_dim connection elements,
-        // whatever shape the tensor states them in.
+        let connection = row_major(field.connection());
         let num_points = field.base().len().max(1);
-
-        // F has shape [num_points, dim, dim, lie_dim]
-        let total = num_points * dim * dim * lie_dim;
-        let mut fs_data = vec![T::zero(); total];
-
-        let conn_data = row_major(connection);
-
-        // Compute antisymmetric field strength F_μν = ∂_μA_ν - ∂_νA_μ
-        // For each point, each Lie algebra index
-        for p in 0..num_points {
-            for a in 0..lie_dim {
-                for mu in 0..dim {
-                    for nu in 0..dim {
-                        // F_μν^a = ∂_μ A_ν^a - ∂_ν A_μ^a
-                        // For discrete manifold, approximate derivative using
-                        // the connection values at the current point.
-
-                        // Connection index: A_μ^a at point p
-                        // Shape [num_points, spacetime_dim, lie_dim]
-                        // Linear index: p * (dim * lie_dim) + mu * lie_dim + a
-                        let a_mu_idx = p * (dim * lie_dim) + mu * lie_dim + a;
-                        let a_nu_idx = p * (dim * lie_dim) + nu * lie_dim + a;
-
-                        let a_mu = conn_data[a_mu_idx];
-                        let a_nu = conn_data[a_nu_idx];
-
-                        // For a single-point field, we construct the antisymmetric
-                        // part from the connection components.
-                        // F_μν = A_ν - A_μ (simplified for uniform grid with unit spacing)
-                        // This gives F_μν = -F_νμ automatically.
-
-                        // More accurate: use finite difference if multiple points exist
-                        let f_mu_nu = if p + 1 < num_points {
-                            // Forward difference approximation
-                            let next_a_nu_idx = (p + 1) * (dim * lie_dim) + nu * lie_dim + a;
-                            let next_a_mu_idx = (p + 1) * (dim * lie_dim) + mu * lie_dim + a;
-
-                            let next_a_nu = conn_data[next_a_nu_idx];
-                            let next_a_mu = conn_data[next_a_mu_idx];
-
-                            // ∂_μ A_ν ≈ (A_ν(x+Δx_μ) - A_ν(x)) / Δx
-                            // Assuming unit spacing Δx = 1
-                            let d_mu_a_nu = next_a_nu - a_nu;
-                            let d_nu_a_mu = next_a_mu - a_mu;
-
-                            d_mu_a_nu - d_nu_a_mu
-                        } else {
-                            // For single point: antisymmetrize the connection components
-                            // This gives 0 on diagonal and A_ν - A_μ off-diagonal
-                            a_nu - a_mu
-                        };
-
-                        // Field strength index: F_μν^a at point p
-                        // Shape [num_points, dim, dim, lie_dim]
-                        // Linear index: p * (dim * dim * lie_dim) + mu * (dim * lie_dim) + nu * lie_dim + a
-                        let fs_idx =
-                            p * (dim * dim * lie_dim) + mu * (dim * lie_dim) + nu * lie_dim + a;
-
-                        fs_data[fs_idx] = f_mu_nu;
-                    }
-                }
-            }
-        }
-
-        Some(CausalTensor::from_vec(
-            fs_data,
-            &[num_points, dim, dim, lie_dim],
+        let data = Self::exterior_derivative::<G, R, D>(&connection, num_points, lattice, spacing)?;
+        Ok(CausalTensor::from_vec(
+            data,
+            &[num_points, D, D, G::LIE_ALGEBRA_DIM],
         ))
     }
 
@@ -266,7 +259,8 @@ where
     /// F_μν^a = ∂_μ A_ν^a - ∂_ν A_μ^a + g f^{bca} A_μ^b A_ν^c
     /// ```
     ///
-    /// - First two terms: Abelian derivative part
+    /// - First two terms: Abelian derivative part, discretized as in
+    ///   [`compute_field_strength_abelian`](Self::compute_field_strength_abelian)
     /// - Third term: Non-abelian self-interaction (commutator)
     /// - g: Coupling constant
     /// - f^{bca}: Structure constants of the Lie algebra, the component of `[T^b, T^c]` along `T^a`.
@@ -276,89 +270,122 @@ where
     ///
     /// * `field` - The non-abelian gauge field
     /// * `coupling` - The coupling constant g
+    /// * `lattice` - Shape and boundary conditions of the grid the points lie on
+    /// * `spacing` - Distance of neighbouring points along each axis
     ///
     /// # Returns
     ///
-    /// - The computed field strength tensor F_μν^a
-    pub fn compute_field_strength_non_abelian<G, R>(
+    /// The computed field strength tensor F_μν^a, shape `[num_points, dim, dim, lie_dim]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `TopologyError::GaugeFieldError` if `D` is not `G::SPACETIME_DIM`, if the lattice
+    /// does not have one vertex per point of the field, or if a spacing is not positive and finite.
+    pub fn compute_field_strength_non_abelian<G, R, const D: usize>(
         field: &GaugeField<G, T, R>,
         coupling: T,
-    ) -> CausalTensor<T>
+        lattice: &LatticeComplex<D, R>,
+        spacing: &[R; D],
+    ) -> Result<CausalTensor<T>, TopologyError>
     where
         G: GaugeGroup,
-        T: Field + Copy + PartialOrd,
-        R: deep_causality_algebra::RealField,
+        T: Module<R>,
+        R: RealField,
     {
-        let connection = field.connection();
-        let dim = G::SPACETIME_DIM;
-        let lie_dim = G::LIE_ALGEBRA_DIM;
-
+        let connection = row_major(field.connection());
         let num_points = field.base().len().max(1);
+        let lie_dim = G::LIE_ALGEBRA_DIM;
+        let mut data =
+            Self::exterior_derivative::<G, R, D>(&connection, num_points, lattice, spacing)?;
 
-        let total = num_points * dim * dim * lie_dim;
-        let mut fs_data = vec![T::zero(); total];
-        let conn_data = row_major(connection);
-
-        for p in 0..num_points {
-            for a in 0..lie_dim {
-                for mu in 0..dim {
-                    for nu in 0..dim {
-                        // 1. Abelian part: ∂_μ A_ν^a - ∂_ν A_μ^a
-                        // -----------------------------------------
-                        let a_mu_idx = p * (dim * lie_dim) + mu * lie_dim + a;
-                        let a_nu_idx = p * (dim * lie_dim) + nu * lie_dim + a;
-
-                        let a_mu_val = conn_data[a_mu_idx];
-                        let a_nu_val = conn_data[a_nu_idx];
-
-                        let abelian_term = if p + 1 < num_points {
-                            // Forward difference approximation
-                            let next_pt_offset = dim * lie_dim;
-                            let a_nu_next = conn_data[a_nu_idx + next_pt_offset];
-                            let a_mu_next = conn_data[a_mu_idx + next_pt_offset];
-
-                            let d_mu_a_nu = a_nu_next - a_nu_val;
-                            let d_nu_a_mu = a_mu_next - a_mu_val;
-                            d_mu_a_nu - d_nu_a_mu
-                        } else {
-                            // Single point approx (commutator-like)
-                            a_nu_val - a_mu_val
-                        };
-
-                        // 2. Non-Abelian part: g f^{bca} A_μ^b A_ν^c
-                        // ------------------------------------------
-                        let mut non_abelian_term = T::zero();
-                        if coupling != T::zero() {
-                            for b in 0..lie_dim {
-                                for c in 0..lie_dim {
-                                    // `GaugeGroup::structure_constant` returns `f64`, so this
-                                    // is a real crossing into the working type. Its last
-                                    // index names the generator the bracket produces.
-                                    let f_abc: T = lift(G::structure_constant(b, c, a));
-
-                                    if f_abc != T::zero() {
-                                        let a_mu_b =
-                                            conn_data[p * (dim * lie_dim) + mu * lie_dim + b];
-                                        let a_nu_c =
-                                            conn_data[p * (dim * lie_dim) + nu * lie_dim + c];
-
-                                        non_abelian_term =
-                                            non_abelian_term + (coupling * f_abc * a_mu_b * a_nu_c);
-                                    }
+        // The self-interaction g f^{bca} A_μ^b A_ν^c.
+        if coupling != T::zero() {
+            for b in 0..lie_dim {
+                for c in 0..lie_dim {
+                    for a in 0..lie_dim {
+                        // `GaugeGroup::structure_constant` returns `f64`, so this is a real
+                        // crossing into the working type. Its last index names the generator the
+                        // bracket produces.
+                        let f_bca: T = lift(G::structure_constant(b, c, a));
+                        if f_bca == T::zero() {
+                            continue;
+                        }
+                        for p in 0..num_points {
+                            for mu in 0..D {
+                                for nu in 0..D {
+                                    let a_mu_b = connection[(p * D + mu) * lie_dim + b];
+                                    let a_nu_c = connection[(p * D + nu) * lie_dim + c];
+                                    let at = ((p * D + mu) * D + nu) * lie_dim + a;
+                                    data[at] = data[at] + coupling * f_bca * a_mu_b * a_nu_c;
                                 }
                             }
                         }
-
-                        let f_val = abelian_term + non_abelian_term;
-                        let idx =
-                            p * (dim * dim * lie_dim) + mu * (dim * lie_dim) + nu * lie_dim + a;
-                        fs_data[idx] = f_val;
                     }
                 }
             }
         }
 
-        CausalTensor::from_vec(fs_data, &[num_points, dim, dim, lie_dim])
+        Ok(CausalTensor::from_vec(data, &[num_points, D, D, lie_dim]))
+    }
+
+    /// `∂_μ A_ν^a - ∂_ν A_μ^a` in the row-major order of `[num_points, D, D, lie_dim]`.
+    ///
+    /// `connection` is `A_μ^a(p)` in the row-major order of `[num_points, D, lie_dim]`.
+    fn exterior_derivative<G, R, const D: usize>(
+        connection: &[T],
+        num_points: usize,
+        lattice: &LatticeComplex<D, R>,
+        spacing: &[R; D],
+    ) -> Result<Vec<T>, TopologyError>
+    where
+        G: GaugeGroup,
+        T: Module<R>,
+        R: RealField,
+    {
+        if D != G::SPACETIME_DIM {
+            return Err(TopologyError::GaugeFieldError(format!(
+                "A {D}-dimensional lattice cannot carry a field in {} spacetime dimensions",
+                G::SPACETIME_DIM
+            )));
+        }
+        let shape = lattice.shape();
+        if shape.iter().product::<usize>() != num_points {
+            return Err(TopologyError::GaugeFieldError(format!(
+                "A lattice of shape {shape:?} does not have the {num_points} points of the field"
+            )));
+        }
+        if spacing.iter().any(|h| !h.is_finite() || *h <= R::zero()) {
+            return Err(TopologyError::GaugeFieldError(
+                "Every lattice spacing must be positive and finite".to_string(),
+            ));
+        }
+
+        let lie_dim = G::LIE_ALGEBRA_DIM;
+        let mut data = vec![T::zero(); num_points * D * D * lie_dim];
+        let mut stride = 1;
+        for mu in 0..D {
+            for p in 0..num_points {
+                let position = (p / stride) % shape[mu];
+                let first = p - position * stride;
+                for (neighbour, weight) in
+                    derivative_stencil(position, shape[mu], lattice.periodic()[mu], spacing[mu])
+                {
+                    let q = first + neighbour * stride;
+                    for nu in (0..D).filter(|nu| *nu != mu) {
+                        for a in 0..lie_dim {
+                            // ∂_μ A_ν enters F_μν with a plus and F_νμ with a minus sign.
+                            let term = connection[(q * D + nu) * lie_dim + a] * weight;
+                            let forward = ((p * D + mu) * D + nu) * lie_dim + a;
+                            let backward = ((p * D + nu) * D + mu) * lie_dim + a;
+                            data[forward] = data[forward] + term;
+                            data[backward] = data[backward] - term;
+                        }
+                    }
+                }
+            }
+            stride *= shape[mu];
+        }
+        Ok(data)
     }
 
     /// Constructs the electromagnetic field strength tensor F_μν directly from E and B vectors.

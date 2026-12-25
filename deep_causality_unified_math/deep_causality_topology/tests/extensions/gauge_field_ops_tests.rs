@@ -6,8 +6,8 @@
 use deep_causality_metric::Metric;
 use deep_causality_tensor::{CausalTensor, Tensor};
 use deep_causality_topology::{
-    GaugeField, GaugeFieldOps, Manifold, SO3_1, SU2, SU3, Simplex, SimplicialComplexBuilder,
-    SimplicialManifold, TopologyError, TopologyErrorEnum, U1,
+    CellularComplex, GaugeField, GaugeFieldOps, LatticeComplex, Manifold, SO3_1, SU2, SU3, Simplex,
+    SimplicialComplexBuilder, SimplicialManifold, TopologyError, TopologyErrorEnum, U1,
 };
 
 fn create_test_manifold() -> SimplicialManifold<f64, f64> {
@@ -32,6 +32,39 @@ fn three_point_manifold() -> SimplicialManifold<f64, f64> {
     let complex = builder.build::<f64>().expect("Failed to build complex");
     let data = CausalTensor::zeros(&[complex.total_simplices()]);
     Manifold::new(complex, data, 0).expect("Failed to create manifold")
+}
+
+/// `n` isolated points.
+fn point_manifold(n: usize) -> SimplicialManifold<f64, f64> {
+    let mut builder = SimplicialComplexBuilder::new(0);
+    for vertex in 0..n {
+        builder
+            .add_simplex(Simplex::new(vec![vertex]))
+            .expect("Failed to add simplex");
+    }
+    let complex = builder.build::<f64>().expect("Failed to build complex");
+    Manifold::new(complex, CausalTensor::zeros(&[n]), 0).expect("Failed to create manifold")
+}
+
+/// Three points along axis 0, open, with `1 / 2h = 1`.
+fn line() -> LatticeComplex<4, f64> {
+    LatticeComplex::open([3, 1, 1, 1])
+}
+const LINE_SPACING: [f64; 4] = [0.5, 1.0, 1.0, 1.0];
+
+/// A single point, on which every field is uniform.
+fn point() -> LatticeComplex<4, f64> {
+    LatticeComplex::open([1; 4])
+}
+
+fn abelian(field: &GaugeField<U1, f64, f64>) -> CausalTensor<f64> {
+    GaugeFieldOps::compute_field_strength_abelian(field, &line(), &LINE_SPACING)
+        .expect("three points on the line")
+}
+
+fn non_abelian(field: &GaugeField<SU2, f64, f64>, g: f64) -> CausalTensor<f64> {
+    GaugeFieldOps::compute_field_strength_non_abelian(field, g, &line(), &LINE_SPACING)
+        .expect("three points on the line")
 }
 
 /// A potential on three points that varies from point to point and from component to component.
@@ -173,43 +206,253 @@ fn test_merge_fields_on_different_bases_is_an_error() {
 
 #[test]
 fn test_abelian_field_strength_values() {
-    // `F_μν(p) = D_ν(p) - D_μ(p)`. `D(p) = A(p+1) - A(p)` is (1, 5, 0, 2) and (3, -2, 5, -9); the
-    // last point has no successor and uses `D = A = (5, 5, 9, 1)`.
-    let field = u1_field(CausalTensor::from_vec(A_U1.to_vec(), &[3, 4, 1]));
-    let f = GaugeFieldOps::compute_field_strength_abelian(&field).expect("U(1) is abelian");
+    // Only ∂_0 is non-zero, so F_0ν = ∂_0 A_ν, F_ν0 = -∂_0 A_ν and F_ij = 0. With 2h = 1 it is
+    // -3 A(0) + 4 A(1) - A(2), A(2) - A(0) and 3 A(2) - 4 A(1) + A(0) at the three points.
+    let f = abelian(&u1_field(CausalTensor::from_vec(A_U1.to_vec(), &[3, 4, 1])));
 
     #[rustfmt::skip]
     let expected = vec![
-         0.0,  4.0, -1.0,   1.0,
-        -4.0,  0.0, -5.0,  -3.0,
-         1.0,  5.0,  0.0,   2.0,
-        -1.0,  3.0, -2.0,   0.0,
+          0.0, 17.0,  -5.0,  15.0,
+        -17.0,  0.0,   0.0,   0.0,
+          5.0,  0.0,   0.0,   0.0,
+        -15.0,  0.0,   0.0,   0.0,
 
-         0.0, -5.0,  2.0, -12.0,
-         5.0,  0.0,  7.0,  -7.0,
-        -2.0, -7.0,  0.0, -14.0,
-        12.0,  7.0, 14.0,   0.0,
+          0.0,  3.0,   5.0,  -7.0,
+         -3.0,  0.0,   0.0,   0.0,
+         -5.0,  0.0,   0.0,   0.0,
+          7.0,  0.0,   0.0,   0.0,
 
-         0.0,  0.0,  4.0,  -4.0,
-         0.0,  0.0,  4.0,  -4.0,
-        -4.0, -4.0,  0.0,  -8.0,
-         4.0,  4.0,  8.0,   0.0,
+          0.0, -11.0, 15.0, -29.0,
+         11.0,  0.0,   0.0,   0.0,
+        -15.0,  0.0,   0.0,   0.0,
+         29.0,  0.0,   0.0,   0.0,
     ];
     assert_eq!(f, CausalTensor::from_vec(expected, &[3, 4, 4, 1]));
+}
+
+/// The coordinates of the vertices of `lattice`, in the order in which a field lists its points.
+fn coordinates(lattice: &LatticeComplex<4, f64>, spacing: [f64; 4]) -> Vec<[f64; 4]> {
+    lattice
+        .cells(0)
+        .map(|v| std::array::from_fn(|d| v.position()[d] as f64 * spacing[d]))
+        .collect()
+}
+
+const GRID_SPACING: [f64; 4] = [0.5, 0.25, 2.0, 1.5];
+
+/// `A_μ^a = (a + 1) ((μ + 1) x_{μ+1}² / 2 + x_{μ+2} x_{μ+3})`, indices modulo four.
+fn quadratic_potential(x: [f64; 4], mu: usize, a: usize) -> f64 {
+    let at = |k: usize| x[(mu + k) % 4];
+    (a + 1) as f64 * ((mu + 1) as f64 * at(1) * at(1) / 2.0 + at(2) * at(3))
+}
+
+/// `∂_ρ A_μ^a` of [`quadratic_potential`].
+fn quadratic_gradient(x: [f64; 4], rho: usize, mu: usize, a: usize) -> f64 {
+    let at = |k: usize| x[(mu + k) % 4];
+    let derivative = match (rho + 4 - mu) % 4 {
+        1 => (mu + 1) as f64 * at(1),
+        2 => at(3),
+        3 => at(2),
+        _ => 0.0,
+    };
+    (a + 1) as f64 * derivative
+}
+
+/// The differences are exact on polynomials of degree two, at the ends of an open axis as well, so
+/// a quadratic su(2) potential gives `∂_μ A_ν - ∂_ν A_μ + g A_μ × A_ν` of the continuum. Every
+/// axis has its own extent and spacing.
+#[test]
+fn test_field_strength_of_a_quadratic_potential_is_the_continuum_one() {
+    let lattice = LatticeComplex::open([3, 4, 5, 3]);
+    let x = coordinates(&lattice, GRID_SPACING);
+    let n = x.len();
+    assert_eq!(n, 180);
+    let connection: Vec<f64> = x
+        .iter()
+        .flat_map(|x| (0..12).map(|i| quadratic_potential(*x, i / 3, i % 3)))
+        .collect();
+    let field: GaugeField<SU2, f64, f64> = GaugeField::with_default_metric(
+        point_manifold(n),
+        CausalTensor::from_vec(connection, &[n, 4, 3]),
+        CausalTensor::zeros(&[n, 4, 4, 3]),
+    )
+    .expect("matching shapes");
+
+    let g = 0.25;
+    let f = GaugeFieldOps::compute_field_strength_non_abelian(&field, g, &lattice, &GRID_SPACING)
+        .expect("one point per vertex");
+    assert_eq!(f.shape(), &[n, 4, 4, 3]);
+
+    let mut largest_derivative = 0.0_f64;
+    for (p, x) in x.iter().enumerate() {
+        for mu in 0..4 {
+            for nu in 0..4 {
+                let potential = |mu| [0, 1, 2].map(|a| quadratic_potential(*x, mu, a));
+                let bracket = cross(potential(mu), potential(nu));
+                let want = [0, 1, 2].map(|a| {
+                    let curl =
+                        quadratic_gradient(*x, mu, nu, a) - quadratic_gradient(*x, nu, mu, a);
+                    largest_derivative = largest_derivative.max(curl.abs());
+                    curl + g * bracket[a]
+                });
+                let got = f_at(&f, p, mu, nu);
+                for (got, want) in got.iter().zip(want) {
+                    assert!(
+                        (got - want).abs() < 1e-10,
+                        "point {p}, F_{mu}{nu}: {got} against {want}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(largest_derivative > 10.0, "the potential must have a curl");
+}
+
+/// A constant potential has no field, and a gradient added to a potential does not change it.
+#[test]
+fn test_abelian_field_strength_does_not_see_a_gradient() {
+    let lattice = LatticeComplex::open([3, 4, 3, 2]);
+    let x = coordinates(&lattice, GRID_SPACING);
+    let n = x.len();
+    let strength = |potential: &dyn Fn([f64; 4], usize) -> f64| {
+        let connection = x
+            .iter()
+            .flat_map(|x| [0, 1, 2, 3].map(|mu| potential(*x, mu)))
+            .collect();
+        let field: GaugeField<U1, f64, f64> = GaugeField::with_default_metric(
+            point_manifold(n),
+            CausalTensor::from_vec(connection, &[n, 4, 1]),
+            CausalTensor::zeros(&[n, 4, 4, 1]),
+        )
+        .expect("matching shapes");
+        GaugeFieldOps::compute_field_strength_abelian(&field, &lattice, &GRID_SPACING)
+            .expect("one point per vertex")
+            .into_vec()
+    };
+
+    let constant = strength(&|_, mu| [1.0, 2.0, 4.0, 8.0][mu]);
+    assert!(constant.iter().all(|f| f.abs() < 1e-12), "{constant:?}");
+
+    // χ = x_0 x_1 + 3 x_2 x_3 + x_1², and a uniform magnetic field F_12 = -5 beside it.
+    let uniform = |x: [f64; 4], mu: usize| if mu == 1 { 5.0 * x[2] } else { 0.0 };
+    let gradient = |x: [f64; 4], mu: usize| [x[1], x[0] + 2.0 * x[1], 3.0 * x[3], 3.0 * x[2]][mu];
+    let plain = strength(&uniform);
+    let shifted = strength(&|x, mu| uniform(x, mu) + gradient(x, mu));
+    for p in 0..n {
+        for i in 0..16 {
+            let want = match i {
+                6 => -5.0,
+                9 => 5.0,
+                _ => 0.0,
+            };
+            assert!((plain[p * 16 + i] - want).abs() < 1e-12, "point {p}, {i}");
+            assert!((shifted[p * 16 + i] - want).abs() < 1e-12, "point {p}, {i}");
+        }
+    }
+}
+
+/// On a periodic axis the central difference of `sin(k x)` is `cos(k x) sin(k h) / h` at every
+/// point, the two ends included.
+#[test]
+fn test_field_strength_wraps_around_a_periodic_axis() {
+    let (extent, h) = (5, 0.5);
+    let k = 2.0 * std::f64::consts::PI / (extent as f64 * h);
+    let connection = (0..extent)
+        .flat_map(|i| [0.0, 0.0, 0.0, (k * h * i as f64).sin()])
+        .collect();
+    let field: GaugeField<U1, f64, f64> = GaugeField::with_default_metric(
+        point_manifold(extent),
+        CausalTensor::from_vec(connection, &[extent, 4, 1]),
+        CausalTensor::zeros(&[extent, 4, 4, 1]),
+    )
+    .expect("matching shapes");
+    let f = GaugeFieldOps::compute_field_strength_abelian(
+        &field,
+        &LatticeComplex::torus([1, extent, 1, 1]),
+        &[1.0, h, 1.0, 1.0],
+    )
+    .expect("one point per vertex");
+
+    for i in 0..extent {
+        let want = (k * h * i as f64).cos() * (k * h).sin() / h;
+        let f_13 = *f.get(&[i, 1, 3, 0]).expect("in range");
+        let f_31 = *f.get(&[i, 3, 1, 0]).expect("in range");
+        assert!(
+            (f_13 - want).abs() < 1e-14,
+            "point {i}: {f_13} against {want}"
+        );
+        assert_eq!(f_31, -f_13);
+    }
+}
+
+/// With two points an open axis has one difference; a periodic one has both neighbours at the same
+/// point.
+#[test]
+fn test_field_strength_on_an_axis_with_two_points() {
+    let field: GaugeField<U1, f64, f64> = GaugeField::with_default_metric(
+        point_manifold(2),
+        CausalTensor::from_vec(vec![0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 4.0, 0.0], &[2, 4, 1]),
+        CausalTensor::zeros(&[2, 4, 4, 1]),
+    )
+    .expect("matching shapes");
+    let shape = [1, 1, 1, 2];
+    let spacing = [1.0, 1.0, 1.0, 0.25];
+    for (lattice, want) in [
+        (LatticeComplex::open(shape), 4.0),
+        (LatticeComplex::torus(shape), 0.0),
+    ] {
+        let f = GaugeFieldOps::compute_field_strength_abelian(&field, &lattice, &spacing)
+            .expect("one point per vertex");
+        for p in 0..2 {
+            assert_eq!(f.get(&[p, 3, 2, 0]), Some(&want), "point {p}");
+            assert_eq!(f.get(&[p, 2, 3, 0]), Some(&-want), "point {p}");
+        }
+    }
+}
+
+#[test]
+fn test_field_strength_rejects_a_grid_that_does_not_fit() {
+    let field = u1_field(CausalTensor::from_vec(A_U1.to_vec(), &[3, 4, 1]));
+    let assert_error =
+        |result: Result<CausalTensor<f64>, TopologyError>, message: &str| match result {
+            Err(TopologyError(TopologyErrorEnum::GaugeFieldError(msg))) => {
+                assert!(msg.contains(message), "{msg}");
+            }
+            other => panic!("expected a gauge field error, got {other:?}"),
+        };
+
+    assert_error(
+        GaugeFieldOps::compute_field_strength_abelian(&field, &point(), &LINE_SPACING),
+        "does not have the 3 points",
+    );
+    assert_error(
+        GaugeFieldOps::compute_field_strength_abelian(
+            &field,
+            &LatticeComplex::open([3, 1, 1]),
+            &[1.0; 3],
+        ),
+        "3-dimensional lattice",
+    );
+    for h in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let mut spacing = LINE_SPACING;
+        spacing[2] = h;
+        assert_error(
+            GaugeFieldOps::compute_field_strength_abelian(&field, &line(), &spacing),
+            "positive and finite",
+        );
+        assert_error(
+            GaugeFieldOps::compute_field_strength_non_abelian(&field, 1.0, &line(), &spacing),
+            "positive and finite",
+        );
+    }
 }
 
 #[test]
 fn test_field_strength_does_not_depend_on_how_the_connection_states_its_shape() {
     // `GaugeField::new` accepts any shape with the right number of elements.
-    let reference = GaugeFieldOps::compute_field_strength_abelian(&u1_field(
-        CausalTensor::from_vec(A_U1.to_vec(), &[3, 4, 1]),
-    ));
-    let flat = GaugeFieldOps::compute_field_strength_abelian(&u1_field(CausalTensor::from_vec(
-        A_U1.to_vec(),
-        &[12],
-    )));
-    assert!(reference.is_some());
-    assert_eq!(flat, reference);
+    let strength =
+        |shape: &[usize]| abelian(&u1_field(CausalTensor::from_vec(A_U1.to_vec(), shape)));
+    assert_eq!(strength(&[12]), strength(&[3, 4, 1]));
 }
 
 /// A tensor returned by `permute_axes` keeps the storage order of its source, so an operation
@@ -235,10 +478,7 @@ fn test_operations_follow_the_shape_of_a_permuted_connection() {
             .expect("Failed to create field");
     let reference = su2_field(plain);
 
-    assert_eq!(
-        GaugeFieldOps::compute_field_strength_non_abelian(&view, 0.5),
-        GaugeFieldOps::compute_field_strength_non_abelian(&reference, 0.5)
-    );
+    assert_eq!(non_abelian(&view, 0.5), non_abelian(&reference, 0.5));
     assert_eq!(
         GaugeFieldOps::<f64>::gauge_transform(&view, |x| 2.0 * x)
             .expect("Transform failed")
@@ -263,15 +503,12 @@ fn test_operations_follow_the_shape_of_a_permuted_connection() {
 #[test]
 fn test_uncoupled_non_abelian_field_strength_is_three_abelian_ones() {
     let a = su2_connection();
-    let f = GaugeFieldOps::compute_field_strength_non_abelian(&su2_field(a.clone()), 0.0);
+    let f = non_abelian(&su2_field(a.clone()), 0.0);
     assert_eq!(f.shape(), &[3, 4, 4, 3]);
 
     for component in 0..3 {
         let a_component: Vec<f64> = a.iter().copied().skip(component).step_by(3).collect();
-        let abelian = GaugeFieldOps::compute_field_strength_abelian(&u1_field(
-            CausalTensor::from_vec(a_component, &[3, 4, 1]),
-        ))
-        .expect("U(1) is abelian");
+        let abelian = abelian(&u1_field(CausalTensor::from_vec(a_component, &[3, 4, 1])));
         let f_component: Vec<f64> = f
             .as_slice()
             .iter()
@@ -290,8 +527,8 @@ fn test_su2_self_interaction_is_the_cross_product() {
     let g = 0.5;
     let a = su2_connection();
     let field = su2_field(a.clone());
-    let coupled = GaugeFieldOps::compute_field_strength_non_abelian(&field, g);
-    let uncoupled = GaugeFieldOps::compute_field_strength_non_abelian(&field, 0.0);
+    let coupled = non_abelian(&field, g);
+    let uncoupled = non_abelian(&field, 0.0);
 
     for p in 0..3 {
         for mu in 0..4 {
@@ -330,8 +567,11 @@ fn test_su3_self_interaction_carries_the_structure_constants() {
     )
     .expect("Failed to create the SU(3) field");
 
-    let coupled = GaugeFieldOps::compute_field_strength_non_abelian(&field, g);
-    let uncoupled = GaugeFieldOps::compute_field_strength_non_abelian(&field, 0.0);
+    let coupled = GaugeFieldOps::compute_field_strength_non_abelian(&field, g, &point(), &[1.0; 4])
+        .expect("one point");
+    let uncoupled =
+        GaugeFieldOps::compute_field_strength_non_abelian(&field, 0.0, &point(), &[1.0; 4])
+            .expect("one point");
     let f_01: Vec<f64> = (0..8)
         .map(|a| coupled.as_slice()[8 + a] - uncoupled.as_slice()[8 + a])
         .collect();
@@ -358,8 +598,12 @@ fn test_so3_1_self_interaction_is_the_lorentz_bracket() {
     )
     .expect("Failed to create the SO(3,1) field");
 
-    let coupled = GaugeFieldOps::compute_field_strength_non_abelian(&field, 1.0);
-    let uncoupled = GaugeFieldOps::compute_field_strength_non_abelian(&field, 0.0);
+    let coupled =
+        GaugeFieldOps::compute_field_strength_non_abelian(&field, 1.0, &point(), &[1.0; 4])
+            .expect("one point");
+    let uncoupled =
+        GaugeFieldOps::compute_field_strength_non_abelian(&field, 0.0, &point(), &[1.0; 4])
+            .expect("one point");
     let term = |mu: usize, nu: usize| -> Vec<f64> {
         let at = (mu * 4 + nu) * 6;
         (at..at + 6)
@@ -391,8 +635,8 @@ fn test_non_abelian_field_strength_is_covariant_under_a_global_rotation() {
         .flat_map(|i| rotate(a_at(&a, i / 4, i % 4)))
         .collect();
 
-    let f = GaugeFieldOps::compute_field_strength_non_abelian(&su2_field(a), 0.75);
-    let rotated_f = GaugeFieldOps::compute_field_strength_non_abelian(&su2_field(rotated_a), 0.75);
+    let f = non_abelian(&su2_field(a), 0.75);
+    let rotated_f = non_abelian(&su2_field(rotated_a), 0.75);
 
     for p in 0..3 {
         for mu in 0..4 {
@@ -413,8 +657,8 @@ fn test_non_abelian_field_strength_is_covariant_under_a_global_rotation() {
 fn test_self_interaction_satisfies_the_bianchi_identity() {
     let a = su2_connection();
     let field = su2_field(a.clone());
-    let coupled = GaugeFieldOps::compute_field_strength_non_abelian(&field, 1.0);
-    let uncoupled = GaugeFieldOps::compute_field_strength_non_abelian(&field, 0.0);
+    let coupled = non_abelian(&field, 1.0);
+    let uncoupled = non_abelian(&field, 0.0);
     let c = |p, mu, nu| {
         let (f, f0) = (f_at(&coupled, p, mu, nu), f_at(&uncoupled, p, mu, nu));
         [0, 1, 2].map(|i| f[i] - f0[i])
@@ -602,7 +846,7 @@ fn test_gauge_rotation_invalid_shapes() {
 }
 
 #[test]
-fn test_compute_field_strength_abelian_non_abelian_returns_none() {
+fn test_compute_field_strength_abelian_of_a_non_abelian_group_is_an_error() {
     let manifold = create_test_manifold();
     let lie_dim = 3;
     let dim = 4;
@@ -611,9 +855,9 @@ fn test_compute_field_strength_abelian_non_abelian_returns_none() {
     let field: GaugeField<SU2, f64, f64> =
         GaugeField::with_default_metric(manifold, conn, fs).expect("create field");
 
-    // SU2 is non-abelian => returns None
-    let result = GaugeFieldOps::compute_field_strength_abelian(&field);
-    assert!(result.is_none());
+    let error = GaugeFieldOps::compute_field_strength_abelian(&field, &point(), &[1.0; 4])
+        .expect_err("SU(2) is not abelian");
+    assert!(error.to_string().contains("not abelian"), "{error}");
 }
 
 #[test]
@@ -662,7 +906,8 @@ fn test_field_strength_abelian_scalar_connection_uses_single_point_default() {
             .expect("scalar abelian field");
 
     let fs =
-        GaugeFieldOps::compute_field_strength_abelian(&field).expect("abelian group returns Some");
+        GaugeFieldOps::compute_field_strength_abelian(&field, &LatticeComplex::open([1]), &[1.0])
+            .expect("one point in one dimension");
     // F_00 vanishes by antisymmetry.
     assert_eq!(fs, CausalTensor::from_vec(vec![0.0], &[1, 1, 1, 1]));
 }
@@ -679,7 +924,13 @@ fn test_field_strength_non_abelian_scalar_connection_uses_single_point_default()
         GaugeField::with_default_metric(manifold, connection, field_strength)
             .expect("scalar field");
 
-    let result = GaugeFieldOps::compute_field_strength_non_abelian(&field, 0.25);
+    let result = GaugeFieldOps::compute_field_strength_non_abelian(
+        &field,
+        0.25,
+        &LatticeComplex::open([1]),
+        &[1.0],
+    )
+    .expect("one point in one dimension");
     assert_eq!(result, CausalTensor::from_vec(vec![0.0], &[1, 1, 1, 1]));
 }
 
@@ -705,8 +956,8 @@ impl deep_causality_topology::GaugeGroup for TwoPhotons {
     }
 }
 
-/// `F_μν^a(p) = D_ν^a(p) - D_μ^a(p)`, where `D(p) = A(p+1) - A(p)` and `D = A` at the last point.
-/// Both kernels agree on it, since every structure constant of an abelian group is zero.
+/// Three points along axis 1 with `1 / 2h = 1`: `F_1ν^a = ∂_1 A_ν^a` and the rest is zero. Both
+/// kernels agree on it, since every structure constant of an abelian group is zero.
 #[test]
 fn test_abelian_field_strength_keeps_the_generators_apart() {
     // A_μ^a(p) as [p][mu][a].
@@ -715,12 +966,14 @@ fn test_abelian_field_strength_keeps_the_generators_apart() {
         [[2.0, 70.0], [9.0, 30.0], [3.0, 10.0]],
         [[8.0, 40.0], [5.0, 80.0], [7.0, 60.0]],
     ];
-    // D_μ^a(p), by hand.
+    // ∂_1 A_ν^a(p), by hand. The entry ν = 1 does not enter.
     let d = [
-        [[1.0, 50.0], [5.0, -20.0], [-3.0, -80.0]],
-        [[6.0, -30.0], [-4.0, 50.0], [4.0, 50.0]],
-        [[8.0, 40.0], [5.0, 80.0], [7.0, 60.0]],
+        [[-3.0, 180.0], [0.0, 0.0], [-13.0, -290.0]],
+        [[7.0, 20.0], [0.0, 0.0], [1.0, -30.0]],
+        [[17.0, -140.0], [0.0, 0.0], [15.0, 230.0]],
     ];
+    let lattice = LatticeComplex::open([1, 3, 1]);
+    let spacing = [1.0, 0.5, 1.0];
 
     let connection: Vec<f64> = a.into_iter().flatten().flatten().collect();
     let field: GaugeField<TwoPhotons, f64, f64> = GaugeField::with_default_metric(
@@ -730,15 +983,22 @@ fn test_abelian_field_strength_keeps_the_generators_apart() {
     )
     .expect("Failed to create field");
 
-    let f = GaugeFieldOps::compute_field_strength_abelian(&field).expect("an abelian group");
+    let f = GaugeFieldOps::compute_field_strength_abelian(&field, &lattice, &spacing)
+        .expect("an abelian group");
     assert_eq!(f.shape(), &[3, 3, 3, 2]);
     for (p, d_p) in d.iter().enumerate() {
         for mu in 0..3 {
             for nu in 0..3 {
                 for generator in 0..2 {
+                    let want = match (mu, nu) {
+                        (1, 1) => 0.0,
+                        (1, _) => d_p[nu][generator],
+                        (_, 1) => -d_p[mu][generator],
+                        _ => 0.0,
+                    };
                     assert_eq!(
                         f.get(&[p, mu, nu, generator]),
-                        Some(&(d_p[nu][generator] - d_p[mu][generator])),
+                        Some(&want),
                         "F_{mu}{nu}^{generator} at point {p}"
                     );
                 }
@@ -746,7 +1006,8 @@ fn test_abelian_field_strength_keeps_the_generators_apart() {
         }
     }
     assert_eq!(
-        GaugeFieldOps::compute_field_strength_non_abelian(&field, 0.5),
+        GaugeFieldOps::compute_field_strength_non_abelian(&field, 0.5, &lattice, &spacing)
+            .expect("the same grid"),
         f
     );
 }

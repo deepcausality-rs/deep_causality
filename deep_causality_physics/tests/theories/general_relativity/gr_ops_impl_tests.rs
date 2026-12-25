@@ -10,7 +10,9 @@ use deep_causality_physics::theories::GR;
 use deep_causality_physics::theories::general_relativity::{GrOps, schwarzschild_metric_at};
 use deep_causality_physics::{NEWTONIAN_CONSTANT_OF_GRAVITATION, PhysicsErrorEnum, SPEED_OF_LIGHT};
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{GaugeField, Manifold, Simplex, SimplicialComplexBuilder};
+use deep_causality_topology::{
+    GaugeField, LatticeComplex, Manifold, Simplex, SimplicialComplexBuilder,
+};
 // ============================================================================
 // GR Gauge Field Integration Tests
 // ============================================================================
@@ -164,7 +166,9 @@ fn test_compute_riemann_from_christoffel() {
     let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, field_strength).unwrap();
 
     // Test that compute_riemann_from_christoffel returns the expected shape
-    let riemann = gr.compute_riemann_from_christoffel();
+    let riemann = gr
+        .compute_riemann_from_christoffel(&LatticeComplex::open([1; 4]), &[1.0; 4])
+        .expect("one point");
 
     // Should have shape [N, 4, 4, 6]
     assert_eq!(riemann.shape()[0], num_simplices);
@@ -173,7 +177,7 @@ fn test_compute_riemann_from_christoffel() {
     assert_eq!(riemann.shape()[3], 6);
 }
 
-/// On a single point `R_μν = A_ν - A_μ + [A_μ, A_ν]` with the Lorentz bracket. A rotation and a
+/// A connection on a single point is uniform, so `R_μν = [A_μ, A_ν]` with the Lorentz bracket. A rotation and a
 /// boost about different axes give a boost about the third: `[J₁, K₂] = K₃`.
 #[test]
 fn test_compute_riemann_from_christoffel_uses_the_lorentz_bracket() {
@@ -193,10 +197,70 @@ fn test_compute_riemann_from_christoffel_uses_the_lorentz_bracket() {
     )
     .unwrap();
 
-    let riemann = gr.compute_riemann_from_christoffel();
+    let riemann = gr
+        .compute_riemann_from_christoffel(&LatticeComplex::open([1; 4]), &[1.0; 4])
+        .expect("one point");
     let component = |mu: usize, nu: usize| &riemann.as_slice()[(mu * 4 + nu) * 6..][..6];
-    assert_eq!(component(0, 1), [-2.0, 0.0, 0.0, 0.0, 3.0, 6.0]);
-    assert_eq!(component(1, 0), [2.0, 0.0, 0.0, 0.0, -3.0, -6.0]);
+    assert_eq!(component(0, 1), [0.0, 0.0, 0.0, 0.0, 0.0, 6.0]);
+    assert_eq!(component(1, 0), [0.0, 0.0, 0.0, 0.0, 0.0, -6.0]);
+}
+
+/// The unit sphere in the frame `e¹ = dθ`, `e² = sin θ dφ` has the spin connection
+/// `ω = -cos θ dφ J₃` up to orientation and the curvature `dω = sin θ dθ∧dφ`, which is one per
+/// unit area. Coordinates are `(t, θ, φ, z)` and the differences are of second order.
+#[test]
+fn test_compute_riemann_from_christoffel_of_the_unit_sphere() {
+    let largest_error = |n: usize| {
+        let h = 1.0 / (n - 1) as f64;
+        let theta = |i: usize| 1.0 + h * i as f64;
+        let mut builder = SimplicialComplexBuilder::new(0);
+        for vertex in 0..n {
+            builder.add_simplex(Simplex::new(vec![vertex])).unwrap();
+        }
+        let base = Manifold::new(builder.build().unwrap(), CausalTensor::zeros(&[n]), 0).unwrap();
+        let mut connection = vec![0.0; n * 4 * 6];
+        for i in 0..n {
+            connection[(i * 4 + 2) * 6 + 2] = -theta(i).cos(); // ω_φ along J₃
+        }
+        let gr: GR<f64> = GaugeField::new(
+            base,
+            EastCoastMetric::minkowski_4d().into_metric(),
+            CausalTensor::from_vec(connection, &[n, 4, 6]),
+            CausalTensor::zeros(&[n, 4, 4, 6]),
+        )
+        .unwrap();
+        let riemann = gr
+            .compute_riemann_from_christoffel(
+                &LatticeComplex::open([1, n, 1, 1]),
+                &[1.0, h, 1.0, 1.0],
+            )
+            .unwrap();
+        (0..n)
+            .map(|i| (riemann.get(&[i, 1, 2, 2]).unwrap() / theta(i).sin() - 1.0).abs())
+            .fold(0.0, f64::max)
+    };
+    let (coarse, fine) = (largest_error(11), largest_error(21));
+    assert!(fine < 1e-3, "off by {fine}");
+    let order = (coarse / fine).log2();
+    assert!((order - 2.0).abs() < 0.2, "order {order}");
+}
+
+#[test]
+fn test_compute_riemann_from_christoffel_rejects_a_grid_of_another_size() {
+    let mut builder = SimplicialComplexBuilder::new(0);
+    builder.add_simplex(Simplex::new(vec![0])).unwrap();
+    let base = Manifold::new(builder.build().unwrap(), CausalTensor::zeros(&[1]), 0).unwrap();
+    let gr: GR<f64> = GaugeField::new(
+        base,
+        EastCoastMetric::minkowski_4d().into_metric(),
+        CausalTensor::zeros(&[1, 4, 6]),
+        CausalTensor::zeros(&[1, 4, 4, 6]),
+    )
+    .unwrap();
+    let error = gr
+        .compute_riemann_from_christoffel(&LatticeComplex::open([2, 1, 1, 1]), &[1.0; 4])
+        .unwrap_err();
+    assert!(matches!(error.0, PhysicsErrorEnum::TopologyError(_)));
 }
 
 // ============================================================================
