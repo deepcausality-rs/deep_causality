@@ -4,7 +4,8 @@
  */
 
 use deep_causality_algebra::{ConjugateScalar, RealField};
-use deep_causality_num::{Float106, FromPrimitive};
+use deep_causality_num::{BFloat16, Float106, FromPrimitive};
+use deep_causality_num_complex::Complex;
 use deep_causality_tensor::{
     CausalTensor, CausalTensorError, CausalTensorTrain, Tensor, TensorTrain, Truncation,
 };
@@ -287,6 +288,119 @@ fn test_norm_where_the_core_maxima_do_not_meet() {
     );
 }
 
+/// Bond vectors far apart in size: a small one that the next core multiplies by a large entry, or
+/// that alone enters the train, is in the norm. `a·b` is a value of the type in every case.
+fn check_norm_of_bond_vectors_far_apart<T>(big: f64)
+where
+    T: RealField + FromPrimitive + ConjugateScalar<Real = T>,
+{
+    let small = 1.0 / big;
+    let core = |data: &[f64], l: usize, r: usize| tensor::<T>(data, &[l, 1, r]);
+    let up = core(&[big, 0.0, 0.0, small], 2, 2);
+    let down = core(&[small, 0.0, 0.0, big], 2, 2);
+    for (cores, want) in [
+        // `1·0 + small·2`: every square of the represented value underflows.
+        (
+            vec![core(&[1.0, small], 1, 2), core(&[0.0, 2.0], 2, 1)],
+            2.0 * small,
+        ),
+        // `big·0 + small·big`.
+        (
+            vec![core(&[big, small], 1, 2), core(&[0.0, big], 2, 1)],
+            1.0,
+        ),
+        // `1·1 + small·big`: only the second term leaves the range of the square.
+        (
+            vec![core(&[1.0, small], 1, 2), core(&[1.0, big], 2, 1)],
+            2.0,
+        ),
+        // `small·small·big·big` beside `big·big·small·0`, with ratios up to `big⁴` between the two.
+        (
+            vec![core(&[big, small], 1, 2), up, down, core(&[0.0, big], 2, 1)],
+            1.0,
+        ),
+    ] {
+        let got = CausalTensorTrain::from_cores(cores)
+            .unwrap()
+            .norm()
+            .unwrap();
+        let error = (got / v::<T>(want) - T::one()).abs();
+        assert!(error <= T::epsilon() * v::<T>(2.0), "{want:e} at {big:e}");
+    }
+}
+
+#[test]
+fn test_norm_of_bond_vectors_far_apart() {
+    check_norm_of_bond_vectors_far_apart::<BFloat16>(2f64.powi(100));
+    check_norm_of_bond_vectors_far_apart::<f32>(2f64.powi(100));
+    check_norm_of_bond_vectors_far_apart::<f64>(2f64.powi(660));
+    check_norm_of_bond_vectors_far_apart::<Float106>(2f64.powi(660));
+}
+
+/// The square `1e-44` of the norm is subnormal in `f32` and holds one digit.
+#[test]
+fn test_norm_whose_square_is_subnormal() {
+    let core = |data: Vec<f32>, l, r| CausalTensor::new(data, vec![l, 1, r]).unwrap();
+    let train = CausalTensorTrain::from_cores(vec![
+        core(vec![1.0, 1e-22], 1, 2),
+        core(vec![0.0, 1.0], 2, 1),
+    ])
+    .unwrap();
+    assert!((train.norm().unwrap() / 1e-22 - 1.0).abs() < 1e-6);
+}
+
+/// The moduli of a complex train: `|(3 + 4i)·1e-200 · 2i| = 1e-199`.
+#[test]
+fn test_norm_of_complex_bond_vectors_far_apart() {
+    let core = |data: [(f64, f64); 2], l, r| {
+        let data = data.map(|(re, im)| Complex::new(re, im)).to_vec();
+        CausalTensor::new(data, vec![l, 1, r]).unwrap()
+    };
+    let train = CausalTensorTrain::from_cores(vec![
+        core([(0.0, 1.0), (3e-200, 4e-200)], 1, 2),
+        core([(0.0, 0.0), (0.0, 2.0)], 2, 1),
+    ])
+    .unwrap();
+    let norm = train.norm().unwrap();
+    assert_eq!(norm.im, 0.0);
+    assert!((norm.re / 1e-199 - 1.0).abs() < 1e-14, "{norm:?}");
+}
+
+/// A power of two on the train moves only the exponent of the norm, and a train minus itself is
+/// zero, also where the square of the norm is not representable.
+#[test]
+fn test_norm_has_the_same_bits_at_every_power_of_two() {
+    let t = tt(&dense_a::<f64>());
+    let norm = t.norm().unwrap();
+    for k in [-900, -600, -60, 600, 900] {
+        let s = 2f64.powi(k);
+        let scaled = t.scale(s);
+        assert_eq!(scaled.norm().unwrap(), norm * s, "2^{k}");
+        let zero = scaled.add(&t.scale(-s)).unwrap();
+        assert_eq!(zero.norm().unwrap(), 0.0, "2^{k}");
+    }
+}
+
+/// Every entry of the train of `d` cores of ones with bond 4 is `4^(d−1)`, so the norm over `2^d`
+/// entries is `2^(2(d−1) + d/2)`. Its square leaves `f32` from `d = 28`, and the norm of a core does
+/// not.
+#[test]
+fn test_norm_of_a_long_train_whose_square_overflows() {
+    for d in [26usize, 28, 40, 50] {
+        let cores = (0..d)
+            .map(|k| {
+                let (l, r) = (if k == 0 { 1 } else { 4 }, if k == d - 1 { 1 } else { 4 });
+                CausalTensor::new(vec![1f32; l * 2 * r], vec![l, 2, r]).unwrap()
+            })
+            .collect();
+        let norm = CausalTensorTrain::from_cores(cores)
+            .unwrap()
+            .norm()
+            .unwrap();
+        assert_eq!(norm, 2f32.powi((2 * (d - 1) + d / 2) as i32), "{d} cores");
+    }
+}
+
 /// The scales of the cores multiply to a finite norm in any order of the sites.
 #[test]
 fn test_norm_of_scales_whose_partial_products_leave_the_type() {
@@ -325,4 +439,6 @@ fn test_norm_of_a_train_with_a_non_finite_entry() {
         assert!(norm(core(f64::NAN, f64::NAN), finite.clone()).is_nan());
         assert!(norm(finite.clone(), core(1.0, f64::NAN)).is_nan());
     }
+    // A zero core makes the train zero.
+    assert_eq!(norm(core(f64::INFINITY, 1.0), core(0.0, 0.0)), 0.0);
 }

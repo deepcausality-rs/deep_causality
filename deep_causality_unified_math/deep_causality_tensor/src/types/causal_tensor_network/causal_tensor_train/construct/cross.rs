@@ -34,7 +34,7 @@ where
     ///
     /// # What the sampling can miss
     ///
-    /// The result is determined by the sampled fibers alone. A tensor that is non-zero only at a few
+    /// The train is determined by the sampled fibers alone. A tensor that is non-zero only at a few
     /// isolated entries can have none of them on a fiber; the train is then zero there, and entirely
     /// zero when every sampled value is. The residual reveals this only if one of its
     /// [`CrossConfig::check_samples`] random indices hits such an entry, so a small residual is not

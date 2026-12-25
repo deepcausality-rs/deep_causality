@@ -73,3 +73,17 @@ fn test_dual_ad_through_svd_vs_finite_difference() {
     assert!((ad - fd).abs() <= 1e-5, "AD-through-SVD {ad} vs FD {fd}");
     assert!((yd.value() - param_eval::<f64>(t0, &idx)).abs() <= 1e-12);
 }
+
+/// `‖(3t, 4t)·1e-200‖ = 5t·1e-200`, whose square underflows: value and derivative are linear in `t`.
+#[test]
+fn test_norm_derivative_where_the_square_underflows() {
+    let t = Dual::variable(2.0);
+    let data = [3e-200, 4e-200].map(|a| c::<Dual<f64>>(a) * t).to_vec();
+    let core = CausalTensor::new(data, vec![1, 2, 1]).unwrap();
+    let norm = CausalTensorTrain::from_cores(vec![core])
+        .unwrap()
+        .norm()
+        .unwrap();
+    assert!((norm.value() / 1e-199 - 1.0).abs() < 1e-14);
+    assert!((norm.derivative() / 5e-200 - 1.0).abs() < 1e-14);
+}
