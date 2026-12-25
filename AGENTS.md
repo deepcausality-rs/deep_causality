@@ -456,6 +456,10 @@ Only when multiple crate (3 or more) have changed at once, you run:
 
 To rebuild and test the entire repo
 
+## Pull requests
+
+Work that spans several crates ships as one pull request per crate, in dependency order.
+
 ## Code documentation
 
 1) Document what the code does; never its history or justification;
@@ -464,6 +468,27 @@ To rebuild and test the entire repo
 4) Explain only non-obvios aspects or decisions. 
 5) Keep it conscise, and correct. 
 
+
+## Numeric code
+
+1) State the supported input range in the documentation. It covers at least the magnitudes of ordinary
+   engineering use. Outside it, return an error, never a plausible number. An operation without an
+   error channel documents its non-finite results.
+2) Compare against a tolerance relative to the local scale and to the epsilon of the scalar type. A
+   fixed constant fails for `f32` and `BFloat16`.
+3) Check sums, squares and products for overflow and underflow within the supported range.
+4) A generic function is correct for every type its bounds admit. Otherwise narrow the bound or
+   return an error.
+5) Refuse malformed input (wrong shape, missing faces, NaN) in the constructor.
+6) Search for an existing kernel before writing one, and reuse it.
+
+## Fixing a bug
+
+1) Before the fix, search for the same pattern in sibling functions, other dimensions, other scalar
+   types and callers.
+2) The new test must fail on the old code. Run it there to confirm.
+3) Someone other than the author reviews the fix.
+4) If a published or recorded result changes, stop and report the old and the new value.
 
 ## Code testing
 
@@ -489,6 +514,16 @@ vanishes, or only at one well-behaved input. Watch for it when a test
   coincide,
 - uses only one size, where an index expression degenerates. A `2x2` Cholesky has one off-diagonal
   entry at `j = 0`, and there `a[i * n + j]` and `a[i * n - j]` are the same number.
+
+### Testing numeric code
+
+1) Test every implementor of a trait, not only the most common one.
+2) Run the tests with every scalar type the API supports, in particular `f32`, `f64`, `BFloat16` and
+   `Float106`, and on inputs scaled up and down within the supported range.
+3) Include unequal spacings, a non-trivial metric, a boundary and an immersed body where the code
+   supports them.
+4) Follow the test protocol in `openspec/specs/unified-math-tdd-protocol/spec.md` for new math code,
+   and `openspec/prompts/test-review-prompt.md` when reviewing an existing suite.
 
 ### Mutation testing
 

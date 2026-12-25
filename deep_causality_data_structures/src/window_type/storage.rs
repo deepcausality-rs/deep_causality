@@ -18,7 +18,7 @@ pub trait WindowStorage<T>
 where
     T: PartialEq + Copy + Default,
 {
-    /// Pushes a new element to the beginning of the sliding window
+    /// Appends a new element at the end of the sliding window
     ///
     /// # Args
     /// * `value` - The value to be pushed into the window
@@ -88,11 +88,11 @@ where
     /// Returns the sliding window as a fixed size static array
     ///
     /// # Type Parameters
-    /// * `S` - The size of the returned array
+    /// * `S` - The size of the returned array, equal to the window size
     ///
     /// # Returns
     /// * `Ok([T; S])` - The window contents as a fixed-size array
-    /// * `Err(&'static str)` - If the window is not yet filled
+    /// * `Err(&'static str)` - If the window is not yet filled, or if `S` is not the window size
     ///
     /// # Implementation Note
     /// Default implementation copies window contents into a new fixed-size array
@@ -101,11 +101,9 @@ where
             return Err("Sliding window is not yet filled. Add some elements to the array first");
         }
 
-        let mut arr: [T; S] = [T::default(); S];
-        let slice = self.get_slice();
-        arr[..self.size()].copy_from_slice(&slice[..self.size()]);
-
-        Ok(arr)
+        self.get_slice()
+            .try_into()
+            .map_err(|_| "Array length does not equal the sliding window size")
     }
 
     /// Returns the sliding window as a slice

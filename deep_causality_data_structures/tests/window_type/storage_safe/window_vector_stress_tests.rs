@@ -11,7 +11,7 @@ fn test_vector_storage_capacity_limits() {
     let mut storage = VectorStorage::<i32>::new(2, 4); // size=2, capacity=8
     assert_eq!(storage.size(), 2);
 
-    // Fill to capacity
+    // Fill the window twice
     for i in 0..4 {
         storage.push(i);
     }
@@ -67,6 +67,11 @@ fn test_vector_storage_concurrent_access() {
     let final_storage = storage.lock().unwrap();
     assert_eq!(final_storage.tail(), 5);
     assert!(final_storage.filled());
+
+    // The push order is free; each value arrives exactly once.
+    let mut values = final_storage.vec().unwrap();
+    values.sort_unstable();
+    assert_eq!(values, vec![0, 1, 2, 3, 4]);
 }
 
 #[test]
