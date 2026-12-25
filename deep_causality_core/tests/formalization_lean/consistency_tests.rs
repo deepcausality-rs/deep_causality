@@ -71,7 +71,9 @@ fn test_witness_agrees_on_none() {
 #[test]
 fn test_witness_agrees_on_error() {
     let f = |x: i64| x + 1;
-    let err = || CausalityError::new(CausalityErrorEnum::ValueNotAvailable);
+    // `finish` itself reports `ValueNotAvailable` for a flow without a value, so the carried error
+    // is a different one.
+    let err = || CausalityError::new(CausalityErrorEnum::MaxStepsExceeded);
 
     // Error carrier: `f` is not invoked (left zero); both stay in the error channel.
     let witnessed = CausalFlow::from(Witness::fmap(carrier(Err(err())), f));

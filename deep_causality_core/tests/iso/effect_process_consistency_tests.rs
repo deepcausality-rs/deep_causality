@@ -17,14 +17,14 @@
 //! `Applicative` impls. Since they project to the same
 //! concrete type, their methods must produce identical results on the
 //! shared carrier. A future refactor of one impl must not silently diverge
-//! from the other; these tests pin that consistency.
+//! from the others; these tests pin that consistency.
 //!
 //! No iso wrapper is used. The carrier is literally the same type
 //! (`PropagatingEffect<T>` and `PropagatingProcess<T, (), ()>` are type
 //! aliases for the same `CausalEffectPropagationProcess<...>`), so any
-//! `NaturalIso` between the two witnesses would have identity bodies and
-//! add no information. The honest framing is "two dispatch paths into the
-//! same concrete operations should agree."
+//! `NaturalIso` between two of the witnesses would have identity bodies and
+//! add no information. The three witnesses are three dispatch paths into the
+//! same operations, and these must agree.
 //!
 //! See `openspec/changes/archive/2026-05-20-implement-isomorphism/design.md` D7 for the
 //! rationale.
