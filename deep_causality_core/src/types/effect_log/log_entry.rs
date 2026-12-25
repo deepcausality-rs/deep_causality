@@ -11,22 +11,22 @@ use core::fmt::Display;
 // Internal struct, not exposed in the public API.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(in crate::types) struct LogEntry {
-    timestamp_ms: u128,
+    timestamp_micros: u128,
     message: String,
 }
 
 impl LogEntry {
-    pub const fn new(timestamp_ms: u128, message: String) -> Self {
+    pub const fn new(timestamp_micros: u128, message: String) -> Self {
         Self {
-            timestamp_ms,
+            timestamp_micros,
             message,
         }
     }
 }
 
 impl LogEntry {
-    pub const fn timestamp_ms(&self) -> u128 {
-        self.timestamp_ms
+    pub const fn timestamp_micros(&self) -> u128 {
+        self.timestamp_micros
     }
 
     pub fn message(&self) -> &str {
@@ -36,6 +36,6 @@ impl LogEntry {
 
 impl Display for LogEntry {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
-        format!("[{:0>6}] {}", self.timestamp_ms(), self.message()).fmt(f)
+        format!("[{:0>6}] {}", self.timestamp_micros(), self.message()).fmt(f)
     }
 }

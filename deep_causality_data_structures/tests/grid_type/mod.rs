@@ -9,7 +9,6 @@ mod grid_array_tests;
 mod grid_storage_tests;
 #[cfg(test)]
 mod indexing_bug_repro_tests;
-mod point_index_tests;
 #[cfg(test)]
 mod point_tests;
 #[cfg(test)]

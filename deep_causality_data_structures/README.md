@@ -53,12 +53,12 @@ version is significantly faster.
 
 **Set value:**
 
-| Dimension | Safe Implementation | Unsafe Implementation | Improvement |
-|-----------|---------------------|-----------------------|-------------|
-| 1D Grid   | 604.71 ps           | 271.38 ps             | 55.1%       |
-| 2D Grid   | 581.33 ps           | 417.39 ps             | 28.2%       |
-| 3D Grid   | 862.16 ps           | 577.04 ps             | 33.0%       |
-| 4D Grid   | 1.137 ns            | 812.62 ps             | 28.5%       |
+| Dimension | Time      |
+|-----------|-----------|
+| 1D Grid   | 604.71 ps |
+| 2D Grid   | 581.33 ps |
+| 3D Grid   | 862.16 ps |
+| 4D Grid   | 1.137 ns  |
 
 See the [Performance](README_ArrayGrid.md#performance) section
 of the [ArrayGrid document](README_ArrayGrid.md) for details.
@@ -71,16 +71,12 @@ of the [ArrayGrid document](README_ArrayGrid.md) for details.
 |-----------------------|--------------------|--------------------------------------------------------|
 | ArrayStorage        	 | ~2.08ns          	 | Optimized for continuous access patterns             	 |
 | VectorStorage       	 | ~2.5ns           	 | Good for dynamic sizing                              	 |
-| UnsafeVectorStorage 	 | ~2.3ns           	 | Better performance than safe vector                  	 |
-| UnsafeArrayStorage  	 | ~1.9ns           	 | Best performance for sequential and batch operations 	 |
 
 **Sequential Operations:**
 
 | Implementation      | Operation Time | Notes                    | 
 |---------------------|----------------|--------------------------| 
-| UnsafeArrayStorage  | ~550ps         | Best cache utilization   | 
 | ArrayStorage        | ~605ps         | Excellent cache locality | 
-| UnsafeVectorStorage | ~750ps         | Good for mixed workloads | 
 | VectorStorage       | ~850ps         | Most predictable         |
 
 See the [Performance](README_SlidingWindow.md#performance) section

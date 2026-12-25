@@ -156,7 +156,7 @@ impl Display for EffectLog {
 
         writeln!(f, "EffectLog ({} entries):", self.entries.len())?;
         for entry in &self.entries {
-            writeln!(f, "[{}", entry)?;
+            writeln!(f, "{}", entry)?;
         }
         Ok(())
     }

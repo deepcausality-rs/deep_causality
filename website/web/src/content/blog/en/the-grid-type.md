@@ -47,8 +47,8 @@ with T referring to time as the fourth dimension.
 /// A point used to index a GridArray up to four dimensions.
 #[derive(Debug, Clone, Copy)]
 pub struct PointIndex {
-    pub x: usize, // Height 
-    pub y: usize, // Width
+    pub x: usize, // Width
+    pub y: usize, // Height
     pub z: usize, // Depth
     pub t: usize, // Time
 }

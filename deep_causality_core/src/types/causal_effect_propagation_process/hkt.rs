@@ -70,6 +70,10 @@ where
     }
 }
 
+/// The result carries the state of the function operand; the argument's state is dropped. `pure`
+/// starts from `S::default()`, so `apply(pure(id), v)` equals `v` only if `v` holds the default
+/// state: the applicative identity law needs a state type with a single value, such as `()`. Use
+/// [`CausalMonad`](crate::CausalMonad) to thread a state.
 impl<S, C, E, L> Applicative<Self> for CausalEffectPropagationProcessWitness<S, C, E, L>
 where
     S: Clone + Default,
