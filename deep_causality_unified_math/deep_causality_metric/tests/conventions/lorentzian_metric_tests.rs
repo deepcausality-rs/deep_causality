@@ -251,3 +251,15 @@ fn test_trait_getters_agree_with_the_wrapped_metric() {
     check(WestCoastMetric::minkowski_4d(), false);
     check(WestCoastMetric::minkowski_3d(), false);
 }
+
+/// Both conventions are non-degenerate: a null generator at any position rules them out.
+#[test]
+fn test_detect_convention_rejects_null_generators() {
+    for signs in [[-1, 1, 0], [1, -1, 0], [0, -1, 1], [-1, 0, 1]] {
+        let metric = Metric::from_signs(&signs).expect("valid signs");
+        assert_eq!(detect_convention(&metric), None, "for {signs:?}");
+    }
+    // The null generator lies past the 64 generators a mask describes.
+    let far = Metric::Generic { p: 1, q: 80, r: 1 };
+    assert_eq!(detect_convention(&far), None);
+}
