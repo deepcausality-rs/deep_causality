@@ -39,7 +39,7 @@ pub enum DeonticError {
     TeloidNotFound { id: TeloidID },
 
     /// The final set of active norms was empty or otherwise unable to produce
-    /// a conclusive verdict.
+    /// a conclusive verdict, or an uncertain norm could not be evaluated.
     InconclusiveVerdict,
 
     /// No applicable norms were found for a given action.
@@ -103,7 +103,7 @@ impl fmt::Display for DeonticError {
             DeonticError::InconclusiveVerdict => {
                 write!(
                     f,
-                    "Deontic inference failed: The final set of active norms was inconclusive."
+                    "Deontic inference failed: The norms gave no conclusive verdict, a norm could not be evaluated, or the total cost overflowed."
                 )
             }
             DeonticError::MissingContext => {

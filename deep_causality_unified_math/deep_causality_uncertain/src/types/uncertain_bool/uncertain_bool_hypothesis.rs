@@ -21,12 +21,12 @@ impl<R: RandScalar> UncertainBool<R> {
     /// # Arguments
     /// * `threshold` - The probability threshold to test against.
     /// * `confidence` - The desired confidence level, above `0.5` and at most `1` (e.g. `0.95`).
-    /// * `epsilon` - The indifference region around the threshold.
+    /// * `epsilon` - The indifference region around the threshold, not negative.
     /// * `max_samples` - The maximum number of samples to draw.
     ///
     /// # Returns
     /// `Ok(bool)` if a decision can be made, or `Err(UncertainError)` if the test cannot draw or
-    /// the confidence is outside `(0.5, 1]`.
+    /// the confidence is outside `(0.5, 1]`, the threshold is NaN, or `epsilon` is NaN or negative.
     pub fn to_bool(
         &self,
         session: &SampleSession,

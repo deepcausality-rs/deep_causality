@@ -292,3 +292,34 @@ fn a_confidence_outside_its_range_is_refused() {
     check_confidence_range::<f64>("f64");
     check_confidence_range::<Float106>("Float106");
 }
+
+fn check_threshold_and_epsilon<R: RandScalar + Debug>(scalar: &str) {
+    let at = |percent: u32| {
+        R::from_u32(percent).expect("a percentage") / R::from_u32(100).expect("a hundred")
+    };
+    let certain = UncertainBool::<R>::point(true);
+    let session = SampleSession::seeded(SEED);
+    let decide =
+        |threshold: R, epsilon: R| certain.to_bool(&session, threshold, at(95), epsilon, 100);
+
+    assert!(matches!(decide(at(50), at(0)), Ok(true)), "{scalar}");
+    for (threshold, epsilon) in [(R::nan(), at(5)), (at(50), R::nan()), (at(50), -at(5))] {
+        assert!(
+            matches!(
+                decide(threshold, epsilon),
+                Err(UncertainError::ConfidenceError(_))
+            ),
+            "{scalar}: threshold {threshold:?}, epsilon {epsilon:?}"
+        );
+    }
+}
+
+/// A NaN threshold is exceeded by nothing, and a negative epsilon swaps the two hypotheses: a
+/// certain event would be reported as not exceeding one half.
+#[test]
+fn a_threshold_or_epsilon_without_meaning_is_refused() {
+    check_threshold_and_epsilon::<BFloat16>("BFloat16");
+    check_threshold_and_epsilon::<f32>("f32");
+    check_threshold_and_epsilon::<f64>("f64");
+    check_threshold_and_epsilon::<Float106>("Float106");
+}

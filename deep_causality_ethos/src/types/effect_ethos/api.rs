@@ -83,8 +83,8 @@ where
     /// Adds a new uncertain norm to the ethos using a builder-style pattern.
     ///
     /// The norm is active when the probability of `predicate` exceeds the threshold in
-    /// `predicate_parameter`, and inactive if the predicate or the test returns an error. The other
-    /// arguments are those of `add_deterministic_norm`.
+    /// `predicate_parameter`. If the predicate or the test returns an error, `evaluate_action`
+    /// returns `InconclusiveVerdict`. The other arguments are those of `add_deterministic_norm`.
     ///
     /// # Returns
     /// A `Result` containing `self` for method chaining, or a `DeonticError`:

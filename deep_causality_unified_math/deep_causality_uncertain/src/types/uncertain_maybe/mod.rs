@@ -116,7 +116,7 @@ impl<R: RandScalar> MaybeUncertain<R> {
     /// # Arguments
     /// * `threshold_prob_some` — presence probability the evidence must clear.
     /// * `confidence_level` — SPRT confidence, above `0.5` and at most `1` (e.g. `0.95`).
-    /// * `epsilon` — indifference region around the threshold.
+    /// * `epsilon` — indifference region around the threshold, not negative.
     /// * `max_samples` — SPRT sampling budget.
     pub fn lift_to_uncertain(
         &self,
