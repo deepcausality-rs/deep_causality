@@ -1,0 +1,25 @@
+deep_causality_algorithms/src/causal_discovery/brcd/brcd_gaussian.rs
+  s_98a5bd66dd13a5::t_63e54963bc1993 99-100,307-309,346,358,370-371,439,441,446,449-457,468,472,475-483,488-489,504,516,525-531,534
+deep_causality_algorithms/tests/causal_discovery/brcd/family_tests.rs
+  s_98a5bd66dd13a5::t_959e2f2e24096a 266-297
+deep_causality_unified_math/deep_causality_stats/src/algorithms/ridge.rs
+  s_98a5bd66dd13a5::t_8f795230f55e4c 27-29,43-44,199-201,343-345
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/ridge_tests.rs
+  s_98a5bd66dd13a5::t_712259759207e6 1821-1842
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d9f4b1ab45cd3be61eebacb9ce94059175e176e1",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
