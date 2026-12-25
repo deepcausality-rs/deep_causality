@@ -382,11 +382,11 @@ exclude_re = [
     # Ties of a value with the one it would replace.
     "replace < with <= in eigen_site",
     "replace > with >= in Truncation<T>::retained_rank",
-    "replace > with >= in <impl TensorTrain<T> for CausalTensorTrain<T>>::norm",
+    "causal_tensor_train/api/norm\\.rs:.*replace > with >= in scaled_norm",
 
     # `pivot_rows` hands over the pivots in elimination order, so no row is swapped here.
-    "replace > with (==|>=) in invert_square",
-    "replace != with == in invert_square",
+    "construct/cross\\.rs:.*replace > with (==|>=) in invert_square",
+    "construct/cross\\.rs:.*replace != with == in invert_square",
 
     # The vector is normalized, so the divisor `<x|x>` is one.
     "replace / with \\* in eigen$",
@@ -420,8 +420,8 @@ exclude_re = [
     "replace > with >= in resolve_cg_tolerance",
     "replace > with >= in apply_operator",
     "replace < with <= in FlowParams<R>::next_step",
-    "replace > with >= in LinkVariable<G, M, R>::project_sun",
-    "replace < with <= in LinkVariable<G, M, R>::project_sun",
+    "replace > with >= in project_block",
+    "replace < with <= in project_block",
     "replace > with >= in lu_determinant",
     "replace > with >= in excess",
     "replace < with <= in tanh_spacing",
@@ -461,7 +461,7 @@ exclude_re = [
 
     # The general arm computes what the special one returns.
     "delete match arm 1 in LinkVariable<G, M, R>::try_from_phase",
-    "delete match arm [01] in LinkVariable<G, M, R>::determinant",
+    "delete match arm [01] in block_determinant",
     "delete match arm \\(false, false, _\\) in <impl GaugeGroup for SE3>",
 
     # The matched tuple of booleans implies the guard.
@@ -481,12 +481,6 @@ exclude_re = [
 
     # The covariance is `1 x 1` at every call.
     "replace && with \\|\\| in .*eigen_covariance_impl",
-
-    # Only the absolute value of the sum is compared.
-    "replace \\+= with -= in is_oriented",
-
-    # Only the parity of the difference is used.
-    "replace - with \\+ in satisfies_link_condition",
 
     # The constructors reject a complex or a cloud for which the method would return the other
     # value.
@@ -516,8 +510,8 @@ exclude_re = [
 # parity of `2(D - 2)`. `try_rk3_step`: `2 * 2` for `2 + 2`. `generate_small_su_n_update`: the sign
 # of a symmetric draw, and an entry the diagonal step overwrites. `exterior_derivative`, `boundary`
 # and `CurvatureTensor::kretschmann_scalar`: `x / s` for `x * s` with `s` of `1` or `-1`.
-# `LatticeCell::boundary`: the parity of an index. `find_duplicate_points`, `tetrahedron_angle` and
-# `compute_eigenvalues`: ties. `planar_predicates.rs`: more cases take the exact path, which agrees
+# `LatticeCell::boundary`: the parity of an index. `find_duplicate_points` and `tetrahedron_angle`:
+# ties. `planar_predicates.rs`: more cases take the exact path, which agrees
 # with the filtered one.
 #
 # `small.rs:354:35: replace + with - in eigen_symmetric_3x3` — the second root is taken at
@@ -601,11 +595,11 @@ exclude_re = [
 # beside it explicitly said it did NOT cover. The prose and the pattern disagreed, and the pattern
 # won silently. Both are now here instead.
 #
-#   cholesky.rs:173  replace + with * in solve_least_squares
+#   cholesky.rs      replace + with * in substitute, the bound of the second loop
 #     `for j in (i + 1)..n` becomes `(i * 1)..n` in the back substitution. The extra index is
 #     `j = i`, and the term it adds is `conj(L[i][i]) * x[i]`, where `x[i]` is still zero because
 #     it is assigned on the line after the sum. A multiplication by zero at every `i` and every
-#     `n`. The other eight `+ -> *` mutants in that function are index arithmetic and are killed.
+#     `n`. The other `+ -> *` mutants in that function are index arithmetic and are killed.
 #
 #   kernels.rs       replace + with * in sym_eig, ANGLE ONLY (the expression for `t`)
 #     `t` sets only which angle the sweep turns through. `c = 1/sqrt(t*t + 1)` with `s = t*c` gives
@@ -683,7 +677,8 @@ exclude_re = [
 #   tensor             tensor_product/mod.rs:43 replace * with + or / in a capacity hint.
 #     tensor_svd_truncated/mod.rs:139 and :167 replace > with >=, ties. svd_randomized's seed mix,
 #     `^` to `|` or `&`, draws another sketch of the same quality.
-#   tensor trains      norm: the `*` of `eps * eps` only chooses between two accurate routes.
+#   tensor trains      plain_square: the `*` of `eps * eps` only chooses between two accurate
+#     routes.
 #     pivot_rows: the two maximum scans. hadamard_rounded: the canonical tag, which `round` replaces.
 #     invert_square: the swap of a row with itself. round_rand/mod.rs:108: a divisor of one.
 #     expm_scaled: `2 * 2` and `2 + 2`. solve_dense and symmetrize: a loop that starts one entry
