@@ -6,6 +6,7 @@
 //! Arithmetic operations for `DoubleFloat` using Error-Free Transformations.
 
 use crate::Float;
+use crate::float_106::remainder::remainder;
 use crate::float_106::{Float106, two_prod, two_sum};
 use core::ops::{
     Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Rem, RemAssign, Sub, SubAssign,
@@ -336,43 +337,20 @@ impl Rem for Float106 {
     /// The remainder of the division truncated toward zero: `|a % b| < |b|`, with the sign of `a`,
     /// which a zero remainder carries too. A finite value modulo an infinity is itself.
     ///
-    /// The absolute error is about `2⁻¹⁵⁹ |a|`, which is the last bit of `b` while `|a / b| < 2⁵³`.
-    /// A larger quotient costs digits, and past `2¹⁵⁹` only the range and the sign are left.
+    /// The reduction is exact, so the result carries all digits of the type for every pair of
+    /// finite operands, also where `a / b` overflows. A zero divisor and a non-finite dividend give
+    /// NaN, as IEEE 754 §7.2 has it.
+    #[inline]
     fn rem(self, rhs: Self) -> Self::Output {
-        /// `2¹⁰⁰⁰`
-        const LARGE: f64 = f64::from_bits((1023 + 1000) << 52);
-
-        // The quotient is the whole answer here, and one outside the type has no `trunc`. IEEE 754
-        // §5.3.1 puts a finite remainder under `|b|` on every finite pair, but this algorithm
-        // cannot reach it once `a / b` leaves the range, and NaN says so. A zero divisor and a
-        // non-finite dividend arrive here as well, and are NaN by §7.2.
-        if !(self / rhs).hi.is_finite() {
+        if !self.hi.is_finite() || rhs.hi.is_nan() || rhs.hi == 0.0 {
             return Self::from_raw(f64::NAN, 0.0);
         }
-        if rhs.hi.is_infinite() {
+        let a = Float::abs(self);
+        let b = Float::abs(rhs);
+        if a < b {
             return self;
         }
-
-        let mut r = Float::abs(self);
-        let b = Float::abs(rhs);
-        // `n · b` below is as large as `r` and must not overflow. The quotient is finite, so a
-        // dividend this large has a divisor far above the subnormal range, and scaling is exact.
-        if r.hi >= LARGE {
-            return (self.scale_binary(-60) % rhs.scale_binary(-60)).scale_binary(60);
-        }
-        while Float::abs(r) >= b {
-            let mut n = Float::trunc(r / b);
-            if n.hi == 0.0 {
-                // `r` is above `b` by less than the rounding of the quotient.
-                n = Float::signum(r);
-            }
-            // The fused form keeps the digits that survive when `n · b` cancels `r`.
-            r = Float::mul_add(-n, b, r);
-        }
-        // `r / b` is rounded, so its integer part can be one too large, which leaves `r` below zero.
-        if r.hi < 0.0 {
-            r += b;
-        }
+        let r = remainder(a, b);
         if self.is_sign_negative() { -r } else { r }
     }
 }

@@ -42,6 +42,7 @@ mod getters;
 mod ops_arithmetic;
 mod ops_comparison;
 mod pi_reduction;
+mod remainder;
 mod traits_algebra;
 mod traits_num;
 
