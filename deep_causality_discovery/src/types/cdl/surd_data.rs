@@ -8,7 +8,7 @@ use crate::{
     CDL, CausalDiscoveryError, CdlBuilder, CdlEffect, CdlError, DataCleaner, DataPreprocessor,
     Precision, PreprocessConfig,
 };
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 
 // After data is loaded (SURD sub-pipeline)
 impl<T: Precision> CDL<SurdData<T>> {
@@ -64,7 +64,7 @@ impl<T: Precision> CDL<SurdData<T>> {
     where
         P: Fn(&[T]) -> bool,
     {
-        let tensor = &self.state.tensor;
+        let tensor = self.state.tensor;
         // Row filtering is only defined for a 2-D matrix; guard the rank before
         // indexing shape[1] so a non-2-D tensor errors instead of panicking.
         if tensor.shape().len() != 2 {
@@ -79,7 +79,8 @@ impl<T: Precision> CDL<SurdData<T>> {
         }
         let rows = tensor.shape()[0];
         let cols = tensor.shape()[1];
-        let data_slice = tensor.as_slice();
+        let values = tensor.ravel().into_vec();
+        let data_slice = values.as_slice();
 
         let mut filtered_data = Vec::with_capacity(data_slice.len() / 2);
         let mut new_row_count = 0;

@@ -11,21 +11,25 @@ use deep_causality_tensor::CausalTensor;
 
 /// Casts a freshly-loaded `CausalTensor<f64>` (the precision the file loaders
 /// produce) into the pipeline precision `T`. `NaN` is preserved as `T::nan()` so a
-/// later cleaning stage can map it to `None`; all other values convert via
-/// `from_f64`. The shape is preserved, so construction cannot fail.
-pub(crate) fn cast_loaded_tensor<T: Precision>(tensor: CausalTensor<f64>) -> CausalTensor<T> {
+/// later cleaning stage can map it to `None`. The shape is preserved.
+///
+/// # Errors
+/// Returns a message when a finite value lies outside the range of `T`.
+pub(crate) fn cast_loaded_tensor<T: Precision>(
+    tensor: CausalTensor<f64>,
+) -> Result<CausalTensor<T>, String> {
     let shape = tensor.shape().to_vec();
     let data: Vec<T> = tensor
-        .as_slice()
-        .iter()
-        .map(|&v| {
+        .into_vec()
+        .into_iter()
+        .map(|v| {
             if v.is_nan() {
-                T::nan()
-            } else {
-                <T as FromPrimitive>::from_f64(v)
-                    .expect("every RealField precision converts a loaded f64 value")
+                return Ok(T::nan());
             }
+            <T as FromPrimitive>::from_f64(v)
+                .filter(|cast| cast.is_finite() || v.is_infinite())
+                .ok_or_else(|| format!("the value {v:e} is outside the range of the precision"))
         })
-        .collect();
-    CausalTensor::new(data, shape).expect("cast preserves shape; construction cannot fail")
+        .collect::<Result<_, String>>()?;
+    CausalTensor::new(data, shape).map_err(|e| e.to_string())
 }

@@ -65,12 +65,14 @@ impl CsvConfig {
         self.delimiter
     }
 
-    /// The number of rows to skip at the beginning of the file.
+    /// The number of rows to skip at the beginning of the file, after the header row if there
+    /// is one.
     pub fn skip_rows(&self) -> usize {
         self.skip_rows
     }
 
-    /// An optional list of column names to select. If `None`, all columns are loaded.
+    /// An optional list of column names to select; it needs a header row. The columns keep their
+    /// order in the file. If `None`, all columns are loaded.
     pub fn columns(&self) -> &Option<Vec<String>> {
         &self.columns
     }
@@ -85,7 +87,8 @@ impl CsvConfig {
         self.target_index
     }
 
-    /// Indices of columns to exclude.
+    /// Indices of columns to exclude, counted in the file. An excluded column is left out even
+    /// when [`Self::columns`] names it.
     pub fn exclude_indices(&self) -> &Vec<usize> {
         &self.exclude_indices
     }

@@ -35,7 +35,8 @@ impl ParquetConfig {
 }
 
 impl ParquetConfig {
-    /// An optional list of column names to select. If `None`, all columns are loaded.
+    /// An optional list of column names to select. The columns keep their order in the file.
+    /// If `None`, all columns are loaded.
     pub fn columns(&self) -> &Option<Vec<String>> {
         &self.columns
     }
@@ -55,7 +56,8 @@ impl ParquetConfig {
         self.target_index
     }
 
-    /// Indices of columns to exclude.
+    /// Indices of columns to exclude, counted in the file. An excluded column is left out even
+    /// when [`Self::columns`] names it.
     pub fn exclude_indices(&self) -> &Vec<usize> {
         &self.exclude_indices
     }

@@ -25,6 +25,9 @@ use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{Mark, MixedGraph};
 use std::io::Write;
 
+/// The column row that precedes the edges.
+const COLUMNS: [&str; 4] = ["src", "dst", "mark_src", "mark_dst"];
+
 /// Writes `graph` to `path` as a CPDAG CSV file.
 ///
 /// # Errors
@@ -35,7 +38,7 @@ pub fn save_cpdag_csv<T>(graph: &MixedGraph<T>, path: &str) -> Result<(), CpdagE
         "# deep_causality MixedGraph v1; vertices={}\n",
         graph.num_vertices()
     ));
-    out.push_str("src,dst,mark_src,mark_dst\n");
+    out.push_str(&format!("{}\n", COLUMNS.join(",")));
     for (&(lo, hi), edge) in graph.edges() {
         out.push_str(&format!(
             "{},{},{},{}\n",
@@ -57,7 +60,8 @@ pub fn save_cpdag_csv<T>(graph: &MixedGraph<T>, path: &str) -> Result<(), CpdagE
 /// # Errors
 /// * [`CpdagError::FileNotFound`] / [`CpdagError::Io`] on read failure.
 /// * [`CpdagError::MissingHeader`] if the `vertices=N` header line is absent.
-/// * [`CpdagError::Parse`] for a malformed row or an unknown mark token.
+/// * [`CpdagError::Parse`] for a missing column row, a malformed row or an unknown
+///   mark token.
 /// * [`CpdagError::VertexOutOfRange`] if a vertex index is `>= N`.
 /// * [`CpdagError::Graph`] if graph construction rejects the edge set.
 pub fn load_cpdag_csv(path: &str) -> Result<MixedGraph<()>, CpdagError> {
@@ -80,6 +84,17 @@ pub fn load_cpdag_csv(path: &str) -> Result<MixedGraph<()>, CpdagError> {
         .has_headers(true)
         .comment(Some(b'#'))
         .from_reader(content.as_bytes());
+
+    // The reader consumes the first row as the header; an edge there would be lost.
+    let header = rdr
+        .headers()
+        .map_err(|e| CpdagError::Parse(e.to_string()))?;
+    if !header.is_empty() && header.iter().map(str::trim).ne(COLUMNS) {
+        return Err(CpdagError::Parse(format!(
+            "expected the column row '{}'",
+            COLUMNS.join(",")
+        )));
+    }
 
     for result in rdr.records() {
         let record = result.map_err(|e| CpdagError::Parse(e.to_string()))?;

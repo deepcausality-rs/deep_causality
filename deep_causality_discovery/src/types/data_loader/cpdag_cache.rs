@@ -26,6 +26,9 @@
 //! Any mismatch, missing sidecar, or unreadable cache degrades to re-learning and
 //! overwrites both the CSV and the sidecar — a stale cache never silently yields a
 //! wrong graph.
+//!
+//! The CSV and the sidecar are two files without a lock. Runs that share a cache path
+//! must not overlap: one run's key could end up next to the other run's graph.
 
 use crate::types::data_loader::cpdag_csv::{load_cpdag_csv, save_cpdag_csv};
 use crate::{BrcdLoadError, Precision};
@@ -46,7 +49,7 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 /// same `(data, seed)` — a scoring fix, or a change to the pinned `ε`/`λ` defaults
 /// — so that caches written by an older learner are treated as a miss and
 /// re-learned rather than silently trusted.
-const CACHE_FORMAT_VERSION: u64 = 1;
+const CACHE_FORMAT_VERSION: u64 = 2;
 
 /// Computes a deterministic, dependency-free FNV-1a hash over the normal tensor
 /// values, its shape, and the BOSS seed.
@@ -99,9 +102,9 @@ fn read_sidecar(cache_path: &str) -> Option<u64> {
     u64::from_str_radix(raw.trim(), 16).ok()
 }
 
-/// Writes the key to the sidecar as lowercase hex.
-fn write_sidecar(cache_path: &str, key: u64) -> Result<(), BrcdLoadError> {
-    std::fs::write(sidecar_path(cache_path), format!("{key:016x}"))
+/// Writes the sidecar; `content` is the key as lowercase hex, or empty for no valid key.
+fn write_sidecar(cache_path: &str, content: &str) -> Result<(), BrcdLoadError> {
+    std::fs::write(sidecar_path(cache_path), content)
         .map_err(|e| BrcdLoadError::Learning(format!("failed to write cache key sidecar: {e}")))
 }
 
@@ -147,8 +150,43 @@ where
     let learned = boss_learn(normal, &config)
         .map_err(|e| BrcdLoadError::Learning(format!("BOSS structure learning failed: {e}")))?;
 
+    // The old key is cleared first: if a later write fails, no stored key vouches for a
+    // graph that was learned from other data.
+    write_sidecar(cache_path, "")?;
     save_cpdag_csv(&learned, cache_path)?;
-    write_sidecar(cache_path, key)?;
+    write_sidecar(cache_path, &format!("{key:016x}"))?;
 
     Ok(learned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cache_key;
+    use deep_causality_tensor::CausalTensor;
+
+    fn key(values: [f64; 4], shape: [usize; 2], seed: u64) -> u64 {
+        cache_key(
+            &CausalTensor::new(values.to_vec(), shape.to_vec()).unwrap(),
+            seed,
+        )
+    }
+
+    #[test]
+    fn test_cache_key_matches_an_independent_fnv1a() {
+        // FNV-1a over the little-endian words 2, 2, 2, 2, the four doubles and 7, computed with
+        // a separate Python implementation.
+        let base = key([1.0, -2.5, 0.0, 3.0], [2, 2], 7);
+        assert_eq!(base, 0x9194_ef46_ff39_63f3);
+    }
+
+    #[test]
+    fn test_cache_key_depends_on_values_shape_and_seed_but_not_on_precision() {
+        let values = [1.0, -2.5, 0.0, 3.0];
+        let base = key(values, [2, 2], 7);
+        assert_ne!(base, key([1.0, -2.5, 0.0, 3.5], [2, 2], 7));
+        assert_ne!(base, key(values, [4, 1], 7));
+        assert_ne!(base, key(values, [2, 2], 8));
+        let single = CausalTensor::new(values.map(|v| v as f32).to_vec(), vec![2, 2]).unwrap();
+        assert_eq!(base, cache_key(&single, 7));
+    }
 }

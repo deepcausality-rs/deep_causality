@@ -41,7 +41,8 @@ pub struct SurdConfigNeedsTarget<T> {
 }
 
 impl<T> SurdConfigNeedsTarget<T> {
-    /// Sets the target column index (required).
+    /// Sets the target column index (required). It counts the columns of the loaded table, which
+    /// lacks the excluded ones.
     pub fn with_target_index(self, target_index: usize) -> SurdConfigNeedsNumFeatures<T> {
         SurdConfigNeedsNumFeatures {
             path: self.path,

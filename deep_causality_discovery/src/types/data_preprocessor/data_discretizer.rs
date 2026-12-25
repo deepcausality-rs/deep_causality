@@ -8,7 +8,7 @@ use crate::errors::PreprocessError;
 use crate::traits::data_preprocessor::DataPreprocessor;
 use crate::types::config::{BinningStrategy, ColumnSelector, PreprocessConfig};
 use deep_causality_stats::{StatsError, StatsErrorEnum};
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 
 /// A concrete implementation of `DataPreprocessor` that discretizes continuous data into bins.
 pub struct DataDiscretizer;
@@ -19,7 +19,7 @@ impl<T: Precision> DataPreprocessor<T> for DataDiscretizer {
         tensor: CausalTensor<T>,
         config: &PreprocessConfig,
     ) -> Result<CausalTensor<T>, PreprocessError> {
-        let shape = tensor.shape();
+        let shape = tensor.shape().to_vec();
         if shape.len() != 2 {
             return Err(PreprocessError::BinningError(
                 "Tensor must be 2-dimensional".to_string(),
@@ -28,7 +28,7 @@ impl<T: Precision> DataPreprocessor<T> for DataDiscretizer {
 
         let n_rows = shape[0];
         let n_cols = shape[1];
-        let mut new_data = tensor.as_slice().to_vec();
+        let mut new_data = tensor.ravel().into_vec();
 
         let cols_to_process: Vec<usize> = match config.columns() {
             ColumnSelector::All => (0..n_cols).collect(),
@@ -64,8 +64,7 @@ impl<T: Precision> DataPreprocessor<T> for DataDiscretizer {
             }
         }
 
-        CausalTensor::new(new_data, shape.to_vec())
-            .map_err(|e| PreprocessError::BinningError(e.to_string()))
+        CausalTensor::new(new_data, shape).map_err(|e| PreprocessError::BinningError(e.to_string()))
     }
 }
 
@@ -80,39 +79,19 @@ fn binning_error(error: StatsError) -> PreprocessError {
     }
 }
 
-/// Equal-width bins, delegated to `deep_causality_stats`.
+/// Equal-width bins from `deep_causality_stats`: every bin is `[lower, upper)` except the last,
+/// which includes the maximum. A constant column falls into bin zero.
 ///
-/// Same partition as the implementation it replaces — every bin is `[lower, upper)` except the
-/// last, which is closed by clamping the maximum down into it — but **not value-identical**, in
-/// three ways.
-///
-/// The quotient is formed differently. The shipped routine scales, `floor((x − lo) / (hi − lo) ·
-/// bins)`; the replaced one divided by a pre-rounded width, `floor((x − lo) / fl((hi − lo) / bins))`.
-/// A value within a rounding of a bin edge can therefore land one bin over: for the column
-/// `[0.0, 0.7, 2.1]` in three bins, `0.7` is bin 1 here and was bin 0 before.
-///
-/// A near-constant column is treated as the column it is. The replaced code collapsed a range
-/// below `T::epsilon()` to a single bin; the shipped routine does that only for a range of exactly
-/// zero, so `[0.0, 1e-17]` in two bins is `[0, 1]` here and was `[0, 0]` before.
-///
-/// Two inputs are refused rather than answered. An empty column, and `bins > observations` — the
-/// same refusal the equal-frequency path carries, since both share one validation. The refusal is
-/// deliberate (unified-math-next task 5.10a) and the caller sees it as a `ConfigError`.
+/// An empty column and a non-finite value are a `BinningError`; fewer than two bins, or more bins
+/// than observations, are a `ConfigError`.
 fn bin_equal_width<T: Precision>(data: &[T], num_bins: usize) -> Result<Vec<T>, PreprocessError> {
     deep_causality_stats::bin_equal_width(data, num_bins).map_err(binning_error)
 }
 
-/// Equal-frequency bins, delegated to `deep_causality_stats`.
+/// Equal-frequency bins from `deep_causality_stats`. Equal values share one bin: the bin that holds
+/// the largest share of their ranks, the lower one on a tie.
 ///
-/// **This changes results on tied values**, and the change is the point. The implementation it
-/// replaces sliced sorted *positions* — bin `i` took ranks `[round(i·n/k), round((i+1)·n/k))` — so
-/// equal observations landed in different bins purely by where they fell in the sort. The shipped
-/// routine keeps a block of equal values together and gives the whole block the bin holding the
-/// largest share of its ranks, ties to the lower bin. Two observations of the same value now always
-/// receive the same bin, which is what a caller reading a discretised column expects.
-///
-/// The rank-to-bin map differs even without ties: `round(i·n/k)` against the shipped
-/// `floor(r·k/n)`. The two agree exactly when `k` divides `n` and can differ by one rank otherwise.
+/// Refuses the same input as [`bin_equal_width`].
 fn bin_equal_frequency<T: Precision>(
     data: &[T],
     num_bins: usize,

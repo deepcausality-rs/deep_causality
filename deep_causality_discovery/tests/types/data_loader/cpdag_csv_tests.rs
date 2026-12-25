@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_discovery::{CpdagError, MixedGraph, load_cpdag_csv, save_cpdag_csv};
+use deep_causality_discovery::{CpdagError, Mark, MixedGraph, load_cpdag_csv, save_cpdag_csv};
 use deep_causality_tempfile::NamedTempFile;
 use deep_causality_tensor::CausalTensor;
 use std::io::Write;
@@ -101,4 +101,72 @@ fn test_self_loop_is_graph_error() {
         load_cpdag_csv(file.path().to_str().unwrap()),
         Err(CpdagError::Graph(_))
     ));
+}
+
+fn load(content: &str) -> Result<MixedGraph<()>, CpdagError> {
+    load_cpdag_csv(write(content).path().to_str().unwrap())
+}
+
+#[test]
+fn test_missing_column_row_is_an_error() {
+    // The first edge stands where the column row belongs; it must not be dropped.
+    for content in [
+        "# vertices=3\n0,1,Tail,Arrow\n1,2,Tail,Arrow\n",
+        "# vertices=3\ndst,src,mark_dst,mark_src\n0,1,Tail,Arrow\n",
+    ] {
+        match load(content) {
+            Err(CpdagError::Parse(m)) => assert!(m.contains("src,dst,mark_src,mark_dst"), "{m}"),
+            other => panic!("expected a Parse error, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn test_vertices_without_edges() {
+    for content in [
+        "# vertices=3\n",
+        "# vertices=3\nsrc,dst,mark_src,mark_dst\n",
+    ] {
+        let g = load(content).unwrap();
+        assert_eq!((g.num_vertices(), g.num_edges()), (3, 0));
+    }
+}
+
+#[test]
+fn test_vertex_index_bounds_and_format() {
+    let row =
+        |src| format!("# note\n# vertices=2\nsrc,dst,mark_src,mark_dst\n{src},0,Tail,Arrow\n");
+    assert_eq!(load(&row("1")).unwrap().parents(0), vec![1]);
+    assert_eq!(
+        load(&row("2")).unwrap_err(),
+        CpdagError::VertexOutOfRange {
+            index: 2,
+            num_vertices: 2
+        }
+    );
+    match load(&row("-1")) {
+        Err(CpdagError::Parse(m)) => assert!(m.contains("'-1'"), "{m}"),
+        other => panic!("expected a Parse error, got {other:?}"),
+    }
+}
+
+#[test]
+fn test_round_trip_preserves_every_pair_of_marks() {
+    let marks = [Mark::Tail, Mark::Arrow, Mark::Circle];
+    let mut g = unit_graph(10);
+    for (i, &at_zero) in marks.iter().enumerate() {
+        for (j, &at_other) in marks.iter().enumerate() {
+            g.add_edge(0, 1 + 3 * i + j, at_zero, at_other).unwrap();
+        }
+    }
+    let file = NamedTempFile::with_suffix(".csv").unwrap();
+    let path = file.path().to_str().unwrap();
+    save_cpdag_csv(&g, path).unwrap();
+    assert_eq!(load_cpdag_csv(path).unwrap().edges(), g.edges());
+}
+
+#[test]
+fn test_save_into_a_missing_directory_is_an_io_error() {
+    let result = save_cpdag_csv(&unit_graph(2), "/no/such/dir/cpdag.csv");
+    assert!(matches!(result, Err(CpdagError::Io(_))));
 }

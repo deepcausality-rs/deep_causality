@@ -6,7 +6,10 @@
 //! End-to-end BRCD pipeline: supplied-CPDAG and BOSS-fallback paths produce a
 //! report, and a dimension mismatch surfaces as a pipeline error.
 
-use deep_causality_discovery::{BrcdConfig, CdlBuilder, CdlConfigBuilder, CdlError};
+use deep_causality_discovery::{
+    BrcdConfig, BrcdLoadError, BrcdResult, CdlBuilder, CdlConfigBuilder, CdlDiscoveryOutcome,
+    CdlError, CdlReport, Precision,
+};
 use deep_causality_tempfile::NamedTempFile;
 use std::io::Write;
 
@@ -78,25 +81,81 @@ fn test_brcd_full_pipeline_supplied_cpdag() {
     assert!(!rendered.contains("FEATURE SELECTION"));
 }
 
-#[test]
-fn test_brcd_full_pipeline_boss_fallback() {
+/// Runs the whole pipeline on the chain data, with a supplied CPDAG or with BOSS.
+fn run_chain(cpdag: Option<&NamedTempFile>) -> (CdlReport<f64>, BrcdResult<f64>) {
     let normal = write_chain(0.0, 0x1234_5678);
     let anomalous = write_chain(4.0, 0x9abc_def0);
-
-    let config = CdlConfigBuilder::build_brcd_config()
+    let mut config = CdlConfigBuilder::build_brcd_config()
         .with_normal_path(normal.path().to_str().unwrap())
         .with_anomalous_path(anomalous.path().to_str().unwrap())
-        .with_brcd_config(BrcdConfig::<f64>::continuous(7))
-        .build()
-        .expect("files exist");
-
-    let report_effect = CdlBuilder::build_brcd(&config)
+        .with_brcd_config(BrcdConfig::<f64>::continuous(7));
+    if let Some(file) = cpdag {
+        config = config.with_cpdag_path(file.path().to_str().unwrap());
+    }
+    let report = CdlBuilder::build_brcd(&config.build().expect("files exist"))
         .brcd_load_input()
         .brcd_discover()
         .brcd_analyze()
-        .finalize();
+        .finalize()
+        .inner
+        .unwrap();
+    let CdlDiscoveryOutcome::Brcd(result) = &report.causal_analysis else {
+        panic!("a BRCD run must report a BRCD outcome");
+    };
+    let result = result.clone();
+    (report, result)
+}
 
-    assert!(report_effect.inner.is_ok());
+#[test]
+fn test_brcd_full_pipeline_boss_fallback() {
+    let (report, learned) = run_chain(None);
+    assert_eq!(report.records_processed, 240);
+    assert!(report.feature_selection.is_none());
+
+    // The anomalous regime shifts the mechanism of y, variable 1; all three variables are ranked.
+    assert_eq!(learned.top(), Some([1].as_slice()));
+    let mut candidates = learned.ranks().to_vec();
+    candidates.sort();
+    assert_eq!(candidates, [[0], [1], [2]]);
+    let posterior = learned.posterior();
+    assert!(posterior[0] > posterior[1] && posterior[1] >= posterior[2]);
+
+    // The data follow x -> y -> z, whose equivalence class is x -- y -- z. BOSS must find that
+    // class, so its ranking equals the one for the supplied graph.
+    let (_, supplied) = run_chain(Some(&write_cpdag()));
+    assert_eq!(learned, supplied);
+
+    let rendered = report.to_string();
+    assert!(rendered.contains("Records: ........... 240"));
+    assert!(rendered.contains("ROOT-CAUSE DISCOVERY (BRCD)"));
+    assert!(rendered.contains("1. [1]  posterior="));
+}
+
+#[test]
+fn test_brcd_refuses_missing_infinite_and_unrepresentable_values() {
+    fn load<T: Precision>(normal: &str, anomalous: &str) -> Result<(), CdlError> {
+        let (normal, anomalous) = (write_csv(normal), write_csv(anomalous));
+        let config = CdlConfigBuilder::build_brcd_config()
+            .with_normal_path(normal.path().to_str().unwrap())
+            .with_anomalous_path(anomalous.path().to_str().unwrap())
+            .with_brcd_config(BrcdConfig::<T>::continuous(7))
+            .build()?;
+        let loaded = CdlBuilder::build_brcd(&config).brcd_load_input();
+        loaded.inner.map(|_| ())
+    }
+    let assert_refused = |result, part: &str| match result {
+        Err(CdlError::BrcdLoadError(BrcdLoadError::Tensor(m))) => assert!(m.contains(part), "{m}"),
+        other => panic!("expected a Tensor error with '{part}', got {other:?}"),
+    };
+    let good = "x,y,z\n1,2,3\n4,5,6\n";
+    for bad in ["NaN", "inf", "-inf"] {
+        let table = format!("x,y,z\n1,2,3\n4,5,{bad}\n");
+        assert_refused(load::<f64>(&table, good), "data row 1, loaded column 2");
+        assert_refused(load::<f64>(good, &table), "data row 1, loaded column 2");
+    }
+    let wide = "x,y,z\n1,2,3\n4,1e39,6\n";
+    assert!(load::<f64>(wide, good).is_ok());
+    assert_refused(load::<f32>(wide, good), "1e39");
 }
 
 #[test]
@@ -113,7 +172,10 @@ fn test_brcd_dimension_mismatch_is_error() {
         .expect("files exist");
 
     let effect = CdlBuilder::build_brcd(&config).brcd_load_input();
-    assert!(matches!(effect.inner, Err(CdlError::BrcdLoadError(_))));
+    assert!(matches!(
+        effect.inner,
+        Err(CdlError::BrcdLoadError(BrcdLoadError::DimensionMismatch(_)))
+    ));
 }
 
 #[test]
@@ -132,5 +194,8 @@ fn test_brcd_cpdag_vertex_count_mismatch_is_error() {
         .expect("files exist");
 
     let effect = CdlBuilder::build_brcd(&config).brcd_load_input();
-    assert!(matches!(effect.inner, Err(CdlError::BrcdLoadError(_))));
+    assert!(matches!(
+        effect.inner,
+        Err(CdlError::BrcdLoadError(BrcdLoadError::DimensionMismatch(_)))
+    ));
 }

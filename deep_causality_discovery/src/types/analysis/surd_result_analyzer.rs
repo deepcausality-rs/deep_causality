@@ -11,7 +11,9 @@ use deep_causality_num::FromPrimitive;
 ///
 /// This analyzer interprets the raw numerical output of the SURD algorithm,
 /// comparing synergistic, unique, and redundant information values against
-/// configured thresholds to generate a human-readable analysis report.
+/// configured thresholds to generate a human-readable analysis report. `S{i}` in the report is
+/// axis `i` of the table that SURD decomposed; axis 0 is the target. A NaN threshold is an
+/// [`AnalyzeError::AnalysisFailed`].
 pub struct SurdResultAnalyzer;
 
 impl<T: Precision> ProcessResultAnalyzer<T> for SurdResultAnalyzer {
@@ -23,6 +25,17 @@ impl<T: Precision> ProcessResultAnalyzer<T> for SurdResultAnalyzer {
         surd_result: &SurdResult<T>,
         config: &SurdAnalyzeConfig,
     ) -> Result<ProcessAnalysis, AnalyzeError> {
+        let thresholds = [
+            config.synergy_threshold(),
+            config.unique_threshold(),
+            config.redundancy_threshold(),
+        ];
+        if thresholds.iter().any(|t| t.is_nan()) {
+            return Err(AnalyzeError::AnalysisFailed(
+                "an analysis threshold is NaN".to_string(),
+            ));
+        }
+
         let mut messages = Vec::new();
 
         messages.push("--- Causal Analysis Report ---".to_string());
@@ -31,7 +44,7 @@ impl<T: Precision> ProcessResultAnalyzer<T> for SurdResultAnalyzer {
         // f64 for the human-readable report (a 3-decimal "bits" string carries no more).
         let info_leak = surd_result.info_leak();
         messages.push(format!(
-            "\nInformation Leak: {:.3} bits",
+            "\nInformation Leak: {:.3} of the target entropy",
             info_leak.to_f64().unwrap_or(f64::NAN)
         ));
         if info_leak >= threshold_in::<T>(0.5) {
@@ -63,10 +76,10 @@ impl<T: Precision> ProcessResultAnalyzer<T> for SurdResultAnalyzer {
             messages.push("  No strong synergistic influences found above threshold.".to_string());
         }
 
-        // Unique Information
+        // Unique Information: the redundancy map holds it under a single-variable key.
         messages.push("\n--- Unique Influences ---".to_string());
         let mut found_unique = false;
-        for (vars, value) in surd_result.mutual_info() {
+        for (vars, value) in surd_result.redundant_info() {
             if vars.len() == 1 && *value >= threshold_in::<T>(config.unique_threshold()) {
                 messages.push(format!(
                     "  Strong unique influence from {{{}}}: {:.3} bits.",
@@ -84,7 +97,7 @@ impl<T: Precision> ProcessResultAnalyzer<T> for SurdResultAnalyzer {
         messages.push("\n--- Redundant Influences ---".to_string());
         let mut found_redundancy = false;
         for (vars, value) in surd_result.redundant_info() {
-            if *value >= threshold_in::<T>(config.redundancy_threshold()) {
+            if vars.len() > 1 && *value >= threshold_in::<T>(config.redundancy_threshold()) {
                 messages.push(format!(
                     "  Strong redundant influence from {{{}}}: {:.3} bits.",
                     format_variables(vars),

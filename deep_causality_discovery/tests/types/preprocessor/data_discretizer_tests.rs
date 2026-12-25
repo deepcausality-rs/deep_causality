@@ -8,7 +8,7 @@ use deep_causality_discovery::{
     PreprocessError,
 };
 
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 
 #[test]
 fn test_data_discretizer_2d_tensor_check() {
@@ -249,4 +249,49 @@ fn test_data_discretizer_equal_width_range_below_epsilon_is_not_a_constant_colum
     // below `f64::EPSILON` to a single bin, so it answered `[0, 0]` here.
     let result = discretizer.process(tensor, &config).unwrap();
     assert_eq!(result.as_slice(), &[0.0, 1.0]);
+}
+
+/// The transpose of a `2 x 3` matrix: a strided view whose buffer is not in row-major order.
+fn transposed(data: [f64; 6]) -> CausalTensor<f64> {
+    CausalTensor::new(data.to_vec(), vec![2, 3])
+        .unwrap()
+        .permute_axes(&[1, 0])
+        .unwrap()
+}
+
+#[test]
+fn test_data_discretizer_reads_a_permuted_view_by_its_axes() {
+    // Rows (0, 9), (1, 8), (4, 0); the untouched column must survive as well.
+    let tensor = transposed([0.0, 1.0, 4.0, 9.0, 8.0, 0.0]);
+    let config = PreprocessConfig::new(
+        BinningStrategy::EqualWidth,
+        2,
+        ColumnSelector::ByIndex(vec![0]),
+    );
+    let result = DataDiscretizer.process(tensor, &config).unwrap();
+    assert_eq!(result.shape(), &[3, 2]);
+    assert_eq!(result.as_slice(), &[0.0, 9.0, 0.0, 8.0, 1.0, 0.0]);
+}
+
+#[test]
+fn test_data_discretizer_bin_edges() {
+    // Four bins over [0, 8] have the edges 2, 4 and 6: an edge opens the bin above it, and the
+    // maximum belongs to the last bin.
+    let column = [0.0_f32, 1.9, 2.0, 3.9, 4.0, 6.0, 7.9, 8.0];
+    let tensor = CausalTensor::new(column.to_vec(), vec![8, 1]).unwrap();
+    let config = PreprocessConfig::new(BinningStrategy::EqualWidth, 4, ColumnSelector::All);
+    let result = DataDiscretizer.process(tensor, &config).unwrap();
+    assert_eq!(result.as_slice(), &[0.0, 0.0, 1.0, 1.0, 2.0, 3.0, 3.0, 3.0]);
+}
+
+#[test]
+fn test_data_discretizer_refuses_non_finite_values() {
+    for strategy in [BinningStrategy::EqualWidth, BinningStrategy::EqualFrequency] {
+        for bad in [f64::NAN, f64::INFINITY] {
+            let tensor = CausalTensor::new(vec![1.0, bad, 3.0], vec![3, 1]).unwrap();
+            let config = PreprocessConfig::new(strategy.clone(), 2, ColumnSelector::All);
+            let result = DataDiscretizer.process(tensor, &config);
+            assert!(matches!(result, Err(PreprocessError::BinningError(_))));
+        }
+    }
 }

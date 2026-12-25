@@ -7,7 +7,7 @@ use crate::types::cdl::{SurdConfigured, SurdData};
 use crate::types::data_loader::cast::cast_loaded_tensor;
 use crate::{
     CDL, CdlBuilder, CdlEffect, CdlError, CsvConfig, CsvDataLoader, DataLoader, DataLoaderConfig,
-    Precision,
+    DataLoadingError, Precision,
 };
 use deep_causality_tensor::CausalTensor;
 
@@ -20,6 +20,7 @@ impl<T: Precision> CDL<SurdConfigured<T>> {
 
         // Reuse the CSV loader with the config's parse options. The CSV config's
         // file_path is irrelevant here; the loader opens `config.path()` directly.
+        // Columns excluded by the run config and by its CSV options are both left out.
         let csv: CsvConfig = config.csv().clone();
         let csv = CsvConfig::new(
             csv.has_headers(),
@@ -28,27 +29,27 @@ impl<T: Precision> CDL<SurdConfigured<T>> {
             csv.columns().clone(),
             Some(config.path().to_string()),
             Some(config.target_index()),
-            config.exclude_indices().to_vec(),
+            [config.exclude_indices(), csv.exclude_indices()].concat(),
         );
         let loader_config = DataLoaderConfig::Csv(csv);
 
-        let load_result: Result<CausalTensor<f64>, CdlError> = CsvDataLoader
+        let load_result: Result<CausalTensor<T>, DataLoadingError> = CsvDataLoader
             .load(config.path(), &loader_config)
-            .map_err(Into::into);
+            .and_then(|raw| cast_loaded_tensor::<T>(raw).map_err(DataLoadingError::CsvError));
 
         match load_result {
             Ok(tensor) => {
                 let records_count = tensor.shape()[0];
                 CdlBuilder::pure(CDL {
                     state: SurdData {
-                        tensor: cast_loaded_tensor::<T>(tensor),
+                        tensor,
                         records_count,
                         config,
                     },
                 })
             }
             Err(e) => CdlEffect {
-                inner: Err(e),
+                inner: Err(CdlError::from(e)),
                 warnings: Default::default(),
             },
         }

@@ -58,12 +58,13 @@ impl<T> SurdLoaderConfig<T> {
         &self.path
     }
 
-    /// The target column index.
+    /// The target column index in the loaded table, counted after the exclusion of columns.
     pub fn target_index(&self) -> usize {
         self.target_index
     }
 
-    /// Columns excluded during load.
+    /// Columns excluded during load, counted in the file. The columns excluded by
+    /// [`Self::csv`] are left out as well.
     pub fn exclude_indices(&self) -> &[usize] {
         &self.exclude_indices
     }

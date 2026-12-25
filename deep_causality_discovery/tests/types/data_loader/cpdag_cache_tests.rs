@@ -9,9 +9,10 @@
 //! and a stale-key miss proving re-learn + overwrite.
 
 use deep_causality_discovery::{
-    BrcdConfig, CdlBuilder, CdlConfigBuilder, MixedGraph, load_cpdag_csv, save_cpdag_csv,
+    BrcdConfig, BrcdLoadError, CdlBuilder, CdlConfigBuilder, CdlError, CpdagError, MixedGraph,
+    load_cpdag_csv, save_cpdag_csv,
 };
-use deep_causality_tempfile::NamedTempFile;
+use deep_causality_tempfile::{NamedTempFile, TempDir};
 use deep_causality_tensor::CausalTensor;
 use std::io::Write;
 
@@ -279,4 +280,35 @@ fn test_stale_cache_relearns_and_overwrites() {
 
     let _ = std::fs::remove_file(&cache_path);
     let _ = std::fs::remove_file(sidecar(&cache_path));
+}
+
+/// The old key must be gone before the graph file is replaced: a run that fails between the two
+/// writes would otherwise leave a key that vouches for a graph learned from other data.
+#[test]
+fn test_failed_cache_write_leaves_no_valid_key() {
+    let normal = write_chain(0.0, 0x1357_2468);
+    let anomalous = write_chain(4.0, 0x2468_1357);
+    let dir = TempDir::new().unwrap();
+    // A directory at the cache path makes the write of the graph file fail.
+    let blocked = dir.path().join("cache.csv");
+    std::fs::create_dir(&blocked).unwrap();
+    let cache_path = blocked.to_str().unwrap();
+    std::fs::write(sidecar(cache_path), "00000000000000ab").unwrap();
+
+    let config = CdlConfigBuilder::build_brcd_config()
+        .with_normal_path(normal.path().to_str().unwrap())
+        .with_anomalous_path(anomalous.path().to_str().unwrap())
+        .with_brcd_config(BrcdConfig::<f64>::continuous(7))
+        .with_cpdag_cache_path(cache_path)
+        .build()
+        .expect("files exist");
+    let error = CdlBuilder::build_brcd(&config)
+        .brcd_load_input()
+        .inner
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        CdlError::BrcdLoadError(BrcdLoadError::Cpdag(CpdagError::Io(_)))
+    ));
+    assert_eq!(std::fs::read_to_string(sidecar(cache_path)).unwrap(), "");
 }

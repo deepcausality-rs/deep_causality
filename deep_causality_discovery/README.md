@@ -128,8 +128,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 The CPDAG file uses the typed-endpoint CSV format that `load_cpdag_csv` / `save_cpdag_csv` read and write: a `# … vertices=N`
-header followed by `src,dst,mark_src,mark_dst` rows, where each mark is `Tail`, `Arrow`, or `Circle` (`Tail,Arrow` is a
-directed arc, `Tail,Tail` an undirected edge).
+header, the column row `src,dst,mark_src,mark_dst`, then one row per edge. Each mark is `Tail`, `Arrow`, or `Circle`
+(`Tail,Arrow` is a directed arc, `Tail,Tail` an undirected edge).
 
 ## Error Handling
 

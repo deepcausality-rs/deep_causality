@@ -4,9 +4,9 @@
  */
 
 use crate::types::cdl::{SurdCleaned, SurdFeatures};
+use crate::types::feature_selector::mrmr::retain_selected;
 use crate::{CDL, CdlBuilder, CdlEffect, CdlError, FeatureSelectError, Precision};
 use deep_causality_algorithms::feature_selection::mrmr::mrmr_features_selector;
-use deep_causality_tensor::CausalTensor;
 use std::fmt::Debug;
 
 impl<T: Precision + Debug + 'static> CDL<SurdCleaned<T>> {
@@ -32,22 +32,7 @@ impl<T: Precision + Debug + 'static> CDL<SurdCleaned<T>> {
             }
         };
 
-        // Filter the tensor columns to the selected indices.
-        let selected_indices: Vec<usize> = mrmr_result.iter().map(|(idx, _)| *idx).collect();
-        let rows = tensor.shape()[0];
-        let cols = selected_indices.len();
-        let mut data: Vec<Option<T>> = Vec::with_capacity(rows * cols);
-        for r in 0..rows {
-            for &c_idx in &selected_indices {
-                if let Some(val) = tensor.get(&[r, c_idx]) {
-                    data.push(*val);
-                } else {
-                    data.push(None);
-                }
-            }
-        }
-
-        match CausalTensor::new(data, vec![rows, cols]) {
+        match retain_selected(&tensor, &mrmr_result) {
             Ok(filtered_tensor) => CdlBuilder::pure(CDL {
                 state: SurdFeatures {
                     tensor: filtered_tensor,
@@ -57,9 +42,7 @@ impl<T: Precision + Debug + 'static> CDL<SurdCleaned<T>> {
                 },
             }),
             Err(e) => CdlEffect {
-                inner: Err(CdlError::FeatSelectError(FeatureSelectError::TensorError(
-                    e,
-                ))),
+                inner: Err(CdlError::FeatSelectError(e)),
                 warnings: Default::default(),
             },
         }
