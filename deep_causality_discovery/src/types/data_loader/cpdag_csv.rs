@@ -89,7 +89,7 @@ pub fn load_cpdag_csv(path: &str) -> Result<MixedGraph<()>, CpdagError> {
     let header = rdr
         .headers()
         .map_err(|e| CpdagError::Parse(e.to_string()))?;
-    if !header.is_empty() && header.iter().map(str::trim).ne(COLUMNS) {
+    if header.iter().map(str::trim).ne(COLUMNS) {
         return Err(CpdagError::Parse(format!(
             "expected the column row '{}'",
             COLUMNS.join(",")

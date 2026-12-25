@@ -27,8 +27,8 @@
 //! overwrites both the CSV and the sidecar — a stale cache never silently yields a
 //! wrong graph.
 //!
-//! The CSV and the sidecar are two files without a lock. Runs that share a cache path
-//! must not overlap: one run's key could end up next to the other run's graph.
+//! A run locks the sidecar until it has loaded or stored the graph, so runs that share a
+//! cache path follow each other and a key always belongs to the graph next to it.
 
 use crate::types::data_loader::cpdag_csv::{load_cpdag_csv, save_cpdag_csv};
 use crate::{BrcdLoadError, Precision};
@@ -36,6 +36,8 @@ use deep_causality_algorithms::brcd::{BossConfig, boss_learn};
 use deep_causality_num::ToPrimitive;
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::MixedGraph;
+use std::fs::File;
+use std::io::{Read, Seek, Write};
 
 /// FNV-1a offset basis (64-bit).
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
@@ -95,25 +97,45 @@ fn sidecar_path(cache_path: &str) -> String {
     format!("{cache_path}.key")
 }
 
-/// Reads the stored key from the sidecar, returning `None` if it is missing or
-/// unparseable (treated as a cache miss, never a hard failure).
-fn read_sidecar(cache_path: &str) -> Option<u64> {
-    let raw = std::fs::read_to_string(sidecar_path(cache_path)).ok()?;
+/// Opens the sidecar, creating it if it is missing, and locks it until the handle is dropped.
+/// A sidecar without write permission opens for reading, so that a read-only cache can be hit.
+fn lock_sidecar(cache_path: &str) -> std::io::Result<File> {
+    let path = sidecar_path(cache_path);
+    let sidecar = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .or_else(|_| File::open(&path))?;
+    sidecar.lock()?;
+    Ok(sidecar)
+}
+
+/// Reads the stored key, returning `None` if it is missing or unparseable (treated as a cache
+/// miss, never a hard failure).
+fn read_key(sidecar: &mut File) -> Option<u64> {
+    let mut raw = String::new();
+    sidecar.read_to_string(&mut raw).ok()?;
     u64::from_str_radix(raw.trim(), 16).ok()
 }
 
-/// Writes the sidecar; `content` is the key as lowercase hex, or empty for no valid key.
-fn write_sidecar(cache_path: &str, content: &str) -> Result<(), BrcdLoadError> {
-    std::fs::write(sidecar_path(cache_path), content)
-        .map_err(|e| BrcdLoadError::Learning(format!("failed to write cache key sidecar: {e}")))
+/// Replaces the content of the sidecar by the key as lowercase hex.
+fn write_key(sidecar: &mut File, key: u64) -> std::io::Result<()> {
+    sidecar.set_len(0)?;
+    sidecar.rewind()?;
+    sidecar.write_all(format!("{key:016x}").as_bytes())
+}
+
+fn sidecar_error(error: std::io::Error) -> BrcdLoadError {
+    BrcdLoadError::Learning(format!("failed to access the cache key sidecar: {error}"))
 }
 
 /// Resolves the CPDAG from a keyed cache, learning + persisting on a miss.
 ///
 /// Order of operations:
-/// 1. compute `key` from `normal` + `seed`;
-/// 2. if the cache CSV exists, its sidecar exists, and the stored key equals the
-///    recomputed key, load and return the cached graph (hit, skips BOSS);
+/// 1. compute `key` from `normal` + `seed`, then open and lock the sidecar;
+/// 2. if the cache CSV exists and the stored key equals the recomputed key, load and return the cached graph (hit, skips BOSS);
 /// 3. otherwise run `boss_learn` on `normal` with `BossConfig::with_seed(seed)`
 ///    (matching `brcd_run(None)` exactly so warm == cold), persist the learned
 ///    graph to the cache CSV and write the key sidecar, and return it.
@@ -122,8 +144,8 @@ fn write_sidecar(cache_path: &str, content: &str) -> Result<(), BrcdLoadError> {
 /// re-learning rather than failing.
 ///
 /// # Errors
-/// * [`BrcdLoadError::Learning`] if BOSS learning or writing the cache/sidecar
-///   fails.
+/// * [`BrcdLoadError::Learning`] if BOSS learning fails, or opening, locking or writing
+///   the sidecar.
 /// * [`BrcdLoadError::Cpdag`] if saving the learned graph as CSV fails.
 pub(crate) fn resolve_cached_cpdag<T>(
     normal: &CausalTensor<T>,
@@ -135,11 +157,13 @@ where
 {
     let key = cache_key(normal, seed);
 
-    // Cache hit: CSV present, sidecar present, the stored key matches, and the CSV
-    // parses. An unreadable / corrupt CSV simply fails the `let Ok(..)` and falls
+    // Held until this function returns; another run on the same cache path waits here.
+    let mut sidecar = lock_sidecar(cache_path).map_err(sidecar_error)?;
+
+    // Cache hit: CSV present, the stored key matches, and the CSV parses. An unreadable / corrupt CSV simply fails the `let Ok(..)` and falls
     // through to re-learning below.
     if std::path::Path::new(cache_path).exists()
-        && read_sidecar(cache_path) == Some(key)
+        && read_key(&mut sidecar) == Some(key)
         && let Ok(graph) = load_cpdag_csv(cache_path)
     {
         return Ok(graph);
@@ -152,9 +176,9 @@ where
 
     // The old key is cleared first: if a later write fails, no stored key vouches for a
     // graph that was learned from other data.
-    write_sidecar(cache_path, "")?;
+    sidecar.set_len(0).map_err(sidecar_error)?;
     save_cpdag_csv(&learned, cache_path)?;
-    write_sidecar(cache_path, &format!("{key:016x}"))?;
+    write_key(&mut sidecar, key).map_err(sidecar_error)?;
 
     Ok(learned)
 }

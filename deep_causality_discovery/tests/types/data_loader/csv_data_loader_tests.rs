@@ -220,6 +220,9 @@ fn test_csv_refuses_a_column_filter_the_file_cannot_satisfy() {
     assert_csv_error(filter(true, None, vec![0, 1, 2, 3]), "no column remains");
     assert_csv_error(filter(true, names(&[]), vec![]), "no column remains");
     assert_csv_error(filter(false, names(&["a"]), vec![]), "needs a header row");
+    // The same without any row to load.
+    let config = CsvConfig::new(false, b',', 0, names(&["a"]), None, None, vec![0]);
+    assert_csv_error(load("", config), "needs a header row");
 }
 
 #[test]
@@ -275,7 +278,16 @@ fn test_csv_header_without_rows_is_an_empty_table() {
 fn test_csv_missing_values() {
     let loaded = load("a,b\n1,NaN\n2,3", CsvConfig::default()).unwrap();
     assert!(loaded.as_slice()[1].is_nan());
-    // An empty field is not a number; the message locates it.
+    // An empty field is not a number. The message locates a bad field and does not repeat it.
+    match load("a,b\n1,secret\n", CsvConfig::default()) {
+        Err(DataLoadingError::OsError(m)) => {
+            assert!(
+                m.contains("data row 0, column 1") && !m.contains("secret"),
+                "{m}"
+            )
+        }
+        other => panic!("expected an OsError, got {other:?}"),
+    }
     match load("a,b\n1,2\n3,", CsvConfig::default()) {
         Err(DataLoadingError::OsError(m)) => assert!(m.contains("data row 1, column 1"), "{m}"),
         other => panic!("expected an OsError, got {other:?}"),

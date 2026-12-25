@@ -72,7 +72,8 @@ impl CsvConfig {
     }
 
     /// An optional list of column names to select; it needs a header row. The columns keep their
-    /// order in the file. If `None`, all columns are loaded.
+    /// order in the file. If `None`, all columns that are not
+    /// excluded are loaded.
     pub fn columns(&self) -> &Option<Vec<String>> {
         &self.columns
     }

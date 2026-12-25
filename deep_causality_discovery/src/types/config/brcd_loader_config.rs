@@ -67,7 +67,7 @@ impl<T> BrcdLoaderConfig<T> {
     /// "learn-once, rank-many" cache at this path: a cache hit (same normal data +
     /// seed) loads the stored graph and skips BOSS; a miss/stale entry re-learns
     /// and overwrites the cache. `None` leaves structure learning to `brcd_run`.
-    /// The cache takes no lock, so runs that share a path must not overlap.
+    /// Runs that share a path wait for each other.
     pub fn cpdag_cache_path(&self) -> Option<&String> {
         self.cpdag_cache_path.as_ref()
     }

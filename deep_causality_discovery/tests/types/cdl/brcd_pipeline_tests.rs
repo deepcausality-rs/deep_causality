@@ -155,7 +155,7 @@ fn test_brcd_refuses_missing_infinite_and_unrepresentable_values() {
     }
     let wide = "x,y,z\n1,2,3\n4,1e39,6\n";
     assert!(load::<f64>(wide, good).is_ok());
-    assert_refused(load::<f32>(wide, good), "1e39");
+    assert_refused(load::<f32>(wide, good), "data row 1, loaded column 1");
 }
 
 #[test]

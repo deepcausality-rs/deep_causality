@@ -19,11 +19,6 @@ pub(crate) fn kept_columns(
     selected: Option<&[String]>,
     excluded: &[usize],
 ) -> Result<Vec<usize>, String> {
-    if let Some(index) = excluded.iter().find(|&&i| i >= width) {
-        return Err(format!(
-            "excluded column index {index} is out of range for {width} columns"
-        ));
-    }
     let is_selected: Vec<bool> = match (selected, names) {
         (None, _) => vec![true; width],
         (Some(_), None) => {
@@ -39,6 +34,11 @@ pub(crate) fn kept_columns(
                 .collect()
         }
     };
+    if let Some(index) = excluded.iter().find(|&&i| i >= width) {
+        return Err(format!(
+            "excluded column index {index} is out of range for {width} columns"
+        ));
+    }
     let kept: Vec<usize> = (0..width)
         .filter(|i| is_selected[*i] && !excluded.contains(i))
         .collect();

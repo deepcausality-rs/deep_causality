@@ -111,6 +111,7 @@ fn load(content: &str) -> Result<MixedGraph<()>, CpdagError> {
 fn test_missing_column_row_is_an_error() {
     // The first edge stands where the column row belongs; it must not be dropped.
     for content in [
+        "# vertices=3\n",
         "# vertices=3\n0,1,Tail,Arrow\n1,2,Tail,Arrow\n",
         "# vertices=3\ndst,src,mark_dst,mark_src\n0,1,Tail,Arrow\n",
     ] {
@@ -123,13 +124,8 @@ fn test_missing_column_row_is_an_error() {
 
 #[test]
 fn test_vertices_without_edges() {
-    for content in [
-        "# vertices=3\n",
-        "# vertices=3\nsrc,dst,mark_src,mark_dst\n",
-    ] {
-        let g = load(content).unwrap();
-        assert_eq!((g.num_vertices(), g.num_edges()), (3, 0));
-    }
+    let g = load("# vertices=3\nsrc,dst,mark_src,mark_dst\n").unwrap();
+    assert_eq!((g.num_vertices(), g.num_edges()), (3, 0));
 }
 
 #[test]

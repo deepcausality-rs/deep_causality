@@ -58,7 +58,7 @@ fn test_surd_load_input_parse_error_surfaces() {
     let effect = CdlBuilder::build_surd(&config).surd_load_input();
     assert!(matches!(
         effect.inner,
-        Err(CdlError::ReadDataError(DataLoadingError::OsError(m))) if m.contains("'oops'")
+        Err(CdlError::ReadDataError(DataLoadingError::OsError(m))) if m.contains("data row 0, column 1")
     ));
 }
 
@@ -103,7 +103,10 @@ fn test_surd_load_input_refuses_a_value_outside_the_precision() {
     assert_eq!(wide[1..], [2.0, 1e300, 4.0]);
     match load::<f32>(path) {
         Err(CdlError::ReadDataError(DataLoadingError::CsvError(m))) => {
-            assert!(m.contains("1e300"), "{m}")
+            assert!(
+                m.contains("data row 1, loaded column 0") && !m.contains("e300"),
+                "{m}"
+            )
         }
         other => panic!("expected a CsvError, got {other:?}"),
     }

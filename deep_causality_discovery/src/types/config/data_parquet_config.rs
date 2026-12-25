@@ -36,7 +36,7 @@ impl ParquetConfig {
 
 impl ParquetConfig {
     /// An optional list of column names to select. The columns keep their order in the file.
-    /// If `None`, all columns are loaded.
+    /// If `None`, all columns that are not excluded are loaded.
     pub fn columns(&self) -> &Option<Vec<String>> {
         &self.columns
     }

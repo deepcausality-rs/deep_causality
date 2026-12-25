@@ -50,6 +50,10 @@ impl DataLoader for CsvDataLoader {
                 .map_err(DataLoadingError::CsvError)
             };
 
+            // Without a header, a selection by name is refused even if no row follows.
+            if names.is_none() && csv_config.columns().is_some() {
+                layout_for(0)?;
+            }
             // The header sets the row length; without one, the first loaded row does.
             let mut layout = names.as_ref().map(|n| layout_for(n.len())).transpose()?;
             let mut data = Vec::new();
@@ -67,10 +71,7 @@ impl DataLoader for CsvDataLoader {
                 }
                 for &i in kept {
                     data.push(record[i].parse::<f64>().map_err(|e| {
-                        DataLoadingError::OsError(format!(
-                            "data row {row}, column {i}: '{}': {e}",
-                            &record[i]
-                        ))
+                        DataLoadingError::OsError(format!("data row {row}, column {i}: {e}"))
                     })?);
                 }
             }
