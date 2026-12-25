@@ -4,7 +4,7 @@
  */
 use ultragraph::utils::utils_tests;
 use ultragraph::{
-    GraphError, GraphMut, GraphView, TopologicalGraphAlgorithms, UltraGraph, UltraGraphContainer,
+    GraphError, GraphMut, TopologicalGraphAlgorithms, UltraGraph, UltraGraphContainer,
 };
 
 #[test]
@@ -24,13 +24,8 @@ fn test_find_cycle_on_empty_graph() {
 #[test]
 fn test_find_cycle_on_cyclic_graph() {
     let g = utils_tests::get_cyclic_graph();
-    let cycle = g.find_cycle().unwrap();
-    assert!(cycle.is_some());
-    let path = cycle.unwrap();
-    assert!(
-        path.windows(2).all(|w| g.contains_edge(w[0], w[1]))
-            || g.contains_edge(path[path.len() - 1], path[0])
-    );
+    // The fixture's one cycle is 0 -> 1 -> 2 -> 0; node 3 hangs off it.
+    assert_eq!(g.find_cycle(), Ok(Some(vec![0, 1, 2, 0])));
 }
 
 #[test]
@@ -85,10 +80,7 @@ fn test_topological_sort_on_acyclic_graph() {
 fn test_topological_sort_on_empty_graph() {
     let mut g: UltraGraphContainer<u64, ()> = UltraGraph::new();
     g.freeze();
-    let res = g.topological_sort();
-    dbg!(&res);
-    assert!(&res.is_ok());
-    assert!(&res.unwrap().is_some());
+    assert_eq!(g.topological_sort(), Ok(Some(Vec::new())));
 }
 
 /// The cycle is returned as a closed walk that starts and ends on the same node: for the

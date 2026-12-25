@@ -5,6 +5,7 @@
 
 use std::error::Error;
 use ultragraph::GraphError;
+use ultragraph::errors::UltraGraphError;
 
 #[test]
 fn test_node_not_found_error() {
@@ -24,7 +25,7 @@ fn test_edge_creation_error() {
     };
     assert_eq!(
         format!("{error}"),
-        "Edge from 1 to 2 could not be created; a node may not exist or the edge already exists."
+        "Edge from 1 to 2 could not be created; at least one of the two nodes does not exist."
     );
     assert!(error.source().is_none());
 }
@@ -153,4 +154,12 @@ fn test_algorithm_error_in_a_result() {
         }
         _ => panic!("Expected an AlgorithmError variant."),
     }
+}
+
+#[test]
+fn test_ultra_graph_error() {
+    let error = UltraGraphError::new("lost".to_string());
+    assert_eq!(error.0, "lost");
+    assert_eq!(error.to_string(), "UltraGraphError: lost");
+    assert!(error.source().is_none());
 }
