@@ -1,0 +1,23 @@
+deep_causality_cfd/tests/types/flow/finite_rate_ionization_tests.rs
+  s_98a5bd66dd13a5::t_7b67e880801aac 324-397
+deep_causality_cfd/tests/types/flow/flight_sensors_tests.rs
+  s_98a5bd66dd13a5::t_5f07d385033e1d 225-233
+deep_causality_cfd/tests/types/flow/march_case_tests.rs
+  s_98a5bd66dd13a5::t_a7487e3073ae5a 12,567-607
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d1521e67a889eebef8b2602db8f25d6a02d7ff98",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
