@@ -117,7 +117,12 @@ impl<F: RealField> Div for Quaternion<F> {
     type Output = Self;
 
     fn div(self, other: Self) -> Self {
-        quotient(self, other, |q| [q.w, q.x, q.y, q.z])
+        quotient(
+            self,
+            other,
+            |q| [q.w, q.x, q.y, q.z],
+            |[w, x, y, z]| Self::new(w, x, y, z),
+        )
     }
 }
 

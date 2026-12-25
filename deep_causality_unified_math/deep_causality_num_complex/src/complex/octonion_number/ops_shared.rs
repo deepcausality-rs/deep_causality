@@ -41,15 +41,16 @@ where
         }
         let max = max_abs(self._components());
         if max.is_infinite() {
-            let [s, e1, e2, e3, e4, e5, e6, e7] = self
-                ._conjugate_impl()
-                ._components()
-                .map(reciprocal_of_infinite);
-            return Self::new(s, e1, e2, e3, e4, e5, e6, e7);
+            let conj = self._conjugate_impl()._components();
+            return Self::_from_components(conj.map(reciprocal_of_infinite));
         }
         // Dividing by the largest component keeps |o|² representable. For zero it is 0/0.
         let unit = *self / max;
         unit._conjugate_impl() / unit._norm_sqr_impl() / max
+    }
+
+    pub(crate) fn _from_components([s, e1, e2, e3, e4, e5, e6, e7]: [T; 8]) -> Self {
+        Self::new(s, e1, e2, e3, e4, e5, e6, e7)
     }
 
     pub(crate) fn _components(&self) -> [T; 8] {

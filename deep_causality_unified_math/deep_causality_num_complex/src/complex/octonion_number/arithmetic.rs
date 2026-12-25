@@ -442,7 +442,7 @@ impl<F: RealField> MulAssign<F> for Octonion<F> {
 impl<F: RealField> Div for Octonion<F> {
     type Output = Self;
     fn div(self, other: Self) -> Self {
-        quotient(self, other, Octonion::_components)
+        quotient(self, other, Self::_components, Self::_from_components)
     }
 }
 

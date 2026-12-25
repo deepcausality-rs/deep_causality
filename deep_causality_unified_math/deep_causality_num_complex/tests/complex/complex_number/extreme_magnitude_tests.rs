@@ -215,3 +215,14 @@ fn test_growth_offset_by_a_subnormal_factor() {
     assert!(near(Complex::new(-1440.0, y).sinh().im, want / 2.0));
     assert!(near(Complex::new(-1440.0, y).cosh().im, -want / 2.0));
 }
+
+/// `(-2^1000 + x i) / 2^-200` keeps `x·2^200` beside a real part that overflows.
+#[test]
+fn test_quotient_keeps_the_component_beside_one_that_overflows() {
+    let c = 1.0 + 2f64.powi(-40);
+    let q =
+        Complex::new(-(2f64.powi(1000)), c * 2f64.powi(-150)) / Complex::new(2f64.powi(-200), 0.0);
+    assert_eq!(q, Complex::new(f64::NEG_INFINITY, c * 2f64.powi(50)));
+    let q = Complex::new(c * 2f64.powi(-60), 2f64.powi(1020)) / Complex::new(2f64.powi(-10), 0.0);
+    assert_eq!(q, Complex::new(c * 2f64.powi(-50), f64::INFINITY));
+}

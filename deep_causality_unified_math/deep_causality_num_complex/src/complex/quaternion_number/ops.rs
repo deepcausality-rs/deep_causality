@@ -234,12 +234,51 @@ impl<T: RealField> Quaternion<T> {
         F: FnOnce(Complex<T>) -> Complex<T>,
     {
         let v_norm = euclidean_norm([self.x, self.y, self.z]);
-        let r = f(Complex::new(self.w, v_norm));
+        self.map_plane_at(v_norm, v_norm, f)
+    }
+
+    /// `re(f(w + iθ)) + v/|v| · im(f(w + iθ))`, for `v_norm = |v|` and `angle = θ`.
+    #[inline]
+    fn map_plane_at<F>(self, v_norm: T, angle: T, f: F) -> Self
+    where
+        F: FnOnce(Complex<T>) -> Complex<T>,
+    {
+        let r = f(Complex::new(self.w, angle));
         if v_norm.is_zero() {
             return Self::new(r.re, r.im, T::zero(), T::zero());
         }
         let [x, y, z] = direction([self.x, self.y, self.z], v_norm);
         Self::new(r.re, x * r.im, y * r.im, z * r.im)
+    }
+
+    /// [`map_complex_plane`](Self::map_complex_plane) for an `f` with the period `2πi`.
+    ///
+    /// Such an `f` depends on `|v|` through its sine and cosine only, which exist also where `|v|`
+    /// overflows. An angle in `[-π, π]` with the same sine and cosine then stands in for `|v|`.
+    #[inline]
+    fn map_periodic<F>(self, f: F) -> Self
+    where
+        F: FnOnce(Complex<T>) -> Complex<T>,
+    {
+        let v_norm = euclidean_norm([self.x, self.y, self.z]);
+        let angle = if v_norm.is_infinite() {
+            self.reduced_vector_norm()
+        } else {
+            v_norm
+        };
+        self.map_plane_at(v_norm, angle, f)
+    }
+
+    /// `|v|` modulo `2π`, from the sine and cosine of `|v|/4` and two doublings of the angle.
+    #[cold]
+    fn reduced_vector_norm(self) -> T {
+        let quarter = euclidean_norm([self.x, self.y, self.z].map(|c| c / four()));
+        let double = |(sin, cos): (T, T)| {
+            let sin_cos = sin * cos;
+            (sin_cos + sin_cos, (cos - sin) * (cos + sin))
+        };
+        let (sin, cos) = double(double((quarter.sin(), quarter.cos())));
+        sin.atan2(cos)
     }
 
     /// Computes the sine of the quaternion.
@@ -259,17 +298,17 @@ impl<T: RealField> Quaternion<T> {
 
     /// Computes the hyperbolic sine of the quaternion.
     pub fn sinh(self) -> Self {
-        self.map_complex_plane(Complex::sinh)
+        self.map_periodic(Complex::sinh)
     }
 
     /// Computes the hyperbolic cosine of the quaternion.
     pub fn cosh(self) -> Self {
-        self.map_complex_plane(Complex::cosh)
+        self.map_periodic(Complex::cosh)
     }
 
     /// Computes the hyperbolic tangent of the quaternion.
     pub fn tanh(self) -> Self {
-        self.map_complex_plane(Complex::tanh)
+        self.map_periodic(Complex::tanh)
     }
 
     /// Computes the principal arc cosine of the quaternion, so `q.acos().cos()` is `q`.
@@ -313,7 +352,7 @@ impl<T: RealField> Quaternion<T> {
     ///
     /// `exp(a + b) = exp(a) · exp(b)` holds only for `a` and `b` that commute.
     pub fn exp(self) -> Self {
-        self.map_complex_plane(Complex::exp)
+        self.map_periodic(Complex::exp)
     }
 
     /// Raises to an integer power.

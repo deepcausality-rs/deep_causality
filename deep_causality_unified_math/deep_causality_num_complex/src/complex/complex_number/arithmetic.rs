@@ -137,7 +137,7 @@ impl<T: RealField> Div for Complex<T> {
     type Output = Self;
     #[inline]
     fn div(self, rhs: Self) -> Self {
-        quotient(self, rhs, |z| [z.re, z.im])
+        quotient(self, rhs, |z| [z.re, z.im], |[re, im]| Self::new(re, im))
     }
 }
 

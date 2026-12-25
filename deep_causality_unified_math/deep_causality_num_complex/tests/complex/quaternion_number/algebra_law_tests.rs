@@ -183,3 +183,24 @@ fn test_quotient_with_overflowing_terms() {
         );
     }
 }
+
+/// A real divisor divides every component on its own, also where the quotient of one component
+/// overflows and the others are smaller by more than the range of the type.
+#[test]
+fn test_quotient_keeps_the_components_beside_one_that_overflows() {
+    let c = 1.0 + pow2(-40);
+    for (large, small, divisor) in [(1000, -150, -200), (1020, -60, -10), (1000, -1000, -900)] {
+        for i in 0..4 {
+            let mut dividend = [c * pow2(small); 4];
+            dividend[i] = -pow2(large);
+            let mut want = [c * pow2(small - divisor); 4];
+            want[i] = f64::NEG_INFINITY;
+            let q = quat(dividend) / Quaternion::from_real(pow2(divisor));
+            assert_eq!(q, quat(want), "2^{large}, 2^{small} by 2^{divisor}");
+        }
+    }
+    // (2^1000 + x) / (2^-100 (1 + i)) = (2^1000 + x)(1 - i) 2^99: only `y` and `z` stay in range.
+    let q = quat([pow2(1000), 0.0, c * pow2(-300), 0.0]) / quat([pow2(-100), pow2(-100), 0.0, 0.0]);
+    let small = c * pow2(-201);
+    assert_eq!(q, quat([f64::INFINITY, f64::NEG_INFINITY, small, small]));
+}

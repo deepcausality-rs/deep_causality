@@ -77,10 +77,15 @@ pub(crate) fn reciprocal_of_infinite<T: RealField>(component: T) -> T {
 /// The right quotient `lhs · rhs⁻¹` in an algebra with a multiplicative norm.
 ///
 /// Both operands are scaled when `|rhs|²` leaves the safe range, so the inverse of a very large or
-/// very small divisor stays in range. The product is formed again from operands of unit size if a
-/// component is not finite: a term or a scaled dividend can overflow where the quotient does not.
+/// very small divisor stays in range. A component that is not finite is formed again, because a term
+/// or a scaled dividend can overflow where the component does not.
 #[inline]
-pub(crate) fn quotient<T, A, const N: usize>(lhs: A, rhs: A, components: impl Fn(&A) -> [T; N]) -> A
+pub(crate) fn quotient<T, A, const N: usize>(
+    lhs: A,
+    rhs: A,
+    components: impl Fn(&A) -> [T; N],
+    from_components: impl Fn([T; N]) -> A,
+) -> A
 where
     T: RealField,
     A: DivisionAlgebra<T> + Copy + Mul<Output = A> + Mul<T, Output = A> + Div<T, Output = A>,
@@ -94,19 +99,48 @@ where
     if components(&direct).into_iter().all(|c| c.is_finite()) {
         return direct;
     }
-    let lhs_max = max_abs(components(&lhs));
-    if !lhs_max.is_finite() {
+    recover_finite_components(direct, lhs, rhs, components, from_components)
+}
+
+/// `direct`, a quotient of `lhs` by `rhs`, with every component that is not finite formed from
+/// terms in range.
+#[cold]
+fn recover_finite_components<T, A, const N: usize>(
+    direct: A,
+    lhs: A,
+    rhs: A,
+    components: impl Fn(&A) -> [T; N],
+    from_components: impl Fn([T; N]) -> A,
+) -> A
+where
+    T: RealField,
+    A: DivisionAlgebra<T> + Copy + Mul<Output = A> + Div<T, Output = A>,
+{
+    let dividend = components(&lhs);
+    if !max_abs(dividend).is_finite() {
         return direct;
     }
-    let rhs_max = max_abs(components(&rhs));
-    let unit = (lhs / lhs_max) * (rhs / rhs_max).inverse();
-    let scale = lhs_max / rhs_max;
-    if scale.is_finite() {
-        return unit * scale;
+    let max = max_abs(components(&rhs));
+    let inverse = (rhs / max).inverse();
+    // The quotient is linear in the dividend. A component that overflows on the division by `max`
+    // is divided after the product with the inverse, and every other one before it.
+    let overflows = |c: T| (c / max).is_infinite();
+    let large = dividend.map(|c| if overflows(c) { c } else { T::zero() });
+    let small = dividend.map(|c| if overflows(c) { T::zero() } else { c });
+
+    // The partial sums can overflow where the sum does not. At a quarter of the size they do not,
+    // but a subnormal component loses two digits there, so the full size goes first.
+    let mut result = components(&direct);
+    for shrink in [T::one(), four()] {
+        let large = components(&(from_components(large) / shrink * inverse / max));
+        let small = components(&(from_components(small) / max / shrink * inverse));
+        for (i, c) in result.iter_mut().enumerate() {
+            if !c.is_finite() {
+                *c = (large[i] + small[i]) * shrink;
+            }
+        }
     }
-    // No component of `unit` exceeds four, so the product with `lhs_max` stays in range.
-    let four = four();
-    unit / four * lhs_max / rhs_max * four
+    from_components(result)
 }
 
 #[inline]
