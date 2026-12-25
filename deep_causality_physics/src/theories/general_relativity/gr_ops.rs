@@ -26,7 +26,7 @@ pub type GeodesicState<S> = (Vec<S>, Vec<S>);
 ///
 /// GR is formulated as a gauge theory with the Lorentz group:
 ///
-/// ## Connection (Christoffel Symbols)
+/// ## Connection (Christoffel Symbols, Coordinate Basis)
 /// ```text
 /// Γ^ρ_μν = ½ g^ρσ (∂_μ g_νσ + ∂_ν g_μσ - ∂_σ g_μν)
 /// ```
@@ -35,7 +35,8 @@ pub type GeodesicState<S> = (Vec<S>, Vec<S>);
 /// ```text
 /// R^ρ_σμν = ∂_μ Γ^ρ_νσ - ∂_ν Γ^ρ_μσ + Γ^ρ_μλ Γ^λ_νσ - Γ^ρ_νλ Γ^λ_μσ
 /// ```
-/// In an orthonormal frame it is computed via `GaugeFieldOps::compute_field_strength_non_abelian`.
+/// In an orthonormal frame the connection is the spin connection `ω_μ^a`, and the curvature is
+/// computed from it via `GaugeFieldOps::compute_field_strength_non_abelian`.
 ///
 /// ## Geodesic Deviation
 /// ```text
@@ -234,30 +235,39 @@ where
     /// R_μν^a = ∂_μ ω_ν^a - ∂_ν ω_μ^a + f^{bca} ω_μ^b ω_ν^c
     /// ```
     ///
-    /// `ω_μ^a` is the spin connection, the Christoffel symbols in an orthonormal frame, and `a`
-    /// numbers the generators of `SO3_1`: the rotations J₁, J₂, J₃ and then the boosts K₁, K₂, K₃.
+    /// `ω_μ^a` is the spin connection: `μ` is a coordinate index and `a` numbers the generators of
+    /// `SO3_1`, the rotations J₁, J₂, J₃ and then the boosts K₁, K₂, K₃. Coordinate-basis Christoffel
+    /// symbols `Γ^ν_μλ` are not a valid input. With a tetrad `e_B^ν` and its inverse `e^A_ν` they
+    /// convert by
+    /// ```text
+    /// ω_μ^A_B = e^A_ν (∂_μ e_B^ν + Γ^ν_μλ e_B^λ)
+    /// ω_μ^{J₁} = ω_μ^3_2,  ω_μ^{J₂} = ω_μ^1_3,  ω_μ^{J₃} = ω_μ^2_1,  ω_μ^{K_i} = ω_μ^i_0
+    /// ```
+    /// where the frame index 0 is time. This method does not perform the conversion.
     ///
     /// # Prerequisites
     ///
     /// For this method to produce meaningful results, the GR field's `connection` slot
-    /// must contain `ω_μ^a` in shape `[N, 4, 6]` rather than the metric tensor.
+    /// must contain `ω_μ^a` in shape `[N, 4, 6]` rather than the metric tensor. The curvature is
+    /// computed at the vertices of the base manifold, whose entries come first in the slot.
     ///
     /// # Arguments
     ///
-    /// * `lattice` - Shape and boundary conditions of the grid the points of the field lie on.
-    ///   Point `p` is vertex `p` of `lattice.cells(0)`
+    /// * `lattice` - Shape and boundary conditions of the grid the vertices of the base manifold
+    ///   lie on. Vertex `p` of the base manifold is vertex `p` of `lattice.cells(0)`
     /// * `spacing` - Distance of neighbouring points along each axis
     ///
     /// # Returns
     ///
-    /// The curvature `R_μν^a`, shape `[N, 4, 4, 6]`. The Lie-algebra index stands for the frame
-    /// pair, and the generator order differs from the index pairs that `expand_lie_to_riemann`
-    /// reads, so this tensor is not a `field_strength` for the curvature invariants of this trait.
+    /// The curvature `R_μν^a` at the `V` vertices, shape `[V, 4, 4, 6]`. The Lie-algebra index
+    /// stands for the frame pair, and the generator order differs from the index pairs that
+    /// `expand_lie_to_riemann` reads, so this tensor is not a `field_strength` for the curvature
+    /// invariants of this trait.
     ///
     /// # Errors
     ///
-    /// Returns `PhysicsError::TopologyError` if the lattice does not have one vertex per point of
-    /// the field, or if a spacing is not positive and finite.
+    /// Returns `PhysicsError::TopologyError` if the lattice and the base manifold differ in the
+    /// number of vertices, or if a spacing is not positive and finite.
     fn compute_riemann_from_christoffel(
         &self,
         lattice: &LatticeComplex<4, S>,

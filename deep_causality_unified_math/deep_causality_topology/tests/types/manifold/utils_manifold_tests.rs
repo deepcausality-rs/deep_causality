@@ -475,3 +475,60 @@ fn a_cycle_has_no_boundary_and_a_path_does() {
     assert!(!path.is_manifold());
     assert_eq!(path.euler_characteristic(), 1);
 }
+
+/// A complex holds its skeletons in the order the caller lists them. The top simplices are those
+/// of the highest dimension, wherever they stand.
+#[test]
+fn the_top_simplices_are_found_by_dimension() {
+    let in_order = |tops: &[Vec<usize>], order: [usize; 3]| {
+        let skeletons = complex_of(tops).skeletons().clone();
+        SimplicialComplex::new(
+            order.map(|k| skeletons[k].clone()).to_vec(),
+            vec![],
+            vec![],
+            vec![],
+        )
+    };
+    let strip = |n: usize| -> Vec<Vec<usize>> {
+        (0..n).map(|i| vec![i, (i + 1) % n, (i + 2) % n]).collect()
+    };
+    for order in [[0, 1, 2], [0, 2, 1], [2, 1, 0]] {
+        assert_not_a_manifold(in_order(&strip(5), order), "a Möbius band");
+        assert!(
+            manifold_over(in_order(&strip(8), order)).is_ok(),
+            "{order:?}"
+        );
+    }
+}
+
+/// A simplicial complex holds the faces of its simplices, in the skeletons of their dimension.
+#[test]
+fn a_complex_without_the_faces_of_its_simplices_is_rejected() {
+    let cells = |dim: usize, cells: &[&[usize]]| {
+        Skeleton::new(
+            dim,
+            cells.iter().map(|c| Simplex::new(c.to_vec())).collect(),
+        )
+    };
+    let complex = |skeletons| SimplicialComplex::new(skeletons, vec![], vec![], vec![]);
+    let edges: &[&[usize]] = &[&[0, 1], &[0, 2], &[1, 2]];
+    let triangle = || cells(2, &[&[0, 1, 2]]);
+
+    assert!(manifold_over(complex(vec![vertices(3), cells(1, edges), triangle()])).is_ok());
+    for (skeletons, why) in [
+        (vec![vertices(3), triangle()], "no 1-skeleton"),
+        (vec![vertices(3), cells(1, &[]), triangle()], "no edges"),
+        (
+            vec![vertices(3), cells(1, &edges[..2]), triangle()],
+            "an edge is missing",
+        ),
+        (
+            vec![vertices(2), cells(1, edges), triangle()],
+            "a vertex is missing",
+        ),
+        (vec![vertices(1), cells(1, &[&[0, 1]])], "half a segment"),
+        (vec![cells(0, &[&[0, 1]])], "an edge among the vertices"),
+    ] {
+        assert_not_a_manifold(complex(skeletons), why);
+    }
+}

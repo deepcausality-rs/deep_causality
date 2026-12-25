@@ -497,3 +497,21 @@ fn a_body_inside_one_cell_carries_a_viscous_force() {
     assert!((force[0] - 6.0 * mu * quarter).abs() < 1e-13, "{force:?}");
     assert!(force[1].abs() < 1e-13, "{force:?}");
 }
+
+/// A lattice with a periodic axis of no cells holds no body: a registry entry for it is skipped.
+#[test]
+fn a_lattice_without_cells_carries_no_force() {
+    let wall = CutFaceFragment::new(1.0, [1.0, 0.0], [0.5, 0.5], SourceGeometry::Plane);
+    let mut registry = CutCellRegistry::<2, f64>::new();
+    registry.insert(0, CutCell::cut(1.0, 0.5, [[0.5; 2]; 2], vec![wall]));
+    for shape in [[0, 4], [4, 0], [0, 0]] {
+        let lattice = LatticeComplex::<2, f64>::new(shape, [true, true]);
+        let metric = CubicalReggeGeometry::<2, f64>::uniform(1.0);
+        let empty = || CausalTensor::new(Vec::new(), vec![0]).unwrap();
+        let m = Manifold::from_cubical_with_metric(lattice, empty(), metric, 0);
+        let force = viscous_surface_force(&m, &registry, &empty(), 0.1).unwrap();
+        assert_eq!(force, [0.0; 2], "{shape:?}");
+        let flux = wall_heat_flux(&m, &registry, &empty(), 1.0, 1.0).unwrap();
+        assert_eq!(flux, 0.0, "{shape:?}");
+    }
+}

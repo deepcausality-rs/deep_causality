@@ -9,6 +9,7 @@
 
 use super::utils::rectangle_fits;
 use crate::traits::cellular_complex::CellularComplex;
+use crate::types::gauge::link_variable::ops::require_unitary;
 use crate::{GaugeGroup, LatticeCell, LatticeGaugeField, TopologyError};
 use deep_causality_algebra::{ComplexField, DivisionAlgebra, Field, RealField};
 use deep_causality_num::{FromPrimitive, ToPrimitive};
@@ -152,7 +153,8 @@ impl<
     /// # Errors
     ///
     /// Returns error if directions are invalid, if `r` or `t` is zero, if `corner` is not a site
-    /// of the lattice, or if the loop leaves the lattice across a non-periodic boundary.
+    /// of the lattice, if the loop leaves the lattice across a non-periodic boundary, or if the
+    /// gauge group is not unitary.
     pub fn try_wilson_loop(
         &self,
         corner: &[usize; D],
@@ -165,6 +167,7 @@ impl<
         M: Field + DivisionAlgebra<R>,
         R: RealField,
     {
+        require_unitary::<G>().map_err(TopologyError::from)?;
         if r_dir >= D || t_dir >= D || r_dir == t_dir {
             return Err(TopologyError::LatticeGaugeError(format!(
                 "Invalid directions: r_dir={}, t_dir={}, D={}",

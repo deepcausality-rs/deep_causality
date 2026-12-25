@@ -63,7 +63,8 @@ mod utils;
 ///
 /// # Type Parameters
 ///
-/// * `G` - Gauge group (U1, SU2, SU3, etc.)
+/// * `G` - Gauge group (U1, SU2, SU3, etc.). Loops, staples, updates, smearing and flow need a
+///   group with [`GaugeGroup::IS_UNITARY`] and return an error for any other
 /// * `D` - Spacetime dimension
 /// * `M` - Matrix element type (Field + `DivisionAlgebra<R>`)
 /// * `R` - Scalar type (RealField)
@@ -217,7 +218,8 @@ impl<
     ///
     /// # Errors
     ///
-    /// Returns `TopologyError` if link creation fails.
+    /// Returns `TopologyError` if link creation fails, as it does for a group that is not
+    /// unitary.
     pub fn try_random<RngType>(
         lattice: Arc<LatticeComplex<D, R>>,
         beta: R,

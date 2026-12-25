@@ -56,24 +56,10 @@ impl<
     where
         M: Field,
     {
-        let n = G::matrix_dim();
-        let a = self.data.as_slice();
-        let b = other.data.as_slice();
-        let mut result = vec![M::default(); n * n];
-
-        for i in 0..n {
-            for j in 0..n {
-                let mut sum = M::default();
-                for k in 0..n {
-                    let prod = a[i * n + k] * b[k * n + j];
-                    sum = sum + prod;
-                }
-                result[i * n + j] = sum;
-            }
-        }
+        let data = matrix_product(&self.data, &other.data, G::matrix_dim());
 
         Self {
-            data: result,
+            data,
             _gauge: PhantomData,
             _scalar: PhantomData,
         }
@@ -166,7 +152,7 @@ impl<
         sum
     }
 
-    /// Project to the gauge group using polar decomposition.
+    /// Project to a unitary gauge group using polar decomposition.
     ///
     /// Each diagonal block M that [`GaugeGroup::block_dims`] names is replaced by the unitary
     /// factor U = M (M†M)^{-1/2}, the closest unitary matrix to M in Frobenius norm. A block of
@@ -187,9 +173,9 @@ impl<
     /// # Errors
     ///
     /// Returns `LinkVariableError::InvalidDimension` if `G::matrix_dim()` is zero.
-    /// Returns `LinkVariableError::NumericalError` if a numeric constant does not convert to `R`,
-    /// or if the residual of a block is not below `√ε` after 50 iterations: the block is singular,
-    /// too ill-conditioned, or not finite.
+    /// Returns `LinkVariableError::NumericalError` if [`GaugeGroup::IS_UNITARY`] is false, if a
+    /// numeric constant does not convert to `R`, or if the residual of a block is not below `√ε`
+    /// after 50 iterations: the block is singular, too ill-conditioned, or not finite.
     pub fn project_sun(&self) -> Result<Self, LinkVariableError>
     where
         M: ComplexField<R>,
@@ -199,6 +185,7 @@ impl<
         if n == 0 {
             return Err(LinkVariableError::InvalidDimension(n));
         }
+        require_unitary::<G>()?;
 
         let mut data = vec![M::zero(); n * n];
         for (start, size) in blocks::<G>() {
@@ -218,7 +205,10 @@ impl<
         })
     }
 
-    /// The orthogonal projection of the matrix onto the Lie algebra of the gauge group.
+    /// The orthogonal projection of the matrix onto the Lie algebra of a unitary gauge group.
+    ///
+    /// The callers have a plaquette or a staple, which only a group with
+    /// [`GaugeGroup::IS_UNITARY`] has.
     ///
     /// In every block of size `n >= 2` this is the anti-Hermitian traceless part
     /// `(U − U†)/2 − Tr(U − U†)/(2n)`. The Lie algebra of a U(1) factor is the imaginary line, so
@@ -275,6 +265,20 @@ impl<
     }
 }
 
+/// An error unless the matrices of `G` are unitary.
+///
+/// Guards the operations that project to SU(n) or U(1) blocks and those that take `U†` for `U⁻¹`.
+pub(crate) fn require_unitary<G: GaugeGroup>() -> Result<(), LinkVariableError> {
+    if G::IS_UNITARY {
+        Ok(())
+    } else {
+        Err(LinkVariableError::NumericalError(format!(
+            "{} is not a unitary group: its links have no SU(n) projection, and U† is not U⁻¹",
+            G::name()
+        )))
+    }
+}
+
 /// The offset and the size of every diagonal block of the matrices of `G`.
 pub(super) fn blocks<G: GaugeGroup>() -> impl Iterator<Item = (usize, usize)> {
     G::block_dims().scan(0, |next, size| {
@@ -300,12 +304,13 @@ fn real_from_usize<R: FromPrimitive>(value: usize) -> Result<R, LinkVariableErro
 
 /// The product of two row-major `n x n` matrices.
 fn matrix_product<M: Field + Copy>(a: &[M], b: &[M], n: usize) -> Vec<M> {
-    (0..n * n)
-        .map(|at| {
-            let (i, j) = (at / n, at % n);
-            (0..n).fold(M::zero(), |sum, k| sum + a[i * n + k] * b[k * n + j])
-        })
-        .collect()
+    let mut product = Vec::with_capacity(n * n);
+    for i in 0..n {
+        for j in 0..n {
+            product.push((0..n).fold(M::zero(), |sum, k| sum + a[i * n + k] * b[k * n + j]));
+        }
+    }
+    product
 }
 
 /// Projects one row-major `n x n` block to SU(n), or to U(1) for `n = 1`.

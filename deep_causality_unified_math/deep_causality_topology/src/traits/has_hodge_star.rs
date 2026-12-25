@@ -15,8 +15,8 @@ use std::borrow::Cow;
 /// k-forms and (n−k)-forms: the mass matrix `M_k` of the inner product of k-forms. On a lattice
 /// it is the diagonal of the `dual / primal` cell-volume ratios. On a simplicial complex it is the
 /// mass matrix of the Whitney forms, which couples the simplices of a common top cell at the
-/// grades between the vertices and the top. It is required by every Hodge-dependent differential operator on
-/// `Manifold<K, R>` (`hodge_star`, `codifferential`, `laplacian`).
+/// grades between the vertices and the top. It is required by every Hodge-dependent differential
+/// operator on `Manifold<K, R>` (`hodge_star`, `codifferential`, `laplacian`).
 ///
 /// # Why an associated `Complex` type
 ///
@@ -51,7 +51,9 @@ pub trait HasHodgeStar<R: RealField> {
     /// **Square: `n_k × n_k`, indexed by k-cells on both axes.** The discrete ⋆ maps primal
     /// k-cochains to *dual* `(n − k)`-cochains, and dual `(n − k)`-cells are in bijection with
     /// primal k-cells — so the dual cochain is indexed by the primal k-cells it came from, and the
-    /// matrix is square. It is symmetric positive definite on the cells that carry mass.
+    /// matrix is square. It is symmetric. For a Euclidean metric it is positive definite on the
+    /// cells that carry mass; for a Lorentzian one it is indefinite in general, since a cell with
+    /// an odd number of timelike axes has a negative entry.
     ///
     /// A caller that wants a *primal* `(n − k)`-cochain needs `⋆` followed by a transport from the
     /// dual cells back onto the primal ones — see `Manifold::interior_product`, which performs

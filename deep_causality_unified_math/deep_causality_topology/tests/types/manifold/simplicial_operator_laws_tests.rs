@@ -17,16 +17,15 @@ use deep_causality_topology::{
     SimplicialComplex, SimplicialManifold, Skeleton,
 };
 
-/// Whether the top simplex is positively oriented in the coordinates.
-fn is_positive(top: &[usize], coords: &[f64], dim: usize) -> bool {
+/// The signed volume of the top simplex in the coordinates.
+fn signed_volume(top: &[usize], coords: &[f64], dim: usize) -> f64 {
     let e = |i: usize, a: usize| coords[top[i] * dim + a] - coords[top[0] * dim + a];
     let minor = |a: usize, b: usize| e(1, a) * e(2, b) - e(1, b) * e(2, a);
-    let volume = if dim == 2 {
-        minor(0, 1)
+    if dim == 2 {
+        minor(0, 1) / 2.0
     } else {
-        e(3, 0) * minor(1, 2) - e(3, 1) * minor(0, 2) + e(3, 2) * minor(0, 1)
-    };
-    volume > 0.0
+        (e(3, 0) * minor(1, 2) - e(3, 1) * minor(0, 2) + e(3, 2) * minor(0, 1)) / 6.0
+    }
 }
 
 /// The complex spanned by `tops` with the boundary `∂[v₀…v_k] = Σ (−1)^i [v₀…v̂_i…v_k]`, where
@@ -56,7 +55,7 @@ fn mesh(tops: &[Vec<usize>], coords: &[f64], dim: usize) -> SimplicialManifold<f
                     let row = cells[k - 1]
                         .binary_search(&face)
                         .expect("faces are present");
-                    let flip = k == dim && !is_positive(cell, coords, dim);
+                    let flip = k == dim && signed_volume(cell, coords, dim) < 0.0;
                     let sign = if (i % 2 == 1) != flip { -1i8 } else { 1 };
                     entries.push((row, column, sign));
                 }
@@ -261,14 +260,20 @@ fn the_vertex_laplacian_is_exact_on_a_quadratic_over_a_regular_mesh() {
 }
 
 /// Whitney forms contain the constant fields, so the mass matrices integrate the product of two
-/// constant fields exactly: `⟨a, b⟩ = (a · b) |Ω|`, at every grade and on every mesh.
+/// constant fields exactly: `⟨a, b⟩ = (a · b) |Ω|`, at every grade and on every mesh. The lumped
+/// vertex mass does so for constant functions.
 #[test]
 fn the_mass_matrices_integrate_constant_fields_exactly() {
     let a = [0.7, -1.3, 0.4];
     let b = [2.0, 0.6, -1.1];
     for (dim, m, coords) in [(2, fan(1.0), &FAN[..]), (3, cube(1.0), &CUBE[..])] {
         let stars = m.complex().hodge_star_operators().expect("a regular mesh");
-        let volume: f64 = (0..count(&m, 0)).map(|i| stars[0].get_value_at(i, i)).sum();
+        let volumes: Vec<f64> = m.complex().skeletons()[dim]
+            .simplices()
+            .iter()
+            .map(|s| signed_volume(s.vertices(), coords, dim).abs())
+            .collect();
+        let volume: f64 = volumes.iter().sum();
         let edge = |s: usize, t: usize, x: usize| coords[t * dim + x] - coords[s * dim + x];
         let inner = |k: usize, u: &[f64], v: &[f64]| -> f64 {
             let n = count(&m, k);
@@ -277,6 +282,20 @@ fn the_mass_matrices_integrate_constant_fields_exactly() {
                 .map(|(i, j)| u[i] * stars[k].get_value_at(i, j) * v[j])
                 .sum()
         };
+
+        // At the vertices a constant function, at the top grade a constant density.
+        let values = |c: f64| vec![c; count(&m, 0)];
+        let masses = |c: f64| -> Vec<f64> { volumes.iter().map(|v| c * v).collect() };
+        for (k, u, v) in [
+            (0, values(a[0]), values(b[0])),
+            (dim, masses(a[0]), masses(b[0])),
+        ] {
+            let found = inner(k, &u, &v);
+            assert!(
+                (found - a[0] * b[0] * volume).abs() < 1e-12,
+                "grade {k} in {dim}D: {found}"
+            );
+        }
 
         let line = |w: &[f64; 3]| -> Vec<f64> {
             m.complex().skeletons()[1]
@@ -333,6 +352,72 @@ fn only_the_unconstrained_leray_projection_takes_a_coupled_mass() {
         matches!(&refused, Err(e) if e.to_string().contains("diagonal grade-1 Hodge star")),
         "{refused:?}"
     );
+}
+
+/// Triangles `10⁴` times longer than high make the edge mass so stiff that the conjugate gradient
+/// takes more than two steps per edge, and `δ` still solves `M₁ δβ = ∂₂ M₂ β`.
+#[test]
+fn delta_converges_on_a_mesh_of_flat_triangles() {
+    let height = 1e-4;
+    let points: Vec<f64> = (0..60)
+        .flat_map(|v| {
+            let (column, row) = (v / 3, v % 3);
+            let shift = ((column * 7 + row * 5) % 11) as f64 / 11.0;
+            [
+                column as f64 + 0.3 * shift,
+                (row as f64 + 0.2 * shift) * height,
+            ]
+        })
+        .collect();
+    let complex = PointCloud::new(
+        CausalTensor::new(points.clone(), vec![60, 2]).expect("60 points"),
+        CausalTensor::new(vec![0.0; 60], vec![60]).expect("one item per point"),
+        0,
+    )
+    .and_then(|cloud| cloud.triangulate_delaunay())
+    .expect("a strip triangulates");
+    let tops: Vec<Vec<usize>> = complex.skeletons()[2]
+        .simplices()
+        .iter()
+        .map(|t| t.vertices().clone())
+        .collect();
+    let m = mesh(&tops, &points, 2);
+
+    let beta = cochain(tops.len(), 5);
+    let delta = m.codifferential_of(&beta, 2);
+    let left = m.hodge_star_of(delta.as_slice(), 1);
+    let weighted = m.hodge_star_of(&beta, 2);
+    let boundary = m.complex().boundary_matrix(2);
+    let right: Vec<f64> = (0..count(&m, 1))
+        .map(|i| {
+            (0..tops.len())
+                .map(|j| f64::from(boundary.get_value_at(i, j)) * weighted.as_slice()[j])
+                .sum()
+        })
+        .collect();
+    for (l, r) in left.as_slice().iter().zip(&right) {
+        assert!((l - r).abs() <= 1e-10 * sup(&right), "{l} vs {r}");
+    }
+}
+
+/// The division by the diagonal vertex mass keeps a NaN at the vertices it reaches, and the solve
+/// with the coupled edge mass returns NaN at every edge.
+#[test]
+fn a_nan_stays_local_under_a_diagonal_mass_only() {
+    let m = fan(1.0);
+    let edges = m.complex().skeletons()[1].simplices();
+    let mut form = cochain(edges.len(), 5);
+    let outer = edges.iter().position(|e| e.vertices() == &[1, 2]);
+    form[outer.expect("an edge of the hull")] = f64::NAN;
+    // The edge 12 is coupled to the edges of the triangle 012.
+    let delta = m.codifferential_of(&form, 1);
+    let reached: Vec<bool> = delta.as_slice().iter().map(|x| x.is_nan()).collect();
+    assert_eq!(reached, [true, true, true, false, false, false, false]);
+
+    let mut form = cochain(count(&m, 2), 5);
+    form[0] = f64::NAN;
+    let delta = m.codifferential_of(&form, 2);
+    assert!(delta.as_slice().iter().all(|x| x.is_nan()), "{delta:?}");
 }
 
 /// `M₁ δβ = ∂₂ M₂ β` on two triangles, to the resolution of the scalar.

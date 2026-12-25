@@ -110,6 +110,14 @@ where
     m.complex.skeletons.is_empty() && m.data.len() == 1
 }
 
+/// Whether the two complexes list the same simplices in the same order, so that an index names one
+/// cell in both.
+///
+/// The cost is linear in the number of cells, like that of building either complex.
+fn same_cells<C>(a: &SimplicialComplex<C>, b: &SimplicialComplex<C>) -> bool {
+    a.skeletons == b.skeletons
+}
+
 /// The values of a tensor in the row-major order of its shape.
 fn row_major<T>(data: CausalTensor<T>) -> Vec<T> {
     let values = Vec::with_capacity(data.len());
@@ -136,7 +144,7 @@ where
     ///
     /// # Panics
     ///
-    /// Panics when `f` returns a manifold that is neither constant nor has as many values as `m`.
+    /// Panics when `f` returns a manifold that is neither constant nor over the cells of `m`.
     fn bind<A, B, Func>(
         m_a: Manifold<SimplicialComplex<C>, A>,
         mut f: Func,
@@ -148,7 +156,6 @@ where
             return f(row_major(m_a.data).swap_remove(0));
         }
         let shape = m_a.data.shape().to_vec();
-        let cells = m_a.data.len();
         let data = row_major(m_a.data)
             .into_iter()
             .enumerate()
@@ -157,10 +164,9 @@ where
                 let cell = if is_constant(&mb) {
                     0
                 } else {
-                    assert_eq!(
-                        mb.data.len(),
-                        cells,
-                        "ManifoldWitness::bind: the continuation must return one value per cell"
+                    assert!(
+                        same_cells(&mb.complex, &m_a.complex),
+                        "ManifoldWitness::bind: the continuation must return one value per cell of its input"
                     );
                     i
                 };
@@ -191,7 +197,7 @@ where
     ///
     /// # Panics
     ///
-    /// Panics when neither manifold is constant and their numbers of values differ.
+    /// Panics when neither manifold is constant and they are over different cells.
     fn apply<A, B, Func>(
         f_ab: Manifold<SimplicialComplex<C>, Func>,
         f_a: Manifold<SimplicialComplex<C>, A>,
@@ -212,9 +218,8 @@ where
             let a = args.swap_remove(0);
             funcs.map(|mut f| f(a.clone())).collect()
         } else {
-            assert_eq!(
-                args.len(),
-                funcs.len(),
+            assert!(
+                same_cells(&f_a.complex, &f_ab.complex),
                 "ManifoldWitness::apply: the functions and the arguments must cover the same cells"
             );
             funcs.zip(args).map(|(mut f, a)| f(a)).collect()

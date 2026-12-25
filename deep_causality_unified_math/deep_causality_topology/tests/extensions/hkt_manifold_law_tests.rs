@@ -130,14 +130,20 @@ fn applicative_identity() {
 type Function = fn(f64) -> f64;
 type Functions = Manifold<SimplicialComplex<f64>, Function>;
 
-/// Another manifold on the cells of `m`, with values of its own and its focus elsewhere.
+/// Another manifold on the cells and with the metric of `m`, with values of its own and its focus elsewhere.
 fn on_the_same_cells<T>(
     m: &M,
     value_at: impl Fn(usize) -> T,
 ) -> Manifold<SimplicialComplex<f64>, T> {
     let len = m.data().len();
     let data = CausalTensor::from_vec((0..len).map(value_at).collect(), &[len]);
-    Manifold::new(m.complex().clone(), data, (m.cursor() + 1) % len).expect("one value per cell")
+    Manifold::with_metric(
+        m.complex().clone(),
+        data,
+        m.metric().cloned(),
+        (m.cursor() + 1) % len,
+    )
+    .expect("one value per cell")
 }
 
 /// Functions that do not commute, so an exchanged order of composition shows.
@@ -297,5 +303,21 @@ fn comonad_associativity() {
             "extend(extend(w,g),f) != extend(w, |w'| f(extend(w',g))) for {}",
             case.label
         );
+    }
+}
+
+/// `bind` and `apply` read values from the second manifold and nothing else: the metric of the
+/// result is that of the first one.
+#[test]
+fn the_metric_of_the_first_manifold_wins() {
+    for case in manifold_cases(SEED ^ 13) {
+        let m = case.value;
+        let bare = Manifold::new(m.complex().clone(), m.data().clone(), 0).unwrap();
+        let bound = <W as Monad<W>>::bind(m.clone(), |_| bare.clone());
+        assert_eq!(bound, m, "bind for {}", case.label);
+
+        let first = |x: f64| move |_: f64| x;
+        let applied = <W as Applicative<W>>::apply(<W as Functor<W>>::fmap(m.clone(), first), bare);
+        assert_eq!(applied, m, "apply for {}", case.label);
     }
 }

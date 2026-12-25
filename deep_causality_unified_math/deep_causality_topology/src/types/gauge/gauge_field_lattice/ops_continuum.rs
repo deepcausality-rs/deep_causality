@@ -74,7 +74,8 @@ impl<
     ///
     /// # Errors
     ///
-    /// Returns error if plaquette computation fails.
+    /// Returns error if plaquette computation fails, as it does for a gauge group that is not
+    /// unitary.
     pub fn try_field_strength(
         &self,
         site: &[usize; D],

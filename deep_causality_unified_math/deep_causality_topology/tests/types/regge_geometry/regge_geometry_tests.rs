@@ -66,6 +66,23 @@ fn test_regge_geometry_metric_at_invalid_edge_panic() {
     regge_geometry.metric_at(&complex, 2, 0);
 }
 
+fn metric_with_first_length(length: f64) -> Metric {
+    let edge_lengths = CausalTensor::new(vec![length, 1.0, 1.0], vec![3]).unwrap();
+    ReggeGeometry::new(edge_lengths).metric_at(&create_triangle_complex(), 2, 0)
+}
+
+#[test]
+#[should_panic(expected = "the vertices 0 and 1 is not finite")]
+fn test_regge_geometry_metric_at_nan_length_panic() {
+    metric_with_first_length(f64::NAN);
+}
+
+#[test]
+#[should_panic(expected = "the vertices 0 and 1 is not finite")]
+fn test_regge_geometry_metric_at_infinite_length_panic() {
+    metric_with_first_length(f64::INFINITY);
+}
+
 #[test]
 fn test_regge_geometry_metric_at_collinear_triangle_is_degenerate() {
     // Vertices 0, 1, 2 sit at 0, 1 and 2 on a line: d(0,1) = 1, d(0,2) = 2,

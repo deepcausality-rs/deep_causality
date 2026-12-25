@@ -23,17 +23,6 @@ fn create_test_manifold() -> SimplicialManifold<f64, f64> {
     Manifold::new(complex, data, 0).expect("Failed to create manifold")
 }
 
-/// Three points: the two vertices and the edge of a single 1-simplex.
-fn three_point_manifold() -> SimplicialManifold<f64, f64> {
-    let mut builder = SimplicialComplexBuilder::new(1);
-    builder
-        .add_simplex(Simplex::new(vec![0, 1]))
-        .expect("Failed to add simplex");
-    let complex = builder.build::<f64>().expect("Failed to build complex");
-    let data = CausalTensor::zeros(&[complex.total_simplices()]);
-    Manifold::new(complex, data, 0).expect("Failed to create manifold")
-}
-
 /// `n` isolated points.
 fn point_manifold(n: usize) -> SimplicialManifold<f64, f64> {
     let mut builder = SimplicialComplexBuilder::new(0);
@@ -76,7 +65,7 @@ const A_U1: [f64; 12] = [
 
 fn u1_field(connection: CausalTensor<f64>) -> GaugeField<U1, f64, f64> {
     GaugeField::with_default_metric(
-        three_point_manifold(),
+        point_manifold(3),
         connection,
         CausalTensor::zeros(&[3, 4, 4, 1]),
     )
@@ -92,7 +81,7 @@ fn su2_connection() -> Vec<f64> {
 
 fn su2_field(connection: Vec<f64>) -> GaugeField<SU2, f64, f64> {
     GaugeField::with_default_metric(
-        three_point_manifold(),
+        point_manifold(3),
         CausalTensor::from_vec(connection, &[3, 4, 3]),
         CausalTensor::zeros(&[3, 4, 4, 3]),
     )
@@ -410,6 +399,72 @@ fn test_field_strength_on_an_axis_with_two_points() {
     }
 }
 
+/// The points of the lattice are the vertices of the base. A filled triangle has three vertices, three
+/// edges and a face; the field on the edges and on the face does not enter.
+#[test]
+fn test_field_strength_reads_only_the_vertices_of_the_base() {
+    let mut builder = SimplicialComplexBuilder::new(2);
+    builder
+        .add_simplex(Simplex::new(vec![0, 1, 2]))
+        .expect("a triangle");
+    let complex = builder.build::<f64>().expect("a complex");
+    let n = complex.total_simplices();
+    assert_eq!(n, 7);
+    let triangle = Manifold::new(complex, CausalTensor::zeros(&[n]), 0).expect("a manifold");
+
+    let on_vertices = su2_connection();
+    let mut on_simplices = on_vertices.clone();
+    on_simplices.resize(n * 12, 1e3);
+    let field: GaugeField<SU2, f64, f64> = GaugeField::with_default_metric(
+        triangle.clone(),
+        CausalTensor::from_vec(on_simplices, &[n, 4, 3]),
+        CausalTensor::zeros(&[n, 4, 4, 3]),
+    )
+    .expect("one entry per simplex");
+    let got = non_abelian(&field, 0.5);
+    assert_eq!(got.shape(), &[3, 4, 4, 3]);
+    assert_eq!(got, non_abelian(&su2_field(on_vertices), 0.5));
+
+    let mut on_simplices = A_U1.to_vec();
+    on_simplices.resize(n * 4, 1e3);
+    let field: GaugeField<U1, f64, f64> = GaugeField::with_default_metric(
+        triangle,
+        CausalTensor::from_vec(on_simplices, &[n, 4, 1]),
+        CausalTensor::zeros(&[n, 4, 4, 1]),
+    )
+    .expect("one entry per simplex");
+    let on_points = u1_field(CausalTensor::from_vec(A_U1.to_vec(), &[3, 4, 1]));
+    assert_eq!(abelian(&field), abelian(&on_points));
+
+    // Seven lattice points would read the edges and the face as vertices.
+    let result = GaugeFieldOps::compute_field_strength_abelian(
+        &field,
+        &LatticeComplex::open([7, 1, 1, 1]),
+        &[1.0; 4],
+    );
+    assert!(matches!(
+        result,
+        Err(TopologyError(TopologyErrorEnum::GaugeFieldError(_)))
+    ));
+}
+
+/// `A_1 = x_0 / 2` at a spacing whose double is not finite. The slope is one half at every point.
+#[test]
+fn test_field_strength_at_a_spacing_near_the_largest_number() {
+    let h = 0.75 * f64::MAX;
+    let connection = [0.0, 0.5 * h, h]
+        .into_iter()
+        .flat_map(|a| [0.0, a, 0.0, 0.0])
+        .collect();
+    let field = u1_field(CausalTensor::from_vec(connection, &[3, 4, 1]));
+    let f = GaugeFieldOps::compute_field_strength_abelian(&field, &line(), &[h, 1.0, 1.0, 1.0])
+        .expect("a finite spacing");
+    for p in 0..3 {
+        let f_01 = *f.get(&[p, 0, 1, 0]).expect("in range");
+        assert!((f_01 - 0.5).abs() < 1e-14, "point {p}: {f_01}");
+    }
+}
+
 #[test]
 fn test_field_strength_rejects_a_grid_that_does_not_fit() {
     let field = u1_field(CausalTensor::from_vec(A_U1.to_vec(), &[3, 4, 1]));
@@ -423,7 +478,7 @@ fn test_field_strength_rejects_a_grid_that_does_not_fit() {
 
     assert_error(
         GaugeFieldOps::compute_field_strength_abelian(&field, &point(), &LINE_SPACING),
-        "does not have the 3 points",
+        "does not have the 3 vertices",
     );
     assert_error(
         GaugeFieldOps::compute_field_strength_abelian(
@@ -474,7 +529,7 @@ fn test_operations_follow_the_shape_of_a_permuted_connection() {
         .expect("a permutation of three axes");
     let fs = CausalTensor::zeros(&[3, 4, 4, 3]);
     let view: GaugeField<SU2, f64, f64> =
-        GaugeField::with_default_metric(three_point_manifold(), permuted.clone(), fs.clone())
+        GaugeField::with_default_metric(point_manifold(3), permuted.clone(), fs.clone())
             .expect("Failed to create field");
     let reference = su2_field(plain);
 
@@ -977,7 +1032,7 @@ fn test_abelian_field_strength_keeps_the_generators_apart() {
 
     let connection: Vec<f64> = a.into_iter().flatten().flatten().collect();
     let field: GaugeField<TwoPhotons, f64, f64> = GaugeField::with_default_metric(
-        three_point_manifold(),
+        point_manifold(3),
         CausalTensor::from_vec(connection, &[3, 3, 2]),
         CausalTensor::zeros(&[3, 3, 3, 2]),
     )

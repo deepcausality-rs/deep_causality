@@ -13,21 +13,21 @@
 //! ## Gauge Field Correspondence
 //! ```text
 //! GaugeField<Lorentz, f64, f64>
-//!   ├── Connection = Christoffel symbols Γ^ρ_μν
-//!   └── Field Strength = Riemann tensor R^ρ_σμν
+//!   ├── Connection = spin connection ω_μ^a (orthonormal frame)
+//!   └── Field Strength = Riemann curvature R_μν^a
 //! ```
 //!
-//! ## Christoffel Symbols (Connection)
+//! ## Christoffel Symbols (Connection in a Coordinate Basis)
 //! ```text
 //! Γ^ρ_μν = ½ g^ρσ (∂_μ g_νσ + ∂_ν g_μσ - ∂_σ g_μν)
 //! ```
 //! These describe parallel transport and geodesic motion.
 //!
-//! ## Riemann Curvature Tensor (Field Strength)
+//! ## Riemann Curvature Tensor (Coordinate Basis)
 //! ```text
 //! R^ρ_σμν = ∂_μ Γ^ρ_νσ - ∂_ν Γ^ρ_μσ + Γ^ρ_μλ Γ^λ_νσ - Γ^ρ_νλ Γ^λ_μσ
 //! ```
-//! The non-abelian term Γ·Γ arises from Lorentz structure constants.
+//! In an orthonormal frame the term Γ·Γ is ω·ω, with the Lorentz structure constants.
 //!
 //! ## Derived Tensors
 //! ```text

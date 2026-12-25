@@ -21,7 +21,7 @@
 //! at the point of access, since the degeneracy rejection lives here rather than in
 //! `PointCloud::triangulate`.
 
-use crate::utils::unit_scale::{normalize, scale};
+use crate::utils::unit_scale::{normalize_points, scale};
 use crate::{Simplex, Skeleton, TopologyError};
 use deep_causality_algebra::RealField;
 use deep_causality_linear::{CsrMatrix, DenseMatrix, determinant};
@@ -115,6 +115,48 @@ where
     }
 
     det.sqrt() / factorial_t
+}
+
+/// A top cell in a unit of length of its own, in which products of its lengths stay in range.
+struct TopCell<T> {
+    /// The cell on the vertices `0..=n` of `points`.
+    simplex: Simplex,
+    points: Vec<T>,
+    /// The new unit is `2^-exponent` of the caller's.
+    exponent: i32,
+    volume: T,
+    /// The gradient Gram, computed at the first intermediate grade.
+    gram: Option<Vec<T>>,
+}
+
+impl<T> TopCell<T>
+where
+    T: RealField + FromPrimitive,
+{
+    fn new(cell: &Simplex, coords: &[T], dim: usize) -> Self {
+        let mut points: Vec<T> = cell
+            .vertices
+            .iter()
+            .flat_map(|&v| &coords[v * dim..(v + 1) * dim])
+            .copied()
+            .collect();
+        let exponent = normalize_points(&mut points, dim);
+        let simplex = Simplex::new((0..cell.vertices.len()).collect());
+        let volume = simplex_volume(&simplex, &points, dim);
+        Self {
+            simplex,
+            points,
+            exponent,
+            volume,
+            gram: None,
+        }
+    }
+
+    /// A mass of this cell, computed in its own unit, in the caller's unit. `power` is the power
+    /// of the length in a mass of the grade, `n − 2k`.
+    fn in_callers_unit(&self, mass: T, power: i32) -> T {
+        scale(mass, -self.exponent * power)
+    }
 }
 
 /// The length of the longest edge of a simplex, to the power of the simplex's dimension. It bounds
@@ -286,18 +328,16 @@ where
     Some(total * k_fact * k_fact)
 }
 
-/// The entries of the full Whitney mass matrix of an intermediate grade, assembled cell by cell.
-///
-/// `grams` caches the gradient Gram of each top cell across the grades.
+/// The entries on and above the diagonal of the full Whitney mass matrix of an intermediate grade,
+/// assembled cell by cell. The matrix is symmetric. `power` is that of [`TopCell::in_callers_unit`].
 fn whitney_masses<T>(
     simplices: &[Simplex],
     top_cells: &[Simplex],
-    top_volumes: &[T],
-    grams: &mut [Option<Vec<T>>],
-    coords: &[T],
+    cells: &mut [TopCell<T>],
     dim: usize,
     grade: usize,
-) -> Result<Vec<(usize, usize, T)>, TopologyError>
+    power: i32,
+) -> Result<BTreeMap<(usize, usize), T>, TopologyError>
 where
     T: RealField + FromPrimitive,
 {
@@ -306,10 +346,9 @@ where
         .enumerate()
         .map(|(i, s)| (s.vertices.as_slice(), i))
         .collect();
-    // Keyed by (row, column) with row ≤ column: the matrix is symmetric.
     let mut entries: BTreeMap<(usize, usize), T> = BTreeMap::new();
 
-    for (cell_idx, cell) in top_cells.iter().enumerate() {
+    for (cell_idx, (cell, local)) in top_cells.iter().zip(cells).enumerate() {
         // The faces of the cell at this grade, as (index in the skeleton, positions in the cell).
         let mut faces: Vec<(usize, Vec<usize>)> = Vec::new();
         for positions in positions_of_faces(cell.vertices.len(), grade + 1) {
@@ -324,37 +363,32 @@ where
         }
         faces.sort_unstable();
 
-        let gram = match &mut grams[cell_idx] {
-            Some(gram) => gram,
-            slot => slot.insert(barycentric_gradient_gram(cell, coords, dim).ok_or_else(|| {
-                TopologyError::PointCloudError(format!(
-                    "hodge_star_operators: top-dimensional simplex at index {cell_idx} is \
-                     degenerate, so the barycentric gradients it needs do not exist"
-                ))
-            })?),
-        };
+        if local.gram.is_none() {
+            local.gram = barycentric_gradient_gram(&local.simplex, &local.points, dim);
+        }
+        let gram = local.gram.as_deref().ok_or_else(|| {
+            TopologyError::PointCloudError(format!(
+                "hodge_star_operators: top-dimensional simplex at index {cell_idx} is \
+                 degenerate, so the barycentric gradients it needs do not exist"
+            ))
+        })?;
         let m = cell.vertices.len();
         for (a, (i, sigma)) in faces.iter().enumerate() {
             for (j, tau) in &faces[a..] {
-                let mass = whitney_mass(sigma, tau, gram, m, top_volumes[cell_idx], m - 1)
-                    .ok_or_else(|| {
+                let mass =
+                    whitney_mass(sigma, tau, gram, m, local.volume, m - 1).ok_or_else(|| {
                         TopologyError::PointCloudError(format!(
                             "hodge_star_operators: Whitney mass unavailable for the grade {grade} \
                              simplices {i} and {j}"
                         ))
                     })?;
-                *entries.entry((*i, *j)).or_insert_with(T::zero) += mass;
+                *entries.entry((*i, *j)).or_insert_with(T::zero) +=
+                    local.in_callers_unit(mass, power);
             }
         }
     }
 
-    Ok(entries
-        .into_iter()
-        .flat_map(|((i, j), v)| {
-            let mirrored = (i != j).then_some((j, i, v));
-            core::iter::once((i, j, v)).chain(mirrored)
-        })
-        .collect())
+    Ok(entries)
 }
 
 /// Every ascending choice of `size` positions out of `0..n`.
@@ -386,6 +420,9 @@ fn positions_of_faces(n: usize, size: usize) -> Vec<Vec<usize>> {
 /// substrings `"top-dimensional simplex"` and `"below tolerance"` plus the
 /// offending simplex index. A mass that `T` cannot represent is an error too.
 ///
+/// Each top cell is measured in a unit of length of its own, so cells of very different size, and
+/// cells far from the origin, keep their shape.
+///
 /// Empty complexes (no skeletons) return `Ok(Vec::new())`.
 pub(crate) fn build_whitney_hodge_star<T>(
     skeletons: &[Skeleton],
@@ -401,21 +438,11 @@ where
 
     let max_dim = skeletons.len() - 1;
 
-    // The masses are computed in a unit of length that keeps products of lengths in range. The
-    // mass of a k-simplex scales with the unit to the power `max_dim − 2k`.
-    let mut coords = coords.to_vec();
-    let exponent = normalize(&mut coords);
-    let coords = coords.as_slice();
-
-    let mut primal_volumes: Vec<Vec<T>> = Vec::with_capacity(skeletons.len());
-    for skel in skeletons {
-        let vols: Vec<T> = skel
-            .simplices
-            .iter()
-            .map(|s| simplex_volume(s, coords, dim))
-            .collect();
-        primal_volumes.push(vols);
-    }
+    let top_cells = &skeletons[max_dim].simplices;
+    let mut cells: Vec<TopCell<T>> = top_cells
+        .iter()
+        .map(|cell| TopCell::new(cell, coords, dim))
+        .collect();
 
     let hundred = <T as FromPrimitive>::from_f64(100.0).expect("100.0 fits in every RealField");
     // `n!` times a volume is at most the `n`-th power of the longest edge, so `√ε / n!` is a small
@@ -439,9 +466,8 @@ where
     // At `max_dim == 0` the top grade is the vertex grade, which the `k == 0` arm builds from dual
     // volumes, so a vertexless cell there is given no mass rather than rejected.
     if max_dim >= 1 {
-        let cells = skeletons[max_dim].simplices.iter();
-        for (i, (v, cell)) in primal_volumes[max_dim].iter().zip(cells).enumerate() {
-            if *v <= tolerance * extent_volume(cell, coords, dim) {
+        for (i, cell) in cells.iter().enumerate() {
+            if cell.volume <= tolerance * extent_volume(&cell.simplex, &cell.points, dim) {
                 return Err(TopologyError::PointCloudError(format!(
                     "hodge_star_operators: top-dimensional simplex at index {i} has volume below tolerance relative to its longest edge to the power {max_dim}, indicating degenerate input geometry"
                 )));
@@ -452,7 +478,6 @@ where
     // The top cells incident on each vertex, in cell order, which the vertex grade sums over.
     // A cell with a repeated vertex is listed twice under it, which changes nothing: such a cell
     // has zero volume, and above `max_dim == 0` the threshold check has already rejected it.
-    let top_cells = &skeletons[max_dim].simplices;
     let mut vertex_star: Vec<Vec<usize>> = Vec::new();
     for (cell_idx, cell) in top_cells.iter().enumerate() {
         for &v in &cell.vertices {
@@ -462,23 +487,14 @@ where
             vertex_star[v].push(cell_idx);
         }
     }
-    // The gradient Gram of each cell, computed at the first intermediate grade.
-    let mut grams: Vec<Option<Vec<T>>> = (0..top_cells.len()).map(|_| None).collect();
 
     let mut hodge_ops = Vec::with_capacity(skeletons.len());
 
-    for k_dim in 0..=max_dim {
-        let simplices = &skeletons[k_dim].simplices;
-        let triplets = if k_dim > 0 && k_dim < max_dim {
-            whitney_masses(
-                simplices,
-                top_cells,
-                &primal_volumes[max_dim],
-                &mut grams,
-                coords,
-                dim,
-                k_dim,
-            )?
+    for (k_dim, skeleton) in skeletons.iter().enumerate() {
+        let simplices = &skeleton.simplices;
+        let power = max_dim as i32 - 2 * k_dim as i32;
+        let masses = if k_dim > 0 && k_dim < max_dim {
+            whitney_masses(simplices, top_cells, &mut cells, dim, k_dim, power)?
         } else {
             simplices
                 .iter()
@@ -486,37 +502,37 @@ where
                 .map(|(i, simplex)| {
                     if k_dim > 0 {
                         // Positive: every top volume cleared the threshold above.
-                        return (i, i, T::one() / primal_volumes[k_dim][i]);
+                        let cell = &cells[i];
+                        return ((i, i), cell.in_callers_unit(T::one() / cell.volume, power));
                     }
                     let mut dual_vol = T::zero();
                     // The star is keyed by vertex label, which is the position in the skeleton
                     // only when the labels are contiguous.
                     let star = simplex.vertices.first().and_then(|&v| vertex_star.get(v));
                     for &cell_idx in star.map_or(&[][..], Vec::as_slice) {
-                        dual_vol += primal_volumes[max_dim][cell_idx];
+                        let cell = &cells[cell_idx];
+                        dual_vol += cell.in_callers_unit(cell.volume, power);
                     }
-                    (i, i, dual_vol / max_dim_plus_one)
+                    ((i, i), dual_vol / max_dim_plus_one)
                 })
                 .collect()
         };
 
-        let power = max_dim as i32 - 2 * k_dim as i32;
-        let triplets = triplets
-            .into_iter()
-            .map(|(i, j, scaled)| {
-                let mass = scale(scaled, -exponent * power);
-                // An entry off the diagonal can be the rounding residue of two orthogonal forms,
-                // so it may vanish where the masses on the diagonal must not.
-                let vanished = i == j && mass == T::zero() && scaled != T::zero();
-                if mass.is_finite() && !vanished {
-                    return Ok((i, j, mass));
-                }
-                Err(TopologyError::PointCloudError(format!(
+        let mut triplets = Vec::with_capacity(2 * masses.len());
+        for ((i, j), mass) in masses {
+            // This also covers a mass too small for `T`. The vertices carry the volumes and the top
+            // grade their reciprocals, so one of the two grades overflows with such a cell.
+            if !mass.is_finite() {
+                return Err(TopologyError::PointCloudError(format!(
                     "hodge_star_operators: the mass of grade {k_dim} simplices {i} and {j} is \
                      outside the range of the scalar type"
-                )))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+                )));
+            }
+            triplets.push((i, j, mass));
+            if i != j {
+                triplets.push((j, i, mass));
+            }
+        }
 
         let count = simplices.len();
         hodge_ops.push(

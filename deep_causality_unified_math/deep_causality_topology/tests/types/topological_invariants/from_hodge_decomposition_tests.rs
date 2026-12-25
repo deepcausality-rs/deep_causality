@@ -209,6 +209,46 @@ fn component_norms_are_representable_at_every_scale() {
     }
 }
 
+/// A component with an infinite coefficient has an infinite norm, and one with a NaN has none.
+#[test]
+fn component_norms_of_non_finite_coefficients() {
+    let m = manifold_with_scalar_field(LatticeComplex::<2, f64>::square_torus(3));
+    let with = |x: f64, y: f64| {
+        let mut values = vec![1.0; 18];
+        (values[2], values[11]) = (x, y);
+        CausalTensor::new(values, vec![18]).unwrap()
+    };
+    let inf = f64::INFINITY;
+    let inv = HodgeDecomposition::new(with(inf, 1.0), with(-inf, inf), with(f64::NAN, inf), 1)
+        .topological_invariants(&m)
+        .unwrap();
+    assert_eq!(inv.exact_l2_norm(), inf);
+    assert_eq!(inv.co_exact_l2_norm(), inf);
+    assert!(inv.harmonic_l2_norm().is_nan());
+}
+
+/// On nine cells of area `2¹⁰²³` the constant 0-form 1 has the norm `√(9 · 2¹⁰²³)`, while the sum
+/// of the masses is not a finite number.
+#[test]
+fn component_norms_are_finite_when_the_sum_of_the_masses_is_not() {
+    let lattice = LatticeComplex::<2, f64>::square_torus(3);
+    let m = Manifold::from_cubical_with_metric(
+        lattice,
+        CausalTensor::new(vec![0.0; 36], vec![36]).unwrap(),
+        CubicalReggeGeometry::per_axis([2.0_f64.powi(1000), 2.0_f64.powi(23)]),
+        0,
+    );
+    let form = |v: f64| CausalTensor::new(vec![v; 9], vec![9]).unwrap();
+    let inv = HodgeDecomposition::new(form(1.0), form(-2.0), form(0.0), 0)
+        .topological_invariants(&m)
+        .unwrap();
+    // √(9 · 2¹⁰²³) = 3 · √2 · 2⁵¹¹
+    let want = 3.0 * 2.0_f64.sqrt() * 2.0_f64.powi(511);
+    assert!((inv.exact_l2_norm() / want - 1.0).abs() < 1e-14);
+    assert!((inv.co_exact_l2_norm() / want - 2.0).abs() < 1e-14);
+    assert_eq!(inv.harmonic_l2_norm(), 0.0);
+}
+
 // ---------------------------------------------------------------------------
 // Betti number consistency
 // ---------------------------------------------------------------------------

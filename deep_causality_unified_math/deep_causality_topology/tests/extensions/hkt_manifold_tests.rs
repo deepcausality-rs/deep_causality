@@ -32,6 +32,12 @@ fn create_line_manifold() -> SimplicialManifold<f64, f64> {
     Manifold::new(complex, data, 0).expect("Failed to create manifold")
 }
 
+/// `len` isolated points.
+fn point_complex(len: usize) -> SimplicialComplex<f64> {
+    let points = (0..len).map(|i| Simplex::new(vec![i])).collect();
+    SimplicialComplex::new(vec![Skeleton::new(0, points)], vec![], vec![], vec![])
+}
+
 #[test]
 fn test_manifold_functor() {
     let manifold = create_line_manifold();
@@ -111,18 +117,9 @@ fn test_manifold_bind_reads_each_continuation_at_its_own_cell() {
 #[test]
 #[should_panic(expected = "one value per cell")]
 fn test_manifold_bind_rejects_a_continuation_over_other_cells() {
-    let four_points = SimplicialComplex::<f64>::new(
-        vec![Skeleton::new(
-            0,
-            (0..4).map(|i| Simplex::new(vec![i])).collect(),
-        )],
-        vec![],
-        vec![],
-        vec![],
-    );
     let _ = ManifoldWitness::<f64>::bind(create_line_manifold(), |x| {
         let data = CausalTensor::new(vec![x; 4], vec![4]).unwrap();
-        Manifold::new(four_points.clone(), data, 0).unwrap()
+        Manifold::new(point_complex(4), data, 0).unwrap()
     });
 }
 
@@ -130,19 +127,10 @@ fn test_manifold_bind_rejects_a_continuation_over_other_cells() {
 #[test]
 #[should_panic(expected = "must cover the same cells")]
 fn test_manifold_apply_rejects_arguments_over_other_cells() {
-    let four_points = SimplicialComplex::<f64>::new(
-        vec![Skeleton::new(
-            0,
-            (0..4).map(|i| Simplex::new(vec![i])).collect(),
-        )],
-        vec![],
-        vec![],
-        vec![],
-    );
     let functions: SimplicialManifold<f64, fn(f64) -> f64> =
         ManifoldWitness::<f64>::fmap(create_line_manifold(), |_| (|x| x) as fn(f64) -> f64);
     let data = CausalTensor::new(vec![1.0; 4], vec![4]).unwrap();
-    let arguments = Manifold::new(four_points, data, 0).unwrap();
+    let arguments = Manifold::new(point_complex(4), data, 0).unwrap();
     let _ = ManifoldWitness::<f64>::apply(functions, arguments);
 }
 
@@ -188,17 +176,28 @@ fn test_manifold_applicative_multi_func() {
 #[test]
 fn test_manifold_fold_follows_the_shape_of_permuted_data() {
     let digits = |acc: i64, x: i64| acc * 10 + x;
-    let four_points = SimplicialComplex::<f64>::new(
-        vec![Skeleton::new(
-            0,
-            (0..4).map(|i| Simplex::new(vec![i])).collect(),
-        )],
-        vec![],
-        vec![],
-        vec![],
-    );
     let data = CausalTensor::new(vec![1i64, 2, 3, 4], vec![2, 2]).unwrap();
     let transposed = data.permute_axes(&[1, 0]).unwrap();
-    let m = Manifold::new(four_points, transposed, 0).unwrap();
+    let m = Manifold::new(point_complex(4), transposed, 0).unwrap();
     assert_eq!(ManifoldWitness::<f64>::fold(m, 0, digits), 1324);
+}
+
+/// Three isolated points have as many cells as the line, but other ones.
+#[test]
+#[should_panic(expected = "one value per cell")]
+fn test_manifold_bind_rejects_as_many_values_over_other_cells() {
+    let _ = ManifoldWitness::<f64>::bind(create_line_manifold(), |x| {
+        let data = CausalTensor::new(vec![x; 3], vec![3]).unwrap();
+        Manifold::new(point_complex(3), data, 0).unwrap()
+    });
+}
+
+#[test]
+#[should_panic(expected = "must cover the same cells")]
+fn test_manifold_apply_rejects_as_many_arguments_over_other_cells() {
+    let functions: SimplicialManifold<f64, fn(f64) -> f64> =
+        ManifoldWitness::<f64>::fmap(create_line_manifold(), |_| (|x| x) as fn(f64) -> f64);
+    let data = CausalTensor::new(vec![1.0; 3], vec![3]).unwrap();
+    let arguments = Manifold::new(point_complex(3), data, 0).unwrap();
+    let _ = ManifoldWitness::<f64>::apply(functions, arguments);
 }

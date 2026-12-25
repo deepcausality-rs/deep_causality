@@ -339,3 +339,34 @@ fn a_dual_fraction_weights_each_cube_by_its_share_of_the_dual_cell() {
     let uniform = CubicalReggeGeometry::uniform(3.0);
     assert_eq!(reg.dual_fluid_fraction(&uniform, &lattice, &vertex), 0.5);
 }
+
+#[test]
+#[should_panic(expected = "one length per lattice edge")]
+fn a_dual_fraction_refuses_a_per_edge_metric_with_missing_lengths() {
+    let lattice = LatticeComplex::<1, f64>::open([3]);
+    let geom = CubicalReggeGeometry::from_edge_lengths(vec![1.0]);
+    let mut reg = CutCellRegistry::<1, f64>::new();
+    reg.insert(1, CutCell::solid(3.0));
+    reg.dual_fluid_fraction(&geom, &lattice, &LatticeCell::<1>::vertex([1]));
+}
+
+#[test]
+fn a_graded_dual_fraction_wraps_a_position_given_past_a_periodic_axis() {
+    let lattice = LatticeComplex::<2, f64>::torus([3, 4]);
+    let geom = CubicalReggeGeometry::from_edge_lengths(
+        (0..lattice.iter_cells(1).count())
+            .map(|i| 1.0 + 0.25 * i as f64)
+            .collect(),
+    );
+    let reg = distinct_fractions(&lattice);
+    for k in 0..=2 {
+        for cell in lattice.iter_cells(k) {
+            let [x, y] = *cell.position();
+            let want = reg.dual_fluid_fraction(&geom, &lattice, &cell);
+            for past in [[x + 3, y], [x, y + 4], [x + 6, y + 4]] {
+                let same = LatticeCell::<2>::new(past, cell.orientation());
+                assert_eq!(reg.dual_fluid_fraction(&geom, &lattice, &same), want);
+            }
+        }
+    }
+}

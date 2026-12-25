@@ -107,9 +107,8 @@ fn test_hodge_star_out_of_bounds() {
 
 #[test]
 fn test_laplacian_scalar_field_geometric() {
-    // The field is linear with gradient (10, 15), so the value at vertex i is
-    // -|T| grad l_i . (10, 15) / (|T| / 3) with the sign of the positive Laplacian:
-    // 3 (-17.5, 2.5, 15).
+    // The field is linear with gradient (10, 15), so the positive Laplacian at vertex i is
+    // |T| grad l_i . (10, 15) / (|T| / 3): 3 (-17.5, 2.5, 15).
     let laplacian = setup_triangle_manifold().laplacian(0);
     assert_close(laplacian.as_slice(), &[-52.5, 7.5, 45.0]);
 }

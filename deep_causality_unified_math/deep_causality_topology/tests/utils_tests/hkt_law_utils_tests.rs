@@ -9,11 +9,12 @@
 //! `tests/extensions` measures against, so a comparator that accepts too much or a sweep that
 //! covers less than its doc claims weakens those suites without failing anything itself.
 
-use deep_causality_topology::ChainComplex;
+use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::utils_tests::{
     LawRng, approx_eq, approx_eq_slice, chain_cases, graph_cases, manifold_cases, path_complex,
     path_complex_len,
 };
+use deep_causality_topology::{ChainComplex, ReggeGeometry};
 
 const TOL: f64 = 1e-9;
 
@@ -228,16 +229,34 @@ fn path_complex_len_rejects_a_degenerate_vertex_count() {
 
 #[test]
 fn manifold_cases_sweep_every_legal_cursor() {
-    // A path on `n` vertices has `2n - 1` simplices, and each one is a focus.
-    let expected: Vec<(usize, usize)> = [3, 5, 9]
+    // A path on `n` vertices has `2n - 1` simplices, and each one is a focus, without a metric and
+    // with one.
+    let expected: Vec<(usize, usize, bool)> = [3, 5, 9]
         .into_iter()
-        .flat_map(|len| (0..len).map(move |cursor| (len, cursor)))
+        .flat_map(|len| {
+            (0..len).flat_map(move |cursor| [(len, cursor, false), (len, cursor, true)])
+        })
         .collect();
-    let swept: Vec<(usize, usize)> = manifold_cases(0xC4A1)
+    let swept: Vec<(usize, usize, bool)> = manifold_cases(0xC4A1)
         .iter()
-        .map(|c| (c.value.data().len(), c.value.cursor()))
+        .map(|c| {
+            (
+                c.value.data().len(),
+                c.value.cursor(),
+                c.value.metric().is_some(),
+            )
+        })
         .collect();
     assert_eq!(swept, expected);
+}
+
+/// The metric of a case holds the distances between consecutive vertices at `0, 1, 4, 9, 16`.
+#[test]
+fn manifold_cases_carry_unequal_edge_lengths() {
+    let lengths = ReggeGeometry::new(CausalTensor::from_vec(vec![1.0, 3.0, 5.0, 7.0], &[4]));
+    let cases = manifold_cases(0xC4A1);
+    let widest = cases.last().expect("at least one case");
+    assert_eq!(widest.value.metric(), Some(&lengths));
 }
 
 #[test]

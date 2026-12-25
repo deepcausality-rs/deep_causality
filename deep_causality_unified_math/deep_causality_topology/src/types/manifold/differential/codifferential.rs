@@ -93,11 +93,11 @@ where
 /// Solves `M x = b` for the `n` cells of a grade, where a missing entry of `b` reads as zero.
 ///
 /// A cell whose diagonal mass is at most [`zero_mass_tolerance`] is massless: it takes the value
-/// zero and is left out of the system. A diagonal `M` is divided by. A coupled one is symmetric
-/// positive definite, with a condition number that Jacobi scaling bounds by the shape of the cells
-/// and not by their number, so it is solved by preconditioned conjugate gradient to the resolution
-/// of `R`. A non-finite `b`, or a matrix that is not positive definite, gives NaN at every cell
-/// with mass.
+/// zero and is left out of the system. A diagonal `M` is divided by, so a non-finite entry of `b`
+/// stays at its cell. A coupled one is symmetric positive definite, with a condition number that
+/// Jacobi scaling bounds by the shape of the cells and not by their number, so it is solved by
+/// preconditioned conjugate gradient to the resolution of `R`; there a non-finite `b`, or a matrix
+/// that is not positive definite, gives NaN at every cell with mass.
 fn solve_mass<R>(mass: &CsrMatrix<R>, b: &[R], n: usize) -> Vec<R>
 where
     R: RealField + MaybeParallel + FromPrimitive,

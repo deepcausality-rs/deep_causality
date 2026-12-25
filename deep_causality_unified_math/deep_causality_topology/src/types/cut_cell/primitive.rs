@@ -108,7 +108,7 @@ impl<const D: usize, R: RealField> Primitive<D, R> {
                     "the body is wider than the periodic axis {a} and overlaps itself"
                 )));
             }
-            let c = center[a] - period * (center[a] / period).floor();
+            let c = wrap_into_period(center[a], period);
             for image in &mut centers {
                 image[a] = c;
             }
@@ -146,5 +146,36 @@ impl<const D: usize, R: RealField> Primitive<D, R> {
             Primitive::Cylinder { .. } => SourceGeometry::Cylinder,
             Primitive::Ball { .. } => SourceGeometry::Sphere,
         }
+    }
+}
+
+/// The coordinate in `[0, period)` that lies a whole number of periods from `x`; `period` itself
+/// where the distance below it is under the rounding of the period. A non-finite `x` is returned
+/// as it is.
+///
+/// The remainder is taken by subtracting `period · 2ᵏ` in descending `k`. Every step is exact, so
+/// the phase of `x` survives at any ratio of `x` to `period`.
+fn wrap_into_period<R: RealField>(x: R, period: R) -> R {
+    if !x.is_finite() {
+        return x;
+    }
+    let mut rest = x.abs();
+    let mut step = period;
+    while step <= rest - step {
+        step += step;
+    }
+    loop {
+        if rest >= step {
+            rest -= step;
+        }
+        if step <= period {
+            break;
+        }
+        step /= R::one() + R::one();
+    }
+    if x < R::zero() && rest > R::zero() {
+        period - rest
+    } else {
+        rest
     }
 }

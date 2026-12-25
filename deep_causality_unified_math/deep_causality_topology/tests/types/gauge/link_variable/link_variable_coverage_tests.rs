@@ -9,8 +9,21 @@
 use deep_causality_num_complex::Complex;
 use deep_causality_stats::Xoshiro256;
 use deep_causality_topology::{
-    GaugeGroup, LinkVariable, LinkVariableError, RandomField, SE3, SO3_1, SU2, SU3,
+    GaugeGroup, LinkVariable, LinkVariableError, RandomField, SO3_1, SU2, SU3,
 };
+
+/// SU(4) with every default of the trait.
+#[derive(Debug, Clone)]
+struct SU4;
+
+impl GaugeGroup for SU4 {
+    const LIE_ALGEBRA_DIM: usize = 15;
+    const IS_ABELIAN: bool = false;
+
+    fn name() -> &'static str {
+        "SU(4)"
+    }
+}
 
 // ============================================================================
 // try_from_phase: general SU(n) arm for n >= 4 (matrix_dim() == 4 here).
@@ -18,10 +31,10 @@ use deep_causality_topology::{
 
 #[test]
 fn test_try_from_phase_general_arm_dim_four() {
-    // SO3_1::matrix_dim() == 4, so this drives the `_ =>` general SU(n) arm:
+    // SU4::matrix_dim() == 4, so this drives the `_ =>` general SU(n) arm:
     //   diag(exp(iφ), exp(-iφ/(n-1)), exp(-iφ/(n-1)), ...).
     let phase = 0.5_f64;
-    let link: LinkVariable<SO3_1, Complex<f64>, f64> =
+    let link: LinkVariable<SU4, Complex<f64>, f64> =
         LinkVariable::try_from_phase(phase).expect("phase link for 4x4 group");
 
     let s = link.as_slice();
@@ -199,7 +212,7 @@ fn assert_special_unitary<G: GaugeGroup>(u: &LinkVariable<G, Complex<f64>, f64>,
 #[test]
 fn test_project_sun_random_4x4_is_special_unitary() {
     let mut rng = Xoshiro256::from_seed(11);
-    let m: LinkVariable<SO3_1, Complex<f64>, f64> = LinkVariable::try_from_matrix(
+    let m: LinkVariable<SU4, Complex<f64>, f64> = LinkVariable::try_from_matrix(
         (0..16)
             .map(|_| Complex::<f64>::generate_uniform(&mut rng))
             .collect(),
@@ -215,7 +228,7 @@ fn test_project_sun_random_4x4_is_special_unitary() {
 #[test]
 fn test_try_random_at_dimension_four() {
     let mut rng = Xoshiro256::from_seed(5);
-    let u: LinkVariable<SE3, Complex<f64>, f64> = LinkVariable::try_random(&mut rng).unwrap();
+    let u: LinkVariable<SU4, Complex<f64>, f64> = LinkVariable::try_random(&mut rng).unwrap();
     assert_special_unitary(&u, 1e-9);
 }
 
@@ -242,7 +255,7 @@ fn test_project_sun_rejects_rank_deficient_2x2() {
 
 #[test]
 fn test_project_sun_rejects_rank_deficient_4x4() {
-    let m: LinkVariable<SO3_1, Complex<f64>, f64> =
+    let m: LinkVariable<SU4, Complex<f64>, f64> =
         LinkVariable::try_from_matrix(rank_deficient_4x4()).unwrap();
     assert_projection_rejected(&m);
 }
@@ -251,7 +264,7 @@ fn test_project_sun_rejects_rank_deficient_4x4() {
 fn test_project_sun_rejects_non_finite_input() {
     let mut data = matrix_4x4();
     data[5] = c(f64::NAN, 0.0);
-    let m: LinkVariable<SO3_1, Complex<f64>, f64> = LinkVariable::try_from_matrix(data).unwrap();
+    let m: LinkVariable<SU4, Complex<f64>, f64> = LinkVariable::try_from_matrix(data).unwrap();
     assert_projection_rejected(&m);
 }
 

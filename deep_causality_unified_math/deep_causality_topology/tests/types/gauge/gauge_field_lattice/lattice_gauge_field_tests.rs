@@ -192,13 +192,26 @@ fn test_lattice_gauge_field_with_source_transforms_type() {
     assert!((*attached.beta() - 2.0_f64).abs() < 1e-12);
 }
 
+/// SU(4) with every default of the trait.
+#[derive(Debug, Clone)]
+struct SU4;
+
+impl deep_causality_topology::GaugeGroup for SU4 {
+    const LIE_ALGEBRA_DIM: usize = 15;
+    const IS_ABELIAN: bool = false;
+
+    fn name() -> &'static str {
+        "SU(4)"
+    }
+}
+
 #[test]
 fn test_four_by_four_group_supports_random_start_sweep_smearing_and_flow() {
-    use deep_causality_topology::{FlowMethod, FlowParams, SO3_1, SmearingParams};
+    use deep_causality_topology::{FlowMethod, FlowParams, SmearingParams};
 
     let lattice = create_test_lattice();
     let mut rng = Xoshiro256::from_seed(3);
-    let mut field: LatticeGaugeField<SO3_1, 2, Complex<f64>, f64> =
+    let mut field: LatticeGaugeField<SU4, 2, Complex<f64>, f64> =
         LatticeGaugeField::try_random(lattice, 6.0, &mut rng).expect("hot start for a 4x4 group");
 
     let rate = field

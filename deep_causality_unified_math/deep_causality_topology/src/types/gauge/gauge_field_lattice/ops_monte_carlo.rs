@@ -9,6 +9,7 @@
 //! and local action changes.
 
 use super::utils::{link_index, rectangle_fits};
+use crate::types::gauge::link_variable::ops::require_unitary;
 use crate::{GaugeGroup, LatticeCell, LatticeGaugeField, LinkVariable, TopologyError};
 use deep_causality_algebra::{ComplexField, DivisionAlgebra, Field, RealField};
 use deep_causality_num::{FromPrimitive, ToPrimitive};
@@ -52,12 +53,13 @@ impl<
     ///
     /// # Errors
     ///
-    /// Returns error if `edge` is not an edge of the lattice.
+    /// Returns error if `edge` is not an edge of the lattice or if the gauge group is not unitary.
     pub fn try_staple(&self, edge: &LatticeCell<D>) -> Result<LinkVariable<G, M, R>, TopologyError>
     where
         M: Field + DivisionAlgebra<R>,
         R: RealField,
     {
+        require_unitary::<G>().map_err(TopologyError::from)?;
         if link_index(&self.lattice, edge).is_none() {
             return Err(TopologyError::LatticeGaugeError(format!(
                 "{:?} is not an edge of the lattice",
@@ -144,7 +146,7 @@ impl<
     ///
     /// # Errors
     ///
-    /// Returns error if `edge` is not an edge of the lattice.
+    /// Returns error if `edge` is not an edge of the lattice or if the gauge group is not unitary.
     pub fn try_local_action_change(
         &self,
         edge: &LatticeCell<D>,

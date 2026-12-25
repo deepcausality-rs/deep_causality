@@ -21,6 +21,7 @@ use std::fmt::Debug;
 ///
 /// - `LIE_ALGEBRA_DIM`: Number of generators (gauge bosons)
 /// - `IS_ABELIAN`: Whether the group is commutative
+/// - `IS_UNITARY`: Whether the matrices of the group are unitary (default true)
 /// - `SPACETIME_DIM`: Dimension of spacetime (default 4)
 ///
 /// # Examples
@@ -51,6 +52,15 @@ pub trait GaugeGroup: Clone + Debug {
     /// For abelian groups: F = dA (field strength is exterior derivative of potential)
     /// For non-abelian groups: F = dA + A∧A (includes self-interaction)
     const IS_ABELIAN: bool;
+
+    /// Whether the matrix representation consists of the unitary blocks of
+    /// [`block_dims`](Self::block_dims): SU(n) and U(1) factors.
+    ///
+    /// The default is true. A group with another representation, such as SO(3,1) with its boosts
+    /// or SE(3) with its homogeneous matrices, must set it to false. The operations on links and
+    /// lattice gauge fields that project to the group, or that take `U†` for `U⁻¹`, return an
+    /// error for such a group.
+    const IS_UNITARY: bool = true;
 
     /// Number of spacetime dimensions (default 4).
     const SPACETIME_DIM: usize = 4;
@@ -100,8 +110,9 @@ pub trait GaugeGroup: Clone + Debug {
     /// Sizes of the diagonal blocks of the matrix representation, one per factor of the group.
     ///
     /// The sizes sum to [`matrix_dim`](Self::matrix_dim) and are listed in the order of the
-    /// blocks. A block of size one is a U(1) factor, whose element is a phase; a block of size
-    /// `n >= 2` is an SU(n) factor with determinant one.
+    /// blocks. When [`IS_UNITARY`](Self::IS_UNITARY) holds, a block of size one is a U(1) factor,
+    /// whose element is a phase, and a block of size `n >= 2` is an SU(n) factor with determinant
+    /// one.
     ///
     /// The default is a single block, the representation of a simple group or of U(1). A product
     /// group lists its factors, `[2, 1]` for SU(2)×U(1).

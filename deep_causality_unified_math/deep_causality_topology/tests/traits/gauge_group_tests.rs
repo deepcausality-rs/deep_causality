@@ -6,7 +6,7 @@
 //! The default methods of `GaugeGroup`, on groups that override none of them.
 
 use deep_causality_metric::Metric;
-use deep_causality_topology::GaugeGroup;
+use deep_causality_topology::{GaugeGroup, SE3, SO3_1, SU2, SU2_U1, SU3, SU3_SU2_U1, U1};
 
 /// A group with `DIM` generators and every default in place.
 #[derive(Debug, Clone)]
@@ -57,4 +57,14 @@ fn structure_constants_default_to_an_abelian_algebra() {
 fn the_default_metric_is_four_dimensional_minkowski() {
     assert_eq!(Defaults::<3>::SPACETIME_DIM, 4);
     assert_eq!(Defaults::<3>::default_metric(), Metric::Minkowski(4));
+}
+
+#[test]
+fn the_unitary_groups_are_the_products_of_su_n_and_u1() {
+    const {
+        assert!(Defaults::<3>::IS_UNITARY);
+        assert!(U1::IS_UNITARY && SU2::IS_UNITARY && SU3::IS_UNITARY);
+        assert!(SU2_U1::IS_UNITARY && SU3_SU2_U1::IS_UNITARY);
+        assert!(!SO3_1::IS_UNITARY && !SE3::IS_UNITARY);
+    }
 }

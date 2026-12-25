@@ -104,6 +104,7 @@ pub fn viscous_surface_force<const D: usize, R: DecNsScalar>(
     mu: R,
 ) -> Result<[R; D], PhysicsError> {
     use alloc::format;
+    use deep_causality_topology::ChainComplex;
 
     let dx = manifold
         .metric()
@@ -125,8 +126,13 @@ pub fn viscous_surface_force<const D: usize, R: DecNsScalar>(
         .map(|(vertex, v)| (*vertex.position(), *v))
         .collect();
 
+    let num_top_cells = complex.num_cells(D);
+
     let mut force = [R::zero(); D];
-    for (_, cut) in registry.iter() {
+    for (&cell_id, cut) in registry.iter() {
+        if cell_id >= num_top_cells {
+            continue;
+        }
         for fragment in cut.fragments() {
             let area = fragment.area();
             let centroid = fragment.centroid();

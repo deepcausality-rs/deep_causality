@@ -26,8 +26,9 @@ where
     /// edge vectors.
     ///
     /// # Errors
-    /// A `ManifoldError` when the edge lengths belong to no Euclidean simplex, or when the bone or
-    /// a facet at it is degenerate and so has no direction to measure the angle from.
+    /// A `ManifoldError` when the edge lengths belong to no Euclidean simplex, when one of them is
+    /// not finite, or when the bone or a facet at it is degenerate and so has no direction to
+    /// measure the angle from. Only the cells at a bone inside the complex are examined.
     ///
     /// A flat cell is accepted, with an angle of `0` or `π`. Rounding moves the lengths of a flat
     /// cell either way, so lengths are refused only when no change within the rounding of the edge
@@ -278,7 +279,7 @@ fn simplex_angle<R: RealField>(lengths: &[Vec<R>]) -> Result<R, TopologyError> {
     };
 
     let n = lengths.len();
-    if (0..n).any(|a| (a + 1..n).any(|b| length(a, b) < zero || !length(a, b).is_finite())) {
+    if (0..n).any(|a| (a + 1..n).any(|b| length(a, b) < zero)) {
         return Err(no_simplex());
     }
 

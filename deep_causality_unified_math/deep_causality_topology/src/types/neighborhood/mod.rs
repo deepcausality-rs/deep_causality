@@ -104,10 +104,11 @@ pub(super) fn shift_coord<const D: usize, R: deep_causality_algebra::RealField>(
     if dim_max == 0 {
         return None;
     }
-    let raw = coord as i64 + delta;
+    // `i128` holds every coordinate and every sum with an offset.
+    let (raw, extent) = (coord as i128 + i128::from(delta), dim_max as i128);
     if complex.periodic()[axis] {
-        Some(raw.rem_euclid(dim_max as i64) as usize)
-    } else if raw < 0 || raw >= dim_max as i64 {
+        Some(raw.rem_euclid(extent) as usize)
+    } else if raw < 0 || raw >= extent {
         None
     } else {
         Some(raw as usize)
@@ -131,8 +132,16 @@ pub(super) fn chebyshev_neighbors<const D: usize, R: deep_causality_algebra::Rea
         let extent = top_axis_range(complex, axis);
         let coords: Vec<usize> = if complex.periodic()[axis] {
             let count = k.saturating_mul(2).saturating_add(1).min(extent);
-            let start = p + extent - k % extent;
-            (0..count).map(|i| (start + i) % extent).collect()
+            let back = k % extent;
+            let start = if p >= back {
+                p - back
+            } else {
+                extent - (back - p)
+            };
+            let before_wrap = count.min(extent - start);
+            (start..start + before_wrap)
+                .chain(0..count - before_wrap)
+                .collect()
         } else {
             (p.saturating_sub(k)..=p.saturating_add(k).min(extent - 1)).collect()
         };

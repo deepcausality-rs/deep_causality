@@ -224,8 +224,11 @@ pub(super) fn circle_in_rect_arcs<R: RealField + FromPrimitive>(
 
     let half = R::one() / (R::one() + R::one());
     // Across a gap of angle `g` the circle leaves the rectangle by about `r·g²/8`. A gap whose
-    // excursion is rounding belongs to a circle that touches a side, and does not end the arc.
-    let touching = (R::epsilon() * R::from_f64(64.0).expect("64 is representable")).sqrt();
+    // excursion is within `2ε` of the coordinates that place the circle against a side belongs to
+    // a circle that touches the side, and does not end the arc.
+    let reach = rmax(center[0].abs(), center[1].abs()) + r;
+    let sixteen = R::from_u32(16).expect("16 is representable");
+    let touching = (R::epsilon() * sixteen * (reach / r)).sqrt();
     let mut parts: Vec<Vec<(R, R)>> = Vec::new();
     for w in breaks.windows(2) {
         let (a, b) = (w[0], w[1]);
@@ -296,6 +299,11 @@ fn arcs_of_part<R: RealField + FromPrimitive>(part: &[(R, R)], start: R, r: R) -
                 (r * step, [mid.cos(), mid.sin()])
             })
             .collect();
+    }
+    // The squares of the components of a very short chord underflow.
+    let largest = rmax(normal[0].abs(), normal[1].abs());
+    if largest > R::zero() && largest < R::epsilon() {
+        normal = normal.map(|n| n / largest);
     }
     let len = (normal[0] * normal[0] + normal[1] * normal[1]).sqrt();
     if len <= R::zero() {

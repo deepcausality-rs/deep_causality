@@ -41,6 +41,8 @@ pub struct SO3_1;
 impl GaugeGroup for SO3_1 {
     const LIE_ALGEBRA_DIM: usize = 6;
     const IS_ABELIAN: bool = false;
+    /// A boost is a symmetric matrix, not a unitary one.
+    const IS_UNITARY: bool = false;
 
     fn name() -> &'static str {
         "SO(3,1)"

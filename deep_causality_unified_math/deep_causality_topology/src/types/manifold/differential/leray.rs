@@ -201,7 +201,9 @@ where
     /// # Errors
     /// * `TopologyError::DimensionMismatch` on a field-length mismatch.
     /// * `TopologyError::InvalidInput` for a missing metric, an out-of-range edge/vertex, a
-    ///   fully-constrained domain, or prescribed (inflow) edges without a reference.
+    ///   fully-constrained domain, or prescribed (inflow) edges without a reference. With any
+    ///   edge or vertex given, also when `M₁` is not diagonal, as on a simplicial complex of
+    ///   dimension 2 or higher.
     /// * `TopologyError::HodgeDecompositionFailed` when the CG solve does not converge.
     pub fn leray_project_open_opts(
         &self,
@@ -291,8 +293,9 @@ where
     ///
     /// # Errors
     /// * `TopologyError::DimensionMismatch` on a field-length mismatch.
-    /// * `TopologyError::InvalidInput` for a missing metric, an out-of-range edge index, or a
-    ///   fully-constrained domain.
+    /// * `TopologyError::InvalidInput` for a missing metric, an out-of-range edge index or a
+    ///   fully-constrained domain, and, with any edge or row given, when `M₁` is not diagonal, as
+    ///   on a simplicial complex of dimension 2 or higher.
     /// * `TopologyError::HodgeDecompositionFailed` when the CG solve does not converge.
     pub fn leray_project_constrained_weighted_opts(
         &self,
@@ -362,7 +365,8 @@ where
     /// potential); the `λ` block is seeded at zero.
     ///
     /// # Errors
-    /// As [`Self::leray_project_open_opts`], plus an out-of-range weighted-row edge index.
+    /// As [`Self::leray_project_open_opts`], where a weighted row also requires a diagonal `M₁`, plus
+    /// an out-of-range weighted-row edge index.
     #[allow(clippy::too_many_arguments)]
     pub fn leray_project_open_weighted_opts(
         &self,
@@ -1041,9 +1045,9 @@ where
     }
 }
 
-/// The projections with fixed edges, a reference face or weighted rows divide by the grade-1 mass
-/// edge by edge, and masking the gradient on the fixed edges is the orthogonal projection only
-/// when no fixed edge is coupled to a free one.
+/// The projections with fixed edges, a reference face or weighted rows read the grade-1 mass as one
+/// number per edge, and the weighted rows also divide by it. Masking the gradient on the fixed edges
+/// is the orthogonal projection only when no fixed edge is coupled to a free one.
 fn require_diagonal<R: RealField>(star1: &CsrMatrix<R>) -> Result<(), TopologyError> {
     if super::stencil::build::is_diagonal(star1) {
         return Ok(());

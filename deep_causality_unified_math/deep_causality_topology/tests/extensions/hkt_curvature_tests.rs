@@ -31,15 +31,15 @@ const TOL: f64 = 1e-9;
 /// verified before it is used.
 fn antisymmetric_tensor(dim: usize, rng: &mut LawRng) -> CurvatureTensor<f64> {
     let mut comps = vec![0.0f64; dim * dim * dim * dim];
-    let at = |d: usize, a: usize, b: usize, c: usize| ((d * dim + c) * dim + a) * dim + b;
+    let at = |d: usize, c: usize, a: usize, b: usize| ((d * dim + c) * dim + a) * dim + b;
 
     for d in 0..dim {
         for a in 0..dim {
             for b in 0..a {
                 for c in 0..dim {
                     let x = rng.well_scaled(1.0);
-                    comps[at(d, a, b, c)] = x;
-                    comps[at(d, b, a, c)] = -x;
+                    comps[at(d, c, a, b)] = x;
+                    comps[at(d, c, b, a)] = -x;
                 }
             }
         }
@@ -50,7 +50,7 @@ fn antisymmetric_tensor(dim: usize, rng: &mut LawRng) -> CurvatureTensor<f64> {
         for a in 0..dim {
             for b in 0..dim {
                 for c in 0..dim {
-                    let s = comps[at(d, a, b, c)] + comps[at(d, b, a, c)];
+                    let s = comps[at(d, c, a, b)] + comps[at(d, c, b, a)];
                     assert!(
                         s.abs() < 1e-12,
                         "generator failed to be antisymmetric in (a,b)"
@@ -62,7 +62,7 @@ fn antisymmetric_tensor(dim: usize, rng: &mut LawRng) -> CurvatureTensor<f64> {
 
     CurvatureTensor::from_generator(dim, Metric::Euclidean(dim), CurvatureSymmetry::None, {
         let comps = comps.clone();
-        move |d, c, a, b| comps[at(d, a, b, c)]
+        move |d, c, a, b| comps[at(d, c, a, b)]
     })
 }
 

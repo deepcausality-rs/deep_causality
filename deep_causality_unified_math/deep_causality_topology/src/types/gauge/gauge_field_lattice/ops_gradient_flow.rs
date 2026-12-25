@@ -130,7 +130,7 @@ impl<
     ///
     /// Returns error if `epsilon` is not positive, `t_max` is negative, either is not finite, or
     /// `epsilon` is too small to advance a flow time of `t_max` at the precision of `R`. Returns
-    /// error if flow computation fails.
+    /// error if flow computation fails, as it does for a gauge group that is not unitary.
     pub fn try_flow(&self, params: &FlowParams<R>) -> Result<Self, TopologyError>
     where
         M: Field + DivisionAlgebra<R> + ComplexField<R>,

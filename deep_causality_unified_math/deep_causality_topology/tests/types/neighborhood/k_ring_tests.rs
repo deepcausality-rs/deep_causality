@@ -127,9 +127,26 @@ fn test_k_ring_of_any_radius_covers_the_grid() {
         let cells = (0..2)
             .map(|a| [5, 4][a] - usize::from(!periodic[a]))
             .product::<usize>();
-        assert_eq!(all.len(), cells - 1);
+        let others: Vec<_> = (0..cells).filter(|&id| id != 7).collect();
+        assert_eq!(all, others);
         assert_eq!(reach::<{ usize::MAX }>(periodic), all);
         assert_eq!(reach::<{ usize::MAX / 2 + 1 }>(periodic), all);
         assert_eq!(reach::<{ usize::MAX / 2 }>(periodic), all);
+    }
+}
+
+#[test]
+fn test_k_ring_wraps_on_an_axis_of_the_largest_extent() {
+    const N: usize = usize::MAX;
+    let c = LatticeComplex::<1, f64>::torus([N]);
+    for (target, ring) in [
+        (0, [N - 2, N - 1, 1, 2]),
+        (1, [N - 1, 0, 2, 3]),
+        (N / 2, [N / 2 - 2, N / 2 - 1, N / 2 + 1, N / 2 + 2]),
+        (N - 2, [N - 4, N - 3, N - 1, 0]),
+        (N - 1, [N - 3, N - 2, 0, 1]),
+    ] {
+        let got: Vec<_> = KRing::<2>.neighbors(&c, target).collect();
+        assert_eq!(got, ring, "target {target}");
     }
 }

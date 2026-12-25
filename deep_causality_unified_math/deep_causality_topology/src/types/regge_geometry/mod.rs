@@ -8,7 +8,7 @@ use deep_causality_metric::Metric;
 use deep_causality_tensor::CausalTensor;
 
 use crate::utils::unit_scale::normalize;
-use crate::{Simplex, SimplicialComplex, TopologyError};
+use crate::{Simplex, SimplicialComplex, TopologyError, TopologyErrorEnum};
 
 mod curvature;
 mod gram;
@@ -48,6 +48,10 @@ where
     ///
     /// # Returns
     /// The metric signature derived from edge length geometry.
+    ///
+    /// # Panics
+    /// When the complex has no edge between two vertices of the simplex, and when the length of
+    /// one is infinite or not a number.
     pub fn metric_at(&self, complex: &SimplicialComplex<R>, grade: usize, index: usize) -> Metric {
         // 1. Retrieve the simplex
         let simplex = &complex.skeletons[grade].simplices[index];
@@ -61,7 +65,10 @@ where
         // 2. The lengths between its vertices, in a unit that keeps their squares in range
         let lengths = self
             .normalized_lengths(complex, &simplex.vertices)
-            .expect("Edge not found in 1-skeleton");
+            .unwrap_or_else(|e| match e.0 {
+                TopologyErrorEnum::SimplexNotFound => panic!("Edge not found in 1-skeleton"),
+                _ => panic!("metric_at: {e}"),
+            });
 
         // 3. Compute the signature from the Gram matrix
         let (p, q, r) = signature(&lengths);
@@ -104,6 +111,11 @@ where
         Ok(lengths.chunks(n).map(<[R]>::to_vec).collect())
     }
 
+    /// The length of the edge between `u` and `v`.
+    ///
+    /// # Errors
+    /// `SimplexNotFound` when the complex has no such edge, and `ManifoldError` when its length is
+    /// not finite.
     fn get_edge_length(
         &self,
         complex: &SimplicialComplex<R>,
@@ -114,7 +126,14 @@ where
             vertices: if u < v { vec![u, v] } else { vec![v, u] },
         };
         if let Some(idx) = complex.skeletons[1].get_index(&edge) {
-            Ok(self.edge_lengths.as_slice()[idx])
+            let length = self.edge_lengths.as_slice()[idx];
+            if length.is_finite() {
+                return Ok(length);
+            }
+            Err(TopologyError::ManifoldError(format!(
+                "The edge lengths belong to no Euclidean simplex: the one between the vertices \
+                 {u} and {v} is not finite"
+            )))
         } else {
             Err(TopologyError::SimplexNotFound())
         }

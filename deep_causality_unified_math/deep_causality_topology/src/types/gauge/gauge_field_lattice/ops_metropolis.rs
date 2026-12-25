@@ -34,7 +34,7 @@ impl<
     ///
     /// # Algorithm
     ///
-    /// 1. Propose: U' = R · U where R is a random element of the gauge group near identity
+    /// 1. Propose: U' = R · U where R is a random element of the unitary gauge group near identity
     /// 2. Compute: ΔS = `S[U'] - S[U]` using the local action change
     /// 3. Accept with probability: min(1, e^{-ΔS})
     ///
@@ -58,8 +58,8 @@ impl<
     ///
     /// # Errors
     ///
-    /// Returns error if `epsilon` is not positive, if `edge` is not an edge of the lattice, or if
-    /// link creation fails.
+    /// Returns error if `epsilon` is not positive, if `edge` is not an edge of the lattice, if the
+    /// gauge group is not unitary ([`GaugeGroup::IS_UNITARY`]), or if link creation fails.
     pub fn try_metropolis_update<RngType>(
         &mut self,
         edge: &LatticeCell<D>,
@@ -177,7 +177,7 @@ impl<
         Ok(accepted as f64 / total as f64)
     }
 
-    /// Generate a small gauge group element near identity for Metropolis proposals.
+    /// Generate a small element of a unitary gauge group near identity for Metropolis proposals.
     ///
     /// Creates `R ≈ 𝟙 + iεX`, the first-order expansion of `exp(iεX)`, where `X` is a random
     /// Hermitian matrix with the blocks of [`GaugeGroup::block_dims`], traceless in every SU(n)

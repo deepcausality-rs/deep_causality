@@ -5,6 +5,7 @@
 
 //! Tests for the lazy lumped-mass Hodge ⋆ population.
 
+use deep_causality_num::{BFloat16, lift};
 use deep_causality_topology::{Simplex, SimplicialComplex, Skeleton};
 
 #[test]
@@ -595,4 +596,108 @@ fn test_an_isolated_point_has_unit_mass() {
     let ops = complex.hodge_star_operators().expect("two points");
     assert_eq!(ops.len(), 1);
     assert_eq!(diagonal(&ops[0]), [1.0, 1.0]);
+}
+
+/// Cells whose sizes differ by more than the range of the scalar each have their own masses.
+#[test]
+fn test_cells_of_very_different_size_keep_their_masses() {
+    let (small, large) = (1e-300, 1e300);
+    let complex: SimplicialComplex<f64> = SimplicialComplex::with_geometry(
+        closure(&[vec![0, 1], vec![1, 2]]),
+        Vec::new(),
+        Vec::new(),
+        vec![small, 0.0, large],
+        1,
+    );
+    let ops = complex.hodge_star_operators().expect("two segments");
+    assert_masses(&ops[0], &[small / 2.0, large / 2.0, large / 2.0], "vertex");
+    assert_masses(&ops[1], &[1.0 / small, 1.0 / large], "edge");
+
+    // Two copies of the reference triangle that share their corner at the origin. The edge masses
+    // of a triangle do not depend on its size.
+    let (small, large) = (2.0_f64.powi(-500), 2.0_f64.powi(500));
+    let complex: SimplicialComplex<f64> = SimplicialComplex::with_geometry(
+        closure(&[vec![0, 1, 2], vec![0, 3, 4]]),
+        Vec::new(),
+        Vec::new(),
+        vec![0.0, 0.0, small, 0.0, 0.0, small, large, 0.0, 0.0, large],
+        2,
+    );
+    let ops = complex.hodge_star_operators().expect("two triangles");
+    let vertex = |h: f64| h * h / 6.0;
+    let (s, l) = (vertex(small), vertex(large));
+    assert_masses(&ops[0], &[s + l, s, s, l, l], "vertex");
+    let (leg, hypotenuse) = (1.0 / 3.0, 1.0 / 6.0);
+    // Edge order: 01, 02, 03, 04, 12, 34.
+    let edges = [leg, leg, leg, leg, hypotenuse, hypotenuse];
+    assert_masses(&ops[1], &edges, "edge");
+    let faces = [2.0 / small / small, 2.0 / large / large];
+    assert_masses(&ops[2], &faces, "face");
+}
+
+/// The masses do not depend on where a cell lies. The offset is `2²²` times the size of the cell,
+/// whose coordinates are exact.
+#[test]
+fn test_masses_do_not_depend_on_the_distance_from_the_origin() {
+    let size = 2.0_f32.powi(-8);
+    let build = |offset: f32| -> SimplicialComplex<f32> {
+        let coords = (0..5)
+            .flat_map(|v| (0..4).map(move |axis| if v == axis + 1 { size } else { 0.0 }))
+            .map(|x| x + offset)
+            .collect();
+        SimplicialComplex::with_geometry(
+            closure(&[vec![0, 1, 2, 3, 4]]),
+            Vec::new(),
+            Vec::new(),
+            coords,
+            4,
+        )
+    };
+    let (near, far) = (build(0.0), build(2.0_f32.powi(14)));
+    assert_eq!(
+        far.hodge_star_operators().expect("a regular corner"),
+        near.hodge_star_operators().expect("a regular corner")
+    );
+}
+
+/// Tilting space into a fourth dimension is an isometry, so a tetrahedron keeps its masses.
+#[test]
+fn test_every_mass_of_a_tetrahedron_in_four_dimensions() {
+    let build = |coords: Vec<f64>, dim: usize| -> SimplicialComplex<f64> {
+        SimplicialComplex::with_geometry(
+            closure(&[vec![1, 3, 4, 6]]),
+            Vec::new(),
+            Vec::new(),
+            coords,
+            dim,
+        )
+    };
+    let flat = build(POINTS.concat(), 3);
+    let tilted = POINTS
+        .iter()
+        .flat_map(|&[x, y, z]| [x, 0.6 * y, 0.8 * y, z])
+        .collect();
+    let tilted = build(tilted, 4);
+    let want = flat.hodge_star_operators().expect("a solid cell");
+    let got = tilted.hodge_star_operators().expect("a solid cell");
+    assert_eq!(got.len(), 4);
+    for (k, (got, want)) in got.iter().zip(want).enumerate() {
+        assert_masses(got, &diagonal(want), &format!("grade {k}, simplex"));
+    }
+}
+
+/// For `BFloat16` the threshold is `√ε / n!`, here `0.0442`, times the longest edge squared.
+#[test]
+fn test_the_volume_threshold_of_a_scalar_of_few_digits() {
+    for (area, sound) in [(0.03, false), (0.06, true)] {
+        let coords = [0.0, 0.0, 1.0, 0.0, 0.0, 2.0 * area];
+        let complex: SimplicialComplex<BFloat16> = SimplicialComplex::with_geometry(
+            closure(&[vec![0, 1, 2]]),
+            Vec::new(),
+            Vec::new(),
+            coords.map(lift::<BFloat16>).to_vec(),
+            2,
+        );
+        assert_eq!(complex.hodge_star_operators().is_ok(), sound, "area {area}");
+    }
 }

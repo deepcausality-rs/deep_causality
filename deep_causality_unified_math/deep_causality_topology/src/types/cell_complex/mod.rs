@@ -51,7 +51,8 @@ impl<C: Cell> CellComplex<C> {
     ///
     /// [`TopologyError::InvalidInput`] when the collection is not closed under the boundary: some
     /// cell names a boundary cell that is not in the collection, or one that is not exactly one
-    /// dimension below it. Without that cell `∂ ∘ ∂ = 0` fails.
+    /// dimension below it. Without that cell `∂ ∘ ∂ = 0` fails. A boundary term with the
+    /// coefficient zero names no cell.
     pub fn from_cells(all_cells: Vec<C>) -> Result<Self, TopologyError> {
         // Sort cells by dimension
         let max_dim = all_cells.iter().map(|c| c.dim()).max().unwrap_or(0);
@@ -121,7 +122,7 @@ fn boundary_from_cells<C: Cell>(
 
     let mut triplets = Vec::new();
     for (j, cell) in cells.iter().enumerate() {
-        for (face, coeff) in cell.boundary() {
+        for (face, coeff) in cell.boundary().into_iter().filter(|(_, c)| *c != 0) {
             let i = *row_of.get(&face).ok_or_else(|| {
                 TopologyError::InvalidInput(format!(
                     "the boundary of {k}-cell {j} names a cell that is not among the cells one dimension below"

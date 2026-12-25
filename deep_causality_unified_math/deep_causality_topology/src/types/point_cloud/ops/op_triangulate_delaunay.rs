@@ -26,7 +26,7 @@
 
 use super::op_triangulate::{ambient_dim, find_duplicate_points, largest_extent};
 use super::planar_predicates::{in_circumcircle, side_of_line};
-use crate::utils::unit_scale::normalize;
+use crate::utils::unit_scale::normalize_points;
 use crate::{PointCloud, Simplex, SimplicialComplex, Skeleton, TopologyError};
 use deep_causality_linear::CsrMatrix;
 use deep_causality_num::{Float, FromPrimitive, Zero, lift};
@@ -267,9 +267,10 @@ where
                 n
             )));
         }
-        // The predicates see the points in a unit of length that keeps their products in range.
+        // The predicates see the points from nearby and in a unit of length that keeps their
+        // products in range.
         let mut coords = self.points.as_slice().to_vec();
-        normalize(&mut coords);
+        normalize_points(&mut coords, 2);
         let coords = coords.as_slice();
         if let Some((i, j)) = find_duplicate_points(coords, n, 2) {
             return Err(TopologyError::PointCloudError(format!(

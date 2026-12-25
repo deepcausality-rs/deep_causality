@@ -17,7 +17,7 @@ use std::marker::PhantomData;
 
 mod display;
 mod getters;
-mod ops;
+pub(crate) mod ops;
 mod part_eq;
 pub(crate) mod random;
 
@@ -172,7 +172,7 @@ impl<G: GaugeGroup, M: Field + Copy + Default + PartialOrd, R: RealField> LinkVa
 
     /// Create a random link variable for Monte Carlo initialization.
     ///
-    /// Generates a random group element suitable for "hot start" Monte Carlo
+    /// Generates a random element of a unitary gauge group suitable for "hot start" Monte Carlo
     /// simulations, where configurations begin far from equilibrium.
     ///
     /// # Mathematics
@@ -277,7 +277,8 @@ impl<G: GaugeGroup, M: Field + Copy + Default + PartialOrd, R: RealField> LinkVa
     /// # Errors
     ///
     /// Returns `LinkVariableError::InvalidDimension` if `G::matrix_dim()` is zero, or
-    /// `LinkVariableError::NumericalError` if `N - 1` does not convert to `R` for an SU(N) factor with `N >= 3`.
+    /// `LinkVariableError::NumericalError` if [`GaugeGroup::IS_UNITARY`] is false or if `N - 1`
+    /// does not convert to `R` for an SU(N) factor with `N >= 3`.
     ///
     /// # Example
     ///
@@ -298,6 +299,7 @@ impl<G: GaugeGroup, M: Field + Copy + Default + PartialOrd, R: RealField> LinkVa
         if n == 0 {
             return Err(LinkVariableError::InvalidDimension(n));
         }
+        ops::require_unitary::<G>()?;
 
         let (start, size) = ops::blocks::<G>()
             .find(|&(_, size)| size == 1)

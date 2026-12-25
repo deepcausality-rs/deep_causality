@@ -281,13 +281,25 @@ fn test_link_variable_try_from_phase_su2_u1() {
     assert!((s[8].im - phi.sin()).abs() < 1e-10);
 }
 
+/// SU(4) with every default of the trait.
+#[derive(Debug, Clone)]
+struct SU4;
+
+impl deep_causality_topology::GaugeGroup for SU4 {
+    const LIE_ALGEBRA_DIM: usize = 15;
+    const IS_ABELIAN: bool = false;
+
+    fn name() -> &'static str {
+        "SU(4)"
+    }
+}
+
 #[test]
 fn test_link_variable_try_from_phase_n4() {
-    // n=4 branch: SO(3,1) general SU(n) diagonal encoding
-    use deep_causality_topology::SO3_1;
+    // n=4 branch: general SU(n) diagonal encoding
     let phi = 0.2;
-    let link: LinkVariable<SO3_1, Complex<f64>, f64> =
-        LinkVariable::try_from_phase(phi).expect("phase so3_1");
+    let link: LinkVariable<SU4, Complex<f64>, f64> =
+        LinkVariable::try_from_phase(phi).expect("phase su4");
     let s = link.as_slice();
     // First diag: exp(i*phi)
     assert!((s[0].re - phi.cos()).abs() < 1e-10);

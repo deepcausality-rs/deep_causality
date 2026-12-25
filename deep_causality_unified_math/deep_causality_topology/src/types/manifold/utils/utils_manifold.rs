@@ -9,7 +9,7 @@ use super::link_shape::{link_shape, vertex_links};
 use crate::traits::cell::Cell;
 use crate::traits::chain_complex::ChainComplex;
 use crate::{Simplex, SimplicialComplex};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Checks if the simplicial complex is orientable.
 ///
@@ -20,11 +20,16 @@ use std::collections::HashMap;
 pub(crate) fn is_oriented<T: deep_causality_algebra::RealField>(
     complex: &SimplicialComplex<T>,
 ) -> bool {
-    let max_dim = complex.max_simplex_dimension();
-    let tops = match complex.skeletons.last() {
-        Some(skeleton) if max_dim > 0 => skeleton.simplices.as_slice(),
-        _ => return true, // Points are oriented
-    };
+    let max_dim = complex.max_dim();
+    if max_dim == 0 {
+        return true; // Points are oriented
+    }
+    let tops: Vec<&Simplex> = complex
+        .skeletons
+        .iter()
+        .filter(|s| s.dim == max_dim)
+        .flat_map(|s| &s.simplices)
+        .collect();
 
     let mut cofaces: HashMap<Simplex, Vec<(usize, i8)>> = HashMap::new();
     for (top, simplex) in tops.iter().enumerate() {
@@ -70,15 +75,38 @@ pub(crate) fn is_oriented<T: deep_causality_algebra::RealField>(
     true
 }
 
+/// Whether the complex holds the faces of its simplices, and every skeleton holds simplices of its
+/// dimension only.
+fn is_closed<T>(complex: &SimplicialComplex<T>) -> bool {
+    let simplices: HashSet<&Simplex> = complex
+        .skeletons
+        .iter()
+        .flat_map(|s| &s.simplices)
+        .collect();
+    complex.skeletons.iter().all(|skeleton| {
+        skeleton.simplices.iter().all(|simplex| {
+            simplex.vertices().len() == skeleton.dim + 1
+                && simplex
+                    .boundary()
+                    .iter()
+                    .all(|(face, _)| simplices.contains(face))
+        })
+    })
+}
+
 /// Checks if the simplicial complex satisfies the link condition for manifolds.
 ///
-/// The link of every vertex must be a sphere or a ball one dimension below the complex. The
-/// answer is exact up to dimension 3. From dimension 4 on, a link is compared with the sphere and
-/// the ball by its homology, which a homology sphere passes as well; see [`link_shape`].
+/// The complex must hold every face of its simplices, and the link of every vertex must be a
+/// sphere or a ball one dimension below the complex. The answer is exact up to dimension 3. From
+/// dimension 4 on, a link is compared with the sphere and the ball by its homology, which a
+/// homology sphere passes as well; see [`link_shape`].
 pub(crate) fn satisfies_link_condition<T: deep_causality_algebra::RealField>(
     complex: &SimplicialComplex<T>,
 ) -> bool {
-    let max_dim = complex.max_simplex_dimension();
+    if !is_closed(complex) {
+        return false;
+    }
+    let max_dim = complex.max_dim();
     if max_dim == 0 {
         return true; // 0-manifold (points) satisfies link condition trivially
     }
@@ -92,7 +120,7 @@ pub(crate) fn satisfies_link_condition<T: deep_causality_algebra::RealField>(
 pub(crate) fn has_boundary<T: deep_causality_algebra::RealField>(
     complex: &SimplicialComplex<T>,
 ) -> bool {
-    let max_dim = complex.max_simplex_dimension();
+    let max_dim = complex.max_dim();
     if max_dim == 0 {
         return false; // Points don't have boundary in this context
     }

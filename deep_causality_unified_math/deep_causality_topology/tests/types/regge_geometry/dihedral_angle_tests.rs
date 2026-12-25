@@ -768,8 +768,8 @@ fn lengths_of_no_four_simplex_are_refused() {
     }
 }
 
-/// A bone with three collinear vertices, and a facet whose four vertices lie in a plane, have no
-/// direction to measure an angle from.
+/// A bone with three collinear or two equal vertices, and a facet whose four vertices lie in a plane,
+/// have no direction to measure an angle from.
 #[test]
 fn a_degenerate_bone_or_facet_is_reported() {
     let of = |p: [[f64; 4]; 5]| manifold_error(angles(4, &lengths_in_four(&p)));
@@ -781,6 +781,10 @@ fn a_degenerate_bone_or_facet_is_reported() {
         [0.0, 0.0, 1.0, 0.0],
     ];
     assert_eq!(of(collinear), "Degenerate bone or facet in simplex");
+    // Two corners at the same point: their distance of zero is a length like any other.
+    let mut coincident = collinear;
+    (coincident[2], coincident[3], coincident[4]) = (collinear[3], collinear[4], collinear[4]);
+    assert_eq!(of(coincident), "Degenerate bone or facet in simplex");
     for apex in [3, 4] {
         // Vertices 0, 1, 2 and one of 3 and 4 lie in a plane.
         let mut planar = [
@@ -868,6 +872,44 @@ fn needle_triangles_keep_the_small_angle() {
             (got - want).abs() <= tolerance,
             "base {base}: {got} vs {want}"
         );
+    }
+}
+
+/// A base below the smallest number next to two sides of length one still closes the triangle: its
+/// apex angle vanishes and the two others are right.
+#[test]
+fn a_base_shorter_than_the_sides_by_more_than_the_range_closes_the_triangle() {
+    fn check<R: Scalar>(side: R, base: R) {
+        let (zero, right) = (R::zero(), R::pi() / lift::<R>(2.0));
+        for (lengths, want) in [
+            ([side, side, base], [zero, right, right]),
+            ([side, base, side], [right, zero, right]),
+            ([base, side, side], [right, right, zero]),
+        ] {
+            let got = angles(2, &lengths).expect("the sides close");
+            assert_angles(&got, &want, lift::<R>(8.0) * R::epsilon(), "needle");
+        }
+    }
+    check::<f64>(1e308, 1e-20);
+    check::<f64>(f64::MAX, 5e-324);
+    check::<f32>(1e38, 1e-20);
+    check::<BFloat16>(lift(1e38), lift(1e-20));
+    let msg = manifold_error(angles(2, &[1e308, 1e308, 0.0]));
+    assert!(msg.starts_with("Triangle inequality violated"), "{msg}");
+}
+
+/// An edge length that is not finite is refused in every dimension.
+#[test]
+fn lengths_that_are_not_finite_are_refused() {
+    for (dim, edges) in [(2, 3), (3, 6), (4, 10)] {
+        for bad in [f64::NAN, f64::INFINITY] {
+            for edge in 0..edges {
+                let mut lengths = vec![1.0; edges];
+                lengths[edge] = bad;
+                let msg = manifold_error(angles(dim, &lengths));
+                assert!(msg.contains("is not finite"), "{dim}D, edge {edge}: {msg}");
+            }
+        }
     }
 }
 

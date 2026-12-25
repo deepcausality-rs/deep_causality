@@ -81,8 +81,10 @@ impl<const D: usize, R: RealField> CutCell<D, R> {
         if self.class.is_fluid() || other.class.is_solid() {
             return other;
         }
+        // Halving keeps the sum of two volumes in range and leaves its rounding unchanged.
+        let two = R::one() + R::one();
         let both = |full: R, a: R, b: R| {
-            let wet = a + b - full;
+            let wet = (a / two + b / two - full / two) * two;
             if wet > R::zero() { wet } else { R::zero() }
         };
         self.fluid_volume = both(self.full_volume, self.fluid_volume, other.fluid_volume);

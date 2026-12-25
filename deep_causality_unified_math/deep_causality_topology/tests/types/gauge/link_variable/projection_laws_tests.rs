@@ -17,6 +17,19 @@ use std::fmt::Debug;
 
 type Link<G> = LinkVariable<G, Complex<f64>, f64>;
 
+/// SU(4) with every default of the trait.
+#[derive(Debug, Clone)]
+struct SU4;
+
+impl GaugeGroup for SU4 {
+    const LIE_ALGEBRA_DIM: usize = 15;
+    const IS_ABELIAN: bool = false;
+
+    fn name() -> &'static str {
+        "SU(4)"
+    }
+}
+
 fn c(re: f64, im: f64) -> Complex<f64> {
     Complex::new(re, im)
 }
@@ -69,7 +82,7 @@ fn test_projection_recovers_the_unitary_polar_factor() {
     assert_recovers_the_unitary_factor::<U1>();
     assert_recovers_the_unitary_factor::<SU2>();
     assert_recovers_the_unitary_factor::<SU3>();
-    assert_recovers_the_unitary_factor::<SO3_1>();
+    assert_recovers_the_unitary_factor::<SU4>();
 }
 
 #[test]

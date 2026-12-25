@@ -430,22 +430,31 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
     /// the outside cubes are solid (fraction `0`) and the inside cubes fluid (fraction `1`),
     /// so a `b`-fold wall incidence yields exactly `2^{-b}` — the `boundary_clip` value. On
     /// an empty registry every cube is fluid and the factor is `1` (no clip).
+    ///
+    /// # Panics
+    /// If a per-edge `geom` holds no length for an edge of `complex` that spans the dual cell.
     pub fn dual_fluid_fraction<S: SignatureMarker>(
         &self,
         geom: &CubicalReggeGeometry<D, R, S>,
         complex: &LatticeComplex<D, R>,
         cell: &LatticeCell<D>,
     ) -> R {
+        let shape = complex.shape();
+        let periodic = complex.periodic();
         let orientation = cell.orientation();
-        let position = *cell.position();
+        let position: [usize; D] = core::array::from_fn(|a| {
+            let p = cell.position()[a];
+            if periodic[a] && shape[a] > 0 {
+                p % shape[a]
+            } else {
+                p
+            }
+        });
         let complement_axes: Vec<usize> = (0..D)
             .filter(|&a| (orientation & (1u32 << a)) == 0)
             .collect();
         let num_complement = complement_axes.len();
         let num_masks = 1u32 << num_complement;
-
-        let shape = complex.shape();
-        let periodic = complex.periodic();
 
         // Sum the fluid fraction over ALL 2^{D−k} dual corners; an out-of-bounds corner on
         // an open axis is outside the domain (a wall incidence) and contributes 0. Dividing
@@ -476,9 +485,7 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
                 let m_c = (mask_bits >> bit_idx) & 1;
                 let b = if m_c == 0 {
                     // Cube on the + side: base = position[axis].
-                    if periodic[axis] {
-                        position[axis] % dim_len
-                    } else if position[axis] >= dim_len - 1 {
+                    if !periodic[axis] && position[axis] >= dim_len - 1 {
                         in_bounds = false;
                         break;
                     } else {
@@ -505,15 +512,15 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
                     touches_body = true;
                 }
                 sum += frac;
-                if let Some(lengths) = geom.edge_lengths()
-                    && let Some(volume) = per_edge_corner_product(
+                if let Some(lengths) = geom.edge_lengths() {
+                    let volume = per_edge_corner_product(
                         complex,
                         lengths,
                         &position,
                         &complement_axes,
                         mask_bits,
                     )
-                {
+                    .expect("a per-edge metric holds one length per lattice edge");
                     wet_volume += frac * volume;
                     full_volume += volume;
                     corners += R::one();

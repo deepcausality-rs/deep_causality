@@ -93,6 +93,23 @@ fn test_the_rips_complex_does_not_depend_on_the_unit_of_length() {
     }
 }
 
+/// Points on a line far from the origin, at distances that vanish in units of their coordinates.
+#[test]
+fn test_a_cloud_far_from_the_origin_keeps_its_distances() {
+    for offset in [1e300, -1e300] {
+        let points = [[offset, 0.0], [offset, 1e-30], [offset, 3e-30]];
+        let complex = cloud(&points, 1.0_f64)
+            .triangulate(2.5e-30)
+            .expect("distinct points");
+        let edges = complex.skeletons()[1].simplices();
+        let edges: Vec<_> = edges.iter().map(|e| e.vertices().clone()).collect();
+        assert_eq!(edges, [[0, 1], [1, 2]]);
+        for (mass, length) in masses(&complex, 1).iter().zip([1e-30, 2e-30]) {
+            assert!((mass * length - 1.0).abs() < 1e-14, "{mass:e}");
+        }
+    }
+}
+
 /// Points in general position in three dimensions, one tetrahedron and a neighbour.
 #[test]
 fn test_masses_scale_with_the_unit_of_length() {

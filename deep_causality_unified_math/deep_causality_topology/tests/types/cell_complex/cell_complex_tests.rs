@@ -507,3 +507,20 @@ fn test_repeated_boundary_cells_add_up() {
     assert_eq!(dense(&klein.boundary_matrix(2)), [[0], [2]]);
     assert_eq!(betti(&klein), [1, 1, 0]);
 }
+
+/// A term with the coefficient zero contributes nothing, so its cell may be absent; a term with
+/// another coefficient may not.
+#[test]
+fn test_a_zero_boundary_term_needs_no_cell() {
+    let with_term = |coeff: i8| {
+        let edge = TestCell {
+            id: 2,
+            dim: 1,
+            boundary_cells: vec![(0, 0, -1), (1, 0, 1), (9, 0, coeff)],
+        };
+        CellComplex::from_cells(vec![TestCell::vertex(0), TestCell::vertex(1), edge])
+    };
+    let complex = with_term(0).expect("closed under the boundary");
+    assert_eq!(dense(&complex.boundary_matrix(1)), [[-1], [1]]);
+    assert!(with_term(1).is_err());
+}

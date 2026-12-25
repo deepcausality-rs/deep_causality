@@ -691,142 +691,107 @@ fn deficits_of_a_closed_surface_add_up_to_two_pi_times_the_euler_characteristic(
     check::<Float106>();
 }
 
-/// The boundary of the 4-simplex is a 3-sphere with three regular tetrahedra around each edge, so
-/// the deficit is `2π − 3·arccos(1/3)` everywhere.
+/// The deficit at each of the `bones` bones of the boundary of the `(dim + 1)`-simplex with edges of
+/// one length. It is a sphere with three regular `dim`-simplices, of dihedral angle
+/// `arccos(1/dim)`, around each bone.
+fn assert_smallest_sphere(dim: usize, bones: usize) {
+    let cells: Vec<Vec<usize>> = (0..dim + 2)
+        .map(|skip| (0..dim + 2).filter(|&v| v != skip).collect())
+        .collect();
+    let complex = complex_of::<f64>(dim, &cells);
+    let deficits = lengths_by(&complex, |_, _| 1.75)
+        .calculate_ricci_curvature(&complex)
+        .unwrap();
+    assert_eq!(deficits.as_slice().len(), bones);
+    let want = 2.0 * PI - 3.0 * (1.0 / dim as f64).acos();
+    for &got in deficits.as_slice() {
+        assert!((got - want).abs() < 1e-14, "got {got}, expected {want}");
+    }
+}
+
 #[test]
 fn the_smallest_three_sphere_has_positive_curvature_at_every_edge() {
-    let cells: Vec<Vec<usize>> = (0..5)
-        .map(|skip| (0..5).filter(|&v| v != skip).collect())
-        .collect();
-    let complex = complex_of::<f64>(3, &cells);
-    let deficits = lengths_by(&complex, |_, _| 1.75)
-        .calculate_ricci_curvature(&complex)
-        .unwrap();
-    assert_eq!(deficits.as_slice().len(), 10);
-    let want = 2.0 * PI - 3.0 * (1.0_f64 / 3.0).acos();
-    for &got in deficits.as_slice() {
-        assert!((got - want).abs() < 1e-14, "got {got}, expected {want}");
-    }
+    assert_smallest_sphere(3, 10);
 }
 
-/// The boundary of the 5-simplex is a 4-sphere with three regular 4-simplices around each triangle,
-/// so the deficit is `2π − 3·arccos(1/4)` everywhere.
 #[test]
 fn the_smallest_four_sphere_has_positive_curvature_at_every_triangle() {
-    let cells: Vec<Vec<usize>> = (0..6)
-        .map(|skip| (0..6).filter(|&v| v != skip).collect())
+    assert_smallest_sphere(4, 20);
+}
+
+/// The simplex on the `D + 1` corners, cut into `D + 1` cells by an interior point, is flat to
+/// within `tolerance · ε` at every bone inside.
+fn assert_flat_around_an_interior_point<const D: usize, R>(
+    corners: &[[f64; D]],
+    seed: u64,
+    tolerance: f64,
+) where
+    R: RealField + FromPrimitive + std::fmt::Debug,
+{
+    let apex = D + 1;
+    assert_eq!(corners.len(), apex);
+    let cells: Vec<Vec<usize>> = (0..apex)
+        .map(|skip| (0..=apex).filter(|&v| v != skip).collect())
         .collect();
-    let complex = complex_of::<f64>(4, &cells);
-    let deficits = lengths_by(&complex, |_, _| 1.75)
-        .calculate_ricci_curvature(&complex)
-        .unwrap();
-    assert_eq!(deficits.as_slice().len(), 20);
-    let want = 2.0 * PI - 3.0 * 0.25_f64.acos();
-    for &got in deficits.as_slice() {
-        assert!((got - want).abs() < 1e-14, "got {got}, expected {want}");
+    let complex = complex_of::<R>(D, &cells);
+    let bones = complex.skeletons()[D - 2].simplices();
+    let mut uniform = uniform_from(seed);
+    for _ in 0..50 {
+        let weights: Vec<f64> = corners.iter().map(|_| 0.2 + uniform()).collect();
+        let total: f64 = weights.iter().sum();
+        let inner: [f64; D] = std::array::from_fn(|a| {
+            let sum: f64 = weights.iter().zip(corners).map(|(w, c)| w * c[a]).sum();
+            sum / total
+        });
+        let point = |v: usize| corners.get(v).copied().unwrap_or(inner);
+        let geometry = lengths_by(&complex, |i, j| {
+            let (p, q) = (point(i), point(j));
+            (0..D)
+                .map(|a| lift::<R>(p[a]) - lift(q[a]))
+                .fold(R::zero(), |sum, d| sum + d * d)
+                .sqrt()
+        });
+        let deficits = geometry.calculate_ricci_curvature(&complex).unwrap();
+        assert_eq!(bones.len(), deficits.as_slice().len());
+        for (bone, &deficit) in bones.iter().zip(deficits.as_slice()) {
+            if bone.vertices().contains(&apex) {
+                assert!(
+                    deficit.abs() <= R::epsilon() * lift(tolerance),
+                    "inner bone {bone:?} at {inner:?}: {deficit:?}"
+                );
+            } else {
+                assert_eq!(deficit, R::zero(), "outer bones are boundary");
+            }
+        }
     }
 }
 
-/// A 4-simplex cut into five by an interior point is flat at every triangle inside.
 #[test]
 fn an_interior_point_of_a_four_simplex_leaves_the_inner_triangles_flat() {
-    fn check<R: RealField + FromPrimitive + std::fmt::Debug>() {
-        let cells: Vec<Vec<usize>> = (0..5)
-            .map(|skip| (0..6).filter(|&v| v != skip).collect())
-            .collect();
-        let complex = complex_of::<R>(4, &cells);
-        let corners = [
-            [0.0, 0.0, 0.0, 0.0],
-            [3.0, 0.5, 0.0, 0.25],
-            [0.5, 2.5, 0.25, 0.0],
-            [0.75, 1.0, 2.0, 0.5],
-            [0.5, 0.25, 0.75, 2.25],
-        ];
-        let mut uniform = uniform_from(6);
-        for _ in 0..50 {
-            let weights = [(); 5].map(|_| 0.2 + uniform());
-            let total: f64 = weights.iter().sum();
-            let inner = [0, 1, 2, 3]
-                .map(|a| (0..5).map(|v| weights[v] * corners[v][a]).sum::<f64>() / total);
-            let point = |v: usize| if v < 5 { corners[v] } else { inner };
-            let geometry = lengths_by(&complex, |i, j| {
-                let (p, q) = (point(i), point(j));
-                (0..4)
-                    .map(|a| lift::<R>(p[a]) - lift(q[a]))
-                    .fold(R::zero(), |sum, d| sum + d * d)
-                    .sqrt()
-            });
-            let deficits = geometry.calculate_ricci_curvature(&complex).unwrap();
-            let bones = complex.skeletons()[2].simplices();
-            assert_eq!(bones.len(), 20);
-            for (bone, &deficit) in bones.iter().zip(deficits.as_slice()) {
-                if bone.vertices()[2] == 5 {
-                    assert!(
-                        deficit.abs() <= R::epsilon() * lift(256.0),
-                        "inner triangle {bone:?} at {inner:?}: {deficit:?}"
-                    );
-                } else {
-                    assert_eq!(deficit, R::zero(), "outer triangles are boundary");
-                }
-            }
-        }
-    }
-    check::<f32>();
-    check::<f64>();
-    check::<Float106>();
+    let corners = [
+        [0.0, 0.0, 0.0, 0.0],
+        [3.0, 0.5, 0.0, 0.25],
+        [0.5, 2.5, 0.25, 0.0],
+        [0.75, 1.0, 2.0, 0.5],
+        [0.5, 0.25, 0.75, 2.25],
+    ];
+    assert_flat_around_an_interior_point::<4, f32>(&corners, 6, 256.0);
+    assert_flat_around_an_interior_point::<4, f64>(&corners, 6, 256.0);
+    assert_flat_around_an_interior_point::<4, Float106>(&corners, 6, 256.0);
 }
 
-/// A tetrahedron cut into four by an interior point is flat inside. The three dihedral angles
-/// around an inner edge add up to a full turn, so at least one of them is obtuse.
+/// The three dihedral angles around an inner edge add up to a full turn, so at least one of them is
+/// obtuse.
 #[test]
 fn an_interior_point_of_a_tetrahedron_leaves_the_inner_edges_flat() {
-    fn check<R: RealField + FromPrimitive + std::fmt::Debug>() {
-        let cells = vec![
-            vec![0, 1, 2, 4],
-            vec![0, 1, 3, 4],
-            vec![0, 2, 3, 4],
-            vec![1, 2, 3, 4],
-        ];
-        let complex = complex_of::<R>(3, &cells);
-        let corners = [
-            [0.0, 0.0, 0.0],
-            [3.0, 0.5, 0.0],
-            [0.5, 2.5, 0.25],
-            [0.75, 1.0, 2.0],
-        ];
-        let mut uniform = uniform_from(5);
-        for _ in 0..50 {
-            let weights = [(); 4].map(|_| 0.2 + uniform());
-            let total: f64 = weights.iter().sum();
-            let inner =
-                [0, 1, 2].map(|a| (0..4).map(|v| weights[v] * corners[v][a]).sum::<f64>() / total);
-            let point = |v: usize| if v < 4 { corners[v] } else { inner };
-            let geometry = lengths_by(&complex, |i, j| {
-                let (p, q) = (point(i), point(j));
-                (0..3)
-                    .map(|a| lift::<R>(p[a]) - lift(q[a]))
-                    .fold(R::zero(), |sum, d| sum + d * d)
-                    .sqrt()
-            });
-            let deficits = geometry.calculate_ricci_curvature(&complex).unwrap();
-            for (edge, &deficit) in complex.skeletons()[1]
-                .simplices()
-                .iter()
-                .zip(deficits.as_slice())
-            {
-                if edge.vertices()[1] == 4 {
-                    assert!(
-                        deficit.abs() <= R::epsilon() * lift(64.0),
-                        "inner edge {edge:?} at {inner:?}: {deficit:?}"
-                    );
-                } else {
-                    assert_eq!(deficit, R::zero(), "outer edges are boundary");
-                }
-            }
-        }
-    }
-    check::<BFloat16>();
-    check::<f32>();
-    check::<f64>();
-    check::<Float106>();
+    let corners = [
+        [0.0, 0.0, 0.0],
+        [3.0, 0.5, 0.0],
+        [0.5, 2.5, 0.25],
+        [0.75, 1.0, 2.0],
+    ];
+    assert_flat_around_an_interior_point::<3, BFloat16>(&corners, 5, 64.0);
+    assert_flat_around_an_interior_point::<3, f32>(&corners, 5, 64.0);
+    assert_flat_around_an_interior_point::<3, f64>(&corners, 5, 64.0);
+    assert_flat_around_an_interior_point::<3, Float106>(&corners, 5, 64.0);
 }

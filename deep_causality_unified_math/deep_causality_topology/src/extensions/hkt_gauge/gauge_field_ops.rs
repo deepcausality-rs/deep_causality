@@ -28,6 +28,14 @@ fn row_major<M: Clone>(tensor: &CausalTensor<M>) -> Vec<M> {
         .into_vec()
 }
 
+/// The number of vertices of the base manifold, and one for an empty base.
+///
+/// The first index of the connection runs over the simplices of the base in order of their
+/// dimension, so the vertices are its leading entries.
+fn num_vertices<G: GaugeGroup, M: Field, R: RealField>(field: &GaugeField<G, M, R>) -> usize {
+    field.base().num_elements_at_grade(0).unwrap_or(0).max(1)
+}
+
 /// The finite difference for the first derivative at `position` on an axis with `extent` points and
 /// spacing `h`, as pairs of a position on the axis and its weight.
 ///
@@ -40,7 +48,8 @@ fn derivative_stencil<R: RealField>(
 ) -> Vec<(usize, R)> {
     let one = R::one();
     let two = one + one;
-    let half = one / (two * h);
+    // One rounding, and finite for every normal `h`: `two * h` overflows at a large one.
+    let half = one / two / h;
     let last = extent - 1;
 
     if extent == 1 {
@@ -195,8 +204,9 @@ where
     ///
     /// # Discretization
     ///
-    /// Point `p` of the field is vertex `p` of `lattice.cells(0)`, the order in which axis 0
-    /// varies fastest. Along an axis with spacing `h` the derivative is
+    /// Vertex `p` of the base manifold is vertex `p` of `lattice.cells(0)`, the order in which axis 0
+    /// varies fastest. The entries of the connection on simplices of higher dimension do not enter.
+    /// Along an axis with spacing `h` the derivative is
     ///
     /// - the central difference `(A(x+h) - A(x-h)) / 2h` inside the lattice, and at every point of
     ///   a periodic axis,
@@ -218,13 +228,13 @@ where
     ///
     /// # Returns
     ///
-    /// The field strength, shape `[num_points, dim, dim, lie_dim]`.
+    /// The field strength at the vertices, shape `[num_vertices, dim, dim, lie_dim]`.
     ///
     /// # Errors
     ///
     /// Returns `TopologyError::GaugeFieldError` if the group is not abelian, if `D` is not
-    /// `G::SPACETIME_DIM`, if the lattice does not have one vertex per point of the field, or if a
-    /// spacing is not positive and finite.
+    /// `G::SPACETIME_DIM`, if the lattice and the base manifold differ in the number of vertices, or
+    /// if a spacing is not positive and finite.
     pub fn compute_field_strength_abelian<G, R, const D: usize>(
         field: &GaugeField<G, T, R>,
         lattice: &LatticeComplex<D, R>,
@@ -243,7 +253,7 @@ where
         }
 
         let connection = row_major(field.connection());
-        let num_points = field.base().len().max(1);
+        let num_points = num_vertices(field);
         let data = Self::exterior_derivative::<G, R, D>(&connection, num_points, lattice, spacing)?;
         Ok(CausalTensor::from_vec(
             data,
@@ -275,12 +285,14 @@ where
     ///
     /// # Returns
     ///
-    /// The computed field strength tensor F_μν^a, shape `[num_points, dim, dim, lie_dim]`.
+    /// The computed field strength tensor F_μν^a at the vertices, shape
+    /// `[num_vertices, dim, dim, lie_dim]`.
     ///
     /// # Errors
     ///
     /// Returns `TopologyError::GaugeFieldError` if `D` is not `G::SPACETIME_DIM`, if the lattice
-    /// does not have one vertex per point of the field, or if a spacing is not positive and finite.
+    /// and the base manifold differ in the number of vertices, or if a spacing is not positive and
+    /// finite.
     pub fn compute_field_strength_non_abelian<G, R, const D: usize>(
         field: &GaugeField<G, T, R>,
         coupling: T,
@@ -293,7 +305,7 @@ where
         R: RealField,
     {
         let connection = row_major(field.connection());
-        let num_points = field.base().len().max(1);
+        let num_points = num_vertices(field);
         let lie_dim = G::LIE_ALGEBRA_DIM;
         let mut data =
             Self::exterior_derivative::<G, R, D>(&connection, num_points, lattice, spacing)?;
@@ -330,7 +342,7 @@ where
 
     /// `∂_μ A_ν^a - ∂_ν A_μ^a` in the row-major order of `[num_points, D, D, lie_dim]`.
     ///
-    /// `connection` is `A_μ^a(p)` in the row-major order of `[num_points, D, lie_dim]`.
+    /// `connection` starts with `A_μ^a(p)` in the row-major order of `[num_points, D, lie_dim]`.
     fn exterior_derivative<G, R, const D: usize>(
         connection: &[T],
         num_points: usize,
@@ -351,7 +363,7 @@ where
         let shape = lattice.shape();
         if shape.iter().product::<usize>() != num_points {
             return Err(TopologyError::GaugeFieldError(format!(
-                "A lattice of shape {shape:?} does not have the {num_points} points of the field"
+                "A lattice of shape {shape:?} does not have the {num_points} vertices of the base manifold"
             )));
         }
         if spacing.iter().any(|h| !h.is_finite() || *h <= R::zero()) {

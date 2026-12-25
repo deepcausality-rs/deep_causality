@@ -611,6 +611,68 @@ fn a_disk_inside_the_cell_keeps_its_whole_circumference_as_four_oriented_walls()
     }
 }
 
+/// The wall of the disk of radius 1 about `(1, 1)` in the cell `[0, side] × [0, 2]`, in `f64`:
+/// its length, and the sum of its normals weighted by it.
+fn wall_of_a_unit_disk<R: RealField + FromPrimitive>(side: f64) -> (usize, f64, [f64; 2]) {
+    let lift = |v: f64| R::from_f64(v).expect("a small constant lifts");
+    let disk = Primitive::<2, R>::ball([R::one(); 2], R::one());
+    let cell = CutCell::from_box(&disk, [R::zero(); 2], [lift(side), lift(2.0)]).expect("a disk");
+    let read = |v: R| v.to_f64().expect("a small value converts");
+    let mut length = 0.0;
+    let mut vector = [0.0; 2];
+    for f in cell.fragments() {
+        length += read(f.area());
+        for (v, &n) in vector.iter_mut().zip(f.outward_normal()) {
+            *v += read(f.area()) * read(n);
+        }
+    }
+    (cell.fragments().len(), length, vector)
+}
+
+fn check_a_clipped_circle_is_not_whole<R: RealField + FromPrimitive>() {
+    let tol = 4.0 * R::epsilon().to_f64().expect("epsilon converts") + 1e-14;
+    // A circle that touches all four sides is whole.
+    let (count, length, vector) = wall_of_a_unit_disk::<R>(2.0);
+    assert_eq!(count, 4);
+    assert_close(length, 2.0 * PI, 2.0 * PI * tol, "whole circle");
+    assert_close(vector[0], 0.0, tol, "the whole circle closes");
+
+    // The side at `1 + 61/64` cuts off a cap that `BFloat16` resolves.
+    let (_, length, vector) = wall_of_a_unit_disk::<R>(1.0 + 61.0 / 64.0);
+    let gap = 2.0 * (61.0f64 / 64.0).acos();
+    assert_close(length, 2.0 * PI - gap, 2.0 * PI * tol, "clipped circle");
+    assert!(
+        vector[0] < -0.5 * gap,
+        "the wall misses the normals of the gap: {vector:?}"
+    );
+}
+
+#[test]
+fn a_clipped_circle_keeps_its_gap_at_every_precision() {
+    check_a_clipped_circle_is_not_whole::<BFloat16>();
+    check_a_clipped_circle_is_not_whole::<f32>();
+    check_a_clipped_circle_is_not_whole::<f64>();
+    check_a_clipped_circle_is_not_whole::<Float106>();
+}
+
+#[test]
+fn an_arc_whose_squared_chord_underflows_is_recorded() {
+    for thin in [1e-150, 1e-170, 1e-300] {
+        let cell = clip(
+            &Primitive::<2, f64>::ball([0.0; 2], 1.0),
+            [0.5, 0.0],
+            [1.5, thin],
+        );
+        assert_eq!(cell.class(), CellClass::Cut);
+        let [f] = cell.fragments() else {
+            panic!("one wall expected at height {thin}");
+        };
+        assert_close(f.area() / thin, 1.0, 1e-14, "arc length");
+        assert_close(f.outward_normal()[0], 1.0, 1e-15, "normal");
+        assert_close(f.outward_normal()[1], 0.0, 1e-15, "normal");
+    }
+}
+
 #[test]
 fn a_disk_across_a_narrow_strip_keeps_one_wall_per_side() {
     // The strip `|x − cx| ≤ w` cuts the circle into a cap above and a cap below.
@@ -1039,6 +1101,105 @@ fn a_body_wider_than_the_period_is_refused() {
     assert!(build(2.0).is_ok());
     match build(2.1).expect_err("the body overlaps itself").0 {
         TopologyErrorEnum::InvalidInput(m) => assert!(m.contains("periodic axis 0"), "{m}"),
+        e => panic!("unexpected error {e:?}"),
+    }
+}
+
+#[test]
+fn a_body_centre_keeps_its_phase_at_any_distance() {
+    // The periods 7 and 0.7 are no powers of two, so a rounded quotient loses the phase.
+    fn build<R: RealField + FromPrimitive>(spacing: R, x: R, y: f64) -> CutCellRegistry<2, R> {
+        let lattice = LatticeComplex::<2, R>::new([7, 9], [true, false]);
+        let lift = |v: f64| R::from_f64(v).expect("a small constant lifts");
+        let disk = Primitive::ball([x, lift(y) * spacing], lift(1.5) * spacing);
+        CutCellRegistry::from_primitive(&lattice, &CubicalReggeGeometry::uniform(spacing), &disk)
+            .expect("supported")
+    }
+    // `2^70 mod 7 = 2` and `2^72 mod 7 = 1`.
+    let (far, farther) = (2f64.powi(70), 2f64.powi(72));
+    for (x, phase) in [(far, 2.0), (-far, 5.0), (farther, 1.0), (-farther, 6.0)] {
+        let home = build(1.0, phase, 4.0);
+        assert!(!home.is_empty());
+        assert_eq!(build(1.0, x, 4.0), home, "centre {x}");
+        let f106 = |x| build(Float106::from(1.0), Float106::from(x), 4.0);
+        assert_eq!(f106(x), f106(phase), "centre {x}");
+    }
+    assert_eq!(build(1.0, 1e300, 4.0), build(1.0, 1e300 % 7.0, 4.0));
+    let bf16 = |x: f64| {
+        build(
+            BFloat16::round_from_f64(1.0),
+            BFloat16::round_from_f64(x),
+            4.0,
+        )
+    };
+    assert_eq!(bf16(2f64.powi(40)), bf16(2.0));
+    // An axis whose length is not representable exactly.
+    let period = (0..7).fold(0.0, |acc, _| acc + 0.1);
+    assert_eq!(build(0.1, 1e6, 4.0), build(0.1, 1e6 % period, 4.0));
+    // A centre at infinity reaches no cell.
+    assert!(build(1.0, f64::INFINITY, 4.0).is_empty());
+}
+
+#[test]
+fn caps_from_both_ends_of_a_body_count_together() {
+    // A disk one part in 10⁸ wider than its cell reaches into the next one from both sides. Each
+    // cap is `4/3·√(2r)·δ^(3/2) = 0.7e-12` of the cell, the two together are above the tolerance.
+    let lattice = LatticeComplex::<2, f64>::new([2, 4], [true, false]);
+    let geom = CubicalReggeGeometry::unit();
+    let build = |cap: f64| {
+        let r = 0.5 + (0.75 * cap).powf(2.0 / 3.0);
+        CutCellRegistry::from_primitive(&lattice, &geom, &Primitive::ball([0.5, 1.5], r))
+            .expect("supported")
+    };
+    let reg = build(0.7e-12);
+    let beside = reg.get(3).expect("the two caps cut the cell");
+    assert_eq!(beside.class(), CellClass::Cut);
+    assert_close(1.0 - beside.fluid_volume(), 1.4e-12, 1e-15, "both caps");
+    let [a, b] = beside.fragments() else {
+        panic!("one wall per cap expected");
+    };
+    assert_close(a.outward_normal()[0], 1.0, 1e-12, "wall of the left cap");
+    assert_close(b.outward_normal()[0], -1.0, 1e-12, "wall of the right cap");
+    // Two caps that stay below the tolerance together leave the cell fluid.
+    assert!(build(0.4e-12).get(3).is_none());
+}
+
+#[test]
+fn both_ends_of_a_body_cut_a_cell_whose_doubled_volume_overflows() {
+    let lattice = LatticeComplex::<2, f64>::new([1, 2], [true, false]);
+    let build = |h: f64| {
+        let geom = CubicalReggeGeometry::uniform(h);
+        let disk = Primitive::ball([0.0, 0.5 * h], 0.25 * h);
+        CutCellRegistry::from_primitive(&lattice, &geom, &disk).expect("supported")
+    };
+    let h = 2f64.powi(511) * 1.75;
+    assert!((h * h).is_finite() && (h * h * 2.0).is_infinite());
+    let (large, unit) = (build(h), build(1.0));
+    let (large, unit) = (large.get(0).expect("cut"), unit.get(0).expect("cut"));
+    assert_close(
+        large.volume_fraction(),
+        unit.volume_fraction(),
+        1e-15,
+        "wet fraction",
+    );
+    assert_close(unit.volume_fraction(), 1.0 - PI / 16.0, 1e-15, "a disk");
+}
+
+#[test]
+fn a_registry_refuses_a_per_edge_metric_with_missing_lengths() {
+    let lattice = LatticeComplex::<2, f64>::open([4, 4]);
+    let edges = lattice.iter_cells(1).count();
+    let disk = Primitive::ball([1.5, 1.5], 0.8);
+    let build = |count| {
+        let geom = CubicalReggeGeometry::from_edge_lengths(vec![1.0; count]);
+        CutCellRegistry::from_primitive(&lattice, &geom, &disk)
+    };
+    assert!(build(edges).is_ok());
+    match build(edges / 2)
+        .expect_err("the second axis has no lengths")
+        .0
+    {
+        TopologyErrorEnum::InvalidInput(m) => assert!(m.contains("no length for edge"), "{m}"),
         e => panic!("unexpected error {e:?}"),
     }
 }

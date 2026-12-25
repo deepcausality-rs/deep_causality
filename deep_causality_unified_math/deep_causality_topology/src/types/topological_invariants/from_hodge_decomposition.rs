@@ -23,9 +23,9 @@ impl<R: RealField> HodgeDecomposition<R> {
     /// The three component norms `(‖α‖, ‖β‖, ‖h‖)` are those of the inner product that
     /// `Manifold::hodge_decompose` works in, `‖x‖² = xᵀ Mₖ x` with the Hodge ⋆ matrix `Mₖ` of the
     /// manifold's metric at the grade of the decomposition. This is the discrete `∫ |x|² dV`: it
-    /// is invariant under a relabelling of the mesh, it has the units of the field, and in it the
-    /// components are orthogonal, so `‖α‖² + ‖β‖² + ‖h‖² = ‖α + β + h‖²` to the tolerance of the
-    /// decomposition.
+    /// is invariant under a relabelling of the mesh, its unit is the unit of the field times the
+    /// square root of the unit of volume, and in it the components are orthogonal, so
+    /// `‖α‖² + ‖β‖² + ‖h‖² = ‖α + β + h‖²` to the tolerance of the decomposition.
     ///
     /// # Errors
     ///
@@ -62,8 +62,11 @@ impl<R: RealField> HodgeDecomposition<R> {
     }
 }
 
-/// `√(xᵀ M x)`, evaluated on `x` divided by its largest entry so that no square leaves the range
-/// of `R`.
+/// `√(xᵀ M x)` for a positive semidefinite `M`; infinite when an entry of `x` is.
+///
+/// The form is evaluated on `x / (largest · n)`, with `largest` the largest magnitude in `x` and
+/// `n` a power of two no smaller than its length. Its sums are then bounded by the largest entry
+/// of `M`, so neither the squares nor the sums overflow.
 fn mass_norm<R: RealField>(mass: &CsrMatrix<R>, x: &[R]) -> Result<R, TopologyError> {
     if mass.shape() != (x.len(), x.len()) {
         return Err(TopologyError::DimensionMismatch(format!(
@@ -72,20 +75,24 @@ fn mass_norm<R: RealField>(mass: &CsrMatrix<R>, x: &[R]) -> Result<R, TopologyEr
             mass.shape()
         )));
     }
-    if x.iter().all(|v| v.is_zero()) {
-        return Ok(R::zero());
+    if let Some(nan) = x.iter().find(|v| v.is_nan()) {
+        return Ok(*nan);
     }
     let largest = x.iter().fold(R::zero(), |acc, v| {
         let v = v.abs();
         if v > acc { v } else { acc }
     });
+    if largest.is_zero() || largest.is_infinite() {
+        return Ok(largest);
+    }
 
-    let rows = mass.row_indices();
-    let squared = (0..x.len()).fold(R::zero(), |acc, i| {
-        let row = (rows[i]..rows[i + 1]).fold(R::zero(), |sum, e| {
-            sum + mass.values()[e] * (x[mass.col_indices()[e]] / largest)
-        });
-        acc + (x[i] / largest) * row
-    });
-    Ok(largest * squared.sqrt())
+    let two = R::one() + R::one();
+    let n = (0..x.len().next_power_of_two().ilog2()).fold(R::one(), |n, _| n * two);
+    let scaled: Vec<R> = x.iter().map(|&v| v / largest / n).collect();
+    let squared = mass
+        .vec_mult(&scaled)?
+        .into_iter()
+        .zip(scaled)
+        .fold(R::zero(), |acc, (row, v)| acc + v * row);
+    Ok(largest * (n * squared.sqrt()))
 }

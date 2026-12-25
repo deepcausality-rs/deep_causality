@@ -37,7 +37,7 @@ impl<
     ///
     /// # Arguments
     ///
-    /// * `gauge_fn` - Closure providing $\Omega(x)$ for each site. It is called exactly once per
+    /// * `gauge_fn` - Closure providing a unitary $\Omega(x)$ for each site. It is called exactly once per
     ///   site, in row-major site order (last axis fastest), so every link touching a site sees
     ///   the same $\Omega(x)$ even when the closure returns a different element on each call.
     ///

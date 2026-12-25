@@ -84,3 +84,17 @@ fn test_von_neumann_coincides_with_face_adjacent_at_every_cell() {
         assert_eq!(VonNeumann.neighbors(&c, count).count(), 0);
     }
 }
+
+#[test]
+fn test_von_neumann_on_an_axis_of_the_largest_extent() {
+    const N: usize = usize::MAX;
+    let neighbors = |periodic, cell| -> Vec<usize> {
+        let c = LatticeComplex::<1, f64>::new([N], [periodic]);
+        VonNeumann.neighbors(&c, cell).collect()
+    };
+    assert_eq!(neighbors(true, 0), [N - 1, 1]);
+    assert_eq!(neighbors(true, N - 1), [N - 2, 0]);
+    // The open axis has `N - 1` top cells.
+    assert_eq!(neighbors(false, N - 2), [N - 3]);
+    assert_eq!(neighbors(false, N / 2 + 1), [N / 2, N / 2 + 2]);
+}

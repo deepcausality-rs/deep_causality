@@ -19,6 +19,8 @@ mod metropolis_coverage_tests;
 #[cfg(test)]
 mod metropolis_tests;
 #[cfg(test)]
+mod non_unitary_group_tests;
+#[cfg(test)]
 mod product_group_field_tests;
 #[cfg(test)]
 mod smearing_tests;

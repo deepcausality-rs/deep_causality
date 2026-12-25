@@ -80,7 +80,8 @@ impl<
     ///
     /// # Errors
     ///
-    /// Returns error if smearing computation fails.
+    /// Returns error if smearing computation fails, as it does for a gauge group that is not
+    /// unitary.
     pub fn try_smear(&self, params: &SmearingParams<R>) -> Result<Self, TopologyError>
     where
         M: Field + DivisionAlgebra<R> + ComplexField<R>,

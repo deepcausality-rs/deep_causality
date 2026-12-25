@@ -6,9 +6,9 @@
 //! Conformance tests for the `HasHodgeStar<R>` capability trait.
 //!
 //! The trait's bounds and its default method are exercised through a minimal implementor; the
-//! contract every backend shares, a square diagonal operator indexed by the k-cells, is checked on
-//! the simplicial and the cubical geometry. The values on the diagonal are pinned in the tests of
-//! each geometry.
+//! contract every backend shares, a square symmetric operator indexed by the k-cells and positive
+//! definite for a Euclidean metric, is checked on the simplicial and the cubical geometry. The
+//! values are pinned in the tests of each geometry.
 
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
@@ -79,10 +79,13 @@ fn associated_complex_type_compiles_through_generic_bound() {
     _accepts_paired::<f64, _>(&m);
 }
 
-/// `⋆_k` is `n_k × n_k`, symmetric and positive on the diagonal, and stores nothing off the
-/// diagonal at a grade outside `coupled`.
-fn assert_square_symmetric_mass<M>(metric: &M, complex: &M::Complex, coupled: &[usize])
-where
+/// `⋆_k` is `n_k × n_k`, symmetric and positive definite. Off the diagonal it is nonzero exactly at
+/// the pairs for which `coupled(k, row, col)` holds.
+fn assert_square_symmetric_mass<M>(
+    metric: &M,
+    complex: &M::Complex,
+    coupled: impl Fn(usize, usize, usize) -> bool,
+) where
     M: HasHodgeStar<f64>,
 {
     for k in 0..=complex.max_dim() {
@@ -94,16 +97,27 @@ where
         for row in 0..n {
             for col in 0..n {
                 let entry = star.get_value_at(row, col);
-                if row == col {
-                    assert!(entry > 0.0, "grade {k}, cell {row}: {entry}");
-                } else if coupled.contains(&k) {
-                    assert_eq!(
-                        entry,
-                        star.get_value_at(col, row),
-                        "grade {k}, ({row}, {col})"
-                    );
-                } else {
-                    assert_eq!(entry, 0.0, "grade {k}, ({row}, {col})");
+                let expected = row == col || coupled(k, row, col);
+                assert_eq!(entry != 0.0, expected, "grade {k}, ({row}, {col}): {entry}");
+                assert_eq!(
+                    entry,
+                    star.get_value_at(col, row),
+                    "grade {k}, ({row}, {col})"
+                );
+            }
+        }
+        // Symmetric elimination leaves positive pivots exactly for a positive definite matrix.
+        let mut rest: Vec<Vec<f64>> = (0..n)
+            .map(|row| (0..n).map(|col| star.get_value_at(row, col)).collect())
+            .collect();
+        for p in 0..n {
+            let (done, open) = rest.split_at_mut(p + 1);
+            let pivot = &done[p];
+            assert!(pivot[p] > 0.0, "grade {k}, pivot {p}: {}", pivot[p]);
+            for row in open {
+                let factor = row[p] / pivot[p];
+                for (x, y) in row.iter_mut().zip(pivot) {
+                    *x -= factor * y;
                 }
             }
         }
@@ -124,12 +138,21 @@ fn both_backends_vend_a_square_symmetric_mass_per_grade() {
     assert_eq!(counts, [4, 5, 2]);
     // The operators come from the complex's coordinates.
     let regge = ReggeGeometry::new(CausalTensor::new(vec![1.0; 5], vec![5]).expect("per edge"));
-    assert_square_symmetric_mass(&regge, &simplicial, &[1]);
+    // Two edges are coupled when one of the triangles has both.
+    let [edges, triangles] = [1, 2].map(|k| simplicial.skeletons()[k].simplices());
+    let coupled = |k: usize, a: usize, b: usize| {
+        let ends = || [a, b].into_iter().flat_map(|e| edges[e].vertices());
+        k == 1
+            && triangles
+                .iter()
+                .any(|t| ends().all(|v| t.vertices().contains(v)))
+    };
+    assert_square_symmetric_mass(&regge, &simplicial, coupled);
 
     // Unequal extents and unequal spacings, one axis open.
     let lattice = LatticeComplex::<3, f64>::new([3, 4, 5], [true, false, true]);
     let cubical = CubicalReggeGeometry::<3, f64>::per_axis([0.5, 2.0, 3.0]);
-    assert_square_symmetric_mass(&cubical, &lattice, &[]);
+    assert_square_symmetric_mass(&cubical, &lattice, |_, _, _| false);
 }
 
 #[test]

@@ -15,6 +15,7 @@ use super::geometry::{
 use super::primitive::Primitive;
 use super::registry::CutCellRegistry;
 use crate::TopologyError;
+use crate::traits::chain_complex::ChainComplex;
 use crate::types::cubical_regge_geometry::{CubicalReggeGeometry, SignatureMarker};
 use crate::types::lattice_complex::LatticeComplex;
 use deep_causality_algebra::RealField;
@@ -64,13 +65,52 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCell<D, R> {
         lo: [R; D],
         hi: [R; D],
     ) -> Result<Self, TopologyError> {
+        Self::clip_box(primitive, lo, hi, relative_tolerance::<R>())
+    }
+
+    /// The box `[lo, hi]` clipped against the union of `bodies`, which do not overlap. The volume
+    /// tolerance applies to what they clip together, so caps too small to cut the cell one by one
+    /// still cut it when their sum is large enough.
+    fn from_disjoint_bodies(
+        bodies: &[Primitive<D, R>],
+        lo: [R; D],
+        hi: [R; D],
+    ) -> Result<Self, TopologyError> {
+        if let [body] = bodies {
+            return Self::from_box(body, lo, hi);
+        }
+        let mut full = R::one();
+        for a in 0..D {
+            full *= hi[a] - lo[a];
+        }
+        let mut cut = Self::fluid(full);
+        for body in bodies {
+            cut = cut.with_disjoint_body(Self::clip_box(body, lo, hi, R::zero())?);
+        }
+        let tolerance = full * relative_tolerance::<R>();
+        if full - cut.fluid_volume() <= tolerance {
+            return Ok(Self::fluid(full));
+        }
+        if cut.fluid_volume() <= tolerance {
+            return Ok(Self::solid(full));
+        }
+        Ok(cut)
+    }
+
+    /// [`Self::from_box`] with the relative volume at or below which the solid or the fluid part
+    /// counts as absent.
+    fn clip_box(
+        primitive: &Primitive<D, R>,
+        lo: [R; D],
+        hi: [R; D],
+        volume_tolerance: R,
+    ) -> Result<Self, TopologyError> {
         let mut l = [R::zero(); D];
         let mut full = R::one();
         for a in 0..D {
             l[a] = hi[a] - lo[a];
             full *= l[a];
         }
-        let rel = relative_tolerance::<R>();
         // Two tolerances, because two quantities are gated and a tolerance has to carry the
         // dimensions of what it is compared against. Volumes are `D`-measures. Every cut-surface
         // measure is a `(D−1)`-measure: the planar cross-section of a half-space cut, the curved
@@ -102,8 +142,8 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCell<D, R> {
             }
         }
         let tol = Tolerances {
-            volume: full * rel,
-            surface: smallest_cross * rel,
+            volume: full * volume_tolerance,
+            surface: smallest_cross * relative_tolerance::<R>(),
         };
 
         match primitive {
@@ -376,14 +416,15 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCellRegistry<D, R> {
     /// domain up to its plane, whatever the axes.
     ///
     /// # Errors
-    /// `TopologyError::InvalidInput` for a primitive the clip does not support, and for a body
-    /// wider than a periodic axis it crosses, which would overlap itself.
+    /// `TopologyError::InvalidInput` for a primitive the clip does not support, for a body wider
+    /// than a periodic axis it crosses, which would overlap itself, and for a per-edge `geom`
+    /// without a length for every edge of `complex` it reads.
     pub fn from_primitive<S: SignatureMarker>(
         complex: &LatticeComplex<D, R>,
         geom: &CubicalReggeGeometry<D, R, S>,
         primitive: &Primitive<D, R>,
     ) -> Result<Self, TopologyError> {
-        let nodes = separable_node_coords(complex, geom);
+        let nodes = separable_node_coords(complex, geom)?;
         let periods = core::array::from_fn(|a| {
             let length = nodes[a][nodes[a].len() - 1];
             (complex.periodic()[a] && length > R::zero()).then_some(length)
@@ -399,10 +440,7 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCellRegistry<D, R> {
                 lo[a] = nodes[a][base[a]];
                 hi[a] = nodes[a][base[a] + 1];
             }
-            let mut cut = CutCell::from_box(&images[0], lo, hi)?;
-            for image in &images[1..] {
-                cut = cut.with_disjoint_body(CutCell::from_box(image, lo, hi)?);
-            }
+            let cut = CutCell::from_disjoint_bodies(&images, lo, hi)?;
             if !cut.class().is_fluid()
                 && let Some(idx) = complex.cell_index(&cell)
             {
@@ -419,7 +457,7 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCellRegistry<D, R> {
 fn separable_node_coords<const D: usize, R: RealField, S: SignatureMarker>(
     complex: &LatticeComplex<D, R>,
     geom: &CubicalReggeGeometry<D, R, S>,
-) -> Vec<Vec<R>> {
+) -> Result<Vec<Vec<R>>, TopologyError> {
     let shape = *complex.shape();
     let mut nodes: Vec<Vec<R>> = Vec::with_capacity(D);
     for a in 0..D {
@@ -440,12 +478,21 @@ fn separable_node_coords<const D: usize, R: RealField, S: SignatureMarker>(
                 let mut probe = [0usize; D];
                 probe[a] = i;
                 let edge_id = complex.edge_index(probe, a);
-                let len = geom.edge_length_at(edge_id).unwrap_or_else(R::one);
+                let len = match geom.edge_length_at(edge_id) {
+                    Some(len) => len,
+                    None if edge_id < complex.num_cells(1) => {
+                        return Err(TopologyError::InvalidInput(format!(
+                            "the per-edge metric has no length for edge {edge_id}"
+                        )));
+                    }
+                    // Past the end of an open axis, where no cell reads the coordinate.
+                    None => R::one(),
+                };
                 let prev = col[i];
                 col.push(prev + len);
             }
         }
         nodes.push(col);
     }
-    nodes
+    Ok(nodes)
 }

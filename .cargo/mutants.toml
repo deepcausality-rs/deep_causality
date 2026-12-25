@@ -489,6 +489,23 @@ exclude_re = [
 
     # The bit is clear before it is set.
     "dual_lattice_complex\\.rs:.*replace \\| with \\^",
+
+    # The unit of length. The two branches of a maximum or minimum agree on equal values, a largest
+    # value of one is doubled and halved again, and an exponent of zero runs no step.
+    "unit_scale\\.rs:.*replace < with <= in normalize$",
+    "unit_scale\\.rs:.*replace > with >= in normalize$",
+    "unit_scale\\.rs:.*replace > with >= in scale$",
+    "unit_scale\\.rs:.*replace < with <= in normalize_points",
+    "unit_scale\\.rs:.*replace > with >= in normalize_points",
+    # Infinity is the only positive value equal to its double, as to its half.
+    "unit_scale\\.rs:30:.*replace / with \\* in normalize$",
+    # The simplicial Hodge star. A vertex has distance zero to itself, and a maximum reduction.
+    "lazy_hodge_star\\.rs:173:.*replace \\+ with \\* in extent_volume",
+    "lazy_hodge_star\\.rs:.*replace > with >= in extent_volume",
+    # The final filter removes the longer lists.
+    "lazy_hodge_star\\.rs:.*replace < with <= in positions_of_faces",
+    # The minimum of two equal values.
+    "lazy_hodge_star\\.rs:454:.*replace < with <= in build_whitney_hodge_star",
 ]
 
 # ---------------------------------------------------------------------------------------------

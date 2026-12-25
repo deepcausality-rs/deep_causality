@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
-use crate::utils::unit_scale::{normalize, scale};
+use crate::utils::unit_scale::{normalize_points, scale};
 use crate::{PointCloud, Simplex, SimplicialComplex, Skeleton, TopologyError};
 use deep_causality_linear::CsrMatrix;
 use std::collections::BTreeSet;
@@ -155,8 +155,8 @@ where
     /// All numerical tolerance comparisons scale with `T::epsilon()`. No hard-
     /// coded `f64` literal appears in the rejection logic.
     ///
-    /// Every tolerance is relative to the size of the input, so the unit of length
-    /// does not matter.
+    /// Every tolerance is relative to the size of the input, so neither the unit of length
+    /// nor the distance of the cloud from the origin matters.
     pub fn triangulate(&self, radius: T) -> Result<SimplicialComplex<T>, TopologyError> {
         let dim = ambient_dim(self.points.shape(), "triangulate")?;
         self.triangulate_up_to(radius, dim)
@@ -193,7 +193,7 @@ where
 
         // Distances are compared in a unit of length that keeps their squares in range.
         let mut coords = self.points.as_slice().to_vec();
-        let radius = scale(radius, normalize(&mut coords));
+        let radius = scale(radius, normalize_points(&mut coords, dim));
 
         if let Some((i, j)) = find_duplicate_points(&coords, num_points, dim) {
             return Err(TopologyError::PointCloudError(format!(

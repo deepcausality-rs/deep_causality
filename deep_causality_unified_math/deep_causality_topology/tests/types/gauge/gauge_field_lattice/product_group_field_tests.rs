@@ -29,6 +29,23 @@ fn diagonal<G: GaugeGroup>(angles: &[f64]) -> LinkVariable<G, Complex<f64>, f64>
     link
 }
 
+/// The determinant of the diagonal block of `link` at `start`: the block in an identity matrix has the
+/// same determinant.
+fn block_determinant<G: GaugeGroup>(
+    link: &LinkVariable<G, Complex<f64>, f64>,
+    start: usize,
+    size: usize,
+) -> Complex<f64> {
+    let n = G::matrix_dim();
+    let mut alone: LinkVariable<G, Complex<f64>, f64> = LinkVariable::identity();
+    for i in start..start + size {
+        for j in start..start + size {
+            alone.matrix_mut()[i * n + j] = link.as_slice()[i * n + j];
+        }
+    }
+    alone.determinant()
+}
+
 /// Every link is unitary and zero outside the diagonal blocks, and every SU(n) block has
 /// determinant one.
 fn assert_in_the_group<G: GaugeGroup, const D: usize>(field: &Field<G, D>, what: &str) {
@@ -48,9 +65,18 @@ fn assert_in_the_group<G: GaugeGroup, const D: usize>(field: &Field<G, D>, what:
             let error = (udu.as_slice()[at] - Complex::new(want, 0.0)).norm();
             assert!(error < 1e-13, "{what}: U†U[{i},{j}] is off by {error}");
         }
-        // The determinant of the whole matrix is the phase of the last block, which is U(1).
-        let error = (u.determinant() - u.as_slice()[n * n - 1]).norm();
-        assert!(error < 1e-13, "{what}: a determinant is off by {error}");
+        // Every SU(n) block has determinant one on its own. A U(1) block is a free phase.
+        let mut start = 0;
+        for size in G::block_dims() {
+            if size >= 2 {
+                let error = (block_determinant(u, start, size) - Complex::new(1.0, 0.0)).norm();
+                assert!(
+                    error < 1e-13,
+                    "{what}: det of the block at {start} is off by {error}"
+                );
+            }
+            start += size;
+        }
     }
 }
 

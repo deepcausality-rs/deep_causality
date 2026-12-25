@@ -9,6 +9,7 @@
 //! and rectangles (1x2 loops) used in actions and observables.
 
 use super::utils::rectangle_fits;
+use crate::types::gauge::link_variable::ops::require_unitary;
 use crate::{GaugeGroup, LatticeCell, LatticeGaugeField, LinkVariable, TopologyError};
 use deep_causality_algebra::{ComplexField, DivisionAlgebra, Field, RealField};
 use deep_causality_num::{FromPrimitive, ToPrimitive};
@@ -49,7 +50,8 @@ impl<
     /// # Errors
     ///
     /// Returns error if directions are invalid (e.g. mu == nu), if `site` is not a site of the
-    /// lattice, or if the plaquette leaves the lattice across a non-periodic boundary.
+    /// lattice, if the plaquette leaves the lattice across a non-periodic boundary, or if the gauge
+    /// group is not unitary: the loop takes `U†` for the inverse of a link.
     pub fn try_plaquette(
         &self,
         site: &[usize; D],
@@ -60,6 +62,7 @@ impl<
         M: Field + DivisionAlgebra<R>,
         R: RealField,
     {
+        require_unitary::<G>().map_err(TopologyError::from)?;
         if mu >= D || nu >= D || mu == nu {
             return Err(TopologyError::LatticeGaugeError(format!(
                 "Invalid plaquette directions: mu={}, nu={}, D={}",
@@ -132,8 +135,9 @@ impl<
     ///
     /// # Errors
     ///
-    /// Returns error if directions are invalid, if `site` is not a site of the lattice, or if the
-    /// rectangle leaves the lattice across a non-periodic boundary.
+    /// Returns error if directions are invalid, if `site` is not a site of the lattice, if the
+    /// rectangle leaves the lattice across a non-periodic boundary, or if the gauge group is not
+    /// unitary.
     pub fn try_rectangle(
         &self,
         site: &[usize; D],
@@ -144,6 +148,7 @@ impl<
         M: Field + DivisionAlgebra<R>,
         R: RealField,
     {
+        require_unitary::<G>().map_err(TopologyError::from)?;
         if mu >= D || nu >= D || mu == nu {
             return Err(TopologyError::LatticeGaugeError(format!(
                 "Invalid rectangle directions: mu={}, nu={}, D={}",
