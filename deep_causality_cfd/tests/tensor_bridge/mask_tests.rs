@@ -375,3 +375,21 @@ fn an_excursion_below_the_gross_threshold_is_clamped() {
         }
     }
 }
+
+#[test]
+fn a_non_finite_mask_center_is_rejected() {
+    // An infinite center puts every node infinitely far outside, an all-zero mask.
+    let t = Truncation::<f64>::by_bond(16).unwrap();
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for (cx, cy) in [(bad, 2.0), (2.0, bad)] {
+            assert!(
+                body_mask_2d(2, 2, 1.0, 1.0, cx, cy, 1.0, 1.0, &t).is_err(),
+                "body ({cx}, {cy})"
+            );
+            assert!(
+                plume_mask_2d(2, 2, 1.0, 1.0, cx, cy, 1.0, 1.0, 1.0, &t).is_err(),
+                "plume ({cx}, {cy})"
+            );
+        }
+    }
+}

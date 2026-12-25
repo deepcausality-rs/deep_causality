@@ -10,7 +10,7 @@
 //! for any geometry (a captured shock is high rank, but representable), and is the control the fitted
 //! coordinate is measured against.
 
-use super::{require_positive, sample_grid};
+use super::{require_lattice, require_positive, sample_grid};
 use crate::CfdScalar;
 use crate::tensor_bridge::{gradient_x, gradient_y, quantize_2d};
 use crate::traits::MetricProvider;
@@ -40,8 +40,9 @@ where
     /// Build the identity chart on a `2^lx × 2^ly` lattice with physical spacing `(dx, dy)`.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] if a spacing is not finite and positive; propagates
-    /// operator-assembly / codec errors.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if a spacing or the cell area is not finite and
+    /// positive; [`PhysicsError::DimensionMismatch`] if the lattice exceeds the address space;
+    /// propagates operator-assembly / codec errors.
     pub fn new(
         lx: usize,
         ly: usize,
@@ -49,10 +50,12 @@ where
         dy: R,
         trunc: Truncation<R>,
     ) -> Result<Self, PhysicsError> {
-        require_positive("CartesianIdentity", &[("dx", dx), ("dy", dy)])?;
+        const CHART: &str = "CartesianIdentity";
+        let cell = dx * dy;
+        require_positive(CHART, &[("dx", dx), ("dy", dy), ("cell area", cell)])?;
+        require_lattice::<R>(CHART, &[lx, ly])?;
         let gx = gradient_x::<R>(lx, ly, dx, &trunc)?;
         let gy = gradient_y::<R>(lx, ly, dy, &trunc)?;
-        let cell = dx * dy;
         let jacobian = quantize_2d(&sample_grid(lx, ly, |_xi, _eta| cell)?, &trunc)?;
         Ok(Self {
             lx,

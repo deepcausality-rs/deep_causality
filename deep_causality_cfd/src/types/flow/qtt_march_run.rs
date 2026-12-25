@@ -389,7 +389,8 @@ where
     /// `scalar_kappa` is the passive-scalar diffusivity used to transport the carried fraction.
     ///
     /// # Errors
-    /// Any solver-assembly, quantization, marching, coupling, or observable-extraction failure.
+    /// The step error of an `initial` field left mid-step by a failed march, and any
+    /// solver-assembly, quantization, marching, coupling, or observable-extraction failure.
     pub fn run_coupled<S>(
         self,
         coupling: S,
@@ -400,6 +401,7 @@ where
     where
         S: PhysicsStage<2, R>,
     {
+        initial.ensure_resumable()?;
         let cfg = self.effective_config();
         let observe = self.observe_ov.unwrap_or(cfg.observe);
         let stop = self.stop_ov.unwrap_or(cfg.stop);
@@ -451,7 +453,8 @@ where
     /// quantization) fail fast with `Err` — there is no state to pause.
     ///
     /// # Errors
-    /// Solver-assembly or seed-quantization failures only; step errors are captured in the pause.
+    /// The step error of an `initial` field left mid-step by a failed march, and solver-assembly or
+    /// seed-quantization failures; step errors are captured in the pause.
     pub fn run_until<S, P>(
         self,
         coupling: S,
@@ -464,6 +467,7 @@ where
         S: PhysicsStage<2, R>,
         P: Fn(&CoupledField<R>, usize) -> bool,
     {
+        initial.ensure_resumable()?;
         let cfg = self.effective_config();
         let stop = self.stop_ov.unwrap_or(cfg.stop);
 

@@ -105,9 +105,11 @@ fn a_nan_reading_command_or_limit_is_a_breach() {
         f.set_scalar(name, vec![1.0, nan, 2.0]);
         assert!(gate().apply(&ctx(0), &mut f).is_err(), "{name}");
     }
-    let mut f = field();
-    f.set_control_action(nan);
-    assert!(gate().apply(&ctx(0), &mut f).is_err());
+    for command in [nan, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut f = field();
+        f.set_control_action(command);
+        assert!(gate().apply(&ctx(0), &mut f).is_err(), "{command}");
+    }
 
     for envelope in [
         SafetyEnvelope::new(nan, 12.0, 0.5),

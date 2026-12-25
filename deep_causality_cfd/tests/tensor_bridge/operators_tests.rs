@@ -195,3 +195,21 @@ fn gradient_and_laplacian_reject_a_non_positive_spacing() {
         }
     }
 }
+
+#[test]
+fn a_spacing_that_takes_an_operator_out_of_range_is_refused() {
+    let refused = |r: Result<_, deep_causality_physics::PhysicsError>, what: &str| {
+        let err = r.map(|_: CausalTensorTrainOperator<f64>| ()).unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)),
+            "{what}: {err:?}"
+        );
+    };
+    // 1/(2·dx) and 1/dx² read 0 for a large spacing and overflow for a small one.
+    refused(gradient(3, 1.7e308, &full()), "gradient, large");
+    refused(gradient(3, 1e-309, &full()), "gradient, small");
+    refused(laplacian(3, 1e160, &full()), "laplacian, large");
+    refused(laplacian(3, 1e-170, &full()), "laplacian, small");
+    // The factor 1/dx² = 1e308 is finite, the entry −2/dx² is not.
+    refused(laplacian(3, 1e-154, &full()), "laplacian, entry");
+}

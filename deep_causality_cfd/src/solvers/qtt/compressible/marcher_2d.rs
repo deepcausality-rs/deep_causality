@@ -116,12 +116,8 @@ where
         })
     }
 
-    /// Pointwise `(F, G)` flux components and the global LLF wave speed `s_max = max(|u|+c, |v|+c)`.
-    #[allow(clippy::type_complexity)]
-    fn flux_and_speed(
-        &self,
-        u: &[Vec<R>; 4],
-    ) -> Result<([Vec<R>; 4], [Vec<R>; 4], R), PhysicsError> {
+    /// Pointwise `(F, G)` flux components.
+    fn fluxes(&self, u: &EulerState2d<R>) -> Result<[EulerState2d<R>; 2], PhysicsError> {
         let n = u[0].len();
         let mut f = [
             Vec::with_capacity(n),
@@ -135,21 +131,10 @@ where
             Vec::with_capacity(n),
             Vec::with_capacity(n),
         ];
-        let mut s_max = R::zero();
-        let half = R::from_f64(0.5).unwrap_or_else(R::one);
         for (cell, (((&rho, &mx), &my), &e)) in
             u[0].iter().zip(&u[1]).zip(&u[2]).zip(&u[3]).enumerate()
         {
-            super::require_positive_density(rho, cell)?;
-            let vx = mx / rho;
-            let vy = my / rho;
-            // p = (γ−1)(E − ½(ρu²+ρv²)/ρ); reuse the 1-D EOS with the combined momentum magnitude.
-            let mom2 = mx * mx + my * my;
-            let p = (self.gamma - R::one()) * (e - half * mom2 / rho);
-            // Reject a non-hyperbolic state before it enters the flux (shared guard, all four
-            // marchers). `p` is positive below, so the acoustic speed needs no floor.
-            super::require_positive_pressure(p, cell)?;
-            let c = (self.gamma * p / rho).sqrt();
+            let ([vx, vy], p, _) = super::cell_primitives(rho, [mx, my], e, self.gamma, cell)?;
             f[0].push(mx);
             f[1].push(mx * vx + p);
             f[2].push(mx * vy);
@@ -158,14 +143,8 @@ where
             g[1].push(my * vx);
             g[2].push(my * vy + p);
             g[3].push((e + p) * vy);
-            let sx = vx.abs() + c;
-            let sy = vy.abs() + c;
-            let s = if sx > sy { sx } else { sy };
-            if s > s_max {
-                s_max = s;
-            }
         }
-        Ok((f, g, s_max))
+        Ok([f, g])
     }
 
     fn encode(&self, v: &[R]) -> Result<CausalTensorTrain<R>, PhysicsError> {
@@ -182,8 +161,8 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::DimensionMismatch`] on a wrong-length input; [`PhysicsError::PhysicalInvariantBroken`]
-    /// if any state, the returned one included, has a non-positive density or pressure; propagates step
-    /// errors.
+    /// if any state, the returned one included, has a non-positive density or pressure;
+    /// [`PhysicsError::NumericalInstability`] if its wave speed or a flux overflows; propagates step errors.
     pub fn run(
         &self,
         state0: &EulerState2d<R>,
@@ -222,7 +201,7 @@ where
             dequantize_2d(&u[2], self.lx, self.ly)?.as_slice().to_vec(),
             dequantize_2d(&u[3], self.lx, self.ly)?.as_slice().to_vec(),
         ];
-        self.flux_and_speed(&out)?;
+        super::require_physical_state(&out[0], [&out[1], &out[2]], &out[3], self.gamma)?;
         Ok((out, peak))
     }
 
@@ -232,7 +211,8 @@ where
     /// → requantize); `∇·F = ∂ₓF + ∂ᵧG` uses the metric's chain-rule `physical_gradient`.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] if density or pressure is not positive; propagates flux /
+    /// [`PhysicsError::PhysicalInvariantBroken`] if density or pressure is not positive;
+    /// [`PhysicsError::NumericalInstability`] if the wave speed or a flux overflows; propagates
     /// gradient / inverse-apply / rounding errors.
     pub fn step(&self, u: &EulerStateTt2d<R>) -> Result<EulerStateTt2d<R>, PhysicsError> {
         let dense: [Vec<R>; 4] = [
@@ -241,7 +221,7 @@ where
             dequantize_2d(&u[2], self.lx, self.ly)?.as_slice().to_vec(),
             dequantize_2d(&u[3], self.lx, self.ly)?.as_slice().to_vec(),
         ];
-        let (f, g, _s_max) = self.flux_and_speed(&dense)?;
+        let [f, g] = self.fluxes(&dense)?;
         Ok([
             self.step_component(&u[0], &f[0], &g[0])?,
             self.step_component(&u[1], &f[1], &g[1])?,

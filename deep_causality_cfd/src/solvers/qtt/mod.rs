@@ -71,8 +71,8 @@ where
     /// `Δt ≤ 2ν/c²`. That bound is not checked.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] if `dx` or `dt` is not finite and positive, `c` is not
-    /// finite, `nu` is not finite and non-negative, or `dt` exceeds the diffusive explicit-stability limit
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `dx`, `dx²` or `dt` is not finite and positive, `c` is
+    /// not finite, `nu` is not finite and non-negative, or `dt` exceeds the diffusive explicit-stability limit
     /// `dx²/(2ν)`; propagates operator-assembly errors.
     pub fn new(
         l: usize,

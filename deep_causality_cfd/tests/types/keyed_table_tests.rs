@@ -177,3 +177,15 @@ fn a_nan_key_panics() {
     let table = KeyedTable::new(run_order_rows()).expect("valid table");
     table.interpolate(f64::NAN);
 }
+
+#[test]
+fn neighbouring_rows_with_an_overflowing_difference_are_rejected() {
+    let max = f64::MAX;
+    let table = |k: [f64; 2], v: [f64; 2]| {
+        KeyedTable::new(vec![(k[0], vec![0.0, v[0]]), (k[1], vec![0.0, v[1]])])
+    };
+    assert!(table([0.0, 1.0], [-max, max]).is_err(), "columns");
+    assert!(table([-max, max], [1.0, 3.0]).is_err(), "keys");
+    let wide = table([0.0, 1.0], [-0.25 * max, 0.25 * max]).unwrap();
+    assert_eq!(wide.interpolate(0.5).values(), &[0.0, 0.0]);
+}

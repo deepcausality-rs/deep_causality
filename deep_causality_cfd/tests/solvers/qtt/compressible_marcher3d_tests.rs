@@ -8,8 +8,9 @@
 //! are kept small (`l = 3`, 8³) because the 3-D ADI inverse is the heaviest per-step operator.
 
 use deep_causality_cfd::{
-    CartesianIdentity, CartesianIdentity3d, CompressibleMarcher2d, CompressibleMarcher3d,
-    CompressibleMarcher3dFitted, EulerState3d, EulerStateTt3d, Marcher, dequantize_3d, quantize_3d,
+    BodyFittedCoordinate3d, CartesianIdentity, CartesianIdentity3d, CompressibleEuler1d,
+    CompressibleMarcher2d, CompressibleMarcher3d, CompressibleMarcher3dFitted, EulerState3d,
+    EulerStateTt3d, Marcher, dequantize_3d, quantize_3d,
 };
 use deep_causality_physics::PhysicsErrorEnum;
 use deep_causality_tensor::{CausalTensor, Truncation};
@@ -361,4 +362,36 @@ fn neither_3d_marcher_returns_a_non_physical_state() {
     let fitted = CompressibleMarcher3dFitted::new(chart, 0.5, GAMMA, 0.01, 1.3, tr()).unwrap();
     assert!(cube.run(&state, 0).is_err());
     assert!(fitted.run(&state, 0).is_err());
+}
+
+#[test]
+fn every_marcher_refuses_a_state_whose_wave_speed_or_flux_overflows() {
+    // Every state has a finite positive density and pressure p = (γ−1)(E − ½m²/ρ).
+    let zero_steps = |gamma: f64, rho: f64, mom: f64, e: f64| -> [bool; 5] {
+        let c = |v: f64| vec![v; 8];
+        let one = CompressibleEuler1d::<f64>::new(3, 0.5, gamma, 0.5, tr()).unwrap();
+        let flat = CartesianIdentity::<f64>::new(1, 2, 0.5, 0.5, tr()).unwrap();
+        let two = CompressibleMarcher2d::new(flat, gamma, 0.01, 1.3, tr()).unwrap();
+        let cube =
+            CompressibleMarcher3d::<f64>::new((1, 1, 1), 0.5, gamma, 0.01, 1.3, tr()).unwrap();
+        let chart = CartesianIdentity3d::<f64>::new(1, 1, 1, 0.5, 0.5, 0.5, tr()).unwrap();
+        let fitted = CompressibleMarcher3dFitted::new(chart, 0.5, gamma, 0.01, 1.3, tr()).unwrap();
+        let shell = BodyFittedCoordinate3d::<f64>::new(1, 1, 1, 2.0, 1.0, 0.4, 1.5, 0.0, 6.0, tr())
+            .unwrap();
+        let repin = CompressibleMarcher3dFitted::new(shell, 0.5, gamma, 0.01, 1.3, tr()).unwrap();
+        let s3 = [c(rho), c(0.0), c(0.0), c(mom), c(e)];
+        [
+            one.run(&(c(rho), c(mom), c(e)), 0.0).is_ok(),
+            two.run(&[c(rho), c(0.0), c(mom), c(e)], 0).is_ok(),
+            cube.run(&s3, 0).is_ok(),
+            fitted.run(&s3, 0).is_ok(),
+            repin.run_repinned(&s3, 0, 0).is_ok(),
+        ]
+    };
+    // u = 1e132, c = 7.5e132 and (E + p)·(u + c) = 1.2e278 are all finite.
+    assert_eq!(zero_steps(1.4, 1e-120, 1e12, 1e145), [true; 5]);
+    // c² = γ(γ−1)E/ρ = 1e312 overflows.
+    assert_eq!(zero_steps(1e6, 1e-150, 0.0, 1e150), [false; 5]);
+    // c = 3e151 is finite, the energy flux scale (E + p)·c = 1e158·3e151 is not.
+    assert_eq!(zero_steps(1e5, 1e-140, 0.0, 1e153), [false; 5]);
 }

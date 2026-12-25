@@ -40,8 +40,9 @@ impl<R: CfdScalar, M: Manufactured<R>> VerifyRun<'_, R, M> {
     /// solution with that decay rate only.
     ///
     /// # Errors
-    /// An amplitude march from a stagnation point, whose zero velocity defines no amplitude, and
-    /// any failure constructing the pointwise quantities or evaluating the regime kernel.
+    /// An amplitude march from a sample point whose squared speed is zero or not finite at `R`, or
+    /// one whose amplitude does not stay finite, and any failure constructing the pointwise
+    /// quantities or evaluating the regime kernel.
     ///
     /// # References
     /// * G. I. Taylor, "On the decay of vortices in a viscous fluid", *Philosophical Magazine* 46
@@ -89,9 +90,10 @@ impl<R: CfdScalar, M: Manufactured<R>> VerifyRun<'_, R, M> {
             let nu_r = KinematicViscosity::<R>::new_unchecked(lift(nu));
             let body_r = AccelerationVector::<R>::new_unchecked([R::zero(); 3]);
             let u0_sq = u0[0] * u0[0] + u0[1] * u0[1] + u0[2] * u0[2];
-            if u0_sq <= R::zero() {
+            if !u0_sq.is_finite() || u0_sq <= R::zero() {
                 return Err(PhysicsError::PhysicalInvariantBroken(
-                    "verify: the amplitude march needs a sample point with non-zero velocity"
+                    "verify: the amplitude march needs a sample point with non-zero velocity and \
+                     a finite squared speed"
                         .into(),
                 ));
             }
@@ -102,13 +104,21 @@ impl<R: CfdScalar, M: Manufactured<R>> VerifyRun<'_, R, M> {
                 let gu = VelocityGradient::<R>::new_unchecked(scale_3x3(grad_u0, a));
                 let lap = scale_3(lap0, a);
                 let gp = scale_3(grad_p0, a * a);
-                let accel = incompressible_ns_rhs(&uu, &gu, &lap, &gp, &rho_r, &nu_r, &body_r)
-                    .expect("kernel evaluates")
-                    .into_inner();
-                (accel[0] * u0[0] + accel[1] * u0[1] + accel[2] * u0[2]) / u0_sq
+                // A refused evaluation makes the amplitude NaN, which the check below reports.
+                incompressible_ns_rhs(&uu, &gu, &lap, &gp, &rho_r, &nu_r, &body_r)
+                    .map(|accel| {
+                        let accel = accel.into_inner();
+                        (accel[0] * u0[0] + accel[1] * u0[1] + accel[2] * u0[2]) / u0_sq
+                    })
+                    .unwrap_or_else(|_| R::nan())
             };
 
             let a_final = Rk4::new(dt, rate).iterate_n(R::one(), steps);
+            if !a_final.is_finite() {
+                return Err(PhysicsError::NumericalInstability(
+                    "verify: the amplitude march does not stay finite".into(),
+                ));
+            }
             let t_final = dt * lift(steps as f64);
             // Exact decay a(t) = exp(−2 ν t), at R.
             let a_exact = (-(lift(2.0) * lift(nu) * t_final)).exp();

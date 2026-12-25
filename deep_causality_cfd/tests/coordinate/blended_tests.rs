@@ -459,6 +459,24 @@ fn a_fan_wider_than_one_revolution_is_rejected() {
 }
 
 #[test]
+fn a_fan_that_overlaps_or_exceeds_the_address_space_is_rejected() {
+    let builds = |lx: usize, ly: usize, dtheta: f64| {
+        BlendedMapConfig::builder()
+            .lattice(lx, ly)
+            .radial_range(1.0, 1.0)
+            .angular_range(0.0, dtheta)
+            .lambda(1.0)
+            .build()
+            .is_ok()
+    };
+    assert!(builds(4, 4, 2.0 * PI));
+    assert!(!builds(4, 4, 2.0 * PI + 1e-9), "an overlap of 1e-9");
+    for (lx, ly) in [(64, 1), (1, 64), (31, 31), (usize::MAX, 1)] {
+        assert!(!builds(lx, ly, 1.0), "{lx}, {ly}");
+    }
+}
+
+#[test]
 fn the_capture_rectangle_is_centred_on_the_axis() {
     // r ∈ [0.5, 2.5], Δθ = 1.2: the rectangle spans x ∈ [0.5, 2.5] and y ∈ ±1.5·sin(0.6).
     let map = BlendedMap::new(cfg(4, 0.5, 2.0, 1.2, 0.0), tr()).unwrap();

@@ -88,6 +88,31 @@ fn require_coefficient<R: DecNsScalar>(name: &str, value: R) -> Result<(), Physi
     Ok(())
 }
 
+/// The per-axis spacing of an axis-aligned geometry.
+///
+/// # Errors
+/// `PhysicsError::TopologyError` when the manifold's geometry is not axis-aligned (per-edge graded
+/// geometry has no single per-axis spacing) or a spacing is not finite and positive.
+pub(in crate::solvers::dec) fn axis_spacing<const D: usize, R: DecNsScalar>(
+    caller: &str,
+    manifold: &Manifold<LatticeComplex<D, R>, R>,
+) -> Result<[R; D], PhysicsError> {
+    let dx = manifold
+        .metric()
+        .and_then(|g| g.axis_lengths())
+        .ok_or_else(|| {
+            PhysicsError::TopologyError(format!(
+                "{caller} requires an axis-aligned geometry (per-axis spacing)"
+            ))
+        })?;
+    if dx.iter().any(|h| !h.is_finite() || *h <= R::zero()) {
+        return Err(PhysicsError::TopologyError(format!(
+            "{caller} requires a finite and positive spacing on every axis, got {dx:?}"
+        )));
+    }
+    Ok(dx)
+}
+
 /// The **viscous (friction)** surface force on an immersed cut body:
 /// `F_μ = ∮_S μ(∇u + ∇uᵀ)·n dA`, summed over every cut cell's fragments.
 ///
@@ -123,7 +148,8 @@ fn require_coefficient<R: DecNsScalar>(name: &str, value: R) -> Result<(), Physi
 /// * `PhysicsError::PhysicalInvariantBroken` when `mu` is negative.
 /// * `PhysicsError::TopologyError` wrapping a `sharp` failure (wrong edge count or missing metric).
 /// * `PhysicsError::TopologyError` when the manifold's geometry is not axis-aligned (per-edge
-///   graded geometry has no single per-axis spacing for the wall-normal step).
+///   graded geometry has no single per-axis spacing for the wall-normal step) or a spacing is not
+///   finite and positive.
 pub fn viscous_surface_force<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
     registry: &CutCellRegistry<D, R>,
@@ -131,14 +157,7 @@ pub fn viscous_surface_force<const D: usize, R: DecNsScalar>(
     mu: R,
 ) -> Result<[R; D], PhysicsError> {
     require_coefficient("viscous_surface_force: viscosity", mu)?;
-    let dx = manifold
-        .metric()
-        .and_then(|g| g.axis_lengths())
-        .ok_or_else(|| {
-            PhysicsError::TopologyError(
-                "viscous_surface_force requires an axis-aligned geometry (per-axis spacing)".into(),
-            )
-        })?;
+    let dx = axis_spacing("viscous_surface_force", manifold)?;
 
     let velocity = vertex_velocity(manifold, edge_form)?;
     let complex = manifold.complex();
@@ -280,10 +299,15 @@ pub(in crate::solvers::dec) fn sample_velocity<const D: usize, R: DecNsScalar>(
 /// component, lift with the transverse, given the reference speed `u_ref` and frontal area/length
 /// `reference_area`). In two dimensions the force is per unit span and `reference_area` is a length.
 ///
-/// The result is not finite when `u_ref` or `reference_area` is zero.
+/// The result is not finite when `u_ref` or `reference_area` is zero, and NaN when `½ U² A` is not
+/// finite.
 pub fn force_coefficient<R: DecNsScalar>(force_component: R, u_ref: R, reference_area: R) -> R {
     let half = R::from_f64(0.5).expect("0.5 lifts into every real field");
-    force_component / (half * u_ref * u_ref * reference_area)
+    let reference_force = half * u_ref * u_ref * reference_area;
+    if !reference_force.is_finite() {
+        return R::nan();
+    }
+    force_component / reference_force
 }
 
 /// The **Fourier-law wall heat flux** on an immersed cut body:
@@ -325,7 +349,8 @@ pub fn force_coefficient<R: DecNsScalar>(force_component: R, u_ref: R, reference
 /// * [`PhysicsError::NumericalInstability`] when `k`, `t_wall` or a fragment centroid is not finite.
 /// * [`PhysicsError::PhysicalInvariantBroken`] when `k` is negative.
 /// * [`PhysicsError::TopologyError`] when the manifold's geometry is not axis-aligned (per-edge
-///   graded geometry has no single per-axis spacing for the wall-normal step).
+///   graded geometry has no single per-axis spacing for the wall-normal step) or a spacing is not
+///   finite and positive.
 pub fn wall_heat_flux<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
     registry: &CutCellRegistry<D, R>,
@@ -349,14 +374,7 @@ pub fn wall_heat_flux<const D: usize, R: DecNsScalar>(
         )));
     }
 
-    let dx = manifold
-        .metric()
-        .and_then(|g| g.axis_lengths())
-        .ok_or_else(|| {
-            PhysicsError::TopologyError(
-                "wall_heat_flux requires an axis-aligned geometry (per-axis spacing)".into(),
-            )
-        })?;
+    let dx = axis_spacing("wall_heat_flux", manifold)?;
 
     // Vertex temperatures keyed by lattice position, for the multilinear sample.
     let temperature: BTreeMap<[usize; D], R> = complex

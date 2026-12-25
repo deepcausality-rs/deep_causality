@@ -192,12 +192,32 @@ fn arrhenius_refuses_settings_that_give_no_viscosity() {
     for nu_ref in [f64::NAN, -0.01] {
         assert!(apply(ViscosityArrhenius::new(nu_ref, 300.0, 0.7), 300.0).0);
     }
+    // At 150 K the exponential of these sensitivities is zero, which masks the setting.
+    for (nu_ref, beta) in [(-0.01, -1.0e6), (0.01, f64::NEG_INFINITY)] {
+        assert_eq!(
+            apply(ViscosityArrhenius::new(nu_ref, 300.0, beta), 150.0),
+            (true, 0.05),
+            "nu_ref = {nu_ref}, beta = {beta}"
+        );
+    }
     assert!(apply(ViscosityArrhenius::new(0.01, 300.0, 0.7), f64::NAN).0);
     // At the reference temperature the closure returns the reference viscosity.
     assert_eq!(
         apply(ViscosityArrhenius::new(0.01, 300.0, 0.7), 300.0),
         (false, 0.01)
     );
+}
+
+#[test]
+fn a_thermal_relaxation_with_non_finite_settings_is_refused() {
+    let ctx = StepContext::<2, f64>::qtt(0.1, 1);
+    for (rate, wall) in [(f64::NAN, 300.0), (f64::INFINITY, 300.0), (1.0, f64::NAN)] {
+        let mut field = CoupledField::new(Ambient::new(0.01_f64, 0.0, None));
+        field.set_scalar("temperature", vec![400.0]);
+        let result = PhysicsStage::apply(&ThermalRelax::new(rate, wall), &ctx, &mut field);
+        assert!(result.is_err(), "rate = {rate}, wall = {wall}");
+        assert_eq!(field.scalar("temperature"), Some(&[400.0][..]));
+    }
 }
 
 #[test]

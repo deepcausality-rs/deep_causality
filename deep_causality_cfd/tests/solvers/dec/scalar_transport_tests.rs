@@ -8,7 +8,7 @@
 //! The references are analytic: a Fourier mode decays as `exp(−κk²t)`, a uniform advection translates
 //! without diffusing, and a constant field is stationary because both `dT` and `Δ_dR T` vanish.
 
-use deep_causality_cfd::DecScalarRate;
+use deep_causality_cfd::{DecNsSolver, DecScalarRate};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{ChainComplex, CubicalReggeGeometry, LatticeComplex, Manifold};
 
@@ -449,4 +449,29 @@ fn a_zero_length_edge_is_refused() {
     );
     let err = DecScalarRate::new(&m, 0.1).unwrap_err();
     assert!(err.to_string().contains("edge 3"), "{err}");
+}
+
+#[test]
+fn a_metric_without_one_positive_length_per_edge_is_refused() {
+    let edges = 2 * 5 * 4;
+    let per_edge = |n: usize, h: f64| CubicalReggeGeometry::from_edge_lengths(vec![h; n]);
+    for (what, metric) in [
+        ("0 edge lengths", per_edge(0, 1.0)),
+        ("39 edge lengths", per_edge(edges - 1, 1.0)),
+        ("41 edge lengths", per_edge(edges + 1, 1.0)),
+        // Two negative lengths give the positive mass ⋆₁ = h/h.
+        ("positive edge lengths", per_edge(edges, -1.0)),
+        ("positive edge lengths", CubicalReggeGeometry::uniform(-1.0)),
+        (
+            "positive edge lengths",
+            CubicalReggeGeometry::per_axis([-1.0, -2.0]),
+        ),
+    ] {
+        let m = box_of([5, 4], [true, true], metric);
+        let err = DecScalarRate::new(&m, 0.1).unwrap_err();
+        assert!(err.to_string().contains(what), "{what}: {err}");
+        assert!(DecNsSolver::new(&m, 0.1, 0.01, None).is_err(), "{what}");
+    }
+    let m = box_of([5, 4], [true, true], per_edge(edges, 0.5));
+    assert!(DecScalarRate::new(&m, 0.1).is_ok());
 }

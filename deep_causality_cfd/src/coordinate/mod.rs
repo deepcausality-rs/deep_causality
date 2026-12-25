@@ -91,8 +91,29 @@ pub(crate) fn require_positive<R: CfdScalar>(
     }
 }
 
+/// Whether a `2^l₀ × 2^l₁ × …` lattice of scalars fits the address space.
+pub(crate) fn lattice_is_addressable<R>(modes: &[usize]) -> bool {
+    modes
+        .iter()
+        .try_fold(0usize, |sum, &l| sum.checked_add(l))
+        .filter(|&sum| sum < usize::BITS as usize)
+        .and_then(|sum| (1usize << sum).checked_mul(size_of::<R>()))
+        .is_some_and(|bytes| bytes <= isize::MAX as usize)
+}
+
+/// Refuse a `2^l₀ × 2^l₁ × …` lattice whose cells do not fit the address space.
+pub(crate) fn require_lattice<R>(chart: &str, modes: &[usize]) -> Result<(), PhysicsError> {
+    if lattice_is_addressable::<R>(modes) {
+        Ok(())
+    } else {
+        Err(PhysicsError::DimensionMismatch(alloc::format!(
+            "{chart}: a lattice of mode counts {modes:?} exceeds the address space"
+        )))
+    }
+}
+
 /// Refuse a periodic angular range whose start is not finite or whose span exceeds one revolution,
-/// where the chart would cover points twice. The bound admits a `2π` rounded in the scalar type.
+/// where the chart would cover points twice. The bound admits the rounding of a computed `2π`.
 pub(crate) fn require_single_cover<R: CfdScalar>(
     chart: &str,
     (start_name, start): (&str, R),
@@ -104,7 +125,8 @@ pub(crate) fn require_single_cover<R: CfdScalar>(
         )));
     }
     let turn = R::pi() + R::pi();
-    if span > turn * (R::one() + R::epsilon().sqrt()) {
+    let two = R::one() + R::one();
+    if span > turn * (R::one() + two * two * R::epsilon()) {
         return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
             "{chart} requires {span_name} of at most one revolution (2π)"
         )));
@@ -181,7 +203,9 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::PhysicalInvariantBroken`] if `r0`, `dr` or `dtheta` is not finite and positive,
-    /// if `theta0` is not finite, or if `dtheta` exceeds one revolution; codec/operator failures.
+    /// if `theta0` is not finite, if `dtheta` exceeds one revolution, or if the volume factor
+    /// `r·Δθ·Δr` is not finite and positive; [`PhysicsError::DimensionMismatch`] if the lattice exceeds
+    /// the address space; codec/operator failures.
     pub fn new(
         lx: usize,
         ly: usize,
@@ -194,6 +218,14 @@ where
         const CHART: &str = "BodyFittedCoordinate";
         require_positive(CHART, &[("r0", r0), ("dr", dr), ("dtheta", dtheta)])?;
         require_single_cover(CHART, ("theta0", theta0), ("dtheta", dtheta))?;
+        require_positive(
+            CHART,
+            &[
+                ("inner volume factor", r0 * dtheta * dr),
+                ("outer volume factor", (r0 + dr) * dtheta * dr),
+            ],
+        )?;
+        require_lattice::<R>(CHART, &[lx, ly])?;
         let nx = 1usize << lx;
         let ny = 1usize << ly;
         let dxi = R::one()

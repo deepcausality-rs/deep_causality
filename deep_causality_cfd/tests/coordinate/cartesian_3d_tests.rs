@@ -151,3 +151,16 @@ fn cartesian_identity_3d_rejects_a_spacing_that_is_not_finite_and_positive() {
         }
     }
 }
+
+#[test]
+fn cartesian_identity_3d_rejects_a_cell_or_a_lattice_out_of_range() {
+    let new = |l: [usize; 3], h: f64| {
+        CartesianIdentity3d::<f64>::new(l[0], l[1], l[2], h, h, h, trunc()).is_ok()
+    };
+    assert!(new([2; 3], 1e5));
+    assert!(!new([2; 3], 1e105), "an infinite cell volume");
+    assert!(!new([2; 3], 1e-110), "a zero cell volume");
+    for l in [[64, 1, 1], [1, 64, 1], [1, 1, 64], [21, 21, 20]] {
+        assert!(!new(l, 0.1), "{l:?}");
+    }
+}

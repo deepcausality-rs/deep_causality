@@ -295,32 +295,38 @@ fn the_re_seed_entry_leaves_the_existing_message_texts_alone() {
     assert!(log.contains("carrier rebuilt at step"), "log: {log}");
 }
 
-/// Publishes one named field with a NaN ahead of a finite cell.
-struct PublishNan(&'static str);
+/// Publishes one named field.
+struct Publish(&'static str, [f64; 3]);
 
-impl PhysicsStage<2, f64> for PublishNan {
+impl PhysicsStage<2, f64> for Publish {
     fn apply(
         &self,
         _ctx: &StepContext<'_, 2, f64>,
         field: &mut CoupledField<f64>,
     ) -> Result<(), PhysicsError> {
-        field.set_scalar(self.0, vec![1.0, f64::NAN, 2.0]);
+        field.set_scalar(self.0, self.1.to_vec());
         Ok(())
     }
 }
 
 #[test]
-fn a_nan_observable_fails_the_run_instead_of_reading_as_no_blackout() {
-    let cfg = world("nan_observable", 3.0, 2);
-    for name in ["n_e", "speed"] {
+fn a_non_finite_observable_fails_the_run_instead_of_reading_as_no_blackout() {
+    let cfg = world("bad_observable", 3.0, 2);
+    let (nan, inf) = (f64::NAN, f64::INFINITY);
+    for (name, cells) in [
+        ("n_e", [1.0, nan, 2.0]),
+        ("speed", [1.0, nan, 2.0]),
+        ("speed", [1.0, inf, 2.0]),
+        ("heat_flux", [nan, 1.0, 2.0]), // the first cell is the sampled one
+    ] {
         let err = CfdFlow::march(&cfg)
             .run_coupled(
-                PublishNan(name),
+                Publish(name, cells),
                 field_at_61km(),
                 BlackoutTrigger::new(1.0e9),
                 0.0,
             )
-            .expect_err("a NaN peak is not a sample");
+            .expect_err("not a sample");
         assert!(err.to_string().contains(name), "{err}");
     }
 }
@@ -352,10 +358,54 @@ fn a_zero_step_march_checks_its_seed_like_a_stepped_one() {
         assert!(run([rho, 0.0, 0.0, 10.0]).is_err(), "density {rho}");
     }
     // One non-finite component is enough, whichever it is.
-    for k in 1..4 {
+    for (k, reason) in ["density", "finite", "finite", "finite"].iter().enumerate() {
         let mut cell = [2.0, 3.0, 4.0, 10.0];
         cell[k] = f64::NAN;
         let err = run(cell).expect_err("a NaN component");
-        assert!(err.to_string().contains("finite"), "component {k}: {err}");
+        assert!(err.to_string().contains(reason), "component {k}: {err}");
+    }
+    // Finite components whose projection overflows: |m|^2, and rho * n_ref.
+    for cell in [[2.0, 1.0e200, 0.0, 10.0], [1.0e300, 0.0, 0.0, 10.0]] {
+        let err = run(cell).expect_err("no finite projection");
+        assert!(err.to_string().contains("must stay finite"), "{err}");
+    }
+}
+
+#[test]
+fn a_pressure_outside_the_scalar_range_is_not_published() {
+    // n = 1e200 m^-3 and T = 1e200 K are finite, n * k_B * T is not.
+    let cfg = CfdConfigBuilder::compressible_march::<f64>("dense and hot")
+        .grid(3, 3, 0.125, 0.125)
+        .solver(
+            0.002,
+            3.0,
+            GAMMA_EFF,
+            Truncation::<f64>::by_bond(16).unwrap(),
+        )
+        .flight_dt(0.05)
+        .seed_fn(|_, _| (1.0, 1.0, 0.0, 1.0))
+        .unwrap()
+        .stop(MarchStop::Fixed(1))
+        .reference(1.0e200, 1.0e200, REFERENCE.2)
+        .build()
+        .unwrap();
+    let err = CfdFlow::march(&cfg)
+        .run_coupled((), field_at_61km(), BlackoutTrigger::new(1.0e9), 0.0)
+        .expect_err("no finite pressure");
+    assert!(err.to_string().contains("pressure"), "{err}");
+}
+
+#[test]
+fn a_non_finite_truth_state_publishes_no_flight_scalars() {
+    let cfg = world("lost_vehicle", 3.0, 1);
+    for (k, value) in [(0, f64::NAN), (4, f64::NAN), (0, 1.0e200)] {
+        let mut field = field_at_61km();
+        field.scalar_mut("truth_state").unwrap()[k] = value;
+        let pause = CfdFlow::march(&cfg)
+            .run_until((), field, BlackoutTrigger::new(1.0e9), 0.0, |_, _| false)
+            .unwrap();
+        let err = pause.error().expect("the step is refused").to_string();
+        assert!(err.contains("truth_state"), "cell {k}: {err}");
+        assert!(pause.field().scalar("flight_mach").is_none(), "cell {k}");
     }
 }

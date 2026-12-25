@@ -456,12 +456,20 @@ fn a_fix_injects_position_velocity_and_attitude() {
 fn a_non_finite_angular_rate_is_refused_and_leaves_the_engine_untouched() {
     for bad in [f64::NAN, f64::INFINITY] {
         let mut eng = engine();
+        // One accepted step first, so that the clocks are not zero.
+        eng.predict(1.0, [1.0, 0.0, 0.0], [0.0; 3], [0.0; 17])
+            .unwrap();
         let before = (eng.position(), eng.velocity(), eng.attitude());
         let covariance = *eng.filter().covariance();
+        let state = *eng.filter().state();
+        let clocks = (eng.carried_clock_offset(), eng.elapsed_time());
+        assert!(clocks.0 != 0.0 && clocks.1 == 1.0);
         let result = eng.predict(1.0, [1.0, 0.0, 0.0], [0.0, bad, 0.0], [0.0; 17]);
         assert!(result.is_err(), "ω = {bad}");
         assert_eq!((eng.position(), eng.velocity(), eng.attitude()), before);
         assert_eq!(eng.filter().covariance(), &covariance);
+        assert_eq!(eng.filter().state(), &state);
+        assert_eq!((eng.carried_clock_offset(), eng.elapsed_time()), clocks);
     }
 }
 

@@ -152,3 +152,14 @@ fn cartesian_identity_rejects_a_spacing_that_is_not_finite_and_positive() {
         assert!(CartesianIdentity::<f64>::new(3, 3, 0.1, bad, trunc()).is_err());
     }
 }
+
+#[test]
+fn cartesian_identity_rejects_a_cell_or_a_lattice_out_of_range() {
+    let new = |lx, ly, h: f64| CartesianIdentity::<f64>::new(lx, ly, h, h, trunc()).is_ok();
+    assert!(new(3, 3, 1e5));
+    assert!(!new(3, 3, 1e160), "an infinite cell area");
+    assert!(!new(3, 3, 1e-170), "a zero cell area");
+    for (lx, ly) in [(64, 1), (1, 64), (31, 31), (usize::MAX, 1)] {
+        assert!(!new(lx, ly, 0.1), "{lx}, {ly}");
+    }
+}

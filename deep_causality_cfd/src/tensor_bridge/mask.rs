@@ -129,6 +129,16 @@ fn require_positive_lengths<R: CfdScalar>(lengths: &[(&str, R)]) -> Result<(), P
     Ok(())
 }
 
+/// Refuses a mask center that is not finite.
+fn require_finite_center<R: CfdScalar>(cx: R, cy: R) -> Result<(), PhysicsError> {
+    if !cx.is_finite() || !cy.is_finite() {
+        return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+            "mask: center must be finite, got ({cx:?}, {cy:?})"
+        )));
+    }
+    Ok(())
+}
+
 /// Samples a scalar field `f(x, y)` over the `2^Lx × 2^Ly` grid of spacings `dx`/`dy` (node `(i, j)` at
 /// `(i·dx, j·dy)`, row-major `[Nx, Ny]`) and quantizes it to a rounded tensor train — the generic mask
 /// constructor (any smoothed indicator).
@@ -179,8 +189,8 @@ where
 /// propulsion kernels is the caller's job — this constructor is pure geometry.
 ///
 /// # Errors
-/// [`PhysicsError::PhysicalInvariantBroken`] if a semi-axis or `smoothing` is not finite and positive;
-/// otherwise as [`mask_from_fn`].
+/// [`PhysicsError::PhysicalInvariantBroken`] if a semi-axis or `smoothing` is not finite and positive or
+/// the center is not finite; otherwise as [`mask_from_fn`].
 #[allow(clippy::too_many_arguments)]
 pub fn plume_mask_2d<R>(
     lx: usize,
@@ -203,6 +213,7 @@ where
         ("max_radius", max_radius),
         ("smoothing", smoothing),
     ])?;
+    require_finite_center(cx, cy)?;
     let scale = if half_length < max_radius {
         half_length
     } else {
@@ -228,8 +239,8 @@ where
 /// the body (`d < 0`) `χ → 1`; outside `χ → 0`; on the surface `χ = ½`. Larger `smoothing` → lower bond.
 ///
 /// # Errors
-/// [`PhysicsError::PhysicalInvariantBroken`] if `radius` or `smoothing` is not finite and positive;
-/// otherwise as [`mask_from_fn`].
+/// [`PhysicsError::PhysicalInvariantBroken`] if `radius` or `smoothing` is not finite and positive or the
+/// center is not finite; otherwise as [`mask_from_fn`].
 #[allow(clippy::too_many_arguments)]
 pub fn body_mask_2d<R>(
     lx: usize,
@@ -247,6 +258,7 @@ where
 {
     let half = R::from_f64(0.5).expect("0.5 lifts into every real field");
     require_positive_lengths(&[("radius", radius), ("smoothing", smoothing)])?;
+    require_finite_center(cx, cy)?;
     mask_from_fn(
         lx,
         ly,

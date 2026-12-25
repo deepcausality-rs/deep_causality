@@ -205,3 +205,17 @@ fn rejects_non_finite_geometry_and_more_than_one_revolution() {
     assert!(new(1.0, 1.0, 0.3, 1.0, 0.0, 0.0).is_some(), "dphi = 0");
     assert!(new(1.0, 1.0, 0.3, 0.0, 0.0, TAU).is_some(), "dtheta = 0");
 }
+
+#[test]
+fn a_shell_beyond_one_revolution_the_scalar_range_or_the_address_space_is_refused() {
+    let new = |l: usize, r: f64, dphi: f64| {
+        BodyFittedCoordinate3d::<f64>::new(l, 2, 2, r, r, 0.3, 1.0, 0.0, dphi, trunc()).is_ok()
+    };
+    assert!(new(2, 1.0, TAU));
+    assert!(!new(2, 1.0, TAU + 1e-9), "an overlap of 1e-9");
+    assert!(!new(2, 1e150, TAU), "an infinite volume factor");
+    assert!(!new(2, 1e-150, TAU), "a zero volume factor");
+    for l in [57, 64, usize::MAX] {
+        assert!(!new(l, 1.0, TAU), "{l}");
+    }
+}

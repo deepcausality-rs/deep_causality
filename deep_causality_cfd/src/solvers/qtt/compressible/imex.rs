@@ -198,8 +198,9 @@ where
 /// variant of the marched step, and it is exported so a caller can apply it explicitly.
 ///
 /// # Errors
-/// [`PhysicsError::PhysicalInvariantBroken`] if `target` is not finite; propagates codec / rounding
-/// errors.
+/// [`PhysicsError::PhysicalInvariantBroken`] if `target` is not finite;
+/// [`PhysicsError::NumericalInstability`] if the field holds a non-finite value or its total, or the
+/// distance to `target`, overflows; propagates codec / rounding errors.
 pub fn conservation_round<R>(
     u: &CausalTensorTrain<R>,
     target: R,
@@ -220,6 +221,12 @@ where
     let n_r = R::from_usize(n)
         .ok_or_else(|| PhysicsError::NumericalInstability("from_usize(n)".into()))?;
     let delta = (target - total_after) / n_r;
+    // A non-finite cell, an overflowing total and an overflowing difference all show here.
+    if !delta.is_finite() {
+        return Err(PhysicsError::NumericalInstability(format!(
+            "conservation_round: no finite offset from the total {total_after:?} to the target {target:?}"
+        )));
+    }
     let offset = quantize(&CausalTensor::new(vec![delta; n], vec![n])?, trunc)?;
     Ok(rounded.add(&offset)?.round(trunc)?)
 }

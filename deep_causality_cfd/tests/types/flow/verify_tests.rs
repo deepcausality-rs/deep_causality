@@ -231,3 +231,28 @@ fn the_amplitude_march_projects_onto_every_velocity_component() {
     assert!((report.series("amplitude_exact").unwrap()[0] - exact).abs() < 1e-14);
     assert!((report.series("amplitude_final").unwrap()[0] - exact).abs() < 1e-11);
 }
+
+#[test]
+fn an_amplitude_march_outside_the_scalar_range_is_refused() {
+    // The squared speed 1e400 overflows.
+    let spec = FixedSpec {
+        velocity: [1.0e200, 0.0, 0.0],
+        claimed: [0.0; 3],
+    };
+    let config = CfdConfigBuilder::verify::<f64, _>("overflow", spec)
+        .sample_at([0.0; 3], 0.0)
+        .amplitude_march(0.01, 5)
+        .build()
+        .unwrap();
+    let err = CfdFlow::verify(&config).run().expect_err("no projection");
+    assert!(err.to_string().contains("finite squared speed"), "{err}");
+
+    // RK4 amplifies by about z^4/24 per step at z = 2*nu*dt >> 1, so the amplitude overflows.
+    let config = CfdConfigBuilder::verify::<f64, _>("unstable", TaylorGreen::new(0.5, 1.3))
+        .sample_at([1.0, 0.5, 0.0], 0.0)
+        .amplitude_march(1.0e6, 50)
+        .build()
+        .unwrap();
+    let err = CfdFlow::verify(&config).run().expect_err("unstable");
+    assert!(err.to_string().contains("stay finite"), "{err}");
+}

@@ -172,3 +172,19 @@ fn an_inviscid_taylor_green_vortex_is_steady() {
         assert_eq!(report.series("mms_error").expect("mms_error")[0], 0.0);
     }
 }
+
+#[test]
+fn a_fluid_outside_the_scalar_range_is_refused() {
+    for (regime, rho, nu) in [
+        (Regime::Stokes, 1.0e200, 1.0e200),       // rho * nu overflows
+        (Regime::Compressible, 1.0e200, 1.0e200), // rho * nu overflows
+        (Regime::Incompressible, 1.0, 1.0e308),   // 2 * nu overflows
+    ] {
+        let result = CfdFlow::verify_mms::<f64>("overflow")
+            .regime(regime)
+            .viscosity(nu)
+            .density(rho)
+            .run();
+        assert!(result.is_err(), "{regime:?}");
+    }
+}

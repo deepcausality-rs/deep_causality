@@ -52,6 +52,7 @@
 //! `"nav_position_variance"` is a covariance **trace in m²**, so a margin in metres is compared
 //! against its square root.
 
+use super::corridor::clamp;
 use super::coupling::{CoupledField, PhysicsStage, StepContext};
 use crate::CfdScalar;
 use alloc::vec::Vec;
@@ -142,6 +143,14 @@ struct CommitSense<R: CfdScalar> {
     sigma_m: R,
 }
 
+/// The state a stopping burn starts from, carried to the field writes and the log entry.
+#[derive(Debug, Clone, Copy)]
+struct BurnStart<R: CfdScalar> {
+    altitude: R,
+    speed: R,
+    thrust_to_weight: R,
+}
+
 /// The production **terminal-guidance** stage: commands the throttle from the stopping-distance
 /// closed form, behind a latched ignition-corridor commit.
 ///
@@ -157,9 +166,10 @@ struct CommitSense<R: CfdScalar> {
 ///
 /// # Errors
 /// A committed step returns [`PhysicsError::PhysicalInvariantBroken`] when the published
-/// `"commanded_throttle"` is NaN, or, without one, when the flight speed, the altitude or the mass
-/// is absent or not finite, the mass or the thrust is not positive, or the altitude is not above
-/// the surface.
+/// `"commanded_throttle"` is not finite, or, without one, when the flight speed, the altitude or the
+/// mass is absent or not finite, the flight speed or the contact speed is negative, the mass, the
+/// thrust or the gravity is not positive, or the altitude is not above the surface. The field is
+/// unchanged in that case.
 ///
 /// # References
 /// * J. S. Meditch, "On the problem of optimal thrust programming for a lunar soft landing", IEEE
@@ -305,10 +315,15 @@ impl<R: CfdScalar> ThrottleGuidance<R> {
     /// Evaluate the four corridor conditions against this step's published sensing.
     ///
     /// Returns the sensed values on success, `None` when any condition fails or its scalar is
-    /// absent or NaN — an absent sensor is a condition not met, never a condition waived.
+    /// absent or not finite — an absent sensor is a condition not met, never a condition waived.
     fn corridor_holds(&self, field: &CoupledField<R>) -> Option<CommitSense<R>> {
         let c = self.corridor?;
-        let first = |name: &str| field.scalar(name).and_then(|s| s.first().copied());
+        let first = |name: &str| {
+            field
+                .scalar(name)
+                .and_then(|s| s.first().copied())
+                .filter(|x| x.is_finite())
+        };
 
         let mach = first(self.mach_field)?;
         if !(c.mach_min..=c.mach_max).contains(&mach) {
@@ -346,6 +361,138 @@ impl<R: CfdScalar> ThrottleGuidance<R> {
             sigma_m,
         })
     }
+
+    /// The throttle a committed step commands, and the state the stopping burn starts from when it
+    /// starts on this step. Reads the field only.
+    ///
+    /// A world-published `"commanded_throttle"` **overrides** the law once committed. This is the
+    /// counterfactual command seam every other channel in the crate uses — the corridor's bank
+    /// guidance is nothing but a read of the published `"commanded_bank"` — and without it a
+    /// forked branch could not express an intervention: the guidance writes the throttle channel
+    /// every step, and the channel outranks the published scalar in the propulsion stages'
+    /// precedence, so the law would silently overwrite each branch's own command. The commit
+    /// still gates *whether* thrust is commanded, so branches differ in burn magnitude rather
+    /// than in whether they ignite.
+    fn committed_command(
+        &self,
+        field: &CoupledField<R>,
+    ) -> Result<(R, Option<BurnStart<R>>), PhysicsError> {
+        if let Some(published) = field
+            .scalar(COMMANDED_THROTTLE_FIELD)
+            .and_then(|s| s.first().copied())
+        {
+            if !published.is_finite() {
+                return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+                    "ThrottleGuidance: the published \"{COMMANDED_THROTTLE_FIELD}\" is not finite"
+                )));
+            }
+            return Ok((clamp(published, R::zero(), R::one()), None));
+        }
+        let sensed = |name: &str| {
+            let value = field.scalar(name).and_then(|s| s.first().copied());
+            match value {
+                Some(x) if x.is_finite() => Ok(x),
+                _ => Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+                    "ThrottleGuidance: a committed burn requires a finite \"{name}\" scalar"
+                ))),
+            }
+        };
+        let speed = Speed::new(sensed(self.speed_field)?)?.value();
+        let altitude = sensed(self.altitude_field)?;
+        let mass = sensed(self.mass_field)?;
+        if mass <= R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "ThrottleGuidance: the carried mass must be positive".into(),
+            ));
+        }
+        let positive = |x: R| x.is_finite() && x > R::zero();
+        if !positive(self.thrust) || !positive(self.gravity) {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "ThrottleGuidance: full-throttle thrust and gravity must be finite and positive"
+                    .into(),
+            ));
+        }
+        if !self.target_altitude.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "ThrottleGuidance: the target altitude must be finite".into(),
+            ));
+        }
+        let _ = Speed::new(self.contact_speed)?;
+
+        // ── The coast leg of the stopping burn: null thrust until the ignition altitude. ──
+        //
+        // Latched on its own scalar rather than recomputed as a live predicate: the ignition
+        // altitude falls as propellant burns off (a_T = T/m rises), so a burn that started at
+        // h_ign would find itself above the *new*, lower h_ign on the very next step and shut
+        // down. The decision to start stopping is made once, like the corridor commit above.
+        let mut burn_start = None;
+        if let Some(margin) = self.stopping_burn_margin
+            && !self.burning(field)
+        {
+            let a_t = self.thrust / mass;
+            // Thrust-to-weight at or below one admits no coast: there is no altitude from which
+            // this vehicle could still stop, so it burns and the descent-rate axis judges it.
+            let hold_until = if a_t > self.gravity {
+                Some(
+                    ignition_altitude_kernel(
+                        Speed::new(self.excess_speed(speed))?,
+                        Acceleration::new(a_t)?,
+                        Acceleration::new(self.gravity)?,
+                        Length::new(margin)?,
+                    )?
+                    .value(),
+                )
+            } else {
+                None
+            };
+
+            // Measured above the target plane, for the same reason the law is.
+            if let Some(h_ign) = hold_until
+                && altitude - self.target_altitude > h_ign
+            {
+                return Ok((R::zero(), None));
+            }
+            burn_start = Some(BurnStart {
+                altitude,
+                speed,
+                thrust_to_weight: a_t / self.gravity,
+            });
+        }
+
+        // Ground contact is the kernel's singularity; it propagates rather than producing a
+        // throttle from an inadmissible state.
+        // Height above the *target* plane: the law nulls the velocity where the vehicle is meant
+        // to arrive stopped, not at the geometric surface below it.
+        let height = altitude - self.target_altitude;
+        let a_cmd = if height > R::zero() {
+            suicide_burn_deceleration_kernel(
+                Speed::new(self.excess_speed(speed))?,
+                Length::new(height)?,
+                Acceleration::new(self.gravity)?,
+            )?
+            .value()
+        } else if altitude > R::zero() {
+            // At or below the commanded target plane but still above the surface: the burn has
+            // arrived. Balance weight and settle rather than driving the closed form through a
+            // singularity that is not physically present here.
+            self.gravity
+        } else {
+            // Ground contact is a different situation entirely, and stays the kernel's
+            // singularity: a guidance asked to command a burn from at or below the surface has
+            // been asked for something inadmissible, and says so rather than inventing a
+            // throttle. Re-entered through the kernel so the diagnosis stays the kernel's.
+            suicide_burn_deceleration_kernel(
+                Speed::new(self.excess_speed(speed))?,
+                Length::new(altitude)?,
+                Acceleration::new(self.gravity)?,
+            )?
+            .value()
+        };
+
+        // The crate's linear convention, inverted: T = θ·T₁ ⇒ θ = m·a_cmd / T₁.
+        let throttle = clamp(mass * a_cmd / self.thrust, R::zero(), R::one());
+        Ok((throttle, burn_start))
+    }
 }
 
 impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for ThrottleGuidance<R> {
@@ -355,9 +502,22 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for ThrottleGuidance<R> {
         field: &mut CoupledField<R>,
     ) -> Result<(), PhysicsError> {
         // ── The commit: a rising edge, then a one-way latch on a carried scalar. ──
-        let mut committed = self.committed(field);
-        if !committed && let Some(sense) = self.corridor_holds(field) {
-            committed = true;
+        let latched = self.committed(field);
+        let commit = if latched {
+            None
+        } else {
+            self.corridor_holds(field)
+        };
+
+        // ── The command: zero until committed, then the stopping-distance law. ──
+        let (throttle, burn_start) = if latched || commit.is_some() {
+            self.committed_command(field)?
+        } else {
+            (R::zero(), None)
+        };
+
+        // Every fallible input has resolved, so a refused step leaves the field unchanged.
+        if let Some(sense) = commit {
             field.set_scalar(IGNITION_LATCH_FIELD, Vec::from([R::one()]));
             // The typed witnesses, published once at the latching step and carried across leg
             // boundaries on the coupled field like every other scalar. A consumer reads the commit
@@ -382,154 +542,18 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for ThrottleGuidance<R> {
                 sense.sigma_m,
             ));
         }
-
-        // ── The command: zero until committed, then the stopping-distance law. ──
-        //
-        // A world-published `"commanded_throttle"` **overrides** the law once committed. This is the
-        // counterfactual command seam every other channel in the crate uses — the corridor's bank
-        // guidance is nothing but a read of the published `"commanded_bank"` — and without it a
-        // forked branch could not express an intervention: the guidance writes the throttle channel
-        // every step, and the channel outranks the published scalar in the propulsion stages'
-        // precedence, so the law would silently overwrite each branch's own command. The commit
-        // still gates *whether* thrust is commanded, so branches differ in burn magnitude rather
-        // than in whether they ignite.
-        let throttle = if committed {
-            if let Some(published) = field
-                .scalar(COMMANDED_THROTTLE_FIELD)
-                .and_then(|s| s.first().copied())
-            {
-                if published.is_nan() {
-                    return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
-                        "ThrottleGuidance: the published \"{COMMANDED_THROTTLE_FIELD}\" is not a number"
-                    )));
-                }
-                let bounded = if published < R::zero() {
-                    R::zero()
-                } else if published > R::one() {
-                    R::one()
-                } else {
-                    published
-                };
-                field.set_throttle_action(bounded);
-                return Ok(());
-            }
-            let sensed = |name: &str| {
-                let value = field.scalar(name).and_then(|s| s.first().copied());
-                match value {
-                    Some(x) if x.is_finite() => Ok(x),
-                    _ => Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
-                        "ThrottleGuidance: a committed burn requires a finite \"{name}\" scalar"
-                    ))),
-                }
-            };
-            let speed = sensed(self.speed_field)?;
-            let altitude = sensed(self.altitude_field)?;
-            let mass = sensed(self.mass_field)?;
-            if mass <= R::zero() {
-                return Err(PhysicsError::PhysicalInvariantBroken(
-                    "ThrottleGuidance: the carried mass must be positive".into(),
-                ));
-            }
-            if !self.thrust.is_finite() || self.thrust <= R::zero() {
-                return Err(PhysicsError::PhysicalInvariantBroken(
-                    "ThrottleGuidance: full-throttle thrust must be finite and positive".into(),
-                ));
-            }
-            if !self.target_altitude.is_finite() {
-                return Err(PhysicsError::PhysicalInvariantBroken(
-                    "ThrottleGuidance: the target altitude must be finite".into(),
-                ));
-            }
-
-            // ── The coast leg of the stopping burn: null thrust until the ignition altitude. ──
-            //
-            // Latched on its own scalar rather than recomputed as a live predicate: the ignition
-            // altitude falls as propellant burns off (a_T = T/m rises), so a burn that started at
-            // h_ign would find itself above the *new*, lower h_ign on the very next step and shut
-            // down. The decision to start stopping is made once, like the corridor commit above.
-            if let Some(margin) = self.stopping_burn_margin
-                && !self.burning(field)
-            {
-                let a_t = self.thrust / mass;
-                // Thrust-to-weight at or below one admits no coast: there is no altitude from which
-                // this vehicle could still stop, so it burns and the descent-rate axis judges it.
-                let hold_until = if a_t > self.gravity {
-                    Some(
-                        ignition_altitude_kernel(
-                            Speed::new(self.excess_speed(speed))?,
-                            Acceleration::new(a_t)?,
-                            Acceleration::new(self.gravity)?,
-                            Length::new(margin)?,
-                        )?
-                        .value(),
-                    )
-                } else {
-                    None
-                };
-
-                // Measured above the target plane, for the same reason the law is.
-                if let Some(h_ign) = hold_until
-                    && altitude - self.target_altitude > h_ign
-                {
-                    field.set_throttle_action(R::zero());
-                    return Ok(());
-                }
-
-                field.set_scalar(STOPPING_BURN_FIELD, Vec::from([R::one()]));
-                field.set_scalar(STOPPING_BURN_ALTITUDE_FIELD, Vec::from([altitude]));
-                field.set_scalar(STOPPING_BURN_SPEED_FIELD, Vec::from([speed]));
-                field.log_mut().add_entry(&alloc::format!(
-                    "stopping burn started at step {}: altitude {:?} m, speed {:?} m/s, thrust-to-weight {:?}",
-                    ctx.step(),
-                    altitude,
-                    speed,
-                    a_t / self.gravity,
-                ));
-            }
-
-            // Ground contact and a non-positive gravity are the kernel's singularities; they
-            // propagate rather than producing a throttle from an inadmissible state.
-            // Height above the *target* plane: the law nulls the velocity where the vehicle is meant
-            // to arrive stopped, not at the geometric surface below it.
-            let height = altitude - self.target_altitude;
-            let a_cmd = if height > R::zero() {
-                suicide_burn_deceleration_kernel(
-                    Speed::new(self.excess_speed(speed))?,
-                    Length::new(height)?,
-                    Acceleration::new(self.gravity)?,
-                )?
-                .value()
-            } else if altitude > R::zero() {
-                // At or below the commanded target plane but still above the surface: the burn has
-                // arrived. Balance weight and settle rather than driving the closed form through a
-                // singularity that is not physically present here.
-                Acceleration::new(self.gravity)?.value()
-            } else {
-                // Ground contact is a different situation entirely, and stays the kernel's
-                // singularity: a guidance asked to command a burn from at or below the surface has
-                // been asked for something inadmissible, and says so rather than inventing a
-                // throttle. Re-entered through the kernel so the diagnosis stays the kernel's.
-                suicide_burn_deceleration_kernel(
-                    Speed::new(self.excess_speed(speed))?,
-                    Length::new(altitude)?,
-                    Acceleration::new(self.gravity)?,
-                )?
-                .value()
-            };
-
-            // The crate's linear convention, inverted: T = θ·T₁ ⇒ θ = m·a_cmd / T₁.
-            let raw = mass * a_cmd / self.thrust;
-            if raw < R::zero() {
-                R::zero()
-            } else if raw > R::one() {
-                R::one()
-            } else {
-                raw
-            }
-        } else {
-            R::zero()
-        };
-
+        if let Some(start) = burn_start {
+            field.set_scalar(STOPPING_BURN_FIELD, Vec::from([R::one()]));
+            field.set_scalar(STOPPING_BURN_ALTITUDE_FIELD, Vec::from([start.altitude]));
+            field.set_scalar(STOPPING_BURN_SPEED_FIELD, Vec::from([start.speed]));
+            field.log_mut().add_entry(&alloc::format!(
+                "stopping burn started at step {}: altitude {:?} m, speed {:?} m/s, thrust-to-weight {:?}",
+                ctx.step(),
+                start.altitude,
+                start.speed,
+                start.thrust_to_weight,
+            ));
+        }
         field.set_throttle_action(throttle);
         Ok(())
     }

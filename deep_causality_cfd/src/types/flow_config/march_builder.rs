@@ -22,7 +22,7 @@
 
 use crate::CfdScalar;
 use crate::solvers::DecNsConfig;
-use crate::solvers::dec::BoundaryZone;
+use crate::solvers::dec::{BoundaryZone, DecNsSolver};
 use crate::types::flow::PhysicsStage;
 use crate::types::flow_config::march_config::{MarchConfig, MarchStop};
 use crate::types::flow_config::{Mesh, Observe, Seed, validate};
@@ -165,8 +165,11 @@ impl<const D: usize, R: CfdScalar, Z: BoundaryZone<D, R>, C: PhysicsStage<D, R>>
     /// # Errors
     /// `PhysicsError::DimensionMismatch` when the mesh is missing;
     /// `PhysicsError::PhysicalInvariantBroken` when the solver config is missing, the steady-state
-    /// tolerance is not finite and non-negative, the drag reference speed is not finite and
-    /// positive, or a coupled scalar is not finite.
+    /// tolerance is not finite and non-negative, the drag reference speed or `½·u_ref²·2r` of the
+    /// body is not finite and positive, or a coupled scalar is not finite; every rejection of
+    /// [`Mesh::manifold`] that needs no lattice; every rejection of
+    /// [`DecNsSolver::with_moving_wall`] that needs no edge lengths; and every seed that does not
+    /// fit the dimension, the lattice or the scalar type.
     pub fn build(self) -> Result<MarchConfig<D, R, Z, C>, PhysicsError> {
         let mesh = self.mesh.ok_or_else(|| {
             PhysicsError::DimensionMismatch("CfdConfigBuilder::march: a mesh is required".into())
@@ -176,9 +179,22 @@ impl<const D: usize, R: CfdScalar, Z: BoundaryZone<D, R>, C: PhysicsStage<D, R>>
                 "CfdConfigBuilder::march: a solver config is required".into(),
             )
         })?;
+        mesh.validate()?;
+        let (shape, periodic) = mesh.lattice();
+        if let Some((axis, _, velocity)) = &self.moving_wall {
+            DecNsSolver::<D, R>::validate_moving_wall(periodic, *axis, velocity)?;
+        }
+        self.seed.validate::<D, R>(shape, periodic)?;
         validate::march_stop(&self.stop)?;
         if let Some(u_ref) = self.observe.drag {
             validate::positive("CfdConfigBuilder::march: the drag reference speed", u_ref)?;
+            if let Some(length) = mesh.frontal_length() {
+                validate::force_reference(
+                    "CfdConfigBuilder::march: the drag reference ½·u_ref²·2r",
+                    u_ref,
+                    length,
+                )?;
+            }
         }
         for (name, value) in &self.coupled_scalars {
             validate::finite(&format!("CfdConfigBuilder::march: \"{name}\""), *value)?;

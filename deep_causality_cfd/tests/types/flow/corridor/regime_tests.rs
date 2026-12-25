@@ -328,16 +328,25 @@ fn the_transition_counter_matches_the_logged_entries() {
 }
 
 #[test]
-fn a_nan_flight_scalar_is_refused() {
+fn a_non_finite_flight_scalar_is_refused() {
     let stage = RegimeClassify::new(1.0, denying_trigger()).with_flight_axes(0.8, 1.2, 10.0);
-    for name in ["mean_free_path", "n_e", "flight_mach", "flight_altitude"] {
-        let mut f = field();
-        f.set_scalar("mean_free_path", vec![1.0e-3]);
-        f.set_scalar("flight_mach", vec![2.0]);
-        f.set_scalar("flight_altitude", vec![1_000.0]);
-        f.set_scalar(name, vec![f64::NAN]);
-        assert!(stage.apply(&ctx(0), &mut f).is_err(), "{name}");
-        assert!(f.regime().is_none(), "{name}");
+    let (nan, inf) = (f64::NAN, f64::INFINITY);
+    for (name, values) in [
+        ("mean_free_path", &[nan, inf][..]),
+        ("n_e", &[nan, inf]),
+        ("flight_mach", &[nan, inf, -inf]),
+        ("flight_altitude", &[nan, inf, -inf]),
+        ("ignited", &[nan, inf, -inf]),
+    ] {
+        for &value in values {
+            let mut f = field();
+            f.set_scalar("mean_free_path", vec![1.0e-3]);
+            f.set_scalar("flight_mach", vec![2.0]);
+            f.set_scalar("flight_altitude", vec![1_000.0]);
+            f.set_scalar(name, vec![value]);
+            assert!(stage.apply(&ctx(0), &mut f).is_err(), "{name} = {value}");
+            assert!(f.regime().is_none(), "{name} = {value}");
+        }
     }
 }
 

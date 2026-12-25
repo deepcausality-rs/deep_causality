@@ -398,3 +398,38 @@ fn dt_at_twice_eta_is_the_last_accepted_step() {
     assert!(ok(0.5));
     assert!(!ok(0.5001));
 }
+
+#[test]
+fn a_non_binary_mask_core_an_overflowing_rate_and_a_non_finite_wall_temperature_are_refused() {
+    let t = Truncation::<f64>::by_bond(16).unwrap();
+    let mask = quantize_2d(&uniform(1.0), &t).unwrap();
+    // The right number of cores, but the last one has three entries per mode.
+    let mut shape = vec![2usize; 2 * L];
+    shape[2 * L - 1] = 3;
+    let len = shape.iter().product();
+    let ternary =
+        CausalTensorTrain::from_dense(&CausalTensor::new(vec![1.0; len], shape).unwrap(), &t)
+            .unwrap();
+    let err = QttImmersed2d::new(L, L, 0.5, 0.5, 0.01, 0.05, ternary, 0.0, 0.0, 0.04, t)
+        .err()
+        .expect("a ternary mask core");
+    assert!(
+        matches!(err.0, PhysicsErrorEnum::DimensionMismatch(_)),
+        "{err:?}"
+    );
+    // 1/eta overflows although dt <= 2·eta.
+    let tiny = 1e-310;
+    assert!(
+        QttImmersed2d::new(L, L, 0.5, 0.5, tiny, 0.0, mask.clone(), 0.0, 0.0, tiny, t).is_err()
+    );
+    let solver =
+        QttImmersed2d::new(L, L, 0.5, 0.5, 0.01, 0.05, mask.clone(), 0.0, 0.0, 0.04, t).unwrap();
+    for bad in [f64::NAN, f64::INFINITY] {
+        assert!(
+            solver
+                .advance_scalar(&mask, &mask, &mask, bad, 0.1)
+                .is_err(),
+            "t_wall = {bad}"
+        );
+    }
+}

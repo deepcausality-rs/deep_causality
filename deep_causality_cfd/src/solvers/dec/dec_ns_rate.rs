@@ -30,8 +30,8 @@ use deep_causality_num::FromPrimitive;
 use deep_causality_tensor::CausalTensor;
 
 use deep_causality_topology::{
-    ChainComplex, DecStencilTables, HasHodgeStar, HodgeDecomposeOptions, LatticeComplex,
-    LerayProjection, Manifold,
+    ChainComplex, CubicalReggeGeometry, DecStencilTables, HasHodgeStar, HodgeDecomposeOptions,
+    LatticeComplex, LerayProjection, Manifold,
 };
 
 use crate::solvers::dec::DecNsScalar;
@@ -146,16 +146,40 @@ struct RateWorkspace<R> {
     adj_sw: Vec<R>,
 }
 
-/// Rejects a metric whose grade-1 Hodge star gives an edge a mass that is not finite and positive:
-/// the operators divide by it. An edge of an immersed solid is exempt, because a dry interior edge
-/// has zero dual mass and the constraint removes its row.
+/// The manifold's metric, refused when it is absent or when a per-edge length vector does not hold
+/// one length per lattice edge: the metric operators index that vector by edge.
+pub(in crate::solvers::dec) fn require_metric<'a, const D: usize, R: DecNsScalar>(
+    caller: &str,
+    manifold: &'a Manifold<LatticeComplex<D, R>, R>,
+) -> Result<&'a CubicalReggeGeometry<D, R>, PhysicsError> {
+    let metric = manifold.metric().ok_or_else(|| {
+        PhysicsError::TopologyError(format!(
+            "{caller} requires a metric-bearing manifold (Hodge star); construct it with \
+             CubicalReggeGeometry"
+        ))
+    })?;
+    if let Some(lengths) = metric.edge_lengths() {
+        let n1 = manifold.complex().num_cells(1);
+        if lengths.len() != n1 {
+            return Err(PhysicsError::TopologyError(format!(
+                "{caller}: the metric carries {} edge lengths, the lattice has {n1} edges",
+                lengths.len()
+            )));
+        }
+    }
+    Ok(metric)
+}
+
+/// Rejects a metric with an edge length that is not finite and positive, or whose grade-1 Hodge
+/// star gives an edge a mass that is not finite and positive: the operators divide by it. The mass
+/// of an edge of an immersed solid is exempt, because a dry interior edge has zero dual mass and
+/// the constraint removes its row.
 pub(in crate::solvers::dec) fn require_positive_edge_masses<const D: usize, R: DecNsScalar>(
+    caller: &str,
     manifold: &Manifold<LatticeComplex<D, R>, R>,
 ) -> Result<(), PhysicsError> {
     let complex = manifold.complex();
-    let metric = manifold.metric().ok_or_else(|| {
-        PhysicsError::TopologyError("the edge masses require a metric-bearing manifold".into())
-    })?;
+    let metric = require_metric(caller, manifold)?;
     // Sorted by edge index.
     let immersed = metric
         .cut_registry()
@@ -181,6 +205,18 @@ pub(in crate::solvers::dec) fn require_positive_edge_masses<const D: usize, R: D
             )));
         }
     }
+    // The masses are ratios of lengths, so two negative lengths can give a positive mass.
+    let axis_lengths = metric.axis_lengths();
+    let lengths = match (metric.edge_lengths(), &axis_lengths) {
+        (Some(lengths), _) => lengths,
+        (None, Some(lengths)) => lengths,
+        (None, None) => &[],
+    };
+    if let Some(length) = lengths.iter().find(|l| !l.is_finite() || **l <= R::zero()) {
+        return Err(PhysicsError::TopologyError(format!(
+            "{caller} requires finite and positive edge lengths, got {length}"
+        )));
+    }
     Ok(())
 }
 
@@ -192,9 +228,10 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
     ///   edge count does not match the lattice.
     /// * `PhysicsError::PhysicalInvariantBroken` when `ν` is negative.
     /// * `PhysicsError::NumericalInstability` when `ν` is not finite.
-    /// * `PhysicsError::TopologyError` when the manifold carries no metric, or
-    ///   when the metric gives an edge outside an immersed solid a mass that is
-    ///   not finite and positive.
+    /// * `PhysicsError::TopologyError` when the manifold carries no metric, when
+    ///   the metric does not hold one finite and positive length per edge, or
+    ///   when it gives an edge outside an immersed solid a mass that is not
+    ///   finite and positive.
     pub fn new(
         manifold: &'m Manifold<LatticeComplex<D, R>, R>,
         nu: R,
@@ -206,13 +243,7 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
                  term contracts a grade-2 vorticity), got D = {D}"
             )));
         }
-        if manifold.metric().is_none() {
-            return Err(PhysicsError::TopologyError(
-                "DecNsRate requires a metric-bearing manifold (Hodge star); \
-                 construct it with CubicalReggeGeometry"
-                    .into(),
-            ));
-        }
+        require_metric("DecNsRate", manifold)?;
         if !nu.is_finite() {
             return Err(PhysicsError::NumericalInstability(
                 "DecNsRate: viscosity must be finite".into(),
@@ -255,7 +286,7 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
             }
         }
 
-        require_positive_edge_masses(manifold)?;
+        require_positive_edge_masses("DecNsRate", manifold)?;
 
         let body_force = match body_force {
             Some(g) => {

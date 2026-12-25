@@ -64,7 +64,8 @@ impl<R: CfdScalar> DescentSchedule<R> {
     /// a 20% rebuild tolerance.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] on a short or unsorted table, on a
+    /// [`PhysicsError::PhysicalInvariantBroken`] on a short or unsorted table, on
+    /// neighbouring altitudes whose difference is not finite, on a
     /// `gamma_eff` that is not finite and `> 1` (the Rankine-Hugoniot jump divides by
     /// `gamma_eff − 1`), or on a row whose `n_tot`, `temperature`, or `sound_speed` is not
     /// finite and positive (each later feeds a division or a Mach/post-shock input).
@@ -77,6 +78,15 @@ impl<R: CfdScalar> DescentSchedule<R> {
         if table.windows(2).any(|w| w[1].altitude_m <= w[0].altitude_m) {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "DescentSchedule table must be sorted by ascending altitude".into(),
+            ));
+        }
+        // `sample` divides by the altitude difference of neighbouring rows.
+        if table
+            .windows(2)
+            .any(|w| !(w[1].altitude_m - w[0].altitude_m).is_finite())
+        {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "DescentSchedule altitudes must be finite, and so must their differences".into(),
             ));
         }
         if !gamma_eff.is_finite() || gamma_eff <= R::one() {
@@ -528,8 +538,8 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::PhysicalInvariantBroken`] if `grid`/`solver` are unset, `gamma` is not above
-    /// 1, or the closure returns a density or pressure that is not positive or a velocity that is
-    /// not finite; [`PhysicsError::DimensionMismatch`] if the cell count does not fit a `usize`.
+    /// 1, the closure returns a density or pressure that is not positive or a velocity that is not
+    /// finite, or the momentum or energy formed from them is not finite; [`PhysicsError::DimensionMismatch`] if the grid exceeds the address space.
     pub fn seed_fn(mut self, f: impl Fn(R, R) -> (R, R, R, R)) -> Result<Self, PhysicsError> {
         let (lx, ly, _, _) = self.grid.ok_or_else(|| {
             PhysicsError::PhysicalInvariantBroken("seed_fn requires grid(..) first".into())
@@ -537,7 +547,7 @@ where
         let (_, _, gamma, _) = self.solver.ok_or_else(|| {
             PhysicsError::PhysicalInvariantBroken("seed_fn requires solver(..) first".into())
         })?;
-        let [nx, ny] = validate::grid_extents(lx, ly)?;
+        let [nx, ny] = validate::grid_extents::<R>(lx, ly)?;
         if !gamma.is_finite() || gamma <= R::one() {
             return Err(PhysicsError::PhysicalInvariantBroken(format!(
                 "compressible_march: gamma must be finite and above 1, got {gamma:?}"
@@ -567,10 +577,15 @@ where
                 validate::positive("compressible_march: the seed pressure", p)?;
                 validate::finite("compressible_march: the seed velocity u", u)?;
                 validate::finite("compressible_march: the seed velocity v", v)?;
+                let (px, py) = (d * u, d * v);
+                let energy = p / (gamma - R::one()) + half * d * (u * u + v * v);
+                validate::finite("compressible_march: the seed momentum x", px)?;
+                validate::finite("compressible_march: the seed momentum y", py)?;
+                validate::finite("compressible_march: the seed energy", energy)?;
                 rho.push(d);
-                mx.push(d * u);
-                my.push(d * v);
-                e.push(p / (gamma - R::one()) + half * d * (u * u + v * v));
+                mx.push(px);
+                my.push(py);
+                e.push(energy);
             }
         }
         let shape = vec![nx, ny];
@@ -678,7 +693,7 @@ where
         }
         // `seed_fn` samples the grid and forms the energy with `gamma`, so both settings must still
         // be the ones it saw.
-        let extents = validate::grid_extents(lx, ly)?;
+        let extents = validate::grid_extents::<R>(lx, ly)?;
         if seed[0].shape() != extents {
             return Err(PhysicsError::DimensionMismatch(format!(
                 "compressible_march: the seed has shape {:?} and the grid {extents:?}; call \

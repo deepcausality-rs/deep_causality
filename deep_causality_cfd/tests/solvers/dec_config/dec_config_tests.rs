@@ -155,9 +155,16 @@ fn the_configured_knobs_reach_the_solver() {
     let n0 = manifold.complex().num_cells(0);
     let vertex: Vec<f64> = (0..2 * n0).map(|i| ((i * 7) % 5) as f64 * 0.1).collect();
     let vertex = CausalTensor::new(vertex, vec![2 * n0]).unwrap();
+    // One seed from the default configuration, so a failure comes from the step.
+    let state = ready()
+        .build()
+        .unwrap()
+        .materialize_with_zones(&manifold, ())
+        .unwrap()
+        .seed_from_vertex_vectors(&vertex)
+        .unwrap();
     let step = |config: DecNsConfig<f64>| {
         let solver = config.materialize_with_zones(&manifold, ()).unwrap();
-        let state = solver.seed_from_vertex_vectors(&vertex)?;
         solver.step(&state).map(|_| ())
     };
     assert!(step(ready().build().unwrap()).is_ok());
@@ -172,7 +179,8 @@ fn the_configured_knobs_reach_the_solver() {
     };
     let config = ready().cg_options(starved).build().unwrap();
     assert_eq!(config.cg_options().max_iterations, Some(1));
-    assert!(step(config).is_err());
+    let err = step(config).unwrap_err();
+    assert!(err.to_string().contains("projection"), "{err}");
     let spectral = ready().spectral_diffusion().build().unwrap();
     assert!(spectral.materialize_with_zones(&manifold, ()).is_err());
 }

@@ -12,8 +12,8 @@
 //! and exercised at the full cylinder drag in the D2/D3 example.
 
 use deep_causality_cfd::{
-    force_coefficient, fragment_area_vector, pressure_surface_force, viscous_surface_force,
-    wall_heat_flux,
+    dec_sample_velocity, force_coefficient, fragment_area_vector, pressure_surface_force,
+    viscous_surface_force, wall_heat_flux,
 };
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
@@ -707,4 +707,38 @@ fn surface_integrals_refuse_malformed_coefficients_and_walls() {
     let (m, lost) = wall_in_a_box(0, 1.0, 1.0, [f64::NAN, 1.2, 0.875]);
     assert!(viscous_surface_force(&m, &lost, &u, 0.1).is_err());
     assert!(wall_heat_flux(&m, &lost, &t, 1.0, 0.1).is_err());
+}
+
+#[test]
+fn a_geometry_with_a_non_positive_spacing_is_refused() {
+    let (m, registry) = plate_manifold(1.0);
+    let n0 = m.complex().num_cells(0);
+    let n1 = m.complex().num_cells(1);
+    let t = CausalTensor::new(vec![1.0; n0], vec![n0]).unwrap();
+    let u = CausalTensor::new(vec![0.1; n1], vec![n1]).unwrap();
+    let on = |spacing: [f64; 2]| {
+        let data = m.data().clone();
+        let metric = CubicalReggeGeometry::per_axis(spacing);
+        Manifold::from_cubical_with_metric(m.complex().clone(), data, metric, 0)
+    };
+    assert!(wall_heat_flux(&on([H, H]), &registry, &t, 0.0, 1.0).is_ok());
+    for bad in [-H, 0.0, f64::NAN, f64::INFINITY] {
+        for spacing in [[bad, H], [H, bad]] {
+            let m = on(spacing);
+            for refused in [
+                wall_heat_flux(&m, &registry, &t, 0.0, 1.0).map(|_| ()),
+                viscous_surface_force(&m, &registry, &u, 0.1).map(|_| ()),
+                dec_sample_velocity(&m, &u, &[0.3, 0.3]).map(|_| ()),
+            ] {
+                let err = refused.expect_err("a non-positive spacing must be refused");
+                assert!(err.to_string().contains("positive spacing"), "{err}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_force_reference_beyond_the_scalar_range_gives_no_coefficient() {
+    assert!(force_coefficient(2.7_f32, 1e20, 0.2).is_nan());
+    assert!(force_coefficient(2.7_f64, 1e200, 0.2).is_nan());
 }

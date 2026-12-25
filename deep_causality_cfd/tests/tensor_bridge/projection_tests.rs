@@ -186,3 +186,12 @@ fn new_rejects_a_non_positive_spacing() {
         assert!(QttProjector2d::<f64>::new(3, 3, 0.1, bad, full()).is_err());
     }
 }
+
+#[test]
+fn new_rejects_a_spacing_whose_square_is_out_of_range() {
+    // The gradient 1/(2·dx) is representable, the Poisson eigenvalue 1/dx² is not.
+    for bad in [1e155, 1e-163] {
+        assert!(QttProjector2d::<f64>::new(2, 2, bad, 1.0, full()).is_err());
+        assert!(QttProjector2d::<f64>::new(2, 2, 1.0, bad, full()).is_err());
+    }
+}

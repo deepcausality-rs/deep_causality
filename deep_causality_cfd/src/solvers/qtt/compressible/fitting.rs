@@ -161,7 +161,8 @@ pub const RAMC_II_ALLOWANCE_DECADES: f64 = 0.70;
 ///
 /// # Errors
 /// [`PhysicsError::PhysicalInvariantBroken`] if the relaxing species is monatomic, or if either mass is
-/// not strictly positive and finite.
+/// not strictly positive and finite; [`PhysicsError::NumericalInstability`] if the reduced mass overflows
+/// or vanishes.
 pub fn reduced_mass_amu(
     relaxing_mass_amu: f64,
     partner_mass_amu: f64,
@@ -183,7 +184,13 @@ pub fn reduced_mass_amu(
             "collision-pair masses must be strictly positive and finite".into(),
         ));
     }
-    Ok(relaxing_mass_amu * partner_mass_amu / (relaxing_mass_amu + partner_mass_amu))
+    let mu = relaxing_mass_amu * partner_mass_amu / (relaxing_mass_amu + partner_mass_amu);
+    if !mu.is_finite() || mu <= 0.0 {
+        return Err(PhysicsError::NumericalInstability(alloc::format!(
+            "reduced mass of {relaxing_mass_amu} and {partner_mass_amu} amu is out of range: {mu}"
+        )));
+    }
+    Ok(mu)
 }
 
 /// Assembles the outcome from the electron density and compares the plasma frequency with `comms_band`.
@@ -232,8 +239,9 @@ where
     /// The exact RH post-shock state for freestream `(T₁, n₁)` at Mach `mach` (≥ 1).
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] if `n_tot_inf` is not finite and positive; propagates the
-    /// RH temperature kernel's invariants; numeric-conversion failures.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `n_tot_inf` is not finite and positive;
+    /// [`PhysicsError::NumericalInstability`] if a post-shock quantity is not finite and positive;
+    /// propagates the RH temperature kernel's invariants; numeric-conversion failures.
     pub fn post_shock(
         &self,
         t_inf: R,
@@ -256,6 +264,19 @@ where
         let u_ratio = one / rho_ratio;
         let p_ratio = (two * g * m2 - (g - one)) / (g + one);
         let n_tot2 = n_tot_inf * rho_ratio;
+        for (name, v) in [
+            ("temperature", t2),
+            ("number density", n_tot2),
+            ("density ratio", rho_ratio),
+            ("velocity ratio", u_ratio),
+            ("pressure ratio", p_ratio),
+        ] {
+            if !v.is_finite() || v <= R::zero() {
+                return Err(PhysicsError::NumericalInstability(alloc::format!(
+                    "post-shock {name} must be finite and positive, got {v:?}"
+                )));
+            }
+        }
 
         Ok(PostShockState {
             t2,

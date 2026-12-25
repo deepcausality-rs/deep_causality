@@ -131,7 +131,7 @@ where
     /// documents.
     ///
     /// # Errors
-    /// A non-finite component or a non-positive density.
+    /// A non-finite component, a non-positive density, or a projection that is not finite.
     fn physical_cells(&self, state: &EulerStateTt2d<R>) -> Result<PhysicalCells<R>, PhysicsError> {
         let dense = self.decode(state)?;
         let n = dense[0].len();
@@ -157,11 +157,25 @@ where
             let u2 = (mx * mx + my * my) / (rho * rho);
             let p_hat = (self.gamma - R::one()) * (e - half * rho * u2);
             let p_hat = if p_hat > tiny { p_hat } else { tiny };
-            cells.speed.push(u2.sqrt() * self.reference.u_ref());
-            cells.t_tr.push((p_hat / rho) * self.reference.t_ref());
-            cells.n_tot.push(rho * self.reference.n_ref());
+            let speed = u2.sqrt() * self.reference.u_ref();
+            let t_tr = (p_hat / rho) * self.reference.t_ref();
+            let n_tot = rho * self.reference.n_ref();
+            if !(speed.is_finite() && t_tr.is_finite() && n_tot.is_finite()) {
+                return Err(Self::projection_not_finite());
+            }
+            cells.speed.push(speed);
+            cells.t_tr.push(t_tr);
+            cells.n_tot.push(n_tot);
         }
         Ok(cells)
+    }
+
+    /// The refusal of a physical projection outside the range of `R`.
+    fn projection_not_finite() -> PhysicsError {
+        PhysicsError::NumericalInstability(
+            "compressible carrier: speed, temperature, density and pressure must stay finite"
+                .into(),
+        )
     }
 
     /// Encode four dense conserved components.
@@ -396,6 +410,11 @@ where
         }
         let r = (truth[0] * truth[0] + truth[1] * truth[1] + truth[2] * truth[2]).sqrt();
         let speed = (truth[3] * truth[3] + truth[4] * truth[4] + truth[5] * truth[5]).sqrt();
+        if !(r.is_finite() && speed.is_finite()) {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "compressible carrier: the \"truth_state\" must be finite".into(),
+            ));
+        }
         let altitude = r - schedule.reference_radius;
         let row = schedule.sample(altitude);
         let mach = speed / row.sound_speed;
@@ -489,7 +508,8 @@ where
     /// so `kappa` is unused.
     ///
     /// **Two departures from the plain equation of state.** A non-finite component or a non-positive
-    /// density is **rejected** with `PhysicalInvariantBroken`. The nondimensional pressure is
+    /// density is **rejected** with `PhysicalInvariantBroken`, and a projection that is not finite
+    /// with `NumericalInstability`. The nondimensional pressure is
     /// **floored**, not rejected: `p̂ = (γ−1)·(Ê − ½·ρ̂·|û|²)` is replaced by `1e-12` whenever it does
     /// not exceed that value, which happens when a cell's internal energy is non-positive. Such a
     /// cell publishes `T_tr = 1e-12·t_ref/ρ̂` and the matching `pressure_atm`: a small positive
@@ -513,12 +533,15 @@ where
         let cells = self.physical_cells(state)?;
         let kb = Self::lift(BOLTZMANN_CONSTANT)?;
         let atm = Self::lift(101_325.0)?;
-        let p_atm = cells
+        let p_atm: Vec<R> = cells
             .n_tot
             .iter()
             .zip(&cells.t_tr)
             .map(|(&n, &t)| n * kb * t / atm)
             .collect();
+        if p_atm.iter().any(|p| !p.is_finite()) {
+            return Err(Self::projection_not_finite());
+        }
         field.set_scalar("speed", cells.speed);
         field.set_scalar("T_tr", cells.t_tr);
         field.set_scalar("n_tot", cells.n_tot);
@@ -678,7 +701,8 @@ where
     /// stack), returning the owned report with the evolved final fields and the provenance log.
     ///
     /// # Errors
-    /// Any assembly, marching, coupling, or reporting failure.
+    /// The step error of an `initial` field left mid-step by a failed march, and any assembly,
+    /// marching, coupling, or reporting failure.
     pub fn run_coupled<S>(
         self,
         coupling: S,
@@ -689,6 +713,7 @@ where
     where
         S: PhysicsStage<2, R>,
     {
+        initial.ensure_resumable()?;
         let cfg = self.effective_config();
         let observe = self.observe_ov.unwrap_or(cfg.observe);
         let stop = self.stop_ov.unwrap_or(cfg.stop);
@@ -741,7 +766,8 @@ where
     /// error channel; assembly failures fail fast.
     ///
     /// # Errors
-    /// Solver-assembly or seed-quantization failures only; step errors are captured in the pause.
+    /// The step error of an `initial` field left mid-step by a failed march, and solver-assembly or
+    /// seed-quantization failures; step errors are captured in the pause.
     pub fn run_until<S, P>(
         self,
         coupling: S,
@@ -754,6 +780,7 @@ where
         S: PhysicsStage<2, R>,
         P: Fn(&CoupledField<R>, usize) -> bool,
     {
+        initial.ensure_resumable()?;
         let cfg = self.effective_config();
         let stop = self.stop_ov.unwrap_or(cfg.stop);
 

@@ -447,3 +447,16 @@ fn the_ionization_lag_follows_the_gupta_rate() {
         assert!(shock.post_shock(250.0, bad, 5.0).is_err());
     }
 }
+
+#[test]
+fn no_derived_quantity_overflows_silently() {
+    // ρ₂/ρ₁ = 5 at M = 5: the freestream density is finite, the post-shock density is not.
+    let shock = FittedNormalShock::<f64>::new(1.4).unwrap();
+    assert!((shock.post_shock(250.0, 1e20, 5.0).unwrap().n_tot2 / 5e20 - 1.0).abs() < 1e-12);
+    assert!(shock.post_shock(250.0, 1e308, 5.0).is_err());
+    // M² overflows.
+    assert!(shock.post_shock(250.0, 1e20, 1e200).is_err());
+    // The product of the masses overflows or vanishes.
+    assert!(reduced_mass_amu(1e200, 1e200, true).is_err());
+    assert!(reduced_mass_amu(1e-200, 1e-200, true).is_err());
+}

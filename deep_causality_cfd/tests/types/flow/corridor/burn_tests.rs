@@ -335,10 +335,12 @@ fn a_nan_burn_reading_or_command_is_a_breach() {
             );
         }
     }
-    let mut f = burn_field();
-    f.set_throttle_action(f64::NAN);
-    let err = burn_gate().apply(&ctx(0), &mut f).unwrap_err();
-    assert!(format!("{err:?}").contains("not a number"));
+    for command in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut f = burn_field();
+        f.set_throttle_action(command);
+        let err = burn_gate().apply(&ctx(0), &mut f).unwrap_err();
+        assert!(format!("{err:?}").contains("not finite"), "{command}");
+    }
 
     let mut f = burn_field();
     f.set_scalar("commanded_throttle", vec![f64::NAN]);
@@ -382,4 +384,57 @@ fn the_burn_limits_are_inclusive_and_the_propellant_floor_is_not() {
     assert!(admitted("descent_rate", 100.0));
     assert!(!admitted("propellant", 10.0));
     assert!(admitted("propellant", 10.001));
+}
+
+/// The step kinds on which some burn axis is not evaluated: engine off, no throttle channel, and a
+/// burn already under way.
+fn idle_axis_fields() -> [CoupledField<f64>; 3] {
+    let mut off = burn_field();
+    off.set_throttle_action(0.0);
+    let mut under_way = burn_field();
+    under_way.set_throttle_action(0.5);
+    under_way.set_scalar("ignited", vec![1.0]);
+    [off, burn_field(), under_way]
+}
+
+#[test]
+fn an_invalid_burn_limit_or_reading_is_a_breach_on_every_step() {
+    for (step, clean) in idle_axis_fields().into_iter().enumerate() {
+        burn_gate()
+            .apply(&ctx(0), &mut clean.clone())
+            .expect("a valid step passes");
+
+        let valid = [0.1, 0.9, 2.0, 1000.0, 5000.0, 10.0, 100.0, 2000.0, 0.785];
+        for i in 0..valid.len() {
+            let mut a = valid;
+            a[i] = f64::NAN;
+            let burn = BurnEnvelope::new(a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
+            let gate =
+                CyberneticCorrect::new(SafetyEnvelope::new(1.0e6, 12.0, 0.5).with_burn(burn))
+                    .with_burn_sensing("q_inf", "propellant", "descent_rate", a[7], a[8]);
+            let result = gate.apply(&ctx(0), &mut clean.clone());
+            assert!(result.is_err(), "step {step}, limit {i}");
+        }
+        for name in ["q_inf", "propellant", "descent_rate", "ignited"] {
+            for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                let mut f = clean.clone();
+                f.set_scalar(name, vec![1_500.0, value]);
+                let result = burn_gate().apply(&ctx(0), &mut f);
+                assert!(result.is_err(), "step {step}, {name} = {value}");
+            }
+        }
+    }
+}
+
+#[test]
+fn infinite_burn_ceilings_mean_no_limit() {
+    let inf = f64::INFINITY;
+    let burn = BurnEnvelope::new(0.1, inf, inf, 0.0, inf, 10.0, inf);
+    let gate = CyberneticCorrect::new(SafetyEnvelope::new(inf, inf, inf).with_burn(burn))
+        .with_burn_sensing("q_inf", "propellant", "descent_rate", 2000.0, 0.785);
+    let mut f = burn_field();
+    f.set_scalar("descent_rate", vec![1.0e4]);
+    f.set_throttle_action(5.0);
+    gate.apply(&ctx(0), &mut f).expect("no limit binds");
+    assert_eq!(f.throttle_action(), Some(5.0));
 }

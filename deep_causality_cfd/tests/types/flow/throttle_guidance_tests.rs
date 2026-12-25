@@ -585,11 +585,13 @@ fn a_committed_burn_names_the_scalar_it_cannot_read() {
 }
 
 #[test]
-fn a_nan_published_throttle_is_refused() {
-    let mut field = committed_field();
-    field.set_scalar("commanded_throttle", vec![f64::NAN]);
-    assert!(step(&guidance(), &mut field).is_err());
-    assert_eq!(field.throttle_action(), None);
+fn a_non_finite_published_throttle_is_refused() {
+    for published in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut field = committed_field();
+        field.set_scalar("commanded_throttle", vec![published]);
+        assert!(step(&guidance(), &mut field).is_err(), "{published}");
+        assert_eq!(field.throttle_action(), None, "{published}");
+    }
 }
 
 #[test]
@@ -607,6 +609,13 @@ fn unusable_settings_are_refused_on_the_committed_step() {
         guidance().with_contact_speed(f64::NAN),
         // Below the target plane the command is the gravity itself.
         with(THRUST, f64::NAN).with_target_altitude(40_000.0),
+        with(THRUST, 0.0).with_target_altitude(40_000.0),
+        with(THRUST, -GRAVITY).with_target_altitude(40_000.0),
+        guidance()
+            .with_target_altitude(40_000.0)
+            .with_contact_speed(f64::NAN),
+        guidance().with_contact_speed(f64::INFINITY),
+        guidance().with_contact_speed(-5.0),
     ];
     for stage in bad {
         let mut field = committed_field();
@@ -663,4 +672,51 @@ fn the_ignition_altitude_is_measured_above_the_target_plane() {
     let mut below = terminal_field(120.0, 50.0);
     step(&stage, &mut below).unwrap();
     assert!(below.throttle_action().unwrap() > 0.0);
+}
+
+#[test]
+fn a_negative_flight_speed_is_refused_below_the_target_plane_too() {
+    for target in [0.0, 40_000.0] {
+        let mut field = committed_field();
+        field.set_scalar("flight_speed", vec![-600.0]);
+        let stage = guidance().with_target_altitude(target);
+        assert!(step(&stage, &mut field).is_err(), "target {target}");
+        assert_eq!(field.throttle_action(), None, "target {target}");
+    }
+}
+
+#[test]
+fn a_refused_step_neither_commits_nor_starts_the_stopping_burn() {
+    // On the ground the law has no solution; the corridor holds and the stopping burn would start.
+    let mut field = committed_field();
+    field.set_scalar("flight_altitude", vec![0.0]);
+    let stage = guidance().with_stopping_burn(0.0);
+    assert!(step(&stage, &mut field).is_err());
+    for name in [
+        IGNITION_LATCH_FIELD,
+        IGNITION_COMMIT_STEP_FIELD,
+        IGNITION_COMMIT_MACH_FIELD,
+        "stopping_burn",
+        "stopping_burn_altitude",
+    ] {
+        assert!(field.scalar(name).is_none(), "{name}");
+    }
+    assert_eq!(field.log().messages().count(), 0);
+}
+
+#[test]
+fn an_infinite_reading_admits_no_commit_under_an_open_corridor() {
+    let inf = f64::INFINITY;
+    let open = IgnitionCorridor::new(0.0, inf, 0.0, inf, inf);
+    let stage = ThrottleGuidance::new(THRUST, GRAVITY).with_corridor(open);
+    let mut valid = committed_field();
+    step(&stage, &mut valid).expect("applies");
+    assert!(valid.scalar(IGNITION_LATCH_FIELD).is_some());
+
+    for name in ["flight_mach", "q_inf", "nav_mode", "nav_position_variance"] {
+        let mut field = committed_field();
+        field.set_scalar(name, vec![inf]);
+        step(&stage, &mut field).expect("applies");
+        assert!(field.scalar(IGNITION_LATCH_FIELD).is_none(), "{name}");
+    }
 }

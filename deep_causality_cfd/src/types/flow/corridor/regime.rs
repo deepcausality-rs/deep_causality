@@ -232,7 +232,7 @@ impl<R: CfdScalar> RegimeClassify<R> {
     /// Band the published flight Mach; neutral when the world publishes none.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] when the published Mach is NaN.
+    /// [`PhysicsError::PhysicalInvariantBroken`] when the published Mach is not finite.
     fn mach_regime_of(&self, field: &CoupledField<R>) -> Result<MachRegime, PhysicsError> {
         let Some(axes) = self.flight_axes else {
             return Ok(MachRegime::Unknown);
@@ -243,8 +243,8 @@ impl<R: CfdScalar> RegimeClassify<R> {
         else {
             return Ok(MachRegime::Unknown);
         };
-        if mach.is_nan() {
-            return Err(self.not_a_number(self.mach_field));
+        if !mach.is_finite() {
+            return Err(self.not_finite(self.mach_field));
         }
         Ok(if mach <= axes.subsonic_ceiling {
             MachRegime::Subsonic
@@ -256,24 +256,28 @@ impl<R: CfdScalar> RegimeClassify<R> {
     }
 
     /// Read the propulsion state from the `"ignited"` flag; neutral when the world carries none.
-    fn thrust_state_of(&self, field: &CoupledField<R>) -> ThrustState {
+    ///
+    /// # Errors
+    /// [`PhysicsError::PhysicalInvariantBroken`] when the flag is not finite.
+    fn thrust_state_of(&self, field: &CoupledField<R>) -> Result<ThrustState, PhysicsError> {
         if self.flight_axes.is_none() {
-            return ThrustState::Unknown;
+            return Ok(ThrustState::Unknown);
         }
         match field
             .scalar(self.ignited_field)
             .and_then(|s| s.first().copied())
         {
-            None => ThrustState::Unknown,
-            Some(f) if f > R::zero() => ThrustState::Burn,
-            Some(_) => ThrustState::Coast,
+            None => Ok(ThrustState::Unknown),
+            Some(f) if !f.is_finite() => Err(self.not_finite(self.ignited_field)),
+            Some(f) if f > R::zero() => Ok(ThrustState::Burn),
+            Some(_) => Ok(ThrustState::Coast),
         }
     }
 
     /// Whether the published altitude is at or below the touchdown floor (false when unpublished).
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] when the published altitude is NaN.
+    /// [`PhysicsError::PhysicalInvariantBroken`] when the published altitude is not finite.
     fn touchdown_of(&self, field: &CoupledField<R>) -> Result<bool, PhysicsError> {
         let Some(axes) = self.flight_axes else {
             return Ok(false);
@@ -282,16 +286,16 @@ impl<R: CfdScalar> RegimeClassify<R> {
             .scalar(self.altitude_field)
             .and_then(|s| s.first().copied())
         {
-            Some(alt) if alt.is_nan() => Err(self.not_a_number(self.altitude_field)),
+            Some(alt) if !alt.is_finite() => Err(self.not_finite(self.altitude_field)),
             Some(alt) => Ok(alt <= axes.touchdown_altitude),
             None => Ok(false),
         }
     }
 
-    /// The refusal of a NaN flight scalar.
-    fn not_a_number(&self, name: &str) -> PhysicsError {
+    /// The refusal of a non-finite flight scalar.
+    fn not_finite(&self, name: &str) -> PhysicsError {
         PhysicsError::PhysicalInvariantBroken(format!(
-            "RegimeClassify: the published \"{name}\" is not a number"
+            "RegimeClassify: the published \"{name}\" is not finite"
         ))
     }
 
@@ -337,7 +341,7 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for RegimeClassify<R> {
             plasma_frequency: blackout.plasma_frequency,
             gnss_denied: blackout.denied,
             mach_regime: self.mach_regime_of(field)?,
-            thrust_state: self.thrust_state_of(field),
+            thrust_state: self.thrust_state_of(field)?,
             touchdown: self.touchdown_of(field)?,
         };
 

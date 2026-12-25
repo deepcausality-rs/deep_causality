@@ -24,11 +24,12 @@ use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{ChainComplex, LatticeComplex, Manifold};
 
 use crate::solvers::dec::DecNsScalar;
-use crate::solvers::dec::surface_force::{sample_velocity, vertex_velocity};
+use crate::solvers::dec::dec_ns_rate::require_metric;
+use crate::solvers::dec::surface_force::{axis_spacing, sample_velocity, vertex_velocity};
 use deep_causality_physics::PhysicsError;
 
-/// Validates a grade-`k` field against the manifold (length and metric
-/// presence) before the `_of` operators evaluate it directly — no scratch
+/// Validates a grade-`k` field against the manifold (length and metric)
+/// before the `_of` operators evaluate it directly — no scratch
 /// manifold and no data-slab copy.
 fn validate_field<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
@@ -42,12 +43,7 @@ fn validate_field<const D: usize, R: DecNsScalar>(
             field.len()
         )));
     }
-    if manifold.metric().is_none() {
-        return Err(PhysicsError::TopologyError(
-            "dec diagnostics require a metric-bearing manifold".into(),
-        ));
-    }
-    Ok(())
+    require_metric("dec diagnostics", manifold).map(|_| ())
 }
 
 /// Kinetic energy `E = ½ Σ_e u_e (⋆u)_e` — the discrete `½ ∫ u♭ ∧ ⋆u♭`
@@ -55,7 +51,8 @@ fn validate_field<const D: usize, R: DecNsScalar>(
 ///
 /// # Errors
 /// `PhysicsError::DimensionMismatch` on a wrong edge count;
-/// `PhysicsError::TopologyError` when the manifold has no metric.
+/// `PhysicsError::TopologyError` when the manifold has no metric or the
+/// metric does not hold one length per edge.
 pub fn dec_kinetic_energy<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
     edge_form: &CausalTensor<R>,
@@ -102,7 +99,8 @@ pub fn dec_enstrophy<const D: usize, R: DecNsScalar>(
 ///
 /// # Errors
 /// `PhysicsError::DimensionMismatch` when `D != 3` or on a wrong edge
-/// count; `PhysicsError::TopologyError` when the manifold has no metric.
+/// count; `PhysicsError::TopologyError` when the manifold has no metric or
+/// the metric does not hold one length per edge.
 pub fn dec_helicity<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
     edge_form: &CausalTensor<R>,
@@ -125,13 +123,15 @@ pub fn dec_helicity<const D: usize, R: DecNsScalar>(
 ///
 /// # Errors
 /// * `PhysicsError::TopologyError` wrapping a `sharp` failure (wrong edge
-///   count or missing metric).
+///   count), when the manifold has no metric, or when the metric does not
+///   hold one length per edge.
 /// * `PhysicsError::NumericalInstability` when a squared speed is not
 ///   finite.
 pub fn dec_max_speed<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
     edge_form: &CausalTensor<R>,
 ) -> Result<R, PhysicsError> {
+    require_metric("dec_max_speed", manifold)?;
     let vertex_vectors = manifold
         .sharp(edge_form)
         .map_err(|e| PhysicsError::TopologyError(format!("sharp failed: {e}")))?;
@@ -161,20 +161,14 @@ pub fn dec_max_speed<const D: usize, R: DecNsScalar>(
 /// # Errors
 /// * `PhysicsError::NumericalInstability` when a coordinate of `p` is not finite.
 /// * `PhysicsError::TopologyError` wrapping a `sharp` failure, or when the manifold's
-///   geometry is not axis-aligned (no single per-axis spacing).
+///   geometry is not axis-aligned (no single per-axis spacing) or a spacing is not finite
+///   and positive.
 pub fn dec_sample_velocity<const D: usize, R: DecNsScalar>(
     manifold: &Manifold<LatticeComplex<D, R>, R>,
     edge_form: &CausalTensor<R>,
     p: &[R; D],
 ) -> Result<[R; D], PhysicsError> {
-    let dx = manifold
-        .metric()
-        .and_then(|g| g.axis_lengths())
-        .ok_or_else(|| {
-            PhysicsError::TopologyError(
-                "dec_sample_velocity requires an axis-aligned geometry (per-axis spacing)".into(),
-            )
-        })?;
+    let dx = axis_spacing("dec_sample_velocity", manifold)?;
     let velocity = vertex_velocity(manifold, edge_form)?;
     sample_velocity(&velocity, p, &dx, manifold.complex())
 }

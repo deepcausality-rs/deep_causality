@@ -134,3 +134,32 @@ fn the_reduction_is_precision_generic() {
     let hi = st::<deep_causality_num::Float106>();
     assert!((f64::from(hi) - 0.01).abs() < 1e-15);
 }
+
+/// A non-finite argument has no Strouhal number, whichever argument it is.
+#[test]
+fn a_non_finite_argument_has_no_strouhal_number() {
+    let sine: Vec<f64> = (0..400).map(|i| (0.1 * i as f64).sin()).collect();
+    let mut bad_signal = sine.clone();
+    bad_signal[7] = f64::NAN;
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(dominant_frequency(&sine, bad).is_nan(), "dt = {bad}");
+        for u_ref in [1.0, 0.0, -1.0] {
+            assert!(strouhal_number(&sine, bad, 1.0, u_ref).is_nan());
+            assert!(strouhal_number(&sine, 0.01, bad, u_ref).is_nan());
+            assert!(strouhal_number(&bad_signal, 0.01, 1.0, u_ref).is_nan());
+        }
+        assert!(
+            strouhal_number(&sine, 0.01, 1.0, bad).is_nan(),
+            "u_ref = {bad}"
+        );
+    }
+}
+
+/// The sample sum overflows, so the crossings of the mean cannot be counted.
+#[test]
+fn a_signal_whose_sum_overflows_has_no_frequency() {
+    let signal: Vec<f64> = (0..8)
+        .map(|i| if i % 2 == 0 { 1.7e308 } else { 1.0e308 })
+        .collect();
+    assert!(dominant_frequency(&signal, 0.01).is_nan());
+}

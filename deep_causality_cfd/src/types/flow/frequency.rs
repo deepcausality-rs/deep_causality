@@ -22,7 +22,7 @@ use crate::CfdScalar;
 /// `f = (crossings / 2) / T` with `T = (n − 1)·dt` the record length. Returns `0` when
 /// fewer than two crossings are seen (no detectable oscillation over the record), when the
 /// signal has fewer than three samples, and when `dt` is not positive. Returns NaN for a signal
-/// with a non-finite sample or a NaN `dt`.
+/// with a non-finite sample or a sum outside the range of `R`, and for a non-finite `dt`.
 ///
 /// A sample exactly on the mean belongs to the side the signal came from. The count resolves the
 /// record to half a period, so the relative error is bounded by one over twice the number of
@@ -31,7 +31,7 @@ use crate::CfdScalar;
 /// Robust for the short, low-noise records a march yields; it does not resolve multiple
 /// spectral peaks (a single dominant tone is assumed, as in a clean shedding wake).
 pub fn dominant_frequency<R: CfdScalar>(signal: &[R], dt: R) -> R {
-    if dt.is_nan() || signal.iter().any(|s| !s.is_finite()) {
+    if !dt.is_finite() || signal.iter().any(|s| !s.is_finite()) {
         return R::nan();
     }
     if signal.len() < 3 || dt <= R::zero() {
@@ -40,6 +40,9 @@ pub fn dominant_frequency<R: CfdScalar>(signal: &[R], dt: R) -> R {
     let n = signal.len();
     let mean = signal.iter().fold(R::zero(), |acc, x| acc + *x)
         / R::from_usize(n).expect("the sample count lifts into every real field");
+    if !mean.is_finite() {
+        return R::nan();
+    }
 
     let mut crossings = 0usize;
     // The last deviation off the mean; zero until the signal first leaves it.
@@ -66,14 +69,18 @@ pub fn dominant_frequency<R: CfdScalar>(signal: &[R], dt: R) -> R {
 /// The Strouhal number `St = f·L / U` of a wake-probe `signal` sampled every `dt`, with
 /// characteristic length `length` (the body diameter) and free-stream speed `u_ref`.
 /// Returns `0` when no oscillation is detected (see [`dominant_frequency`]) or `u_ref` is not
-/// positive, and NaN for a non-finite signal or a NaN argument.
+/// positive. Returns NaN for a non-finite argument and wherever [`dominant_frequency`] does.
 ///
 /// # References
 /// * C. H. K. Williamson, "Vortex Dynamics in the Cylinder Wake", *Annual Review of Fluid
 ///   Mechanics* 28 (1996) 477–539.
 pub fn strouhal_number<R: CfdScalar>(signal: &[R], dt: R, length: R, u_ref: R) -> R {
+    let frequency = dominant_frequency(signal, dt);
+    if frequency.is_nan() || !length.is_finite() || !u_ref.is_finite() {
+        return R::nan();
+    }
     if u_ref <= R::zero() {
         return R::zero();
     }
-    dominant_frequency(signal, dt) * length / u_ref
+    frequency * length / u_ref
 }

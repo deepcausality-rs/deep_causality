@@ -39,7 +39,7 @@
 //! * Thompson, J. F., Warsi, Z. U. A., & Mastin, C. W., "Numerical Grid Generation: Foundations and
 //!   Applications," North-Holland (1985) (metric and Jacobian of a curvilinear coordinate map).
 
-use super::{MetricProvider, require_single_cover, sample_grid};
+use super::{MetricProvider, require_lattice, require_single_cover, sample_grid};
 use crate::CfdScalar;
 use crate::tensor_bridge::{gradient_x, gradient_y, quantize_2d};
 use deep_causality_algebra::ConjugateScalar;
@@ -165,7 +165,8 @@ impl<R: CfdScalar> BlendedMapConfigBuilder<R> {
     /// # Errors
     /// [`PhysicsError::PhysicalInvariantBroken`] when a required section is missing, when `r0`,
     /// `dr`, or `dtheta` is not finite and positive, when `theta0` is not finite, when `dtheta` exceeds
-    /// one revolution, or when `lambda` lies outside `[0, 1]`.
+    /// one revolution, or when `lambda` lies outside `[0, 1]`;
+    /// [`PhysicsError::DimensionMismatch`] when the lattice exceeds the address space.
     pub fn build(self) -> Result<BlendedMapConfig<R>, PhysicsError> {
         let missing = |what: &str| {
             PhysicsError::PhysicalInvariantBroken(format!(
@@ -189,6 +190,7 @@ impl<R: CfdScalar> BlendedMapConfigBuilder<R> {
                 "BlendedMap requires lambda in [0, 1]".into(),
             ));
         }
+        require_lattice::<R>("BlendedMap", &[lx, ly])?;
         Ok(BlendedMapConfig::new(
             lx, ly, r0, dr, theta0, dtheta, lambda,
         ))

@@ -93,7 +93,6 @@ where
     /// a few steps. The re-seed is logged and counted on the field.
     pub fn from(self, state: MarchState<R>) -> ReadyMarch<'c, R, S> {
         let resumed_at = state.step();
-        let error = state.error().cloned();
         let mut field = state.into_field();
         // The typed counter beside the prose. The count is cumulative across legs because the
         // coupled field carries it, which is what a consumer asking "how many leg boundaries did
@@ -115,20 +114,19 @@ where
             run: self.run,
             coupling: self.coupling,
             field,
-            error,
             trigger: self.trigger,
             kappa: self.kappa,
         }
     }
 
     /// Provide the initial field directly (bypassing [`MarchState`]), for a fresh coupled march
-    /// whose field the caller seeded from scratch.
+    /// whose field the caller seeded from scratch. A field left mid-step by a failed march makes
+    /// every terminal return that march's error.
     pub fn from_field(self, field: CoupledField<R>) -> ReadyMarch<'c, R, S> {
         ReadyMarch {
             run: self.run,
             coupling: self.coupling,
             field,
-            error: None,
             trigger: self.trigger,
             kappa: self.kappa,
         }
@@ -144,8 +142,6 @@ where
     run: CompressibleMarchRun<'c, R>,
     coupling: S,
     field: CoupledField<R>,
-    /// The step error of the errored pause the initial state came from; every terminal returns it.
-    error: Option<PhysicsError>,
     trigger: BlackoutTrigger<R>,
     kappa: R,
 }
@@ -164,9 +160,6 @@ where
     where
         P: Fn(&CoupledField<R>, usize) -> bool,
     {
-        if let Some(e) = self.error {
-            return Err(e);
-        }
         self.run.run_until(
             self.coupling,
             self.field,
@@ -182,9 +175,6 @@ where
     /// The error of the errored pause this march resumes from, and any assembly, marching, coupling,
     /// or reporting failure.
     pub fn run(self) -> Result<Report<R>, PhysicsError> {
-        if let Some(e) = self.error {
-            return Err(e);
-        }
         self.run
             .run_coupled(self.coupling, self.field, self.trigger, self.kappa)
     }
@@ -195,9 +185,6 @@ where
     /// The error of the errored pause this march resumes from, and any assembly, marching, coupling,
     /// or reporting failure.
     pub fn run_for(self, steps: usize) -> Result<Report<R>, PhysicsError> {
-        if let Some(e) = self.error {
-            return Err(e);
-        }
         self.run.march_with(MarchStop::Fixed(steps)).run_coupled(
             self.coupling,
             self.field,

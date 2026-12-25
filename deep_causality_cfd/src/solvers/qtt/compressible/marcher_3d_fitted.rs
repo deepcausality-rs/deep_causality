@@ -32,7 +32,7 @@
 //! # References
 //! See `marcher_2d`: the fluxes, equation of state and factored implicit step are the same in 3-D.
 
-use super::marcher_3d::{EulerState3d, EulerStateTt3d};
+use super::marcher_3d::{EulerState3d, EulerStateTt3d, euler_fluxes_3d};
 use crate::CfdScalar;
 use crate::coordinate::{BodyFittedCoordinate3d, MetricProvider3d};
 use crate::tensor_bridge::{AcousticCoreInverse3d, dequantize_3d, quantize_3d};
@@ -129,67 +129,12 @@ where
             .to_vec())
     }
 
-    /// Pointwise `(F, G, H)` flux components and the global LLF wave speed. Identical to the Cartesian
-    /// marcher's flux (conservative ideal-gas Euler).
-    #[allow(clippy::type_complexity)]
-    fn flux_and_speed(
-        &self,
-        u: &[Vec<R>; 5],
-    ) -> Result<([Vec<R>; 5], [Vec<R>; 5], [Vec<R>; 5], R), PhysicsError> {
-        let n = u[0].len();
-        let mk = || core::array::from_fn::<_, 5, _>(|_| Vec::with_capacity(n));
-        let mut f = mk();
-        let mut g = mk();
-        let mut h = mk();
-        let mut s_max = R::zero();
-        let half = R::from_f64(0.5).unwrap_or_else(R::one);
-        for (cell, ((((&rho, &mx), &my), &mz), &e)) in u[0]
-            .iter()
-            .zip(&u[1])
-            .zip(&u[2])
-            .zip(&u[3])
-            .zip(&u[4])
-            .enumerate()
-        {
-            super::require_positive_density(rho, cell)?;
-            let (vx, vy, vz) = (mx / rho, my / rho, mz / rho);
-            let mom2 = mx * mx + my * my + mz * mz;
-            let p = (self.gamma - R::one()) * (e - half * mom2 / rho);
-            // Reject a non-hyperbolic state before it enters the flux (shared guard, all four
-            // marchers). `p` is positive below, so the acoustic speed needs no floor.
-            super::require_positive_pressure(p, cell)?;
-            let c = (self.gamma * p / rho).sqrt();
-            f[0].push(mx);
-            f[1].push(mx * vx + p);
-            f[2].push(mx * vy);
-            f[3].push(mx * vz);
-            f[4].push((e + p) * vx);
-            g[0].push(my);
-            g[1].push(my * vx);
-            g[2].push(my * vy + p);
-            g[3].push(my * vz);
-            g[4].push((e + p) * vy);
-            h[0].push(mz);
-            h[1].push(mz * vx);
-            h[2].push(mz * vy);
-            h[3].push(mz * vz + p);
-            h[4].push((e + p) * vz);
-            let (ax, ay, az) = (vx.abs(), vy.abs(), vz.abs());
-            let axy = if ax > ay { ax } else { ay };
-            let amax = if axy > az { axy } else { az };
-            let s = amax + c;
-            if s > s_max {
-                s_max = s;
-            }
-        }
-        Ok((f, g, h, s_max))
-    }
-
     /// One IMEX step: explicit convective predictor `U* = Uⁿ − Δt·∇·F` (the divergence via the metric's
     /// **physical** gradient), then the implicit acoustic dissipation in closed form `Uⁿ⁺¹ = A₀⁻¹·U*`.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] if density or pressure is not positive; propagates flux /
+    /// [`PhysicsError::PhysicalInvariantBroken`] if density or pressure is not positive;
+    /// [`PhysicsError::NumericalInstability`] if the wave speed or a flux overflows; propagates
     /// gradient / inverse-apply / rounding errors.
     pub fn step(&self, u: &EulerStateTt3d<R>) -> Result<EulerStateTt3d<R>, PhysicsError> {
         let dense: [Vec<R>; 5] = [
@@ -199,7 +144,7 @@ where
             self.decode(&u[3])?,
             self.decode(&u[4])?,
         ];
-        let (f, g, h, _s_max) = self.flux_and_speed(&dense)?;
+        let [f, g, h] = euler_fluxes_3d(&dense, self.gamma)?;
         Ok([
             self.step_component(&u[0], &f[0], &g[0], &h[0])?,
             self.step_component(&u[1], &f[1], &g[1], &h[1])?,
@@ -232,8 +177,8 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::DimensionMismatch`] on a wrong-length input; [`PhysicsError::PhysicalInvariantBroken`]
-    /// if any state, the returned one included, has a non-positive density or pressure; propagates step
-    /// errors.
+    /// if any state, the returned one included, has a non-positive density or pressure;
+    /// [`PhysicsError::NumericalInstability`] if its wave speed or a flux overflows; propagates step errors.
     pub fn run(
         &self,
         state0: &EulerState3d<R>,
@@ -273,7 +218,7 @@ where
             self.decode(&u[3])?,
             self.decode(&u[4])?,
         ];
-        self.flux_and_speed(&out)?;
+        super::require_physical_state(&out[0], [&out[1], &out[2], &out[3]], &out[4], self.gamma)?;
         Ok((out, peak))
     }
 }
@@ -390,7 +335,8 @@ where
     /// interior band `2..Nz−2` the front is searched in (for `Nz ≥ 5`);
     /// [`PhysicsError::PhysicalInvariantBroken`] if the re-pin would move the inner radius to zero or
     /// below, or if any state, the returned one included, has a non-positive density or pressure;
-    /// propagates step / re-pin errors.
+    /// [`PhysicsError::NumericalInstability`] if its wave speed or a flux overflows; propagates step /
+    /// re-pin errors.
     pub fn run_repinned(
         mut self,
         state0: &EulerState3d<R>,
@@ -467,7 +413,7 @@ where
             self.decode(&u[3])?,
             self.decode(&u[4])?,
         ];
-        self.flux_and_speed(&out)?;
+        super::require_physical_state(&out[0], [&out[1], &out[2], &out[3]], &out[4], self.gamma)?;
         Ok((out, peak, n_repin))
     }
 }

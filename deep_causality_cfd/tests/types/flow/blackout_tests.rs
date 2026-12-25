@@ -593,7 +593,7 @@ fn recovery_temperature_reproduces_the_normal_shock_table() {
 
 #[test]
 fn ionization_refuses_a_residence_time_that_is_not_one() {
-    for t_res in [f64::NAN, -1.0e-5] {
+    for t_res in [f64::NAN, f64::INFINITY, -1.0e-5] {
         let stage = IonizationStage::new(1.0e22).with_sheath_renewal(t_res);
         let mut field = field_with("T_tr", vec![8000.0]);
         assert!(stage.apply(&qtt_ctx(1.0e-6), &mut field).is_err());
@@ -625,6 +625,7 @@ fn eos_refuses_an_invalid_state() {
         (f64::INFINITY, 300.0),
         (1.0e22, -5.0),
         (1.0e22, f64::NAN),
+        (1.0e300, 1.0e40), // the pressure overflows
     ] {
         let mut field = field_with("T_tr", vec![t]);
         assert!(EosStage::new(n).apply(&qtt_ctx(0.1), &mut field).is_err());
@@ -633,12 +634,14 @@ fn eos_refuses_an_invalid_state() {
 }
 
 #[test]
-fn a_nan_comms_band_is_refused_and_an_infinite_one_never_denies() {
+fn an_invalid_comms_band_is_refused_and_an_infinite_one_never_denies() {
     let dense = ElectronDensity::new(1.0e20).expect("density");
     let none = ElectronDensity::new(0.0).expect("density");
-    let nan = BlackoutTrigger::new(f64::NAN);
-    assert!(nan.evaluate(dense).is_err());
-    assert!(nan.evaluate(none).is_err());
+    for band in [f64::NAN, -1.0, f64::NEG_INFINITY] {
+        let trigger = BlackoutTrigger::new(band);
+        assert!(trigger.evaluate(dense).is_err(), "{band}");
+        assert!(trigger.evaluate(none).is_err(), "{band}");
+    }
     let open = BlackoutTrigger::new(f64::INFINITY);
     assert!(!open.evaluate(dense).expect("evaluates").denied);
 }
@@ -671,4 +674,15 @@ fn a_single_pressure_cell_broadcasts_to_every_cell() {
     let broadcast = relaxed(vec![0.04]);
     assert_eq!(broadcast, relaxed(vec![0.04, 0.04]));
     assert_ne!(broadcast, relaxed(vec![1.0e-3, 1.0e-3]));
+}
+
+#[test]
+fn ionization_refuses_a_carried_fraction_that_is_not_finite() {
+    for alpha in [f64::NAN, f64::INFINITY] {
+        let mut field = field_with("T_tr", vec![8_000.0]);
+        field.set_scalar("alpha", vec![alpha]);
+        let result = IonizationStage::new(1.0e22).apply(&qtt_ctx(1.0e-6), &mut field);
+        assert!(result.is_err(), "alpha = {alpha}");
+        assert!(field.scalar("n_e").is_none(), "alpha = {alpha}");
+    }
 }

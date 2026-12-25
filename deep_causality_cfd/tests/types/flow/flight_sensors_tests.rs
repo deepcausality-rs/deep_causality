@@ -231,3 +231,36 @@ fn a_position_without_a_radial_direction_publishes_no_rate() {
     FlightSensors::new(M_BAR).apply(&ctx, &mut field).unwrap();
     assert!(field.scalar("descent_rate").is_none());
 }
+
+#[test]
+fn a_reading_that_is_not_finite_publishes_nothing() {
+    let truth = vec![R_EARTH, 0.0, 0.0, -30.0, 0.0, 0.0];
+    let mut nan_velocity = truth.clone();
+    nan_velocity[3] = f64::NAN;
+    let mut nan_position = truth.clone();
+    nan_position[1] = f64::NAN;
+    let mut far = truth.clone();
+    far[1] = 1.0e200; // |r|^2 overflows
+    let defects = [
+        ("freestream_n", vec![f64::NAN]),
+        ("flight_speed", vec![1.0e200]), // V^2 overflows
+        ("freestream_temperature", vec![f64::INFINITY]),
+        ("truth_state", nan_velocity),
+        ("truth_state", nan_position),
+        ("truth_state", far),
+    ];
+    for (name, cells) in defects {
+        let mut field = CoupledField::new(Ambient::new(0.01_f64, 0.0, None));
+        field.set_scalar("freestream_n", vec![N_INF]);
+        field.set_scalar("flight_speed", vec![SPEED]);
+        field.set_scalar("freestream_temperature", vec![250.0]);
+        field.set_scalar("truth_state", truth.clone());
+        field.set_scalar(name, cells);
+        let ctx = StepContext::<2, f64>::qtt(DT, 1);
+        let result = FlightSensors::new(M_BAR).apply(&ctx, &mut field);
+        assert!(result.is_err(), "{name}");
+        for reading in ["q_inf", "p_inf", "descent_rate"] {
+            assert!(field.scalar(reading).is_none(), "{name}: {reading}");
+        }
+    }
+}

@@ -98,8 +98,9 @@ impl<R: CfdScalar> MmsBuilder<R> {
     /// Assemble and run the verification case.
     ///
     /// # Errors
-    /// The Stokes regime with zero viscosity, whose Poiseuille profile is unbounded, and any failure
-    /// constructing the pointwise quantities or evaluating the regime kernel.
+    /// The Stokes regime with a dynamic viscosity `ρν` that is zero or not finite, a residual that is
+    /// not finite, and any failure constructing the pointwise quantities or evaluating the regime
+    /// kernel.
     pub fn run(self) -> Result<Report<R>, PhysicsError> {
         MmsCase {
             name: self.name,
@@ -136,13 +137,13 @@ impl<R: CfdScalar> Solver<R> for MmsCase<R> {
                 // Taylor–Green decay: ∂u/∂t = −2ν u.
                 let two_nu = lift(2.0) * self.nu;
                 let reference = scale(*u.value(), R::zero() - two_nu);
-                report.add_series("mms_error", vec![l2_residual(&rhs, &reference)]);
+                report.add_series("mms_error", vec![l2_residual(&rhs, &reference)?]);
             }
             Regime::Euler => {
                 let (u, grad_u, _lap, grad_p) = taylor_green_sample::<R>(self.rho);
                 let rhs = euler_momentum_rhs(&u, &grad_u, &grad_p, &rho, &body)?.into_inner();
                 // Inviscid Taylor–Green balance at t = 0: ∂u/∂t = 0.
-                report.add_series("mms_error", vec![l2_residual(&rhs, &[R::zero(); 3])]);
+                report.add_series("mms_error", vec![l2_residual(&rhs, &[R::zero(); 3])?]);
             }
             Regime::Stokes => {
                 // Plane Poiseuille (unidirectional, so the convective term vanishes): μ = ρν, and
@@ -150,16 +151,17 @@ impl<R: CfdScalar> Solver<R> for MmsCase<R> {
                 // ∇²u and ∇p, so the velocity itself is not constructed.
                 let g_press = lift(100.0);
                 let mu = self.rho * self.nu;
-                if mu <= R::zero() {
+                if !mu.is_finite() || mu <= R::zero() {
                     return Err(PhysicsError::PhysicalInvariantBroken(
-                        "verify_mms: plane Poiseuille flow needs a positive viscosity".into(),
+                        "verify_mms: plane Poiseuille flow needs a finite, positive viscosity"
+                            .into(),
                     ));
                 }
                 let lap = [R::zero() - g_press / mu, R::zero(), R::zero()];
                 let grad_p = [R::zero() - g_press, R::zero(), R::zero()];
                 let rhs = stokes_momentum_rhs(&lap, &grad_p, &rho, &nu, &body)?.into_inner();
                 // Steady fully-developed flow: ∂u/∂t = 0.
-                report.add_series("mms_error", vec![l2_residual(&rhs, &[R::zero(); 3])]);
+                report.add_series("mms_error", vec![l2_residual(&rhs, &[R::zero(); 3])?]);
             }
             Regime::Compressible => {
                 let (u, grad_u, lap, grad_p) = taylor_green_sample::<R>(self.rho);
@@ -170,7 +172,7 @@ impl<R: CfdScalar> Solver<R> for MmsCase<R> {
                         .into_inner();
                 let two_nu = lift(2.0) * self.nu;
                 let reference = scale(*u.value(), R::zero() - two_nu);
-                report.add_series("mms_error", vec![l2_residual(&rhs, &reference)]);
+                report.add_series("mms_error", vec![l2_residual(&rhs, &reference)?]);
 
                 // Divergence-free ⇒ continuity RHS = 0. `∇·u` is the trace of the manufactured
                 // Jacobian, so the zero is a result of the field and not an input. `∇ρ` is zero
@@ -219,11 +221,19 @@ fn scale<R: CfdScalar>(a: [R; 3], s: R) -> [R; 3] {
 }
 
 /// The Euclidean norm of `rhs − reference` — the MMS residual.
-fn l2_residual<R: CfdScalar>(rhs: &[R; 3], reference: &[R; 3]) -> R {
+///
+/// # Errors
+/// [`PhysicsError::NumericalInstability`] when the norm is not finite.
+fn l2_residual<R: CfdScalar>(rhs: &[R; 3], reference: &[R; 3]) -> Result<R, PhysicsError> {
     let mut sum = R::zero();
     for i in 0..3 {
         let d = rhs[i] - reference[i];
         sum += d * d;
     }
-    sum.sqrt()
+    if !sum.is_finite() {
+        return Err(PhysicsError::NumericalInstability(
+            "verify_mms: the residual is not finite".into(),
+        ));
+    }
+    Ok(sum.sqrt())
 }

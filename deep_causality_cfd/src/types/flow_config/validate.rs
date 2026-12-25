@@ -6,6 +6,7 @@
 //! The checks the configuration builders share. Each refusal names the setting and its value.
 
 use crate::CfdScalar;
+use crate::coordinate::lattice_is_addressable;
 use crate::types::flow_config::MarchStop;
 use alloc::format;
 use deep_causality_physics::PhysicsError;
@@ -32,6 +33,17 @@ pub(crate) fn positive<R: CfdScalar>(what: &str, x: R) -> Result<(), PhysicsErro
     }
 }
 
+/// Refuse a force reference `½ U² L` that is not finite and positive: every force coefficient divides
+/// by it.
+pub(crate) fn force_reference<R: CfdScalar>(
+    what: &str,
+    u_ref: R,
+    length: R,
+) -> Result<(), PhysicsError> {
+    let half = R::from_f64(0.5).expect("0.5 lifts into every real field");
+    positive(what, half * u_ref * u_ref * length)
+}
+
 /// Refuse a steady-state tolerance that is NaN, infinite or negative.
 pub(crate) fn march_stop<R: CfdScalar>(stop: &MarchStop<R>) -> Result<(), PhysicsError> {
     match stop {
@@ -47,11 +59,11 @@ pub(crate) fn march_stop<R: CfdScalar>(stop: &MarchStop<R>) -> Result<(), Physic
 /// The extents `[2^lx, 2^ly]` of a tensor-train grid.
 ///
 /// # Errors
-/// [`PhysicsError::DimensionMismatch`] when the cell count does not fit a `usize`.
-pub(crate) fn grid_extents(lx: usize, ly: usize) -> Result<[usize; 2], PhysicsError> {
-    if lx.saturating_add(ly) >= usize::BITS as usize {
+/// [`PhysicsError::DimensionMismatch`] when a field on the grid exceeds the address space.
+pub(crate) fn grid_extents<R>(lx: usize, ly: usize) -> Result<[usize; 2], PhysicsError> {
+    if !lattice_is_addressable::<R>(&[lx, ly]) {
         return Err(PhysicsError::DimensionMismatch(format!(
-            "a 2^{lx} x 2^{ly} grid exceeds the addressable cell count"
+            "a 2^{lx} x 2^{ly} grid exceeds the address space"
         )));
     }
     Ok([1usize << lx, 1usize << ly])

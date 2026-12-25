@@ -29,7 +29,7 @@
 //! * Thompson, J. F., Warsi, Z. U. A., & Mastin, C. W., "Numerical Grid Generation: Foundations and
 //!   Applications," North-Holland (1985) (metric and Jacobian of a curvilinear coordinate map).
 
-use super::{require_positive, require_single_cover, sample_grid_3d};
+use super::{require_lattice, require_positive, require_single_cover, sample_grid_3d};
 use crate::CfdScalar;
 use crate::alias::physical_gradient_3_d::PhysicalGradient3d;
 use crate::tensor_bridge::{gradient_x_3d, gradient_y_3d, gradient_z_3d, quantize_3d};
@@ -79,8 +79,10 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::PhysicalInvariantBroken`] if `r0`, `dr`, `dθ` or `dφ` is not finite and positive,
-    /// if `θ0` or `φ0` is not finite, if `dφ` exceeds one revolution, or if the polar range is not
-    /// strictly inside `(0, π)` (the pole singularity); codec/operator failures.
+    /// if `θ0` or `φ0` is not finite, if `dφ` exceeds one revolution, if the polar range is not
+    /// strictly inside `(0, π)` (the pole singularity), or if `r²·Δr·Δθ·Δφ` is not finite and positive;
+    /// [`PhysicsError::DimensionMismatch`] if the lattice exceeds the address space; codec/operator
+    /// failures.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         lx: usize,
@@ -106,6 +108,15 @@ where
                 "polar range must lie strictly inside (0, π) to avoid the spherical poles".into(),
             ));
         }
+        let r1 = r0 + dr;
+        require_positive(
+            CHART,
+            &[
+                ("inner volume factor", r0 * r0 * dr * dtheta * dphi),
+                ("outer volume factor", r1 * r1 * dr * dtheta * dphi),
+            ],
+        )?;
+        require_lattice::<R>(CHART, &[lx, ly, lz])?;
         let lift = |n: usize| {
             R::from_usize(n)
                 .ok_or_else(|| PhysicsError::NumericalInstability("from_usize failed".into()))

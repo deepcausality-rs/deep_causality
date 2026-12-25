@@ -218,6 +218,13 @@ fn a_step_error_is_captured_into_the_pause() {
     assert_eq!(pause.step(), 0, "no step completed");
     let log = format!("{}", pause.field().log());
     assert!(log.contains("march error captured at step 1"), "log: {log}");
+
+    // The field left mid-step starts no further march.
+    let broken = || pause.state().into_field();
+    let run = CfdFlow::march(&cfg).run_coupled((), broken(), trigger(), 0.01);
+    assert_eq!(run.err().as_ref(), pause.error());
+    let until = CfdFlow::march(&cfg).run_until((), broken(), trigger(), 0.01, |_, _| true);
+    assert_eq!(until.err().as_ref(), pause.error());
 }
 
 #[test]

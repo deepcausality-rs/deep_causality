@@ -54,7 +54,8 @@ where
     /// Builds the projector for a `2^Lx × 2^Ly` periodic grid of spacings `dx`/`dy`.
     ///
     /// # Errors
-    /// Propagates operator-assembly errors.
+    /// [`PhysicsError::NumericalInstability`] if `dx²` or `dy²` overflows or vanishes; propagates
+    /// operator-assembly errors.
     pub fn new(
         lx: usize,
         ly: usize,
@@ -63,6 +64,16 @@ where
         trunc: Truncation<R>,
     ) -> Result<Self, PhysicsError> {
         let gx = gradient_x::<R>(lx, ly, dx, &trunc)?;
+        // The Poisson eigenvalues divide by the squared spacings.
+        if [dx, dy]
+            .iter()
+            .any(|&d| !(d * d).is_finite() || d * d <= R::zero())
+        {
+            return Err(PhysicsError::NumericalInstability(format!(
+                "QttProjector2d: the squares of the grid spacings {dx:?}, {dy:?} are out of the range of the \
+                 scalar type"
+            )));
+        }
         let gy = gradient_y::<R>(lx, ly, dy, &trunc)?;
         Ok(Self {
             lx,

@@ -177,8 +177,9 @@ fn read_values<R: BitCodec>(
 /// Pack a coupled field and its step index into a full resume package.
 ///
 /// # Errors
-/// A body-forced ambient is refused (section v1 does not serialize body forces), and a field
-/// carrying no state at all still packs (empty sections are valid).
+/// The step error of a field left mid-step by a failed march. A body-forced ambient is refused
+/// (section v1 does not serialize body forces), and a field carrying no state at all still packs
+/// (empty sections are valid).
 pub fn pack_resume<R>(
     field: &CoupledField<R>,
     step: usize,
@@ -187,6 +188,7 @@ pub fn pack_resume<R>(
 where
     R: CfdScalar + BitCodec,
 {
+    field.ensure_resumable()?;
     if field.ambient().body_force().is_some() {
         return Err(PhysicsError::CalculationError(
             "snapshot: a body-forced ambient is not serializable (section v1)".into(),

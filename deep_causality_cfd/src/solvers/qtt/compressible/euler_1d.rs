@@ -131,18 +131,11 @@ where
         let mut f3 = Vec::with_capacity(n);
         let mut s_max = R::zero();
         for i in 0..n {
-            let r = rho[i];
-            super::require_positive_density(r, i)?;
-            let u = mom[i] / r;
-            let p = ideal_gas_pressure(r, mom[i], energy[i], self.gamma);
-            // Reject a non-hyperbolic state before it enters the flux (shared guard, all four
-            // marchers). `p` is positive below, so the acoustic speed needs no floor.
-            super::require_positive_pressure(p, i)?;
-            let c = (self.gamma * p / r).sqrt();
+            let ([u], p, speed) =
+                super::cell_primitives(rho[i], [mom[i]], energy[i], self.gamma, i)?;
             f1.push(mom[i]);
             f2.push(mom[i] * u + p);
             f3.push((energy[i] + p) * u);
-            let speed = u.abs() + c;
             if speed > s_max {
                 s_max = speed;
             }
@@ -172,7 +165,8 @@ where
     /// * [`PhysicsError::DimensionMismatch`] on a wrong-length input.
     /// * [`PhysicsError::PhysicalInvariantBroken`] if `t_final` is not finite and non-negative, or if any
     ///   state, the returned one included, has a non-positive density or pressure.
-    /// * [`PhysicsError::NumericalInstability`] if the CFL step no longer advances the time at the working
+    /// * [`PhysicsError::NumericalInstability`] if the wave speed or a flux of any such state overflows, if
+    ///   the CFL step no longer advances the time at the working
     ///   precision, or if `t_final` is not reached within 1 000 000 steps.
     /// * Propagates step errors.
     pub fn run(&self, state0: &EulerState<R>, t_final: R) -> Result<EulerState<R>, PhysicsError> {
@@ -214,11 +208,6 @@ where
             let ed = dequantize(&energy)?;
             let ((f1, f2, f3), s_max) =
                 self.flux_and_speed(rd.as_slice(), md.as_slice(), ed.as_slice())?;
-            if s_max <= R::zero() || !s_max.is_finite() {
-                return Err(PhysicsError::NumericalInstability(
-                    "compressible Euler: non-physical wave speed".into(),
-                ));
-            }
             let mut dt = self.cfl * self.dx / s_max;
             if t + dt > t_final {
                 dt = t_final - t;
@@ -242,7 +231,7 @@ where
             dequantize(&mom)?.as_slice().to_vec(),
             dequantize(&energy)?.as_slice().to_vec(),
         );
-        self.flux_and_speed(&out.0, &out.1, &out.2)?;
+        super::require_physical_state(&out.0, [&out.1], &out.2, self.gamma)?;
         Ok(out)
     }
 

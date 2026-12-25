@@ -331,3 +331,23 @@ fn the_envelope_is_checked_per_parameter() {
     }
     assert!(!ok(0.5, 0.5, 0.01, f64::NAN), "nu = NaN");
 }
+
+#[test]
+fn a_spacing_whose_square_is_out_of_range_is_refused() {
+    // With dx² = ∞ the limit dx²/(4ν) is infinite or NaN, and neither refuses any dt.
+    let t = Truncation::<f64>::by_bond(16).unwrap();
+    for bad in [1e160, 1e-170] {
+        for nu in [0.0, 1e308] {
+            for (dx, dy) in [(bad, bad), (1.0, bad), (bad, 1.0)] {
+                assert!(
+                    QttIncompressible2d::<f64>::new(2, 2, dx, dy, 0.01, nu, t).is_err(),
+                    "2-D: dx = {dx}, dy = {dy}, nu = {nu}"
+                );
+            }
+            assert!(
+                deep_causality_cfd::QttLinear1d::<f64>::new(2, bad, 0.01, 0.0, nu, t).is_err(),
+                "1-D: dx = {bad}, nu = {nu}"
+            );
+        }
+    }
+}

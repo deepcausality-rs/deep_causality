@@ -453,3 +453,24 @@ fn divergence_residual_of_one_edge_is_its_flux_over_the_cell() {
         }
     }
 }
+
+#[test]
+fn a_per_edge_metric_shorter_than_the_edge_set_is_refused() {
+    let lattice: LatticeComplex<3, f64> = LatticeComplex::cubic_torus(3);
+    let n1 = lattice.num_cells(1);
+    let total: usize = (0..=3).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let metric = CubicalReggeGeometry::<3, f64>::from_edge_lengths(vec![1.0; n1 - 1]);
+    let m = Manifold::from_cubical_with_metric(lattice, data, metric, 0);
+    let u = CausalTensor::new(vec![0.1; n1], vec![n1]).unwrap();
+    for result in [
+        dec_kinetic_energy(&m, &u),
+        dec_enstrophy(&m, &u),
+        dec_helicity(&m, &u),
+        dec_max_speed(&m, &u),
+        dec_divergence_residual(&m, &u),
+    ] {
+        let err = result.unwrap_err();
+        assert!(err.to_string().contains("80 edge lengths"), "{err}");
+    }
+}

@@ -97,14 +97,14 @@ fn commanded_throttle<R: CfdScalar>(field: &CoupledField<R>) -> Option<R> {
 /// commanded, `None` when the stage must stay inert (the zero-throttle bit-identity contract).
 ///
 /// # Errors
-/// [`PhysicsError::PhysicalInvariantBroken`] when the commanded throttle is NaN.
+/// [`PhysicsError::PhysicalInvariantBroken`] when the commanded throttle is not finite.
 fn active_throttle<R: CfdScalar>(
     field: &CoupledField<R>,
     stage: &str,
 ) -> Result<Option<R>, PhysicsError> {
     match commanded_throttle(field) {
-        Some(t) if t.is_nan() => Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
-            "{stage}: the commanded throttle is not a number"
+        Some(t) if !t.is_finite() => Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+            "{stage}: the commanded throttle is not finite"
         ))),
         Some(t) if t > R::zero() => Ok(Some(t)),
         _ => Ok(None),
@@ -115,24 +115,38 @@ fn active_throttle<R: CfdScalar>(
 /// `"mass"`, and set `"ignited"`.
 ///
 /// # Errors
-/// [`PhysicsError::PhysicalInvariantBroken`] when the carried propellant is less than `dm`. The
-/// field is unchanged in that case.
+/// [`PhysicsError::PhysicalInvariantBroken`] when `dm` is negative or not finite, when the carried
+/// propellant is not finite or less than `dm`, and when the mass left is not finite and positive.
+/// The field is unchanged in that case.
 fn burn_propellant<R: CfdScalar>(
     field: &mut CoupledField<R>,
     dm: R,
     stage: &str,
 ) -> Result<(), PhysicsError> {
-    if let Some(p0) = field.scalar_mut("propellant").and_then(|p| p.first_mut()) {
-        let remaining = *p0 - dm;
-        if remaining.is_nan() || remaining < R::zero() {
-            return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
-                "{stage}: the step burns {dm:?} kg of propellant and {p0:?} kg are carried"
-            )));
-        }
-        *p0 = remaining;
+    if !dm.is_finite() || dm < R::zero() {
+        return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+            "{stage}: the propellant burned in a step must be finite and non-negative, got {dm:?} kg"
+        )));
     }
-    if let Some(m0) = field.scalar_mut("mass").and_then(|m| m.first_mut()) {
-        *m0 -= dm;
+    let carried = |name: &str| field.scalar(name).and_then(|s| s.first().copied());
+    if let Some(p0) = carried("propellant")
+        && (!p0.is_finite() || p0 < dm)
+    {
+        return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+            "{stage}: the step burns {dm:?} kg of propellant and {p0:?} kg are carried"
+        )));
+    }
+    if let Some(m0) = carried("mass")
+        && (!m0.is_finite() || m0 <= dm)
+    {
+        return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+            "{stage}: the step burns {dm:?} kg and the vehicle mass is {m0:?} kg"
+        )));
+    }
+    for name in ["propellant", "mass"] {
+        if let Some(x) = field.scalar_mut(name).and_then(|s| s.first_mut()) {
+            *x -= dm;
+        }
     }
     field.set_scalar("ignited", Vec::from([R::one()]));
     Ok(())
@@ -182,6 +196,20 @@ fn flight_velocity_unit<R: CfdScalar>(
     Ok([v[0] / mag, v[1] / mag, v[2] / mag])
 }
 
+/// The thrust acceleration `T/m`.
+///
+/// # Errors
+/// [`PhysicsError::NumericalInstability`] when it is not finite.
+fn thrust_acceleration<R: CfdScalar>(thrust: R, mass: R, stage: &str) -> Result<R, PhysicsError> {
+    let a = thrust / mass;
+    if !a.is_finite() {
+        return Err(PhysicsError::NumericalInstability(alloc::format!(
+            "{stage}: the thrust acceleration is not finite"
+        )));
+    }
+    Ok(a)
+}
+
 /// The carried vehicle mass under an active throttle.
 ///
 /// # Errors
@@ -228,12 +256,12 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for PropulsionStub<R> {
             Area::new(self.s_ref)?,
         )?;
         let fraction = srp_preserved_drag_fraction_kernel(c_t)?;
+        let a_thrust = thrust_acceleration(thrust, mass, "PropulsionStub")?;
 
         // Every fallible kernel has run, so a refused step leaves the field unchanged.
         burn_propellant(field, mdot * ctx.dt(), "PropulsionStub")?;
         let axial_drag = field.aero_force().unwrap_or([R::zero(); 3])[0];
         let decrement = (fraction - R::one()) * axial_drag;
-        let a_thrust = thrust / mass;
         field.add_aero_force([decrement - a_thrust, R::zero(), R::zero()]);
         Ok(())
     }
@@ -296,10 +324,10 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for RetroThrust<R> {
         // direction comes from the carried flight velocity, not from a fixed axis: a retro burn
         // that does not oppose the velocity is not a retro burn.
         let v_hat = flight_velocity_unit(field, "RetroThrust")?;
+        let a_thrust = thrust_acceleration(thrust, mass, "RetroThrust")?;
 
         // Every fallible input has resolved, so a refused step leaves the field unchanged.
         burn_propellant(field, mdot * ctx.dt(), "RetroThrust")?;
-        let a_thrust = thrust / mass;
         field.add_aero_force([
             R::zero() - a_thrust * v_hat[0],
             R::zero() - a_thrust * v_hat[1],
@@ -592,28 +620,31 @@ impl<R: CfdScalar> PlumeObstruction<R> {
         self
     }
 
-    /// Whether the sensed flight Mach lies inside the geometry model's declared band.
-    fn geometry_applies(&self, field: &CoupledField<R>) -> bool {
-        let Some((lo, hi)) = self.geometry_mach_band else {
-            return true;
+    /// Whether the sensed flight Mach lies inside `band`. A missing band applies everywhere; an
+    /// absent Mach scalar under a configured band is outside it, because an absent sensor is a
+    /// condition unmet rather than a condition waived.
+    ///
+    /// # Errors
+    /// [`PhysicsError::PhysicalInvariantBroken`] when the sensed Mach is not finite.
+    fn within_band(
+        &self,
+        field: &CoupledField<R>,
+        band: Option<(R, R)>,
+    ) -> Result<bool, PhysicsError> {
+        let Some((lo, hi)) = band else {
+            return Ok(true);
         };
-        field
+        match field
             .scalar(self.mach_field)
             .and_then(|s| s.first().copied())
-            .is_some_and(|m| m >= lo && m <= hi)
-    }
-
-    /// Whether the sensed flight Mach lies inside the configured applicability band. An unbounded
-    /// stage applies everywhere; an absent Mach scalar under a configured band is outside it, because
-    /// an absent sensor is a condition unmet rather than a condition waived.
-    fn within_band(&self, field: &CoupledField<R>) -> bool {
-        let Some((lo, hi)) = self.mach_band else {
-            return true;
-        };
-        field
-            .scalar(self.mach_field)
-            .and_then(|s| s.first().copied())
-            .is_some_and(|m| m >= lo && m <= hi)
+        {
+            None => Ok(false),
+            Some(m) if m.is_finite() => Ok(m >= lo && m <= hi),
+            Some(_) => Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+                "PlumeObstruction: the sensed \"{}\" is not finite",
+                self.mach_field
+            ))),
+        }
     }
 }
 
@@ -640,32 +671,54 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for PlumeObstruction<R> {
             return Ok(());
         };
 
-        // ── Applicability first: outside the band the correlation describes nothing. ──
-        //
+        // Both models are evaluated before either is applied, so a refused step leaves the field
+        // unchanged. Outside its band a model describes nothing.
+        let decrement = if self.within_band(field, self.mach_band)? {
+            Some(self.drag_decrement(field, throttle)?)
+        } else {
+            None
+        };
+        let geometry_applies = self.within_band(field, self.geometry_mach_band)?;
+        let geometry = match self.nozzle {
+            Some(nozzle) if geometry_applies => Some(self.geometry(field, throttle, nozzle)?),
+            _ => None,
+        };
+
         // Logged on the crossing rather than every step, so a leg spent outside the band leaves one
         // entry rather than one per step. The marker is the published fraction's presence: a step
         // that stood down clears it, so a consumer cannot read a stale fraction as a live one.
-        if !self.within_band(field) {
-            if field.take_scalar(PRESERVED_DRAG_FRACTION_FIELD).is_some() {
-                field.log_mut().add_entry(
-                    "SRP drag closure stood down: flight Mach outside the Jarvinen-Adams band, \
-                     no decrement applied",
-                );
-            }
-        } else {
-            self.apply_drag_decrement(field, throttle)?;
+        if let Some((delta, fraction)) = decrement {
+            field.add_aero_force(delta);
+            field.set_scalar(PRESERVED_DRAG_FRACTION_FIELD, Vec::from([fraction]));
+        } else if field.take_scalar(PRESERVED_DRAG_FRACTION_FIELD).is_some() {
+            field.log_mut().add_entry(
+                "SRP drag closure stood down: flight Mach outside the Jarvinen-Adams band, \
+                 no decrement applied",
+            );
         }
-        self.publish_geometry(field, throttle)
+        if !geometry_applies {
+            stand_down_geometry(
+                field,
+                "plume geometry stood down: flight Mach outside the Cordell-Braun validated \
+                 envelope, no boundary published",
+            );
+        }
+        if let Some((max_radius, penetration)) = geometry {
+            field.set_scalar("plume_max_radius", Vec::from([max_radius]));
+            field.set_scalar("plume_penetration", Vec::from([penetration]));
+        }
+        Ok(())
     }
 }
 
 impl<R: CfdScalar> PlumeObstruction<R> {
-    /// Scale the along-velocity force by the preserved-drag fraction and publish the fraction.
-    fn apply_drag_decrement(
+    /// The force to add so that the along-velocity force is scaled by the preserved-drag fraction,
+    /// and the fraction.
+    fn drag_decrement(
         &self,
-        field: &mut CoupledField<R>,
+        field: &CoupledField<R>,
         throttle: R,
-    ) -> Result<(), PhysicsError> {
+    ) -> Result<([R; 3], R), PhysicsError> {
         let thrust = throttle * self.thrust;
 
         // ── The A0 drag decrement: the committed drag authority. ──
@@ -704,71 +757,48 @@ impl<R: CfdScalar> PlumeObstruction<R> {
         let force = field.aero_force().unwrap_or([R::zero(); 3]);
         let axial_drag = force[0] * v_hat[0] + force[1] * v_hat[1] + force[2] * v_hat[2];
         let scale = (fraction - R::one()) * axial_drag;
-        field.add_aero_force([scale * v_hat[0], scale * v_hat[1], scale * v_hat[2]]);
-        field.set_scalar(PRESERVED_DRAG_FRACTION_FIELD, Vec::from([fraction]));
-        Ok(())
+        Ok((v_hat.map(|v| scale * v), fraction))
     }
 
-    /// Publish the plume geometry the carrier's re-imprint reader consumes, inside the geometry
-    /// model's own Mach band.
-    fn publish_geometry(
+    /// The plume's maximum radius and penetration length (m) at the commanded throttle.
+    fn geometry(
         &self,
-        field: &mut CoupledField<R>,
+        field: &CoupledField<R>,
         throttle: R,
-    ) -> Result<(), PhysicsError> {
-        if !self.geometry_applies(field) {
-            stand_down_geometry(
-                field,
-                "plume geometry stood down: flight Mach outside the Cordell-Braun validated \
-                 envelope, no boundary published",
-            );
-            return Ok(());
-        }
-        if let Some(n) = self.nozzle {
-            // The freestream the jet expands against is the **sensed** one. Frozen constants make
-            // the kernel's own validity envelope test the constant rather than the flight, so a leg
-            // that leaves the envelope still receives geometry.
-            let p_inf = field
-                .scalar(self.pressure_field)
+        n: PlumeNozzle<R>,
+    ) -> Result<(R, R), PhysicsError> {
+        let sensed = |name: &str| {
+            field
+                .scalar(name)
                 .and_then(|s| s.first().copied())
                 .ok_or_else(|| {
                     PhysicsError::PhysicalInvariantBroken(alloc::format!(
-                        "PlumeObstruction: plume geometry requires a sensed \"{}\"",
-                        self.pressure_field
+                        "PlumeObstruction: plume geometry requires a sensed \"{name}\""
                     ))
-                })?;
-            let mach_inf = field
-                .scalar(self.mach_field)
-                .and_then(|s| s.first().copied())
-                .ok_or_else(|| {
-                    PhysicsError::PhysicalInvariantBroken(alloc::format!(
-                        "PlumeObstruction: plume geometry requires a sensed \"{}\"",
-                        self.mach_field
-                    ))
-                })?;
-            let geometry = cordell_braun_plume_boundary_kernel(
-                Pressure::new(throttle * n.chamber_pressure_max)?,
-                Temperature::new(n.chamber_temperature)?,
-                n.r_specific,
-                n.gamma_jet,
-                n.exit_mach,
-                n.nozzle_half_angle_rad,
-                Length::new(n.throat_diameter)?,
-                Length::new(n.exit_radius)?,
-                Length::new(n.cone_length)?,
-                Pressure::new(p_inf)?,
-                mach_inf,
-                n.gamma_inf,
-            )?;
-            field.set_scalar(
-                "plume_max_radius",
-                Vec::from([geometry.max_radius().value()]),
-            );
-            field.set_scalar(
-                "plume_penetration",
-                Vec::from([geometry.penetration_length().value()]),
-            );
-        }
-        Ok(())
+                })
+        };
+        // The freestream the jet expands against is the **sensed** one. Frozen constants make
+        // the kernel's own validity envelope test the constant rather than the flight, so a leg
+        // that leaves the envelope still receives geometry.
+        let p_inf = sensed(self.pressure_field)?;
+        let mach_inf = sensed(self.mach_field)?;
+        let geometry = cordell_braun_plume_boundary_kernel(
+            Pressure::new(throttle * n.chamber_pressure_max)?,
+            Temperature::new(n.chamber_temperature)?,
+            n.r_specific,
+            n.gamma_jet,
+            n.exit_mach,
+            n.nozzle_half_angle_rad,
+            Length::new(n.throat_diameter)?,
+            Length::new(n.exit_radius)?,
+            Length::new(n.cone_length)?,
+            Pressure::new(p_inf)?,
+            mach_inf,
+            n.gamma_inf,
+        )?;
+        Ok((
+            geometry.max_radius().value(),
+            geometry.penetration_length().value(),
+        ))
     }
 }

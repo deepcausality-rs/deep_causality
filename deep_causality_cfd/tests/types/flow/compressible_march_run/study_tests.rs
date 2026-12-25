@@ -239,5 +239,6 @@ fn a_case_sharing_the_baseline_name_flies_its_own_world() {
             (!v.rows()[0].marked, String::from("same-named world"))
         }))
         .verdict()
+        .map(|verdict| assert!(verdict.passed(), "{verdict}"))
         .expect("the campaign runs");
 }

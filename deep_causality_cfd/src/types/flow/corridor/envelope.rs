@@ -14,8 +14,10 @@ use deep_causality_haft::{CyberneticLoop, HKT5Unbound};
 /// enforces no burn axis. Carries the throttle floor/ceiling, the maximum thrust coefficient
 /// `max_ct` (the *dynamic* throttle cap — the admissible ceiling is the static ceiling min'd with
 /// the throttle at which `C_T = T/(q∞·S_ref)` reaches `max_ct`), the ignition dynamic-pressure
-/// window `[q_min, q_max]` (enforced by the gate on the step that lights the engine),
-/// the propellant floor, and the maximum descent rate.
+/// window `[q_min, q_max]` (enforced by the gate on the step that lights the engine, when a sensed
+/// `q∞` is on the field), the propellant floor, and the maximum descent rate.
+///
+/// An infinite ceiling means no limit. The gate refuses every step under a NaN limit.
 #[derive(Debug, Clone, Copy)]
 pub struct BurnEnvelope<R: CfdScalar> {
     /// Minimum admissible throttle command.

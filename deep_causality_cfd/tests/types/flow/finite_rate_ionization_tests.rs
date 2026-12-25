@@ -267,7 +267,7 @@ fn electron_temperature_field_falls_back_to_the_controller() {
 
 #[test]
 fn a_residence_time_that_is_not_one_is_refused() {
-    for t_res in [f64::NAN, -2.0e-5] {
+    for t_res in [f64::NAN, f64::INFINITY, -2.0e-5] {
         let stage = FiniteRateIonizationStage::new(N_PEAK).with_sheath_renewal(t_res);
         let mut f = field_at(8_000.0, 7_000.0);
         assert!(stage.apply(&ctx(1), &mut f).is_err(), "t_res = {t_res}");
@@ -394,4 +394,17 @@ fn the_carried_cell_follows_the_table_two_rates() {
     let expected = table_two(9_000.0, 7_000.0, N_PEAK, 1.0e-7, Some(carried));
     assert!(expected[0] < 0.09, "the step must move alpha: {expected:?}");
     assert_network(&f, expected);
+}
+
+#[test]
+fn a_carried_fraction_that_is_not_finite_is_refused() {
+    for name in ["alpha", "atom_frac_n", "atom_frac_o"] {
+        for value in [f64::NAN, f64::INFINITY] {
+            let mut f = field_at(8_000.0, 7_000.0);
+            f.set_scalar(name, vec![value]);
+            let result = FiniteRateIonizationStage::new(N_PEAK).apply(&ctx(1), &mut f);
+            assert!(result.is_err(), "{name} = {value}");
+            assert!(f.scalar("n_e").is_none(), "{name} = {value}");
+        }
+    }
 }

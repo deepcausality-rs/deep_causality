@@ -183,3 +183,32 @@ fn test_channel_is_periodic_along_the_stream_only() {
     assert_eq!(edges(Mesh::channel([8, 4])), 8 * 4 + 8 * 3);
     assert_eq!(edges(Mesh::box_domain([8, 4])), 7 * 4 + 8 * 3);
 }
+
+#[test]
+fn test_mesh_refuses_a_lattice_beyond_the_address_space_or_the_memory() {
+    // 2^64 vertices; a count that fits whose sum over the grades does not; a slab of 2^61 bytes.
+    for shape in [[1 << 32, 1 << 32], [1 << 31, 1 << 31], [1 << 28, 1 << 28]] {
+        for mesh in [
+            Mesh::<2, f64>::box_domain(shape),
+            Mesh::new(shape, [true; 2]),
+        ] {
+            assert!(mesh.manifold().is_err(), "{shape:?}");
+        }
+    }
+    let body = Body::disk([4.0, 4.0], 1.5);
+    let huge = Mesh::<2, f64>::box_domain([1 << 32, 1 << 32]).immersed(body);
+    assert!(huge.cut_registry().is_err());
+}
+
+#[test]
+fn test_mesh_refuses_a_graded_edge_length_that_rounds_to_zero() {
+    // The shortest edge is h·(1 − 0.75): a quarter of the smallest subnormal rounds to zero.
+    let graded = |h: f64| {
+        Mesh::<2, f64>::periodic_cube(4)
+            .spacing(h)
+            .graded(Grading::cosine(0, 0.75))
+    };
+    assert!(graded(0.1).manifold().is_ok());
+    let err = graded(f64::from_bits(1)).manifold().unwrap_err();
+    assert!(err.to_string().contains("graded edge length"), "{err}");
+}

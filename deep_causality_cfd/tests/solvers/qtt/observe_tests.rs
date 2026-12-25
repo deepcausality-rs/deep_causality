@@ -331,3 +331,48 @@ fn preserved_drag_fraction_rejects_a_non_finite_powered_force() {
     assert!(deep_causality_cfd::preserved_drag_fraction(f64::NAN, 1.0).is_err());
     assert!(deep_causality_cfd::preserved_drag_fraction(f64::INFINITY, 1.0).is_err());
 }
+
+#[test]
+fn no_observable_returns_a_non_finite_value() {
+    let t = Truncation::<f64>::by_bond(64).unwrap();
+    let one = uni(1.0);
+    let nan = one.scale(f64::NAN);
+    let drag = |b: f64, eta: f64, u_ref: f64, d_ref: f64| {
+        drag_lift(&one, &one, &one, b, 0.0, eta, 1.0, 1.0, u_ref, d_ref).is_ok()
+    };
+    assert!(drag(0.5, 1.0, 1.0, 1.0));
+    // ½U²D overflows (C_d would read 0) or vanishes (C_d would be infinite).
+    assert!(!drag(0.5, 1.0, 1e200, 1.0));
+    assert!(!drag(0.5, 1.0, 1e-200, 1.0));
+    // The integral 32/η, or its quotient by ½U²D, overflows.
+    assert!(!drag(0.0, 1e-308, 1.0, 1.0));
+    assert!(!drag(0.0, 1e-200, 1e-100, 1.0));
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(!drag(bad, 1.0, 1.0, 1.0), "u_body = {bad}");
+        assert!(
+            penalization_heat_integral(&one, &one, bad, 1.0, 1.0, 1.0).is_err(),
+            "t_wall = {bad}"
+        );
+    }
+    assert!(penalization_heat_integral(&one, &nan, 1.0, 1.0, 1.0, 1.0).is_err());
+
+    let state = [uni(1.0), uni(0.0), uni(0.0), uni(2.5)];
+    let strip = |gamma: f64, dx: f64, dy: f64| {
+        deep_causality_cfd::strip_pressure_force(&one, &state, gamma, 2, 3, dx, dy, &t)
+    };
+    // p = 0.4·2.5 = 1 on 32 cells of area 0.15.
+    assert!((strip(1.4, 0.5, 0.3).unwrap() - 4.8).abs() < 1e-12);
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(strip(1.4, bad, 0.3).is_err(), "dx = {bad}");
+        assert!(strip(1.4, 0.5, bad).is_err(), "dy = {bad}");
+        assert!(strip(bad, 0.5, 0.3).is_err(), "gamma = {bad}");
+    }
+    assert!(strip(1.4, 1e200, 1e200).is_err(), "the area overflows");
+
+    assert!(deep_causality_cfd::preserved_drag_fraction(1e200, 1e-200).is_err());
+    assert!(kinetic_energy(&nan, &one).is_err());
+    assert!(kinetic_energy(&one, &nan).is_err());
+    let projector = QttProjector2d::new(2, 3, 1.0, 1.0, t).unwrap();
+    assert!(divergence_residual(&projector, &one, &one).is_ok());
+    assert!(divergence_residual(&projector, &nan, &one).is_err());
+}

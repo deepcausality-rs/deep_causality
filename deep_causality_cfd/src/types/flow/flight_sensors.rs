@@ -42,6 +42,10 @@ use deep_causality_physics::{BOLTZMANN_CONSTANT, PhysicsError};
 ///
 /// Construct with [`new`](Self::new), supplying the mean molecular mass of the freestream gas
 /// (kg per particle). Rename either output with [`with_field_names`](Self::with_field_names).
+///
+/// # Errors
+/// [`PhysicsError`] when the mean molecular mass is not finite and positive, or when a reading is not
+/// finite. No reading is published in that case.
 #[derive(Debug, Clone, Copy)]
 pub struct FlightSensors<R: CfdScalar> {
     mean_molecular_mass: R,
@@ -131,47 +135,59 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for FlightSensors<R> {
         let speed = field
             .scalar(self.speed_field)
             .and_then(|s| s.first().copied());
-        if let (Some(n_inf), Some(speed)) = (n_inf, speed) {
+        let q_inf = n_inf.zip(speed).map(|(n_inf, speed)| {
             let two = R::one() + R::one();
-            let q_inf = (n_inf * self.mean_molecular_mass * speed * speed) / two;
-            field.set_scalar(self.q_field, Vec::from([q_inf]));
-        }
+            (n_inf * self.mean_molecular_mass * speed * speed) / two
+        });
 
         // ── p∞ = n∞·k_B·T∞, the ambient static pressure. ──
         //
         // A plume model expands its jet against this. Handed a constant instead, the model is right
         // at one altitude of the descent and wrong everywhere else — and its own validity check then
         // tests the constant rather than the flight.
-        if let (Some(n_inf), Some(t_inf)) = (
-            n_inf,
-            field
-                .scalar(self.temperature_field)
-                .and_then(|s| s.first().copied()),
-        ) {
-            let k_b = R::from_f64(BOLTZMANN_CONSTANT).ok_or_else(|| {
-                PhysicsError::NumericalInstability(
-                    "FlightSensors: R::from_f64(BOLTZMANN_CONSTANT) failed".into(),
-                )
-            })?;
-            field.set_scalar(self.pressure_field, Vec::from([n_inf * k_b * t_inf]));
-        }
+        let k_b = R::from_f64(BOLTZMANN_CONSTANT).ok_or_else(|| {
+            PhysicsError::NumericalInstability(
+                "FlightSensors: R::from_f64(BOLTZMANN_CONSTANT) failed".into(),
+            )
+        })?;
+        let t_inf = field
+            .scalar(self.temperature_field)
+            .and_then(|s| s.first().copied());
+        let p_inf = n_inf.zip(t_inf).map(|(n_inf, t_inf)| n_inf * k_b * t_inf);
 
         // ── ḣ = −(r·v)/|r|, positive downward. ──
         // A partial truth state publishes nothing rather than a rate derived from half a vector.
-        let truth = field.scalar(self.truth_field);
-        if let Some(t) = truth
-            && t.len() >= 6
-        {
-            let r = [t[0], t[1], t[2]];
-            let v = [t[3], t[4], t[5]];
-            let r_mag = (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]).sqrt();
-            if r_mag > R::zero() {
-                let r_dot_v = r[0] * v[0] + r[1] * v[1] + r[2] * v[2];
-                let descent_rate = R::zero() - (r_dot_v / r_mag);
-                field.set_scalar(self.descent_rate_field, Vec::from([descent_rate]));
+        // A position without a radial direction publishes none either.
+        let descent_rate = field
+            .scalar(self.truth_field)
+            .filter(|t| t.len() >= 6)
+            .and_then(|t| {
+                let r_mag = (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]).sqrt();
+                let r_dot_v = t[0] * t[3] + t[1] * t[4] + t[2] * t[5];
+                if !r_mag.is_finite() {
+                    return Some(R::nan());
+                }
+                (r_mag > R::zero()).then(|| R::zero() - (r_dot_v / r_mag))
+            });
+
+        // Every reading is formed and checked before the first is published.
+        let readings = [
+            (self.q_field, q_inf),
+            (self.pressure_field, p_inf),
+            (self.descent_rate_field, descent_rate),
+        ];
+        for (name, value) in readings {
+            if value.is_some_and(|x| !x.is_finite()) {
+                return Err(PhysicsError::NumericalInstability(alloc::format!(
+                    "FlightSensors: the reading \"{name}\" is not finite"
+                )));
             }
         }
-
+        for (name, value) in readings {
+            if let Some(x) = value {
+                field.set_scalar(name, Vec::from([x]));
+            }
+        }
         Ok(())
     }
 }

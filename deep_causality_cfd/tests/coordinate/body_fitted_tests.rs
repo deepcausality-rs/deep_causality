@@ -7,7 +7,9 @@
 //! free-stream preservation, low-rank Jacobian, and the rank-lever gate (fitted `χ ~ O(10)`
 //! resolution-independent vs Cartesian `χ ~ √side`).
 
-use deep_causality_cfd::{BodyFittedCoordinate, dequantize_2d, quantize_2d};
+use deep_causality_algebra::ConjugateScalar;
+use deep_causality_cfd::{BodyFittedCoordinate, CfdScalar, dequantize_2d, quantize_2d};
+use deep_causality_num::Float106;
 use deep_causality_physics::PhysicsErrorEnum;
 use deep_causality_tensor::{CausalTensor, Truncation};
 
@@ -232,4 +234,40 @@ fn rejects_non_finite_geometry_and_more_than_one_revolution() {
     }
     assert!(new(0.6, 1.6, 0.0, 1.05 * TAU).is_some(), "1.05 revolutions");
     assert!(new(0.6, 1.6, 0.0, TAU).is_none(), "one revolution");
+}
+
+/// One revolution is accepted as each scalar type computes it; a wider span is refused in proportion
+/// to the type's epsilon.
+#[test]
+fn the_revolution_bound_follows_the_scalar_type() {
+    fn check<R: CfdScalar + ConjugateScalar<Real = R>>() {
+        let new = |dtheta: R| {
+            let one = R::one();
+            let trunc = Truncation::by_bond(8).unwrap();
+            BodyFittedCoordinate::<R>::new(2, 2, one, one, R::zero(), dtheta, trunc).is_ok()
+        };
+        let turn = R::pi() + R::pi();
+        let eps = R::epsilon();
+        let sixteen = R::from_f64(16.0).unwrap();
+        assert!(new(turn));
+        assert!(new(turn * (R::one() + eps)));
+        assert!(new(R::from_f64(TAU).unwrap()));
+        assert!(!new(turn * (R::one() + sixteen * eps)));
+    }
+    check::<f32>();
+    check::<f64>();
+    check::<Float106>();
+}
+
+#[test]
+fn a_chart_beyond_the_scalar_range_or_the_address_space_is_refused() {
+    let new = |l: (usize, usize), r0: f64, dr: f64| {
+        BodyFittedCoordinate::<f64>::new(l.0, l.1, r0, dr, 0.0, 1.0, full()).is_ok()
+    };
+    assert!(new((2, 2), 1.0, 1.0));
+    assert!(!new((2, 2), 1e200, 1e200), "an infinite volume factor");
+    assert!(!new((2, 2), 1e-200, 1e-200), "a zero volume factor");
+    for l in [(64, 1), (1, 64), (31, 31), (usize::MAX, 1)] {
+        assert!(!new(l, 1.0, 1.0), "{l:?}");
+    }
 }

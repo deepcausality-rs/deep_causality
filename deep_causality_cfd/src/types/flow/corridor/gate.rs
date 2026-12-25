@@ -24,8 +24,10 @@ use deep_causality_physics::PhysicsError;
 /// "return Entropy `E`, emit no unsafe action"). The desired bank is the field's current control
 /// action (a prior guidance stage's raw command) or `0` if none; the gate only ever *bounds* it.
 ///
-/// An absent sensor reads as zero. A NaN reading, a NaN command or a NaN limit is a breach; an
-/// infinite ceiling disables its axis.
+/// An absent sensor reads as zero, and an infinite ceiling disables its axis. A NaN limit, a NaN
+/// reading and a non-finite command are breaches. While the envelope carries burn axes this holds
+/// for their limits and readings on every step, whether or not a throttle is commanded, and an
+/// infinite burn reading is a breach too.
 #[derive(Debug, Clone, Copy)]
 pub struct CyberneticCorrect<R: CfdScalar> {
     heat_flux_field: &'static str,
@@ -126,7 +128,7 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for CyberneticCorrect<R> {
             },
             |b: MarginBelief<R>, c: &SafetyEnvelope<R>| {
                 let within = b.thermal_margin >= R::zero() && b.g_margin >= R::zero();
-                let bounded = c.max_bank_rad >= R::zero() && !desired_bank.is_nan();
+                let bounded = c.max_bank_rad >= R::zero() && desired_bank.is_finite();
                 if !within || !bounded {
                     BankCorrection::NoSafeAction
                 } else {
@@ -161,6 +163,44 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for CyberneticCorrect<R> {
         //    the corridor gate is bit-identical without them. ──
         let mut bounded_throttle = None;
         if let Some(burn) = self.envelope.burn {
+            // Every limit and every present reading must be a number, also on the steps where the
+            // axis it belongs to is not evaluated below.
+            let limits = [
+                burn.throttle_floor,
+                burn.throttle_ceiling,
+                burn.max_ct,
+                burn.q_min,
+                burn.q_max,
+                burn.propellant_floor,
+                burn.max_descent_rate,
+                self.thrust_ref,
+                self.s_ref,
+            ];
+            if limits.iter().any(|x| x.is_nan()) {
+                breaches.push((
+                    "safety-envelope breach: a burn limit is not a number".into(),
+                    "cybernetic gate: a burn limit is not a number".into(),
+                ));
+            }
+            for name in [
+                self.q_field,
+                self.propellant_field,
+                self.descent_rate_field,
+                self.ignited_field,
+            ] {
+                if field
+                    .scalar(name)
+                    .is_some_and(|cells| cells.iter().any(|x| !x.is_finite()))
+                {
+                    breaches.push((
+                        format!(
+                            "safety-envelope breach: the burn reading \"{name}\" is not finite"
+                        ),
+                        format!("cybernetic gate: the burn reading \"{name}\" is not finite"),
+                    ));
+                }
+            }
+
             let commanded_channel = field.throttle_action();
 
             // The gate senses the channel alone, while the propulsion stages honour the channel OR
@@ -301,7 +341,12 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for CyberneticCorrect<R> {
                 // chosen by the command rather than by any rule. Neither is admissible, and neither
                 // is reordering the helper: that satisfies "never below the floor" while silently
                 // violating the cap instead.
-                if commanded <= R::zero() {
+                if !commanded.is_finite() {
+                    breaches.push((
+                        "safety-envelope breach: the commanded throttle is not finite".into(),
+                        "cybernetic gate: the commanded throttle is not finite".into(),
+                    ));
+                } else if commanded <= R::zero() {
                     // Engine off is always admissible. The throttle floor is a *stability*
                     // constraint for a running engine — below it the jet-penetration flow is
                     // unsteady — so it bounds how softly a burn may run, not whether one must run at
@@ -309,11 +354,6 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for CyberneticCorrect<R> {
                     // the next step, which is exactly what a guidance stage commanding zero before
                     // its ignition corridor commits is asking not to happen.
                     bounded_throttle = Some(commanded);
-                } else if commanded.is_nan() {
-                    breaches.push((
-                        "safety-envelope breach: the commanded throttle is not a number".into(),
-                        "cybernetic gate: the commanded throttle is not a number".into(),
-                    ));
                 } else if !window_open {
                     breaches.push((
                         format!(

@@ -194,3 +194,9 @@ fn test_rejects_bad_stop_condition() {
     assert!(valid().stop(100, f64::NAN).build().is_err());
     assert!(valid().stop(100, 0.0).build().is_err());
 }
+
+#[test]
+fn test_rejects_table_positions_with_an_overflowing_difference() {
+    let table = DuctAreaProfile::Table(vec![(-f64::MAX, 2.0), (f64::MAX, 1.0)]);
+    assert!(valid().profile(table).build().is_err());
+}

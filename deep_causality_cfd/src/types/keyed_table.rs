@@ -68,9 +68,9 @@ impl<R: CfdScalar> KeyedTable<R> {
     /// Build a table from `(key, columns)` rows in any order. Sorts ascending by key.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] if there are no rows, if any key or column value is not
-    /// finite, or if two rows share a key; [`PhysicsError::DimensionMismatch`] if the rows are not all the same
-    /// width.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if there are no rows, if any key or column value is
+    /// not finite, if two rows share a key, or if the difference of two neighbouring rows overflows;
+    /// [`PhysicsError::DimensionMismatch`] if the rows are not all the same width.
     pub fn new(mut rows: Vec<(R, Vec<R>)>) -> Result<Self, PhysicsError> {
         if rows.is_empty() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -101,6 +101,16 @@ impl<R: CfdScalar> KeyedTable<R> {
                 return Err(PhysicsError::PhysicalInvariantBroken(format!(
                     "KeyedTable: duplicate key {}",
                     w[0].0
+                )));
+            }
+            // The interpolation divides by the key difference and scales the column differences.
+            let columns = w[0].1.iter().zip(&w[1].1);
+            if !(w[1].0 - w[0].0).is_finite()
+                || columns.into_iter().any(|(a, b)| !(*b - *a).is_finite())
+            {
+                return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                    "KeyedTable: the rows at keys {} and {} differ by more than the scalar type holds",
+                    w[0].0, w[1].0
                 )));
             }
         }

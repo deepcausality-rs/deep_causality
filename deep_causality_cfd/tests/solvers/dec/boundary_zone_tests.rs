@@ -482,3 +482,66 @@ fn both_open_boundary_hooks_reach_the_solver() {
          not folding the zone's outflow pressure reference"
     );
 }
+
+/// A zone index outside the lattice, or a lift that is not finite, is refused at construction, and
+/// the largest index of each kind is accepted.
+#[test]
+fn a_zone_that_names_a_cell_outside_the_lattice_is_refused() {
+    let (m, _) = channel(5, [true, false]);
+    let n0 = m.complex().num_cells(0);
+    let n1 = m.complex().num_cells(1);
+    let build = |probe: Probe| DecNsSolver::with_zones(&m, NU, 0.01, probe).map(|_| ());
+    let probe = Probe::default;
+    let cases = |edge: usize, vertex: usize| {
+        [
+            Probe {
+                lift: vec![0, edge],
+                ..probe()
+            },
+            Probe {
+                slip: vec![0, edge],
+                ..probe()
+            },
+            Probe {
+                constrained: vec![0, edge],
+                ..probe()
+            },
+            Probe {
+                prescribed: vec![0, edge],
+                ..probe()
+            },
+            Probe {
+                reference: vec![0, vertex],
+                ..probe()
+            },
+        ]
+    };
+    for (i, zone) in cases(n1 - 1, n0 - 1).into_iter().enumerate() {
+        assert!(build(zone).is_ok(), "zone {i}");
+    }
+    for (i, zone) in cases(n1, n0).into_iter().enumerate() {
+        let err = build(zone).unwrap_err().to_string();
+        assert!(err.contains("the lattice has"), "zone {i}: {err}");
+    }
+    for lift_value in [f64::NAN, f64::INFINITY] {
+        let zone = Probe {
+            lift: vec![3],
+            lift_value,
+            ..probe()
+        };
+        let err = build(zone).unwrap_err().to_string();
+        assert!(err.contains("edge 3"), "{err}");
+    }
+}
+
+/// The zones read edge lengths, so a per-edge metric shorter than the edge set is refused first.
+#[test]
+fn a_moving_wall_on_a_metric_without_all_edge_lengths_is_refused() {
+    let (m, _) = channel(5, [true, false]);
+    let data = CausalTensor::new(vec![0.0; m.data().len()], vec![m.data().len()]).unwrap();
+    let metric = CubicalReggeGeometry::from_edge_lengths(vec![1.0]);
+    let m = Manifold::from_cubical_with_metric(m.complex().clone(), data, metric, 0);
+    let wall = MovingWall::<2, f64>::new(1, true, [1.0, 0.0]).unwrap();
+    let err = DecNsSolver::with_zones(&m, NU, 0.01, wall).unwrap_err();
+    assert!(err.to_string().contains("1 edge lengths"), "{err}");
+}

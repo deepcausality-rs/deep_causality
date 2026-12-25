@@ -46,14 +46,27 @@ pub fn ler_step<R: CfdScalar>(x: R, x_eq: R, tau: R, dt: R) -> R {
     x_eq - (x_eq - x) * (-(dt / tau)).exp()
 }
 
-/// Refuse a NaN or negative sheath residence time.
+/// Refuse a non-finite or negative sheath residence time.
 pub(super) fn validate_residence_time<R: CfdScalar>(t_res: Option<R>) -> Result<(), PhysicsError> {
     match t_res {
-        Some(t) if t.is_nan() || t < R::zero() => Err(PhysicsError::PhysicalInvariantBroken(
-            format!("the sheath residence time must be non-negative, got {t:?}"),
+        Some(t) if !t.is_finite() || t < R::zero() => Err(PhysicsError::PhysicalInvariantBroken(
+            format!("the sheath residence time must be finite and non-negative, got {t:?}"),
         )),
         _ => Ok(()),
     }
+}
+
+/// Refuse a carried fraction with a non-finite cell. An absent field is valid.
+pub(super) fn validate_carried<R: CfdScalar>(
+    name: &str,
+    cells: Option<&[R]>,
+) -> Result<(), PhysicsError> {
+    if cells.is_some_and(|c| c.iter().any(|x| !x.is_finite())) {
+        return Err(PhysicsError::PhysicalInvariantBroken(format!(
+            "the carried fraction '{name}' must be finite"
+        )));
+    }
+    Ok(())
 }
 
 /// Relax a named [`CoupledField`] scalar toward per-cell targets with per-cell
@@ -427,6 +440,7 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for IonizationStage<R> {
             return Ok(());
         }
 
+        validate_carried(self.alpha_field, field.scalar(self.alpha_field))?;
         // Seed the carried fraction on first contact (cold start at α = 0).
         if field.scalar(self.alpha_field).is_none() {
             field.set_scalar(self.alpha_field, vec![R::zero(); n]);
@@ -494,7 +508,16 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for EosStage<R> {
         }
         let pressure = t_tr
             .iter()
-            .map(|&t| Ok(n_tot * kb * Temperature::new(t)?.value()))
+            .map(|&t| {
+                let p = n_tot * kb * Temperature::new(t)?.value();
+                if p.is_finite() {
+                    Ok(p)
+                } else {
+                    Err(PhysicsError::NumericalInstability(
+                        "EosStage: the pressure is not finite".into(),
+                    ))
+                }
+            })
             .collect::<Result<Vec<R>, PhysicsError>>()?;
         field.set_scalar(self.pressure_field, pressure);
         Ok(())
@@ -531,11 +554,12 @@ impl<R: CfdScalar> BlackoutTrigger<R> {
     /// (no plasma) leaves the link available; otherwise the plasma frequency is compared to the band.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] when the configured comms band is NaN.
+    /// [`PhysicsError::PhysicalInvariantBroken`] when the configured comms band is NaN or
+    /// negative. An infinite band never denies the link.
     pub fn evaluate(&self, n_e: ElectronDensity<R>) -> Result<BlackoutState<R>, PhysicsError> {
-        if self.comms_band_rad_s.is_nan() {
+        if self.comms_band_rad_s.is_nan() || self.comms_band_rad_s < R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
-                "BlackoutTrigger: the comms band is not a number".into(),
+                "BlackoutTrigger: the comms band must be non-negative".into(),
             ));
         }
         if n_e.value() <= R::zero() {

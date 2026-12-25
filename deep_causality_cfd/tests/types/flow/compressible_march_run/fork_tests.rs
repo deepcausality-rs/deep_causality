@@ -8,7 +8,8 @@
 
 use super::{budgeted_world, field_at_61km, world};
 use deep_causality_cfd::{
-    Ambient, BlackoutTrigger, CfdFlow, CoupledField, PhysicsStage, Report, StepContext,
+    Ambient, BlackoutTrigger, CfdFlow, CoupledField, MarchState, PhysicsStage, StepContext,
+    pack_resume,
 };
 use deep_causality_core::AlternatableContext;
 use deep_causality_physics::PhysicsError;
@@ -371,33 +372,23 @@ impl PhysicsStage<2, f64> for Accelerate {
     }
 }
 
-fn rebuild_entries(report: &Report<f64>) -> usize {
-    report
-        .effect_log()
-        .expect("provenance log")
-        .messages()
-        .filter(|m| m.contains("carrier rebuilt"))
-        .count()
-}
-
 #[test]
 fn a_resumed_unalternated_fork_reproduces_the_uninterrupted_march() {
     // `s_ref = 1` is far below the Mach-24 envelope: step 1 rebuilds the solver from the speed it
     // sees there. The resumed leg must march on in that envelope, not size a new one from the
-    // faster vehicle at the pause.
-    let cfg = world("nominal_descent", 1.0, 7);
+    // faster vehicle at the pause: that second rebuild would exceed the budget of one.
+    let cfg = budgeted_world("nominal_descent", 1.0, 7, 1);
     let trigger = || BlackoutTrigger::new(1.0e9);
     let whole = CfdFlow::march(&cfg)
         .run_coupled(Accelerate(1.02), field_at_61km(), trigger(), 0.0)
         .unwrap();
-    assert_eq!(rebuild_entries(&whole), 1, "leg 1 adapts the envelope once");
-
     for k in [1, 3, 6] {
         let pause = CfdFlow::march(&cfg)
             .run_until(Accelerate(1.02), field_at_61km(), trigger(), 0.0, |_, s| {
                 s >= k
             })
             .unwrap();
+        assert_eq!(pause.rebuilds(), 1, "step 1 adapts the envelope, k = {k}");
         let resumed = pause.fork().continue_march(7 - k).unwrap();
 
         assert_eq!(resumed.final_field(), whole.final_field(), "T_tr, k = {k}");
@@ -410,7 +401,6 @@ fn a_resumed_unalternated_fork_reproduces_the_uninterrupted_march() {
             assert!(whole.series(name).is_some(), "{name} is reported");
             assert_eq!(resumed.series(name), whole.series(name), "{name}, k = {k}");
         }
-        assert_eq!(rebuild_entries(&resumed), 1, "no second rebuild, k = {k}");
     }
 }
 
@@ -473,6 +463,28 @@ fn an_errored_pause_cannot_be_saved_or_resumed_from() {
     ] {
         let err = err.expect_err("the captured error propagates");
         assert!(err.to_string().contains("rebuild budget of 0"), "{err}");
+    }
+
+    // The field keeps the error on every route out of the pause.
+    let trigger = || BlackoutTrigger::new(1.0e9);
+    let fields = || [pause.state().into_field(), pause.field().clone()];
+    for field in fields() {
+        let rewrapped = MarchState::new(field.clone());
+        assert_eq!(rewrapped.error(), pause.error());
+        let march = || CfdFlow::march(&cfg);
+        for result in [
+            march().couple(()).from_field(field.clone()).run().map(drop),
+            march().couple(()).from(rewrapped).run().map(drop),
+            march()
+                .run_coupled((), field.clone(), trigger(), 0.0)
+                .map(drop),
+            march()
+                .run_until((), field.clone(), trigger(), 0.0, |_, _| true)
+                .map(drop),
+            pack_resume(&field, 0, b"w").map(drop),
+        ] {
+            assert_eq!(result.err().as_ref(), pause.error());
+        }
     }
 }
 

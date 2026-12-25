@@ -429,3 +429,18 @@ fn adi_inverses_reject_a_negative_or_non_finite_cell_size() {
         }
     }
 }
+
+#[test]
+fn a_stiffness_whose_contracting_root_rounds_to_one_is_rejected() {
+    // 1 − ρ ≈ 1/√s: it is 1e-15 at s = 1e30, and below half the f64 spacing at 1 for s = 1e34.
+    let inv = AcousticCoreInverse::<f64>::new_1d(3, 1e30, tr()).unwrap();
+    assert!(inv.rho() < 1.0);
+    for s in [1e34, 1e300] {
+        assert!(
+            AcousticCoreInverse::<f64>::new_1d(3, s, tr()).is_err(),
+            "s = {s}"
+        );
+    }
+    assert!(AcousticCoreInverse2d::<f64>::new(2, 2, 1.0, 1.0, 1e34, tr()).is_err());
+    assert!(AcousticCoreInverse3d::<f64>::new((2, 2, 2), (1.0, 1.0, 1.0), 1e34, tr()).is_err());
+}

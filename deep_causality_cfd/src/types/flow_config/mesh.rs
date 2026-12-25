@@ -106,14 +106,31 @@ impl<const D: usize, R: CfdScalar> Mesh<D, R> {
         self
     }
 
-    /// Refuse a mesh whose settings describe no geometry: an empty axis, a spacing that is not
+    /// The lattice shape and the per-axis periodicity.
+    pub(crate) fn lattice(&self) -> (&[usize; D], &[bool; D]) {
+        (&self.shape, &self.periodic)
+    }
+
+    /// Refuse a mesh whose settings describe no geometry: an empty axis, a cell count beyond the
+    /// address space, a spacing that is not
     /// finite and positive, a grading axis outside `0..D` or an amplitude outside `(-1, 1)` (an
     /// edge length would vanish or turn negative), a body without a finite centre and a positive
     /// radius, or a merge floor outside `[0, 1]`.
-    fn validate(&self) -> Result<(), PhysicsError> {
+    pub(crate) fn validate(&self) -> Result<(), PhysicsError> {
         if self.shape.contains(&0) {
             return Err(PhysicsError::DimensionMismatch(format!(
                 "Mesh: every axis needs at least one cell, got {:?}",
+                self.shape
+            )));
+        }
+        // The grades hold at most `Π 2nᵢ` cells together.
+        let bytes = self
+            .shape
+            .iter()
+            .try_fold(size_of::<R>(), |acc, &n| acc.checked_mul(2)?.checked_mul(n));
+        if bytes.is_none_or(|b| b > isize::MAX as usize) {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "Mesh: a lattice of shape {:?} exceeds the address space",
                 self.shape
             )));
         }
@@ -153,9 +170,17 @@ impl<const D: usize, R: CfdScalar> Mesh<D, R> {
         self.validate()?;
         let lattice = LatticeComplex::<D, R>::new(self.shape, self.periodic);
         let total: usize = (0..=D).map(|k| lattice.num_cells(k)).sum();
-        let data = CausalTensor::new(vec![R::zero(); total], vec![total])
+        let mut data = Vec::new();
+        data.try_reserve_exact(total).map_err(|e| {
+            PhysicsError::DimensionMismatch(format!(
+                "Mesh: no memory for the {total} cells of shape {:?}: {e}",
+                self.shape
+            ))
+        })?;
+        data.resize(total, R::zero());
+        let data = CausalTensor::new(data, vec![total])
             .map_err(|e| PhysicsError::DimensionMismatch(format!("mesh data tensor: {e}")))?;
-        let base = self.base_geometry(&lattice);
+        let base = self.base_geometry(&lattice)?;
         let (metric, registry) = match &self.body {
             Some(body) => {
                 let primitive = Primitive::<D, R>::ball(body.center(), body.radius());
@@ -179,8 +204,8 @@ impl<const D: usize, R: CfdScalar> Mesh<D, R> {
     /// [`MarchConfig::materialize`](crate::MarchConfig::materialize) without a solver case.
     ///
     /// # Errors
-    /// An empty axis, a non-positive spacing, a grading axis outside the mesh, a grading amplitude
-    /// outside `(-1, 1)`, an invalid body, or any failure building the lattice, metric, or cut-cell
+    /// An empty axis, more cells than memory holds, a non-positive spacing, a grading axis outside
+    /// the mesh, a grading amplitude outside `(-1, 1)`, an edge length that rounds to zero, an invalid body, or any failure building the lattice, metric, or cut-cell
     /// geometry.
     pub fn manifold(&self) -> Result<Manifold<LatticeComplex<D, R>, R>, PhysicsError> {
         self.materialize().map(|(manifold, _registry)| manifold)
@@ -188,7 +213,13 @@ impl<const D: usize, R: CfdScalar> Mesh<D, R> {
 
     /// The base Regge geometry: a uniform metric, or a `PerEdge` graded metric when a [`Grading`]
     /// is set. Built from the lattice so the graded edge lengths follow `iter_cells(1)` order.
-    fn base_geometry(&self, lattice: &LatticeComplex<D, R>) -> CubicalReggeGeometry<D, R> {
+    ///
+    /// # Errors
+    /// `PhysicsError::PhysicalInvariantBroken` when a graded edge length is not finite and positive.
+    fn base_geometry(
+        &self,
+        lattice: &LatticeComplex<D, R>,
+    ) -> Result<CubicalReggeGeometry<D, R>, PhysicsError> {
         match &self.grading {
             Some(Grading::Cosine {
                 axis: graded_axis,
@@ -211,9 +242,12 @@ impl<const D: usize, R: CfdScalar> Mesh<D, R> {
                         }
                     })
                     .collect();
-                CubicalReggeGeometry::from_edge_lengths(edge_lengths)
+                for length in &edge_lengths {
+                    validate::positive("Mesh: a graded edge length", *length)?;
+                }
+                Ok(CubicalReggeGeometry::from_edge_lengths(edge_lengths))
             }
-            None => CubicalReggeGeometry::uniform(self.spacing),
+            None => Ok(CubicalReggeGeometry::uniform(self.spacing)),
         }
     }
 
@@ -240,7 +274,7 @@ impl<const D: usize, R: CfdScalar> Mesh<D, R> {
                 // wrong places and yields a registry that disagrees with the one `materialize`
                 // builds. Both paths must derive the geometry the same way or the drag observables
                 // describe a different body than the run marches.
-                let base = self.base_geometry(&lattice);
+                let base = self.base_geometry(&lattice)?;
                 let primitive = Primitive::<D, R>::ball(body.center(), body.radius());
                 let registry = CutCellRegistry::from_primitive(&lattice, &base, &primitive)
                     .map_err(|e| PhysicsError::TopologyError(format!("cut-cell registry: {e}")))?

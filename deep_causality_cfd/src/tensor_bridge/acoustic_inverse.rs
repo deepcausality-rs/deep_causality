@@ -84,7 +84,7 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::DimensionMismatch`] if `l == 0`; [`PhysicsError::NumericalInstability`] if `s` is
-    /// not finite and positive or `4s` overflows; propagates shift-operator and lift errors.
+    /// not finite and positive, or so large that `ρ` rounds to 1; propagates shift-operator and lift errors.
     pub fn new_1d(l: usize, s: R, trunc: Truncation<R>) -> Result<Self, PhysicsError> {
         if l == 0 {
             return Err(PhysicsError::DimensionMismatch(
@@ -106,7 +106,8 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::DimensionMismatch`] on empty or mismatched shift-power lists;
-    /// [`PhysicsError::NumericalInstability`] if `s` is not finite and positive or `4s` overflows.
+    /// [`PhysicsError::NumericalInstability`] if `s` is not finite and positive, or so large that `ρ`
+    /// rounds to 1.
     pub fn from_shift_pows(
         s: R,
         sp_pow: Vec<CausalTensorTrainOperator<R>>,
@@ -132,6 +133,12 @@ where
         // ρ ∈ (0,1), the contracting root of s·ρ² − (1+2s)·ρ + s = 0. The rationalized form keeps full
         // relative accuracy for small s, where 1 + 2s − √(1+4s) cancels.
         let rho = two * s / (one + two * s + (one + four_s).sqrt());
+        if rho <= R::zero() || rho >= one {
+            return Err(PhysicsError::NumericalInstability(format!(
+                "acoustic stiffness s {s:?} is out of range: the contracting root rounds to {rho:?}, outside \
+                 (0, 1)"
+            )));
+        }
         let mut rho_pow = Vec::with_capacity(l);
         // Gain of one resolvent product on a uniform field: Π_j (1 + ρ^{2^j}) = (1−ρ^N)/(1−ρ).
         let mut gain = one;
@@ -210,7 +217,8 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::DimensionMismatch`] if `lx == 0` or `ly == 0`;
-    /// [`PhysicsError::NumericalInstability`] if `β`, `dx`, or `dy` is not finite and positive.
+    /// [`PhysicsError::NumericalInstability`] if `β`, `dx`, or `dy` is not finite and positive,
+    /// or a per-axis stiffness is outside the range of [`AcousticCoreInverse::new_1d`].
     pub fn new(
         lx: usize,
         ly: usize,
@@ -286,7 +294,8 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::DimensionMismatch`] if any of `lx, ly, lz` is zero;
-    /// [`PhysicsError::NumericalInstability`] if `β`, `dx`, `dy`, or `dz` is not finite and positive.
+    /// [`PhysicsError::NumericalInstability`] if `β`, `dx`, `dy`, or `dz` is not finite and positive,
+    /// or a per-axis stiffness is outside the range of [`AcousticCoreInverse::new_1d`].
     pub fn new(
         dims: (usize, usize, usize),
         cells: (R, R, R),

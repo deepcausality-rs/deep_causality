@@ -18,7 +18,8 @@
 
 use crate::CfdScalar;
 use crate::solvers::qtt::compressible::{
-    EulerStateTt2d, ideal_gas_pressure_2d, require_positive_density, require_positive_pressure,
+    EulerStateTt2d, ideal_gas_pressure_2d, require_gamma, require_positive_density,
+    require_positive_pressure,
 };
 use crate::tensor_bridge::{QttProjector2d, dequantize_2d, quantize_2d};
 use alloc::format;
@@ -26,6 +27,28 @@ use alloc::vec::Vec;
 use deep_causality_algebra::ConjugateScalar;
 use deep_causality_physics::PhysicsError;
 use deep_causality_tensor::{CausalTensor, CausalTensorTrain, TensorTrain, Truncation};
+
+/// Refuses scales that are not finite and positive.
+fn require_positive<R: CfdScalar>(what: &str, scales: &[(&str, R)]) -> Result<(), PhysicsError> {
+    for (name, v) in scales {
+        if !v.is_finite() || *v <= R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                "{what}: {name} must be finite and positive, got {v:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Passes a computed observable through if it is finite.
+fn require_finite<R: CfdScalar>(what: &str, v: R) -> Result<R, PhysicsError> {
+    if !v.is_finite() {
+        return Err(PhysicsError::NumericalInstability(format!(
+            "{what} is not finite: {v:?}"
+        )));
+    }
+    Ok(v)
+}
 
 /// The penalization-force integral `(1/η) ∫ χ_body ⊙ (a − a_body) dV` over the grid — a single
 /// tensor-train contraction (`inner` of the mask with the field deficit), no surface reconstruction.
@@ -41,12 +64,14 @@ fn penalization_integral<R>(
 where
     R: CfdScalar + ConjugateScalar<Real = R>,
 {
-    for (name, v) in [("eta", eta), ("dx", dx), ("dy", dy)] {
-        if !v.is_finite() || v <= R::zero() {
-            return Err(PhysicsError::PhysicalInvariantBroken(format!(
-                "penalization integral: {name} must be finite and positive, got {v:?}"
-            )));
-        }
+    require_positive(
+        "penalization integral",
+        &[("eta", eta), ("dx", dx), ("dy", dy)],
+    )?;
+    if !a_body.is_finite() {
+        return Err(PhysicsError::PhysicalInvariantBroken(format!(
+            "penalization integral: the body value must be finite, got {a_body:?}"
+        )));
     }
     // a − a_body (the deficit); for a_body = 0 this is just `a`.
     let deficit = if a_body == R::zero() {
@@ -54,7 +79,7 @@ where
     } else {
         mask.inner(&a.add_scalar(R::zero() - a_body)?)?
     };
-    Ok(deficit * (dx * dy) / eta)
+    require_finite("penalization integral", deficit * (dx * dy) / eta)
 }
 
 /// Drag and lift coefficients on the immersed body, from the **penalization-force contraction**:
@@ -64,7 +89,9 @@ where
 ///
 /// # Errors
 /// [`PhysicsError::PhysicalInvariantBroken`] if `eta`, `dx`, `dy` or `d_ref` is not finite and positive, or
-/// `u_ref` is zero or not finite; propagates the train-contraction errors.
+/// `u_ref` is zero or not finite, or `ubx` or `uby` is not finite; [`PhysicsError::NumericalInstability`]
+/// if the reference force `½·u_ref²·d_ref` or a coefficient is out of range; propagates the
+/// train-contraction errors.
 #[allow(clippy::too_many_arguments)]
 pub fn drag_lift<R>(
     mask: &CausalTensorTrain<R>,
@@ -87,11 +114,19 @@ where
              {d_ref:?}"
         )));
     }
-    let fx = penalization_integral(mask, u, ubx, eta, dx, dy)?;
-    let fy = penalization_integral(mask, v, uby, eta, dx, dy)?;
     let half = R::from_f64(0.5).expect("0.5 lifts into every real field");
     let denom = half * u_ref * u_ref * d_ref;
-    Ok((fx / denom, fy / denom))
+    if !denom.is_finite() || denom <= R::zero() {
+        return Err(PhysicsError::NumericalInstability(format!(
+            "drag_lift: the reference force ½·u_ref²·d_ref must be finite and positive, got {denom:?}"
+        )));
+    }
+    let fx = penalization_integral(mask, u, ubx, eta, dx, dy)?;
+    let fy = penalization_integral(mask, v, uby, eta, dx, dy)?;
+    Ok((
+        require_finite("drag coefficient", fx / denom)?,
+        require_finite("lift coefficient", fy / denom)?,
+    ))
 }
 
 /// The penalization **heat** integral over the immersed body: `Q = (1/η) ∫ χ_body ⊙ (T_w − T) dV`,
@@ -134,8 +169,9 @@ where
 /// force) are meaningful. **Neutral** — the seam the Gap-2 reacting energy equation replaces.
 ///
 /// # Errors
-/// [`PhysicsError::PhysicalInvariantBroken`] if `eta`, `dx` or `dy` is not finite and positive; propagates
-/// the train-contraction errors.
+/// [`PhysicsError::PhysicalInvariantBroken`] if `eta`, `dx` or `dy` is not finite and positive or
+/// `t_wall` is not finite; [`PhysicsError::NumericalInstability`] if the integral is not finite;
+/// propagates the train-contraction errors.
 pub fn penalization_heat_integral<R>(
     mask: &CausalTensorTrain<R>,
     temp: &CausalTensorTrain<R>,
@@ -173,8 +209,10 @@ where
 /// number is gets stated here instead.
 ///
 /// # Errors
-/// [`PhysicsError::PhysicalInvariantBroken`] if the density or the pressure is not positive; propagates
-/// codec / contraction errors.
+/// [`PhysicsError::PhysicalInvariantBroken`] if the density or the pressure is not positive, `dx` or
+/// `dy` is not finite and positive, or `gamma` is not finite and greater than 1;
+/// [`PhysicsError::NumericalInstability`] if the integral is not finite; propagates codec / contraction
+/// errors.
 #[allow(clippy::too_many_arguments)]
 pub fn strip_pressure_force<R>(
     strip: &CausalTensorTrain<R>,
@@ -189,6 +227,8 @@ pub fn strip_pressure_force<R>(
 where
     R: CfdScalar + ConjugateScalar<Real = R>,
 {
+    require_positive("strip_pressure_force", &[("dx", dx), ("dy", dy)])?;
+    require_gamma(gamma)?;
     let rho = dequantize_2d(&state[0], lx, ly)?;
     let mx = dequantize_2d(&state[1], lx, ly)?;
     let my = dequantize_2d(&state[2], lx, ly)?;
@@ -210,7 +250,7 @@ where
     }
     let (nx, ny) = (1usize << lx, 1usize << ly);
     let p_tt = quantize_2d(&CausalTensor::new(p, alloc::vec![nx, ny])?, trunc)?;
-    Ok(strip.inner(&p_tt)? * dx * dy)
+    require_finite("strip_pressure_force", strip.inner(&p_tt)? * dx * dy)
 }
 
 /// The **preserved-drag fraction**: the powered (plume-imprinted) run's contracted forebody
@@ -221,7 +261,7 @@ where
 /// # Errors
 /// [`PhysicsError::Singularity`] if the unpowered baseline force is not finite or vanishes
 /// (there is no drag to preserve a fraction of); [`PhysicsError::PhysicalInvariantBroken`] if the
-/// powered force is not finite.
+/// powered force is not finite; [`PhysicsError::NumericalInstability`] if the ratio overflows.
 pub fn preserved_drag_fraction<R>(powered: R, unpowered: R) -> Result<R, PhysicsError>
 where
     R: CfdScalar,
@@ -237,14 +277,14 @@ where
             "preserved_drag_fraction: the powered force must be finite".into(),
         ));
     }
-    Ok(powered / unpowered)
+    require_finite("preserved_drag_fraction", powered / unpowered)
 }
 
 /// Kinetic energy `½(‖u‖² + ‖v‖²)` from the train norms — the `‖·‖` is the Frobenius/L2 norm over the
 /// `2^Lx · 2^Ly` grid coefficients, so this is the (unweighted) discrete kinetic energy. No dequantize.
 ///
 /// # Errors
-/// Propagates train-norm errors.
+/// [`PhysicsError::NumericalInstability`] if the energy is not finite; propagates train-norm errors.
 pub fn kinetic_energy<R>(
     u: &CausalTensorTrain<R>,
     v: &CausalTensorTrain<R>,
@@ -255,14 +295,15 @@ where
     let nu = u.norm()?;
     let nv = v.norm()?;
     let half = R::from_f64(0.5).expect("0.5 lifts into every real field");
-    Ok(half * (nu * nu + nv * nv))
+    require_finite("kinetic_energy", half * (nu * nu + nv * nv))
 }
 
 /// The divergence residual `‖∇·(u, v)‖` (Frobenius/L2 over the grid) — the projector forms the
 /// divergence train, then its norm is taken. No dequantize.
 ///
 /// # Errors
-/// Propagates the projector's divergence and the train-norm errors.
+/// [`PhysicsError::NumericalInstability`] if the residual is not finite; propagates the projector's
+/// divergence and the train-norm errors.
 pub fn divergence_residual<R>(
     projector: &QttProjector2d<R>,
     u: &CausalTensorTrain<R>,
@@ -272,7 +313,7 @@ where
     R: CfdScalar + ConjugateScalar<Real = R>,
 {
     let div = projector.divergence(u, v)?;
-    Ok(div.norm()?)
+    require_finite("divergence_residual", div.norm()?)
 }
 
 /// The maximum bond dimension across both velocity trains — the compression / rank metric. Each

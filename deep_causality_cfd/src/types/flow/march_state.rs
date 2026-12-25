@@ -32,8 +32,6 @@ use std::path::Path;
 pub struct MarchState<R: CfdScalar> {
     field: CoupledField<R>,
     step: usize,
-    /// The step error of the errored pause this state was exported from.
-    error: Option<PhysicsError>,
 }
 
 impl<R: CfdScalar> MarchState<R> {
@@ -44,23 +42,13 @@ impl<R: CfdScalar> MarchState<R> {
 
     /// A state at a given field and step — what a pause exports.
     pub fn at(field: CoupledField<R>, step: usize) -> Self {
-        Self {
-            field,
-            step,
-            error: None,
-        }
-    }
-
-    /// Attach the step error an errored pause captured.
-    pub(crate) fn with_error(mut self, error: Option<PhysicsError>) -> Self {
-        self.error = error;
-        self
+        Self { field, step }
     }
 
     /// The step error this state's march broke on, if it was exported from an errored pause.
     /// Resuming from such a state, or saving it, returns this error.
     pub fn error(&self) -> Option<&PhysicsError> {
-        self.error.as_ref()
+        self.field.error()
     }
 
     /// The coupled field to resume from (the initial field a continued march reads).
@@ -68,7 +56,9 @@ impl<R: CfdScalar> MarchState<R> {
         &self.field
     }
 
-    /// Consume the state, yielding its coupled field (for a resume that takes ownership).
+    /// Consume the state, yielding its coupled field (for a resume that takes ownership). The field
+    /// of an errored state keeps the [`error`](Self::error): a march started from it returns that
+    /// error.
     pub fn into_field(self) -> CoupledField<R> {
         self.field
     }
@@ -91,9 +81,6 @@ impl<R: CfdScalar + BitCodec> MarchState<R> {
         path: impl AsRef<Path>,
         world_fingerprint: &[u8],
     ) -> Result<(), PhysicsError> {
-        if let Some(e) = &self.error {
-            return Err(e.clone());
-        }
         save_resume_state(path, &self.field, self.step, world_fingerprint)
     }
 }

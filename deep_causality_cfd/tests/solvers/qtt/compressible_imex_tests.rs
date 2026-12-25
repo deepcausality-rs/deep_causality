@@ -295,3 +295,12 @@ fn the_helpers_reject_non_finite_input() {
     }
     assert!(conservation_round(&u, f64::NAN, &tr()).is_err());
 }
+
+#[test]
+fn conservation_round_refuses_an_offset_that_is_not_finite() {
+    let u = enc(vec![1.0; 4]);
+    assert!(conservation_round(&u.scale(f64::NAN), 4.0, &tr()).is_err());
+    // Finite cells whose total overflows, and a finite total too far from the target.
+    assert!(conservation_round(&u.scale(1e308), 4.0, &tr()).is_err());
+    assert!(conservation_round(&u.scale(-4e307), 1.7e308, &tr()).is_err());
+}

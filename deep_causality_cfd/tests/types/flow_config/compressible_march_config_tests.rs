@@ -295,6 +295,11 @@ fn seed_fn_refuses_a_state_that_is_no_gas() {
         (1.0, 0.1, nan, 1.0),
         (1.0, 0.1, 0.0, 0.0),
         (1.0, 0.1, 0.0, -1.0),
+        // Each primitive is finite; the momentum x, the momentum y and the energy are not.
+        (1e200, 1e200, 0.0, 1.0),
+        (1e200, 0.0, 1e200, 1.0),
+        (1.0, 1e200, 0.0, 1.0),
+        (1.0, 0.1, 0.0, f64::MAX),
     ] {
         assert!(!seeded(1.4, s), "{s:?}");
     }
@@ -318,4 +323,12 @@ fn a_seed_from_another_grid_or_gamma_is_refused() {
     assert!(seeded().solver(0.002, 2.0, 1.1, trunc).build().is_err());
     // A change that leaves the seed valid is accepted.
     assert!(seeded().solver(0.001, 3.0, 1.4, trunc).build().is_ok());
+}
+
+#[test]
+fn schedule_rejects_altitudes_with_an_overflowing_difference() {
+    let mut wide = rows()[..2].to_vec();
+    wide[0].altitude_m = -f64::MAX;
+    wide[1].altitude_m = f64::MAX;
+    assert!(DescentSchedule::new(wide, 1.1).is_err());
 }

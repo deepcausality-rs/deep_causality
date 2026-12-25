@@ -56,7 +56,8 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::PhysicalInvariantBroken`] when the configuration is outside the solver's
-    /// numerical envelope: non-finite or non-positive `dx`/`dy`/`dt`, negative or non-finite `nu`, or
+    /// numerical envelope: non-finite or non-positive `dx`/`dy`/`dt`, a squared spacing that overflows or
+    /// vanishes, negative or non-finite `nu`, or
     /// a `dt` beyond the diffusive explicit-stability limit `min(dx, dy)² / (4ν)` (this solver
     /// advances by explicit Euler). The diagnostic names the limit and both the configured and the
     /// limiting value, matching the DEC family's `cfl_check`. Propagates operator-assembly errors.
@@ -248,6 +249,15 @@ pub(super) fn validate_parameters<R: CfdScalar>(
     if let Some(d) = spacings.iter().find(|d| !d.is_finite() || **d <= R::zero()) {
         return Err(PhysicsError::PhysicalInvariantBroken(format!(
             "QTT solver: grid spacing must be positive and finite, got {d:?}"
+        )));
+    }
+    // The stability limits and the Laplacian divide by the squared spacing.
+    if let Some(d) = spacings
+        .iter()
+        .find(|&&d| !(d * d).is_finite() || d * d <= R::zero())
+    {
+        return Err(PhysicsError::PhysicalInvariantBroken(format!(
+            "QTT solver: the square of the grid spacing {d:?} is out of the range of the scalar type"
         )));
     }
     if !dt.is_finite() || dt <= R::zero() {

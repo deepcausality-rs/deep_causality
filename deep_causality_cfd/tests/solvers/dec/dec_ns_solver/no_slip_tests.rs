@@ -435,3 +435,15 @@ fn integral_seeding_is_constrained_too() {
         assert_eq!(u[e], 0.0);
     }
 }
+
+/// A finite wall speed whose edge integral overflows is refused.
+#[test]
+fn a_moving_wall_whose_edge_integral_overflows_is_refused() {
+    let lattice = LatticeComplex::<2, f64>::new([6, 5], [true, false]);
+    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let m =
+        Manifold::from_cubical_with_metric(lattice, data, CubicalReggeGeometry::uniform(4.0), 0);
+    let solver = DecNsSolver::new(&m, 0.01, 0.1, None).unwrap();
+    assert!(solver.with_moving_wall(1, true, [1e308, 0.0]).is_err());
+}

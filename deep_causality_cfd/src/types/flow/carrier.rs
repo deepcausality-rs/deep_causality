@@ -186,7 +186,7 @@ impl<R: CfdScalar> BlackoutSampler<R> {
     /// its field is absent.
     ///
     /// # Errors
-    /// A NaN electron density or speed, and trigger evaluation failures.
+    /// A non-finite electron density, speed or heat flux, and trigger evaluation failures.
     pub fn sample(&mut self, field: &CoupledField<R>) -> Result<(), PhysicsError> {
         if let Some(ne) = field.scalar("n_e") {
             let ne_max = sampled_peak("n_e", ne)?;
@@ -201,6 +201,9 @@ impl<R: CfdScalar> BlackoutSampler<R> {
             self.speed.push(sampled_peak("speed", speed)?);
         }
         if let Some(q) = field.scalar("heat_flux").and_then(|q| q.first().copied()) {
+            if !q.is_finite() {
+                return Err(not_finite("heat_flux"));
+            }
             self.heat.push(q);
         }
         Ok(())
@@ -238,13 +241,18 @@ impl<R: CfdScalar> BlackoutSampler<R> {
     }
 }
 
-/// The peak of a per-cell field, refusing one that holds a NaN.
+/// The refusal of a sampled field.
+fn not_finite(name: &str) -> PhysicsError {
+    PhysicsError::NumericalInstability(alloc::format!(
+        "blackout sampler: field \"{name}\" is not finite"
+    ))
+}
+
+/// The peak of a per-cell field, refusing one that is not finite.
 fn sampled_peak<R: CfdScalar>(name: &str, values: &[R]) -> Result<R, PhysicsError> {
     let peak = peak(values);
-    if peak.is_nan() {
-        return Err(PhysicsError::NumericalInstability(alloc::format!(
-            "blackout sampler: field \"{name}\" contains NaN"
-        )));
+    if !peak.is_finite() {
+        return Err(not_finite(name));
     }
     Ok(peak)
 }
@@ -389,6 +397,7 @@ where
                     "march error captured at step {}: {e}",
                     s + 1
                 ));
+                field.set_error(e.clone());
                 error = Some(e);
                 // Flush the captured-error entry before returning the errored pause.
                 audit.flush(field.log())?;
@@ -455,9 +464,6 @@ where
         path: impl AsRef<std::path::Path>,
         world_fingerprint: &[u8],
     ) -> Result<(), PhysicsError> {
-        if let Some(e) = &self.error {
-            return Err(e.clone());
-        }
         crate::types::flow::state_snapshot::save_resume_state(
             path,
             self.field(),
@@ -548,7 +554,7 @@ where
     /// The state of an errored pause carries the captured error: saving it, or resuming a march
     /// from it, returns that error.
     pub fn state(&self) -> MarchState<R> {
-        MarchState::at((*self.field).clone(), self.step).with_error(self.error.clone())
+        MarchState::at((*self.field).clone(), self.step)
     }
 
     /// Sample what this fork costs, **once**, before any branch exists.

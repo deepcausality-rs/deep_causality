@@ -64,8 +64,9 @@ impl<'m, const D: usize, R: DecNsScalar> DecScalarRate<'m, D, R> {
     ///
     /// # Errors
     /// * [`PhysicsError::TopologyError`] when the manifold carries no metric (the interior product
-    ///   and the Laplacian are both metric-dependent), or when the metric gives an edge outside an
-    ///   immersed solid a mass that is not finite and positive.
+    ///   and the Laplacian are both metric-dependent), when the metric does not hold one finite and
+    ///   positive length per edge, or when it gives an edge outside an immersed solid a mass that is
+    ///   not finite and positive.
     /// * [`PhysicsError::NumericalInstability`] when `kappa` is not finite.
     /// * [`PhysicsError::PhysicalInvariantBroken`] when `kappa` is negative — a negative diffusivity
     ///   is an anti-diffusion that amplifies every mode.
@@ -73,14 +74,7 @@ impl<'m, const D: usize, R: DecNsScalar> DecScalarRate<'m, D, R> {
         manifold: &'m Manifold<LatticeComplex<D, R>, R>,
         kappa: R,
     ) -> Result<Self, PhysicsError> {
-        if manifold.metric().is_none() {
-            return Err(PhysicsError::TopologyError(
-                "DecScalarRate requires a metric-bearing manifold (Hodge star); construct it with \
-                 CubicalReggeGeometry"
-                    .into(),
-            ));
-        }
-        require_positive_edge_masses(manifold)?;
+        require_positive_edge_masses("DecScalarRate", manifold)?;
         if !kappa.is_finite() {
             return Err(PhysicsError::NumericalInstability(
                 "DecScalarRate: diffusivity must be finite".into(),

@@ -784,28 +784,21 @@ fn retro_thrust_follows_the_rocket_equations() {
 }
 
 #[test]
-fn a_nan_throttle_is_refused_by_every_propulsion_stage() {
-    let nan_field = || {
-        let mut f = powered_field();
-        f.set_throttle_action(f64::NAN);
-        f
-    };
+fn a_non_finite_throttle_is_refused_by_every_propulsion_stage() {
     let ctx = qtt_ctx();
-    assert!(
-        PropulsionStub::new(THRUST, ISP, Q_INF, S_REF)
-            .apply(&ctx, &mut nan_field())
-            .is_err()
-    );
-    assert!(
-        RetroThrust::new(THRUST, ISP)
-            .apply(&ctx, &mut nan_field())
-            .is_err()
-    );
-    assert!(
-        PlumeObstruction::new(THRUST, S_REF)
-            .apply(&ctx, &mut nan_field())
-            .is_err()
-    );
+    for throttle in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let commanded = || {
+            let mut f = powered_field();
+            f.set_throttle_action(throttle);
+            f
+        };
+        let stub = PropulsionStub::new(THRUST, ISP, Q_INF, S_REF);
+        assert!(stub.apply(&ctx, &mut commanded()).is_err(), "{throttle}");
+        let thrust = RetroThrust::new(THRUST, ISP);
+        assert!(thrust.apply(&ctx, &mut commanded()).is_err(), "{throttle}");
+        let plume = PlumeObstruction::new(THRUST, S_REF);
+        assert!(plume.apply(&ctx, &mut commanded()).is_err(), "{throttle}");
+    }
 }
 
 #[test]
@@ -921,4 +914,71 @@ fn the_drag_decrement_spares_the_force_across_an_oblique_velocity() {
     assert!(kept < 1.0, "{kept}");
     let expected = [3.0 - 2.0 * kept, -2.0 - 3.0 * kept, -6.0 * kept];
     close(field.aero_force().unwrap(), expected);
+}
+
+#[test]
+fn an_invalid_burn_is_refused_before_the_first_write() {
+    // A full-throttle step burns 2000 / (250 * 9.80665) * 0.1 = 0.0816 kg.
+    let burnt = THRUST / (ISP * 9.80665) * DT;
+    let cases: [(&str, f64, Option<f64>, f64); 8] = [
+        ("vehicle lighter than the burn", 0.01, Some(200.0), DT),
+        ("no mass left", burnt, Some(200.0), DT),
+        ("infinite propellant", 1_000.0, Some(f64::INFINITY), DT),
+        ("NaN step, mass only", 1_000.0, None, f64::NAN),
+        ("infinite step, mass only", 1_000.0, None, f64::INFINITY),
+        ("negative step, mass only", 1_000.0, None, -DT),
+        ("negative step", 1_000.0, Some(200.0), -DT),
+        ("thrust acceleration overflows", 1.0e-310, None, 0.0),
+    ];
+    for (name, mass, propellant, dt) in cases {
+        let ctx = StepContext::<2, f64>::qtt(dt, 1);
+        let mut f = powered_field();
+        f.set_throttle_action(1.0);
+        f.set_scalar("mass", vec![mass]);
+        match propellant {
+            Some(p) => f.set_scalar("propellant", vec![p]),
+            None => drop(f.take_scalar("propellant")),
+        }
+        let before = propulsion_state(&f);
+
+        let thrust = RetroThrust::new(THRUST, ISP);
+        assert!(thrust.apply(&ctx, &mut f).is_err(), "{name}");
+        assert_eq!(propulsion_state(&f), before, "{name}");
+        let stub = PropulsionStub::new(THRUST, ISP, Q_INF, S_REF);
+        assert!(stub.apply(&ctx, &mut f).is_err(), "{name}");
+        assert_eq!(propulsion_state(&f), before, "{name}");
+    }
+}
+
+#[test]
+fn a_refused_plume_step_leaves_the_field_unchanged() {
+    let stage = PlumeObstruction::new(THRUST, S_REF)
+        .with_mach_band(0.4, 5.0)
+        .with_plume_geometry(nozzle());
+    let state = |f: &CoupledField<f64>| {
+        let read = |name: &str| f.scalar(name).map(<[f64]>::to_vec);
+        let names = [
+            PRESERVED_DRAG_FRACTION_FIELD,
+            "plume_max_radius",
+            "plume_penetration",
+        ];
+        (f.aero_force(), names.map(read), f.log().to_string())
+    };
+    for (name, value) in [
+        ("p_inf", None),
+        ("p_inf", Some(-1.0)),
+        ("flight_mach", Some(4.5)), // inside the drag band, outside the plume model
+        ("flight_mach", Some(f64::NAN)),
+        ("flight_mach", Some(f64::INFINITY)),
+    ] {
+        let mut f = powered_field();
+        f.set_throttle_action(0.5);
+        match value {
+            Some(x) => f.set_scalar(name, vec![x]),
+            None => drop(f.take_scalar(name)),
+        }
+        let before = state(&f);
+        assert!(stage.apply(&qtt_ctx(), &mut f).is_err(), "{name} {value:?}");
+        assert_eq!(state(&f), before, "{name} {value:?}");
+    }
 }
