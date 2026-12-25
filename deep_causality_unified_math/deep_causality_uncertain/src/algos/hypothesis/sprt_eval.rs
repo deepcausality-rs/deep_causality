@@ -32,14 +32,15 @@ use deep_causality_rand::RandScalar;
 /// - `uncertain_bool`: The `UncertainBool<R>` value to test.
 /// - `threshold`: The probability threshold to test against (e.g. `0.5` for "more likely than not").
 /// - `confidence`: The desired confidence level, above `0.5` and at most `1` (e.g. `0.95`).
-/// - `epsilon`: The indifference region. Samples within `threshold ± epsilon` are inconclusive.
+/// - `epsilon`: The indifference region, not negative. Samples within `threshold ± epsilon` are inconclusive.
 /// - `max_samples`: The maximum number of samples to draw before making a fallback decision.
 /// - `initial_sample_index`: The session index the first draw is taken at.
 ///
 /// # Errors
 /// [`UncertainError::ConfidenceError`] for a confidence outside `(0.5, 1]` or NaN. At `0.5` the two
 /// boundaries meet and below it they swap, so the test would accept the hypothesis the evidence
-/// speaks against.
+/// speaks against. The same error for a threshold that is NaN, and for an epsilon that is NaN or
+/// negative: a negative one swaps the two hypotheses.
 pub fn evaluate_hypothesis<R: RandScalar>(
     uncertain_bool: &UncertainBool<R>,
     session: &SampleSession,
@@ -55,6 +56,12 @@ pub fn evaluate_hypothesis<R: RandScalar>(
     if !(confidence > crate::ratio::<R>(1, 2)? && confidence <= one) {
         return Err(UncertainError::ConfidenceError(
             "the confidence level must be above 0.5 and at most 1".to_string(),
+        ));
+    }
+
+    if threshold.is_nan() || epsilon.is_nan() || epsilon < zero {
+        return Err(UncertainError::ConfidenceError(
+            "the threshold must be a number and epsilon must not be negative".to_string(),
         ));
     }
 
