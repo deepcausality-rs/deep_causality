@@ -125,7 +125,7 @@ impl fmt::Display for DeonticError {
             DeonticError::FailedToAddEdge(source, target, _) => {
                 write!(
                     f,
-                    "Edge from {source} to {target} could not be created; a node may not exist or the edge already exists."
+                    "Edge from {source} to {target} could not be created; at least one of the two nodes does not exist."
                 )
             }
             DeonticError::NoRelevantNormsFound => {

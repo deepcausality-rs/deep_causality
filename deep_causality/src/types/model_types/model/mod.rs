@@ -74,6 +74,21 @@ where
     ///
     /// This method uses the HKT-based `Interpreter` to execute the operations
     /// and returns a new `Model` instance reflecting the changes, along with a log of modifications.
+    ///
+    /// The new model holds its own copy of the context. Every causaloid of the new model that shares
+    /// the context of this model, nested causaloids of collections and graphs included, shares the
+    /// new context instead. A causaloid that holds any other context keeps it. If the operations
+    /// delete the context, the new model and those causaloids hold none:
+    /// `MonadicCausable::evaluate` of a context-aware one returns `CausalityError::MissingContext`,
+    /// and `StatefulMonadicCausable::evaluate_stateful` passes it the incoming context alone.
+    ///
+    /// Nested causaloids are copied recursively, so the stack use grows with the nesting depth, and a
+    /// collection or graph that several causaloids share is copied for each of them.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `ModelValidationError` if an operation fails, if the operations delete the main
+    /// causaloid, or if the lock of the context is poisoned.
     pub fn evolve(
         &self,
         op_tree: &crate::OpTree<I, O, Context<D, S, T, ST>, Contextoid<D, S, T, ST>>,
@@ -127,16 +142,23 @@ where
                 reason: "Main causaloid lost during evolution".to_string(),
             })?;
 
-        let new_context = if let Some(old_ctx) = &self.context {
+        let (new_causaloid, new_context) = if let Some(old_ctx) = &self.context {
             let old_id = old_ctx
                 .read()
                 .map_err(|_| crate::ModelValidationError::InterpreterError {
                     reason: "Context read lock poisoned".to_string(),
                 })?
                 .id();
-            final_state.contexts.get(&old_id).cloned()
+            let new_context = final_state
+                .contexts
+                .get(&old_id)
+                .map(|c| Arc::new(RwLock::new(c.clone())));
+            let new_causaloid = new_causaloid
+                .replace_context(old_ctx, new_context.as_ref())
+                .map_err(|e| crate::ModelValidationError::UpdateNodeError { err: e.to_string() })?;
+            (new_causaloid, new_context)
         } else {
-            None
+            (new_causaloid, None)
         };
 
         Ok((
@@ -146,7 +168,7 @@ where
                 &self.description,
                 self.assumptions.clone(),
                 Arc::new(new_causaloid),
-                new_context.map(|c| Arc::new(RwLock::new(c))),
+                new_context,
             ),
             logs,
         ))

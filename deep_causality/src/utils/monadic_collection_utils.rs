@@ -38,6 +38,21 @@ use deep_causality_core::CausalEffect;
 /// lawful per `num.verdict.*`), or aggregate into a shipped carrier (`bool`, `f64`,
 /// `UncertainBool`, `UncertainF64`).
 pub trait Aggregatable: Verdict + Sized {
+    /// Aggregates `effects` by `logic`.
+    ///
+    /// `threshold` is the probability above which an effect counts as active under
+    /// `AggregateLogic::Some(k)`:
+    ///
+    /// - `bool` needs none and ignores it.
+    /// - `f64` counts the values strictly above it, and above 0.5 when it is `None`. The other
+    ///   modes ignore it.
+    /// - `UncertainBool` requires it in every mode and tests each effect against it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `CausalityError` if an effect holds no value, if `UncertainBool` gets no threshold,
+    /// if `Some(k)` gets a NaN threshold for `f64` or `UncertainBool`, if `Some(k)` gets a NaN `f64`
+    /// value, and always for `UncertainF64`.
     fn aggregate(
         effects: &[CausalEffect<Self>],
         logic: &AggregateLogic,
@@ -90,7 +105,7 @@ impl Aggregatable for f64 {
     fn aggregate(
         effects: &[CausalEffect<f64>],
         logic: &AggregateLogic,
-        _threshold: Option<f64>,
+        threshold: Option<f64>,
     ) -> Result<CausalEffect<f64>, CausalityError> {
         let probs: Result<Vec<f64>, _> = effects
             .iter()
@@ -110,7 +125,18 @@ impl Aggregatable for f64 {
             AggregateLogic::Any => 1.0 - probs.iter().map(|p| 1.0 - p).product::<f64>(),
             AggregateLogic::None => probs.iter().map(|p| 1.0 - p).product::<f64>(),
             AggregateLogic::Some(k) => {
-                let count = probs.iter().filter(|&&p| p > 0.5).count();
+                let threshold = threshold.unwrap_or(0.5);
+                if threshold.is_nan() {
+                    return Err(CausalityError::Custom(
+                        "The aggregation threshold must be a number",
+                    ));
+                }
+                if probs.iter().any(|p| p.is_nan()) {
+                    return Err(CausalityError::Custom(
+                        "The aggregated probabilities must be numbers",
+                    ));
+                }
+                let count = probs.iter().filter(|&&p| p > threshold).count();
                 if count >= *k { 1.0 } else { 0.0 }
             }
         };

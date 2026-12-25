@@ -88,6 +88,11 @@ fn approx_equal(a: f64, b: f64, decimal_places: u8) -> bool {
     a == b || (a - b).abs() < 0.5 * 10.0f64.powi(-(decimal_places as i32))
 }
 
+// An item is non-inferable if neither the inference nor the inverse inference is valid.
+fn is_non_inferable<T: Inferable>(item: &T) -> bool {
+    !item.is_inferable() && !item.is_inverse_inferable()
+}
+
 /// Trait providing reasoning methods for collections of Inferable items.
 ///
 /// Provides methods for:
@@ -143,8 +148,7 @@ where
 
     /// Returns a vector containing all non-inferable items.
     ///
-    /// An item is non-inferable if it is both inferable and inverse inferable,
-    /// which makes it undecidable.
+    /// An item is non-inferable if it is neither inferable nor inverse inferable.
     ///
     /// Filters the full set of items based on:
     ///
@@ -152,10 +156,9 @@ where
     /// - is_inverse_inferable()
     ///
     fn get_all_non_inferable(&self) -> Vec<&T> {
-        // must be either or, but cannot be both b/c that would be undecidable hence non-inferable
         self.get_all_items()
             .into_iter()
-            .filter(|i| i.is_inferable() && i.is_inverse_inferable())
+            .filter(|i| is_non_inferable(*i))
             .collect()
     }
 
@@ -165,7 +168,7 @@ where
     ///
     /// Returns:
     ///
-    /// - true if all items are inferable
+    /// - true if all items are inferable, and for an empty collection
     /// - false if any item is not inferable
     ///
     fn all_inferable(&self) -> bool {
@@ -183,7 +186,7 @@ where
     ///
     /// Returns:
     ///
-    /// - true if all items are inverse inferable
+    /// - true if all items are inverse inferable, and for an empty collection
     /// - false if any item is not inverse inferable
     ///
     fn all_inverse_inferable(&self) -> bool {
@@ -197,7 +200,7 @@ where
 
     /// Checks if all items in the collection are non-inferable.
     ///
-    /// An item is non-inferable if it is both inferable and inverse inferable.
+    /// An item is non-inferable if it is neither inferable nor inverse inferable.
     ///
     /// Iterates through all items and checks:
     ///
@@ -206,17 +209,16 @@ where
     ///
     /// Returns:
     ///
-    /// - true if any item is both inferable and inverse inferable
-    /// - false if no items meet that criteria
+    /// - true if all items are non-inferable, and for an empty collection
+    /// - false if any item is inferable or inverse inferable
     ///
     fn all_non_inferable(&self) -> bool {
         for element in self.get_all_items() {
-            // must be either or, but cannot be both b/c that would be undecidable hence non-inferable
-            if element.is_inverse_inferable() && element.is_inferable() {
-                return true;
+            if !is_non_inferable(element) {
+                return false;
             }
         }
-        false
+        true
     }
 
     /// Estimates the ConJointDelta for this collection.
@@ -234,9 +236,9 @@ where
     ///
     /// - sum of observations = total items - non-inferable items
     /// - total items = length of the collection
-    /// - non-inferable items = count of non-inferable items
+    /// - non-inferable items = count of items neither inferable nor inverse inferable
     ///
-    /// Finally, the absolute value is taken.
+    /// Finally, the absolute value is taken. An empty collection yields 1.0.
     ///
     ///  The resulting value is interpreted as following:
     ///
@@ -283,7 +285,7 @@ where
 
     /// Counts the number of non-inferable items in the collection.
     ///
-    /// An item is non-inferable if it is both inferable and inverse inferable.
+    /// An item is non-inferable if it is neither inferable nor inverse inferable.
     ///
     /// Filters all items based on:
     ///
@@ -295,7 +297,7 @@ where
     fn number_non_inferable(&self) -> NumericalValue {
         self.get_all_items()
             .into_iter()
-            .filter(|i| i.is_inferable() && i.is_inverse_inferable())
+            .filter(|i| is_non_inferable(*i))
             .count() as NumericalValue
     }
 

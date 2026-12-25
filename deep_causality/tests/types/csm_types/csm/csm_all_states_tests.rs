@@ -70,6 +70,31 @@ fn update_all_states_replaces_every_previous_state() {
     );
 }
 
+/// A state ID given twice is refused, and the machine keeps the states it has.
+#[test]
+fn update_all_states_refuses_a_repeated_id() {
+    let causaloid = test_utils::get_test_causaloid_deterministic(23);
+    let state = |id, version| {
+        let data = test_utils::get_test_single_data(0.23f64);
+        CausalState::new(id, version, data, causaloid.clone(), None)
+    };
+    let ca = test_utils_csm::get_test_action();
+    let csm = CSM::new(&[(&state(42, 1), &ca)]);
+
+    let res = csm.update_all_states(&[
+        (&state(2, 7), &ca),
+        (&state(3, 8), &ca),
+        (&state(2, 9), &ca),
+    ]);
+
+    let err = res.expect_err("state 2 is given twice");
+    assert_eq!(err.0, "State 2 is given more than once.");
+    assert_eq!(
+        machine_entries(&csm),
+        ["CSM state 42 (version 1): inactive"]
+    );
+}
+
 /// States 1 and 4 are active, state 2 is not, and state 3 is active with an action that fails.
 /// The evaluation stops at state 3: only the action of state 1 has fired.
 #[test]

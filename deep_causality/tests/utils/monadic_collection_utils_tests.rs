@@ -80,7 +80,7 @@ fn test_aggregate_f64() {
     assert!(res.is_ok());
     assert_eq!(res.unwrap(), CausalEffect::value(0.25));
 
-    // Some(k) - threshold 0.5 forced in impl logic for counting
+    // Some(k) - without a threshold, values above 0.5 count
     // 0.5 is NOT > 0.5, so count is 0.
     let p_high = CausalEffect::value(0.9);
     let inputs = vec![p_high.clone(), p1.clone()]; // one > 0.5, one not
@@ -249,6 +249,90 @@ fn test_aggregate_some_k_at_the_boundaries() {
 
         let res = monadic_collection_utils::aggregate_effects(&uncertain, &logic, Some(0.5));
         assert_eq!(sample(res), expected, "{k}");
+    }
+}
+
+/// `Some(k)` counts the probabilities strictly above the given threshold, and above 0.5 without one.
+#[test]
+fn test_aggregate_f64_some_k_uses_the_threshold() {
+    let effects = f64_effects(&[0.125, 0.375, 0.5, 0.625, 0.875]);
+    for (threshold, active) in [
+        (None, 2),
+        (Some(0.5), 2),
+        (Some(0.0), 5),
+        (Some(0.25), 4),
+        (Some(0.375), 3),
+        (Some(0.75), 1),
+        (Some(0.875), 0),
+    ] {
+        for k in 0..=5 {
+            let logic = AggregateLogic::Some(k);
+            let res = monadic_collection_utils::aggregate_effects(&effects, &logic, threshold);
+            let number = if active >= k { 1.0 } else { 0.0 };
+            assert_eq!(res, Ok(CausalEffect::value(number)), "{threshold:?} {k}");
+        }
+    }
+}
+
+/// The threshold does not enter the three modes that combine probabilities.
+#[test]
+fn test_aggregate_f64_other_modes_ignore_the_threshold() {
+    let effects = f64_effects(&[0.5, 0.25]);
+    for (logic, expected) in [
+        (AggregateLogic::All, 0.125),
+        (AggregateLogic::Any, 0.625),
+        (AggregateLogic::None, 0.375),
+    ] {
+        for threshold in [None, Some(0.0), Some(0.9), Some(f64::NAN)] {
+            let res = monadic_collection_utils::aggregate_effects(&effects, &logic, threshold);
+            assert_eq!(res, Ok(CausalEffect::value(expected)), "{logic:?}");
+        }
+    }
+}
+
+/// No probability compares with NaN, so there is no count.
+#[test]
+fn test_aggregate_some_k_refuses_a_nan_threshold() {
+    let logic = AggregateLogic::Some(1);
+    let nan = Some(f64::NAN);
+
+    let res = monadic_collection_utils::aggregate_effects(&f64_effects(&[0.9]), &logic, nan);
+    let expected =
+        deep_causality::CausalityError::Custom("The aggregation threshold must be a number");
+    assert_eq!(res, Err(expected));
+
+    let uncertain = [CausalEffect::value(UncertainBool::point(true))];
+    let res = monadic_collection_utils::aggregate_effects(&uncertain, &logic, nan);
+    assert!(matches!(
+        res.map_err(|e| e.0),
+        Err(deep_causality::CausalityErrorEnum::UncertainError(_))
+    ));
+}
+
+/// A NaN probability is neither active nor inactive, wherever it stands and whatever `k` is.
+#[test]
+fn test_aggregate_f64_some_k_refuses_a_nan_probability() {
+    let expected =
+        deep_causality::CausalityError::Custom("The aggregated probabilities must be numbers");
+    for values in [[f64::NAN, 0.9], [0.9, f64::NAN]] {
+        for k in 0..=2 {
+            let logic = AggregateLogic::Some(k);
+            let res =
+                monadic_collection_utils::aggregate_effects(&f64_effects(&values), &logic, None);
+            assert_eq!(res, Err(expected.clone()), "{values:?} {k}");
+        }
+    }
+}
+
+/// An event of probability 0.5 is active at the threshold 0.1 and not at 0.9. The sequential test
+/// errs on either decision with probability below 1e-7 (Wald's bound for a true rate of 0.5).
+#[test]
+fn test_aggregate_uncertain_bool_some_k_uses_the_threshold() {
+    let effects = [CausalEffect::value(UncertainBool::bernoulli(0.5))];
+    let logic = AggregateLogic::Some(1);
+    for (threshold, expected) in [(0.1, true), (0.9, false)] {
+        let res = monadic_collection_utils::aggregate_effects(&effects, &logic, Some(threshold));
+        assert_eq!(sample(res), expected, "{threshold}");
     }
 }
 
