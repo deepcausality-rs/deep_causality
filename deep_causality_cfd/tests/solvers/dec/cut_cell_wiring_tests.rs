@@ -650,3 +650,80 @@ fn staircase_noslip_on_a_cut_cell_body_pins_the_solid_ring_and_marches() {
     let max = u.iter().fold(0.0_f64, |mx, v| mx.max(v.abs()));
     assert!(max > 1e-3, "the body force should drive a non-trivial flow");
 }
+
+/// Marches a body-forced flow on a periodic box past `disk` and returns, for every cell the body
+/// cuts, its fragment count and the largest component of its mean velocity.
+fn residual_flow_in_cut_cells(
+    spacing: [f64; 2],
+    disk: deep_causality_topology::Primitive<2, f64>,
+) -> std::collections::BTreeMap<[usize; 2], (usize, f64)> {
+    let n = 12;
+    let lattice = LatticeComplex::<2, f64>::square_torus(n);
+    let base = CubicalReggeGeometry::<2, f64>::per_axis(spacing);
+    let reg = CutCellRegistry::from_primitive(&lattice, &base, &disk).unwrap();
+    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let metric = base.with_cut_cells(reg.clone().with_cell_merging(0.25));
+    let m = Manifold::from_cubical_with_metric(lattice, data, metric, 0);
+
+    let edges: Vec<_> = m.complex().iter_cells(1).collect();
+    let force = edges
+        .iter()
+        .map(|e| [0.2, 0.05][e.orientation().trailing_zeros() as usize])
+        .collect();
+    let force = CausalTensor::new(force, vec![edges.len()]).unwrap();
+    let force = BodyForceOneForm::new(force, &m).unwrap();
+    let solver = DecNsSolver::new(&m, 0.1, 0.05, Some(&force)).unwrap();
+    let n0 = m.complex().num_cells(0);
+    let rest = CausalTensor::new(vec![0.0; 2 * n0], vec![2 * n0]).unwrap();
+    let mut state = solver.seed_from_vertex_vectors(&rest).unwrap();
+    for _ in 0..20 {
+        let out = solver.step(&state).expect("the march converges");
+        assert!(out.divergence_residual() < 1e-8);
+        state = out.into_state();
+    }
+
+    let u = state.as_one_form().as_slice();
+    assert!(u.iter().fold(0.0f64, |a, v| a.max(v.abs())) > 1e-2);
+    let cells: Vec<_> = m.complex().iter_cells(2).collect();
+    let mut residual = std::collections::BTreeMap::new();
+    for (&id, cut) in reg.iter().filter(|(_, c)| c.class().is_cut()) {
+        let p = *cells[id].position();
+        for axis in 0..2 {
+            let mean: f64 = (0..2)
+                .map(|side| {
+                    let mut q = p;
+                    q[1 - axis] = (q[1 - axis] + side) % n;
+                    let edge = LatticeCell::<2>::new(q, 1 << axis);
+                    let id = edges.iter().position(|e| *e == edge).expect("on the torus");
+                    let w = cut.apertures()[1 - axis];
+                    w[side] / (w[0] + w[1]) * u[id]
+                })
+                .sum();
+            let cell = residual.entry(p).or_insert((cut.fragments().len(), 0.0f64));
+            cell.1 = cell.1.max(mean.abs());
+        }
+    }
+    residual
+}
+
+#[test]
+fn a_body_inside_one_cell_stops_the_flow_there() {
+    let disk = deep_causality_topology::Primitive::ball([5.4, 6.5], 0.3);
+    let residual = residual_flow_in_cut_cells([1.0, 1.0], disk);
+    let [(cell, &(fragments, speed))] = residual.iter().collect::<Vec<_>>()[..] else {
+        panic!("one cut cell expected, got {residual:?}");
+    };
+    assert_eq!((*cell, fragments), ([5, 6], 4));
+    assert!(speed < 1e-6, "{residual:?}");
+}
+
+#[test]
+fn a_thin_body_with_both_sides_in_one_cell_stops_the_flow_there() {
+    let disk = deep_causality_topology::Primitive::ball([1.17, 6.47], 0.4);
+    let residual = residual_flow_in_cut_cells([0.2, 1.0], disk);
+    // The cell under the disk centre sees the top and the bottom of the disk.
+    let (fragments, speed) = residual[&[5, 6]];
+    assert_eq!(fragments, 2);
+    assert!(speed < 1e-6, "{residual:?}");
+}

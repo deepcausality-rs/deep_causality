@@ -8,7 +8,8 @@
 //! simplices, prisms, circular segments and whole disks. All boxes have unequal sides and none
 //! sits at the origin.
 
-use deep_causality_num::Float106;
+use deep_causality_algebra::RealField;
+use deep_causality_num::{BFloat16, Float106, FromPrimitive};
 use deep_causality_topology::{
     CellClass, CubicalReggeGeometry, CutCell, CutCellRegistry, LatticeComplex, Primitive,
     SourceGeometry, TopologyErrorEnum,
@@ -383,6 +384,53 @@ fn halfspace_normalises_the_normal_at_every_magnitude() {
 }
 
 #[test]
+fn halfspace_keeps_an_offset_near_the_scalar_limit() {
+    // `offset / 0.9` overflows, `offset / |normal|` does not.
+    let raw = 0.95 * f64::MAX;
+    let Primitive::Halfspace { normal, offset } = Primitive::<2, f64>::halfspace([0.9, 0.9], raw)
+    else {
+        panic!("halfspace builds a Halfspace");
+    };
+    let half = 0.5f64.sqrt();
+    assert_close(normal[0], half, 1e-15, "x component");
+    assert!(
+        (offset / (raw / 0.9f64.hypot(0.9)) - 1.0).abs() < 1e-15,
+        "{offset}"
+    );
+}
+
+/// The class of the cell `[0, 1] × [0, 2]` with the solid `{ x ≤ width }`.
+fn class_at_width<R: RealField + FromPrimitive>(width: R) -> CellClass {
+    let two = R::one() + R::one();
+    let plane = Primitive::<2, R>::halfspace([R::one(), R::zero()], width);
+    CutCell::from_box(&plane, [R::zero(); 2], [R::one(), two])
+        .expect("a half-space clips every box")
+        .class()
+}
+
+fn check_tolerance_follows_the_scalar<R: RealField + FromPrimitive>() {
+    let lift = |v: f64| R::from_f64(v).expect("a small constant lifts");
+    let eps = R::epsilon();
+    // A sliver of one rounding error is no cut, and one of the square root of it is.
+    assert_eq!(class_at_width(eps), CellClass::Fluid);
+    assert_eq!(class_at_width(R::one() - eps), CellClass::Solid);
+    assert_eq!(class_at_width(eps.sqrt()), CellClass::Cut);
+    assert_eq!(class_at_width(R::one() - eps.sqrt()), CellClass::Cut);
+    assert_eq!(class_at_width(lift(0.5)), CellClass::Cut);
+}
+
+#[test]
+fn the_smallest_cut_follows_the_precision_of_the_scalar() {
+    check_tolerance_follows_the_scalar::<BFloat16>();
+    check_tolerance_follows_the_scalar::<f32>();
+    check_tolerance_follows_the_scalar::<f64>();
+    check_tolerance_follows_the_scalar::<Float106>();
+    // At `f64` the bound is a relative volume of `1e-12`.
+    assert_eq!(class_at_width(1.0e-12), CellClass::Fluid);
+    assert_eq!(class_at_width(1.0e-12 * (1.0 + 1e-9)), CellClass::Cut);
+}
+
+#[test]
 fn a_zero_normal_makes_the_cell_solid_or_fluid_by_the_sign_of_the_offset() {
     let class = |offset| {
         clip(
@@ -525,26 +573,125 @@ fn a_circular_segment_has_its_closed_form_measures() {
 }
 
 #[test]
-fn a_disk_inside_the_cell_keeps_its_whole_circumference_and_has_no_normal() {
+fn a_disk_inside_the_cell_keeps_its_whole_circumference_as_four_oriented_walls() {
+    let axes = [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]];
     let (c, r) = ([0.7, 1.9], 0.4);
-    let cell = clip(&Primitive::<2, f64>::ball(c, r), [0.0, 1.0], [2.0, 4.0]);
-    assert_eq!(cell.class(), CellClass::Cut);
-    assert_eq!(cell.apertures(), &[[1.0; 2]; 2]);
-    assert_close(cell.fluid_volume(), 6.0 - PI * r * r, 1e-14, "fluid area");
-    let f = &cell.fragments()[0];
-    assert_close(f.area(), 2.0 * PI * r, 1e-14, "circumference");
-    assert_eq!(f.outward_normal(), &[0.0, 0.0]);
-    assert_eq!(f.centroid(), &c);
+    // The second box touches the disk on two sides.
+    for (lo, hi) in [([0.0, 1.0], [2.0, 4.0]), ([c[0] - r, 1.0], [2.0, c[1] + r])] {
+        let cell = clip(&Primitive::<2, f64>::ball(c, r), lo, hi);
+        assert_eq!(cell.class(), CellClass::Cut);
+        // A side the disk touches to rounding holds a chord of the square root of that.
+        for aperture in cell.apertures().as_flattened() {
+            assert_close(*aperture, 1.0, 1e-7, "wet face");
+        }
+        assert_close(
+            cell.fluid_volume(),
+            cell.full_volume() - PI * r * r,
+            1e-14,
+            "fluid area",
+        );
+        assert_eq!(cell.fragments().len(), 4);
+        for (f, n) in cell.fragments().iter().zip(&axes) {
+            assert_close(f.area(), 0.5 * PI * r, 1e-15, "a quarter of the circle");
+            assert_eq!(f.outward_normal(), n);
+            assert_eq!(f.centroid(), &[c[0] + r * n[0], c[1] + r * n[1]]);
+        }
+    }
 
     let long = clip(
         &Primitive::<3, f64>::cylinder(1, [c[0], 9.0, c[1]], r),
         [0.0, 0.0, 1.0],
         [2.0, 5.0, 4.0],
     );
-    let f = &long.fragments()[0];
-    assert_close(f.area(), 2.0 * PI * r * 5.0, 1e-13, "lateral area");
-    assert_eq!(f.outward_normal(), &[0.0; 3]);
-    assert_eq!(f.centroid(), &[c[0], 2.5, c[1]]);
+    assert_eq!(long.fragments().len(), 4);
+    for (f, n) in long.fragments().iter().zip(&axes) {
+        assert_close(f.area(), 0.5 * PI * r * 5.0, 1e-14, "lateral area");
+        assert_eq!(f.outward_normal(), &[n[0], 0.0, n[1]]);
+        assert_eq!(f.centroid(), &[c[0] + r * n[0], 2.5, c[1] + r * n[1]]);
+    }
+}
+
+#[test]
+fn a_disk_across_a_narrow_strip_keeps_one_wall_per_side() {
+    // The strip `|x − cx| ≤ w` cuts the circle into a cap above and a cap below.
+    let (c, r, w) = ([0.5, 0.2], 1.0f64, 0.1f64);
+    let cell = clip(
+        &Primitive::<2, f64>::ball(c, r),
+        [c[0] - w, c[1] - 1.5],
+        [c[0] + w, c[1] + 1.25],
+    );
+    let [top, bottom] = cell.fragments() else {
+        panic!("two walls expected, got {:?}", cell.fragments());
+    };
+    for (f, up) in [(top, 1.0), (bottom, -1.0)] {
+        assert_close(f.area(), 2.0 * r * (w / r).asin(), 1e-14, "cap length");
+        assert_close(f.outward_normal()[0], 0.0, 1e-14, "cap normal");
+        assert_close(f.outward_normal()[1], up, 1e-15, "cap normal");
+        assert_close(f.centroid()[1], c[1] + up * r, 1e-15, "cap anchor");
+    }
+}
+
+#[test]
+fn the_walls_of_a_cell_with_several_arcs_satisfy_the_divergence_theorem() {
+    // Every box straddling a disk of its own size: up to four arcs, some of them longer than a
+    // half circle. A wall of length `s` contributes its chord `2r·sin(s/2r)` along its normal.
+    let (c, r) = ([0.13, -0.21], 0.5);
+    let disk = Primitive::<2, f64>::ball(c, r);
+    let mut seen = [0usize; 6];
+    let sides = [0.05, 0.31, 0.44, 0.47, 0.499, 0.52, 0.7];
+    for left in sides {
+        for right in sides {
+            for (below, above) in [
+                (0.3, 0.45),
+                (0.47, 0.49),
+                (0.6, 0.2),
+                (0.8, 0.9),
+                (0.48, 0.7),
+            ] {
+                let lo = [c[0] - left, c[1] - below];
+                let hi = [c[0] + right, c[1] + above];
+                let cell = clip(&disk, lo, hi);
+                if !cell.class().is_cut() {
+                    continue;
+                }
+                seen[cell.fragments().len()] += 1;
+                let wall = wall_vector(&cell, &lo, &hi);
+                let mut total = 0.0;
+                let mut chords = [0.0; 2];
+                for f in cell.fragments() {
+                    total += f.area();
+                    let chord = 2.0 * r * (f.area() / (2.0 * r)).sin();
+                    for a in 0..2 {
+                        chords[a] += chord * f.outward_normal()[a];
+                        assert_close(
+                            f.centroid()[a],
+                            c[a] + r * f.outward_normal()[a],
+                            1e-15,
+                            "anchor",
+                        );
+                        assert!(
+                            f.centroid()[a] >= lo[a] - 1e-14 && f.centroid()[a] <= hi[a] + 1e-14
+                        );
+                    }
+                }
+                for a in 0..2 {
+                    assert_close(
+                        chords[a],
+                        wall[a],
+                        1e-13,
+                        &format!("walls in {lo:?}..{hi:?}"),
+                    );
+                }
+                assert_close(
+                    face_support(&cell, &lo, &hi, &c) - r * total,
+                    2.0 * cell.fluid_volume(),
+                    1e-13,
+                    "area from the divergence theorem",
+                );
+            }
+        }
+    }
+    assert!(seen[1..5].iter().all(|&n| n > 0), "arc counts {seen:?}");
 }
 
 #[test]
@@ -781,5 +928,117 @@ fn a_registry_clips_each_cell_at_its_physical_position() {
             &disk,
             |a, i| base[a] * (ratio[a].powi(i as i32) - 1.0) / (ratio[a] - 1.0),
         );
+    }
+}
+
+/// The registry of `body` is the registry of the same body shifted by `by` cells, read at the
+/// shifted cells.
+fn check_translation<const D: usize>(
+    lattice: &LatticeComplex<D, f64>,
+    spacing: [f64; D],
+    by: [usize; D],
+    body: impl Fn([f64; D]) -> Primitive<D, f64>,
+    center: [f64; D],
+) {
+    let geom = CubicalReggeGeometry::per_axis(spacing);
+    let build = |c| CutCellRegistry::from_primitive(lattice, &geom, &body(c)).expect("supported");
+    let home = build(center);
+    let moved = build(core::array::from_fn(|a| {
+        (center[a] + by[a] as f64 * spacing[a]) % (lattice.shape()[a] as f64 * spacing[a])
+    }));
+    assert_eq!(home.len(), moved.len());
+    assert!(home.len() > 4);
+    let cells: Vec<_> = lattice.iter_cells(D).collect();
+    for (&id, cut) in home.iter() {
+        let p = cells[id].position();
+        let q: [usize; D] = core::array::from_fn(|a| (p[a] + by[a]) % lattice.shape()[a]);
+        let at = cells
+            .iter()
+            .position(|c| *c.position() == q)
+            .expect("on the torus");
+        let got = moved.get(at).expect("the shifted cell is recorded");
+        assert_eq!(got.class(), cut.class(), "cell {p:?} moved to {q:?}");
+        assert_close(got.fluid_volume(), cut.fluid_volume(), 1e-13, "volume");
+        assert_eq!(got.fragments().len(), cut.fragments().len());
+        let area = |c: &CutCell<D, f64>| c.fragments().iter().map(|f| f.area()).sum::<f64>();
+        assert_close(area(got), area(cut), 1e-12, "wall area");
+        for a in 0..D {
+            for side in 0..2 {
+                let (g, w) = (got.apertures()[a][side], cut.apertures()[a][side]);
+                assert_close(g, w, 1e-12, "aperture");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_body_across_a_periodic_seam_is_the_shifted_body() {
+    let torus = LatticeComplex::<2, f64>::square_torus(8);
+    let ball = |c| Primitive::<2, f64>::ball(c, 0.63);
+    for by in [[4, 0], [0, 4], [4, 4], [3, 5], [5, 3]] {
+        check_translation(&torus, [0.25, 0.3], by, ball, [1.02, 1.21]);
+    }
+    let space = LatticeComplex::<3, f64>::cubic_torus(6);
+    for axis in 0..3 {
+        let rod = |c| Primitive::<3, f64>::cylinder(axis, c, 0.4);
+        check_translation(&space, [0.25; 3], [3, 3, 3], rod, [0.77, 0.71, 0.74]);
+    }
+}
+
+#[test]
+fn a_body_centre_may_lie_in_any_period() {
+    let lattice = LatticeComplex::<2, f64>::new([8, 9], [true, false]);
+    let geom = CubicalReggeGeometry::unit();
+    let build = |x| {
+        CutCellRegistry::from_primitive(&lattice, &geom, &Primitive::ball([x, 4.0], 1.5))
+            .expect("supported")
+    };
+    assert_eq!(build(3.25), build(11.25));
+    assert_eq!(build(3.25), build(-12.75));
+    // Nothing continues past an open axis.
+    let beside = Primitive::ball([4.0, -2.0], 1.5);
+    let reg = CutCellRegistry::from_primitive(&lattice, &geom, &beside).expect("supported");
+    assert!(reg.is_empty());
+}
+
+#[test]
+fn both_ends_of_a_body_can_cut_the_same_cell() {
+    // One cell around the period: the disk on the seam enters it from both sides.
+    let lattice = LatticeComplex::<2, f64>::new([1, 4], [true, false]);
+    let geom = CubicalReggeGeometry::unit();
+    let r = 0.4;
+    let disk = Primitive::ball([0.0, 1.5], r);
+    let reg = CutCellRegistry::from_primitive(&lattice, &geom, &disk).expect("supported");
+    assert_eq!(reg.len(), 1);
+    let cell = reg.get(1).expect("the second cell holds the disk");
+    assert_close(cell.fluid_volume(), 1.0 - PI * r * r, 1e-15, "fluid area");
+    let mouth = 1.0 - 2.0 * r;
+    for side in 0..2 {
+        assert_close(cell.apertures()[0][side], mouth, 1e-15, "seam face");
+        assert_close(cell.apertures()[1][side], 1.0, 0.0, "open face");
+    }
+    let [right, left] = cell.fragments() else {
+        panic!("one wall per side expected");
+    };
+    assert_close(
+        right.area() + left.area(),
+        2.0 * PI * r,
+        1e-14,
+        "circumference",
+    );
+    assert_close(right.outward_normal()[0], 1.0, 1e-15, "right wall");
+    assert_close(left.outward_normal()[0], -1.0, 1e-15, "left wall");
+}
+
+#[test]
+fn a_body_wider_than_the_period_is_refused() {
+    let lattice = LatticeComplex::<2, f64>::new([4, 9], [true, false]);
+    let geom = CubicalReggeGeometry::unit();
+    let build =
+        |r| CutCellRegistry::from_primitive(&lattice, &geom, &Primitive::ball([1.0, 4.0], r));
+    assert!(build(2.0).is_ok());
+    match build(2.1).expect_err("the body overlaps itself").0 {
+        TopologyErrorEnum::InvalidInput(m) => assert!(m.contains("periodic axis 0"), "{m}"),
+        e => panic!("unexpected error {e:?}"),
     }
 }

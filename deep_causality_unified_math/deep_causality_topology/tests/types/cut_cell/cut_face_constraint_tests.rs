@@ -15,8 +15,8 @@
 use deep_causality_algebra::RealField;
 use deep_causality_num::{Float106, FromPrimitive};
 use deep_causality_topology::{
-    CellularComplex, CutCell, CutCellRegistry, CutConstraintKind, CutFaceConstraint,
-    CutFaceFragment, LatticeCell, LatticeComplex, SourceGeometry,
+    CellularComplex, CubicalReggeGeometry, CutCell, CutCellRegistry, CutConstraintKind,
+    CutFaceConstraint, CutFaceFragment, LatticeCell, LatticeComplex, Primitive, SourceGeometry,
 };
 
 fn tol<R: RealField + FromPrimitive>() -> R {
@@ -395,7 +395,6 @@ fn a_cut_cell_without_a_wall_direction_emits_no_rows() {
     };
     assert_eq!(rows(&[]), 0, "no wall");
     assert_eq!(rows(&[(0.0, [1.0, 0.0])]), 0, "a wall of zero area");
-    assert_eq!(rows(&[(1.0, [1.0, 0.0]), (1.0, [-1.0, 0.0])]), 0, "opposed");
     assert_eq!(rows(&[(1.0, [1.0, 0.0])]), 2, "a wall");
 }
 
@@ -416,4 +415,92 @@ fn constraint_rows_follow_the_cell_order_when_it_is_deterministic() {
         .map(|r| r.row_weight() - 1.0)
         .collect();
     assert_eq!(weights, [0.0, 3.0, 8.0, 11.0, 17.0, 20.0, 24.0]);
+}
+
+/// The directions of the rows of one kind.
+fn directions<const D: usize>(
+    lattice: &LatticeComplex<D, f64>,
+    rows: &[CutFaceConstraint<f64>],
+    kind: CutConstraintKind,
+) -> Vec<[f64; D]> {
+    rows.iter()
+        .filter(|r| r.kind() == kind)
+        .map(|r| row_direction(lattice, r))
+        .collect()
+}
+
+#[test]
+fn opposed_walls_keep_their_common_frame() {
+    // The normals cancel; both walls still have the same tangent. A wall without a normal adds
+    // its area only.
+    let lattice = LatticeComplex::<2, f64>::square_open(4);
+    let walls = [(0.75, [0.6, 0.8]), (0.5, [0.0, 0.0]), (0.75, [-0.6, -0.8])];
+    let rows = one_cut_cell(&lattice, [1, 1], [[1.0; 2]; 2], &walls).cut_face_constraints(&lattice);
+    assert_eq!(rows.len(), 2);
+    let normal = directions(&lattice, &rows, CutConstraintKind::NoPenetration);
+    let tangent = directions(&lattice, &rows, CutConstraintKind::Tangential);
+    assert_eq!((normal.len(), tangent.len()), (1, 1));
+    assert!((dot(&normal[0], &[0.6, 0.8]).abs() - 1.0).abs() < 1e-14);
+    assert!(dot(&tangent[0], &[0.6, 0.8]).abs() < 1e-14);
+    assert_eq!(rows[0].row_weight(), 2.0);
+
+    let space = LatticeComplex::<3, f64>::open([4, 5, 4]);
+    let walls = [(1.0, [0.0, 0.0, 1.0]), (1.0, [0.0, 0.0, -1.0])];
+    let rows = one_cut_cell(&space, [1; 3], [[1.0; 2]; 3], &walls).cut_face_constraints(&space);
+    let tangent = directions(&space, &rows, CutConstraintKind::Tangential);
+    assert_eq!((rows.len(), tangent.len()), (3, 2));
+    assert!(tangent.iter().all(|t| t[2].abs() < 1e-15));
+}
+
+/// Rows whose directions are an orthonormal basis, all of them tangential.
+fn check_full_no_slip<const D: usize>(
+    lattice: &LatticeComplex<D, f64>,
+    rows: &[CutFaceConstraint<f64>],
+) {
+    let t = directions(lattice, rows, CutConstraintKind::Tangential);
+    assert_eq!((rows.len(), t.len()), (D, D));
+    for i in 0..D {
+        for j in 0..D {
+            let want = if i == j { 1.0 } else { 0.0 };
+            assert!((dot(&t[i], &t[j]) - want).abs() < 1e-14, "{t:?}");
+        }
+    }
+}
+
+#[test]
+fn a_body_inside_a_cell_stops_the_flow_in_every_direction() {
+    let plane = LatticeComplex::<2, f64>::square_open(5);
+    let geom = CubicalReggeGeometry::unit();
+    let disk = Primitive::ball([1.4, 2.5], 0.3);
+    let reg = CutCellRegistry::from_primitive(&plane, &geom, &disk).unwrap();
+    let rows = reg.cut_face_constraints(&plane);
+    check_full_no_slip(&plane, &rows);
+    assert!((rows[0].row_weight() - 0.6 * std::f64::consts::PI).abs() < 1e-14);
+
+    let space = LatticeComplex::<3, f64>::open([4, 4, 2]);
+    let rod = Primitive::cylinder(2, [1.4, 1.5, 0.0], 0.3);
+    let reg = CutCellRegistry::from_primitive(&space, &CubicalReggeGeometry::unit(), &rod).unwrap();
+    check_full_no_slip(&space, &reg.cut_face_constraints(&space));
+}
+
+#[test]
+fn a_disk_across_a_narrow_strip_stops_the_flow_along_its_walls() {
+    // Cells of width 0.2 in the middle of a disk of radius 1.2 see its top and bottom at once.
+    let lattice = LatticeComplex::<2, f64>::square_open(12);
+    let geom = CubicalReggeGeometry::per_axis([0.2, 4.0]);
+    let u =
+        |rows: &[CutFaceConstraint<f64>]| directions(&lattice, rows, CutConstraintKind::Tangential);
+    for (cx, count) in [(1.1, 1), (1.07, 2)] {
+        let disk = Primitive::ball([cx, 6.0], 1.2);
+        let reg = CutCellRegistry::from_primitive(&lattice, &geom, &disk).unwrap();
+        let id = lattice
+            .cells(2)
+            .position(|c| *c.position() == [5, 1])
+            .unwrap();
+        let mut one = CutCellRegistry::new();
+        one.insert(id, reg.get(id).expect("the middle strip is cut").clone());
+        let t = u(&one.cut_face_constraints(&lattice));
+        assert_eq!(t.len(), count, "centre {cx}: {t:?}");
+        assert!(t[0][0].abs() > 0.99, "the walls run along x: {t:?}");
+    }
 }

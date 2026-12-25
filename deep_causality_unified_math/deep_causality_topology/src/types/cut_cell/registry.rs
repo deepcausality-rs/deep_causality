@@ -8,9 +8,11 @@
 
 use super::carrier::CutCell;
 use super::cut_face_constraint::{CutConstraintKind, CutFaceConstraint};
+use super::cut_face_fragment::CutFaceFragment;
 use crate::traits::neighborhood::CellId;
 use crate::types::cubical_regge_geometry::CubicalReggeGeometry;
 use crate::types::cubical_regge_geometry::SignatureMarker;
+use crate::types::cubical_regge_geometry::has_hodge_star::per_edge_corner_product;
 use crate::types::lattice_complex::{LatticeCell, LatticeComplex};
 use deep_causality_algebra::RealField;
 use std::collections::HashMap;
@@ -128,6 +130,11 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
     /// `true` iff no cells are recorded (the whole domain is fluid).
     pub fn is_empty(&self) -> bool {
         self.cells.is_empty()
+    }
+
+    /// `true` iff some recorded cell is not fully wetted, so that the registry changes the star.
+    pub(crate) fn has_body(&self) -> bool {
+        self.cells.values().any(|c| c.volume_fraction() != R::one())
     }
 
     /// The recorded [`CutCell`] for the top cell at index `cell_id`, or `None` (full fluid).
@@ -268,6 +275,12 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
     /// constrained projector's KKT system stays solvable; the binary single-edge pin is the
     /// unit-weight, single-entry special case (design Decision 2, Lever A).
     ///
+    /// Where a cell holds several fragments whose normals cancel at least half of the wetted area
+    /// (the two sides of a thin body, or a body enclosed by the cell), the mean normal does not
+    /// describe the wall. The tangential rows then span the tangents of all fragments, and a
+    /// `NoPenetration` row is added only for a direction normal to every one of them. A body
+    /// enclosed by the cell has tangents in every direction, so its `D` rows are all tangential.
+    ///
     /// Aperture weighting: a parallel edge sitting at a perpendicular face corner is weighted by
     /// the product of that corner's per-axis face apertures, normalised so the row's weights sum to
     /// one; an edge on a dry face drops out. On a fully-wetted cut (every aperture `1`)
@@ -293,11 +306,13 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
             }
             // Area-weighted outward normal and total wetted area.
             let mut area_total = R::zero();
+            let mut oriented_area = R::zero();
             let mut normal_acc = [R::zero(); D];
             for f in fragments {
                 let a = f.area();
                 area_total += a;
                 let n = f.outward_normal();
+                oriented_area += a * n.iter().fold(R::zero(), |s, &c| s + c * c).sqrt();
                 for (d, acc) in normal_acc.iter_mut().enumerate() {
                     *acc += a * n[d];
                 }
@@ -309,31 +324,31 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
             for &c in normal_acc.iter() {
                 norm_sq += c * c;
             }
-            if norm_sq <= R::zero() {
+            if oriented_area <= R::zero() {
                 continue;
             }
-            let inv_norm = R::one() / norm_sq.sqrt();
-            let mut n_hat = [R::zero(); D];
-            for (d, nh) in n_hat.iter_mut().enumerate() {
-                *nh = normal_acc[d] * inv_norm;
-            }
+            let mean = norm_sq.sqrt();
+            let (normals, tangents) = if mean + mean > oriented_area {
+                let inv_norm = R::one() / mean;
+                let mut n_hat = [R::zero(); D];
+                for (d, nh) in n_hat.iter_mut().enumerate() {
+                    *nh = normal_acc[d] * inv_norm;
+                }
+                (vec![n_hat], wall_tangents(&n_hat))
+            } else {
+                opposed_wall_frame(fragments)
+            };
 
             let base = *cells[cell_id].position();
             let recon = self.axis_reconstruction(complex, cut, &base);
 
-            rows.push(constraint_row(
-                &recon,
-                &n_hat,
-                area_total,
-                CutConstraintKind::NoPenetration,
-            ));
-            for t_hat in wall_tangents(&n_hat) {
-                rows.push(constraint_row(
-                    &recon,
-                    &t_hat,
-                    area_total,
-                    CutConstraintKind::Tangential,
-                ));
+            for (directions, kind) in [
+                (normals, CutConstraintKind::NoPenetration),
+                (tangents, CutConstraintKind::Tangential),
+            ] {
+                for direction in directions {
+                    rows.push(constraint_row(&recon, &direction, area_total, kind));
+                }
             }
         }
         rows
@@ -408,12 +423,19 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
     /// The dual of a primal `k`-cell is assembled from the `2^{D−k}` top cubes incident to
     /// it (one per choice of `±` side along each complement axis), exactly as in the
     /// per-edge Hodge-star dual construction. This averages those incident cubes' fluid
-    /// fractions over the in-bounds corners. It **generalises the Stage-3 integer boundary
+    /// fractions, each weighted by the part of the dual cell its cube holds. The parts are equal
+    /// on uniform and per-axis spacings; on a graded metric they are the products of the
+    /// complement-axis edge lengths. It **generalises the Stage-3 integer boundary
     /// clip**: when the immersed surface is an axis-aligned plane coincident with a wall,
     /// the outside cubes are solid (fraction `0`) and the inside cubes fluid (fraction `1`),
     /// so a `b`-fold wall incidence yields exactly `2^{-b}` — the `boundary_clip` value. On
     /// an empty registry every cube is fluid and the factor is `1` (no clip).
-    pub fn dual_fluid_fraction(&self, complex: &LatticeComplex<D, R>, cell: &LatticeCell<D>) -> R {
+    pub fn dual_fluid_fraction<S: SignatureMarker>(
+        &self,
+        geom: &CubicalReggeGeometry<D, R, S>,
+        complex: &LatticeComplex<D, R>,
+        cell: &LatticeCell<D>,
+    ) -> R {
         let orientation = cell.orientation();
         let position = *cell.position();
         let complement_axes: Vec<usize> = (0..D)
@@ -430,6 +452,11 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
         // by the full corner count — not the survivor count — is what reproduces the integer
         // 2^{-b} boundary clip: b walls drop 2^{D−k}·(1 − 2^{-b}) corners to zero.
         let mut sum = R::zero();
+        // The graded counterparts: the wetted and the full volume of the in-bounds corners, and
+        // their number.
+        let mut wet_volume = R::zero();
+        let mut full_volume = R::zero();
+        let mut corners = R::zero();
         // Whether this edge's dual touches the immersed body (a registered cut/solid corner).
         // The cell-merging floor applies only to body-adjacent edges, so the legitimate
         // out-of-bounds wall clip (e.g. a 2^{-b} corner on a real wall) is never inflated.
@@ -478,6 +505,19 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
                     touches_body = true;
                 }
                 sum += frac;
+                if let Some(lengths) = geom.edge_lengths()
+                    && let Some(volume) = per_edge_corner_product(
+                        complex,
+                        lengths,
+                        &position,
+                        &complement_axes,
+                        mask_bits,
+                    )
+                {
+                    wet_volume += frac * volume;
+                    full_volume += volume;
+                    corners += R::one();
+                }
             }
         }
 
@@ -485,7 +525,11 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
         for _ in 0..num_masks {
             divisor += R::one();
         }
-        let fraction = sum / divisor;
+        let fraction = if full_volume > R::zero() {
+            wet_volume / full_volume * (corners / divisor)
+        } else {
+            sum / divisor
+        };
 
         // Cell-merging floor: a free (non-zero) body-adjacent dual fraction is inflated to
         // `min_fraction`, so a sliver edge dual cannot collapse the time step. A fully-dry (`0`)
@@ -541,6 +585,35 @@ fn wall_tangents<const D: usize, R: RealField>(n_hat: &[R; D]) -> Vec<[R; D]> {
         }
     }
     frame.split_off(1)
+}
+
+/// The normal and tangential directions of a cell whose fragments face each other: an orthonormal
+/// basis of the span of the fragments' tangents, and the normal they share when that span is not
+/// the whole space.
+fn opposed_wall_frame<const D: usize, R: RealField>(
+    fragments: &[CutFaceFragment<D, R>],
+) -> (Vec<[R; D]>, Vec<[R; D]>) {
+    let mut normals: Vec<[R; D]> = Vec::new();
+    let mut tangents: Vec<[R; D]> = Vec::new();
+    for f in fragments.iter().filter(|f| f.area() > R::zero()) {
+        let mut n = *f.outward_normal();
+        if !orthonormalize(&mut n, &[]) {
+            continue;
+        }
+        for mut t in wall_tangents(&n) {
+            if tangents.len() < D && orthonormalize(&mut t, &tangents) {
+                orthonormalize(&mut t, &tangents);
+                tangents.push(t);
+            }
+        }
+        if normals.is_empty() {
+            normals.push(n);
+        }
+    }
+    if tangents.len() == D {
+        normals.clear();
+    }
+    (normals, tangents)
 }
 
 /// Remove from `v` its components along the orthonormal `frame` and scale the residual to unit

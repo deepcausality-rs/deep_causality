@@ -83,6 +83,7 @@ impl<const D: usize, R: RealField + FromPrimitive> CubicalReggeGeometry<D, R, Eu
 ///
 /// Evaluates `tanh a − tanh b = sinh(a − b) / (cosh a · cosh b)`, so the short edges near the
 /// ends keep their relative accuracy and stay positive where `tanh` itself rounds to one.
+/// Where a hyperbolic function overflows, the common exponentials are cancelled first.
 /// Degenerates to uniform spacing as `β → 0`.
 fn tanh_spacing<R: RealField + FromPrimitive>(
     edge: usize,
@@ -98,10 +99,19 @@ fn tanh_spacing<R: RealField + FromPrimitive>(
     if end.abs() < R::epsilon() {
         return total_length / count;
     }
-    // cosh(β(ξ_j − ½)), even in the distance of vertex `j` from the centre.
-    let cosh_at = |vertex: usize| {
+    // |β(ξ_j − ½)|, up to the sign of β.
+    let argument = |vertex: usize| {
         let offset = R::from_usize((2 * vertex).abs_diff(edges)).expect("index fits in R");
-        (half_beta * offset / count).cosh()
+        half_beta * offset / count
     };
-    total_length * ((beta / count).sinh() / cosh_at(edge) / cosh_at(edge + 1)) / (two * end)
+    let (step, a, b) = (beta / count, argument(edge), argument(edge + 1));
+    let (sinh, cosh_a, cosh_b) = (step.sinh(), a.cosh(), b.cosh());
+    if sinh.is_finite() && cosh_a.is_finite() && cosh_b.is_finite() {
+        return total_length * (sinh / cosh_a / cosh_b) / (two * end);
+    }
+    let (step, a, b) = (step.abs(), a.abs(), b.abs());
+    let decay = |x: R| (-(x + x)).exp();
+    let ratio = two * (step - a - b).exp() * (R::one() - decay(step))
+        / ((R::one() + decay(a)) * (R::one() + decay(b)));
+    total_length * ratio / (two * end.abs())
 }

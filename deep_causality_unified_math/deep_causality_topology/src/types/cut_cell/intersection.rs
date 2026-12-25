@@ -9,7 +9,7 @@
 use super::carrier::CutCell;
 use super::cut_face_fragment::CutFaceFragment;
 use super::geometry::{
-    circle_in_rect_arc, cube_section, cube_solid_fraction, half_chord, rect_disk_solid_area, rmax,
+    circle_in_rect_arcs, cube_section, cube_solid_fraction, half_chord, rect_disk_solid_area, rmax,
     rmin,
 };
 use super::primitive::Primitive;
@@ -35,16 +35,6 @@ fn disk_chord_overlap<R: RealField>(
     let lo = rmax(seg_center - h, seg_lo);
     let hi = rmin(seg_center + h, seg_hi);
     rmax(hi - lo, R::zero())
-}
-
-/// The surface anchor and unit outward normal of the arc a disk leaves in a cell, both in the
-/// disk's plane. `direction` is the arc's mean outward normal; without one (a full circle) the
-/// normal is zero and the anchor is the disk centre.
-fn arc_frame<R: RealField>(center: [R; 2], r: R, direction: Option<[R; 2]>) -> ([R; 2], [R; 2]) {
-    match direction {
-        Some(n) => ([center[0] + r * n[0], center[1] + r * n[1]], n),
-        None => (center, [R::zero(); 2]),
-    }
 }
 
 /// The two tolerances a cut-cell measure is gated against, one per dimensionality.
@@ -80,7 +70,7 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCell<D, R> {
             l[a] = hi[a] - lo[a];
             full *= l[a];
         }
-        let rel = R::from_f64(1e-12).expect("1e-12 representable");
+        let rel = relative_tolerance::<R>();
         // Two tolerances, because two quantities are gated and a tolerance has to carry the
         // dimensions of what it is compared against. Volumes are `D`-measures. Every cut-surface
         // measure is a `(D−1)`-measure: the planar cross-section of a half-space cut, the curved
@@ -274,26 +264,26 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCell<D, R> {
             }
         }
 
-        // Fragment: the curved cylinder surface inside the cell, anchored at the cell centre
-        // along the cylinder axis.
-        let (arc, direction) = circle_in_rect_arc(lo2, hi2, c2, radius);
+        // Fragments: the curved cylinder surface inside the cell, one per arc of the cross-section,
+        // anchored at the cell centre along the cylinder axis.
         let mut fragments = Vec::new();
-        let area = arc * l[axis];
-        if area > tol.surface {
-            let (anchor, n) = arc_frame(c2, radius, direction);
-            let mut normal = [R::zero(); D];
-            normal[p] = n[0];
-            normal[q] = n[1];
-            let mut centroid = [R::zero(); D];
-            centroid[p] = anchor[0];
-            centroid[q] = anchor[1];
-            centroid[axis] = lo[axis] + l[axis] / (R::one() + R::one());
-            fragments.push(CutFaceFragment::new(
-                area,
-                normal,
-                centroid,
-                super::source_geometry::SourceGeometry::Cylinder,
-            ));
+        for (arc, n) in circle_in_rect_arcs(lo2, hi2, c2, radius) {
+            let area = arc * l[axis];
+            if area > tol.surface {
+                let mut normal = [R::zero(); D];
+                normal[p] = n[0];
+                normal[q] = n[1];
+                let mut centroid = [R::zero(); D];
+                centroid[p] = c2[0] + radius * n[0];
+                centroid[q] = c2[1] + radius * n[1];
+                centroid[axis] = lo[axis] + l[axis] / (R::one() + R::one());
+                fragments.push(CutFaceFragment::new(
+                    area,
+                    normal,
+                    centroid,
+                    super::source_geometry::SourceGeometry::Cylinder,
+                ));
+            }
         }
         Self::cut(full, fluid, apertures, fragments)
     }
@@ -339,23 +329,34 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCell<D, R> {
             }
         }
 
-        let (arc, direction) = circle_in_rect_arc(lo2, hi2, c2, radius);
         let mut fragments = Vec::new();
-        if arc > tol.surface {
-            let (anchor, n) = arc_frame(c2, radius, direction);
-            let mut normal = [R::zero(); D];
-            let mut centroid = [R::zero(); D];
-            normal[..2].copy_from_slice(&n);
-            centroid[..2].copy_from_slice(&anchor);
-            fragments.push(CutFaceFragment::new(
-                arc,
-                normal,
-                centroid,
-                super::source_geometry::SourceGeometry::Sphere,
-            ));
+        for (arc, n) in circle_in_rect_arcs(lo2, hi2, c2, radius) {
+            if arc > tol.surface {
+                let mut normal = [R::zero(); D];
+                let mut centroid = [R::zero(); D];
+                for a in 0..2 {
+                    normal[a] = n[a];
+                    centroid[a] = c2[a] + radius * n[a];
+                }
+                fragments.push(CutFaceFragment::new(
+                    arc,
+                    normal,
+                    centroid,
+                    super::source_geometry::SourceGeometry::Sphere,
+                ));
+            }
         }
         Self::cut(full, fluid, apertures, fragments)
     }
+}
+
+/// The measure below which a cut is rounding, relative to the cell: `ε^(3/4)`, three quarters of
+/// the scalar's digits, scaled to be `1e-12` at `f64`.
+fn relative_tolerance<R: RealField + FromPrimitive>() -> R {
+    let quarter_digits = R::epsilon().sqrt().sqrt();
+    // `f64::EPSILON^(3/4)` is `2^-39`.
+    let scale = R::from_f64(1e-12 * (1u64 << 39) as f64).expect("a value near one half lifts");
+    quarter_digits * quarter_digits * quarter_digits * scale
 }
 
 /// The wetted fraction of a face of measure `full` of which `solid` is dry. `solid` can exceed
@@ -369,12 +370,25 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCellRegistry<D, R> {
     /// using the physical node coordinates implied by `geom` (the separable / tensor-product
     /// grid the unit, uniform, per-axis and graded `PerEdge` tiers all produce — design D7).
     /// Only cut and solid cells are recorded; fluid cells stay on the fast path.
+    ///
+    /// A ball or cylinder that reaches past the end of a periodic axis continues at its other
+    /// end, and its centre may lie in any period. A half-space is not periodic: it fills the
+    /// domain up to its plane, whatever the axes.
+    ///
+    /// # Errors
+    /// `TopologyError::InvalidInput` for a primitive the clip does not support, and for a body
+    /// wider than a periodic axis it crosses, which would overlap itself.
     pub fn from_primitive<S: SignatureMarker>(
         complex: &LatticeComplex<D, R>,
         geom: &CubicalReggeGeometry<D, R, S>,
         primitive: &Primitive<D, R>,
     ) -> Result<Self, TopologyError> {
         let nodes = separable_node_coords(complex, geom);
+        let periods = core::array::from_fn(|a| {
+            let length = nodes[a][nodes[a].len() - 1];
+            (complex.periodic()[a] && length > R::zero()).then_some(length)
+        });
+        let images = primitive.periodic_images(&periods)?;
         let mut registry = Self::new();
 
         for cell in complex.iter_cells(D) {
@@ -385,7 +399,10 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCellRegistry<D, R> {
                 lo[a] = nodes[a][base[a]];
                 hi[a] = nodes[a][base[a] + 1];
             }
-            let cut = CutCell::from_box(primitive, lo, hi)?;
+            let mut cut = CutCell::from_box(&images[0], lo, hi)?;
+            for image in &images[1..] {
+                cut = cut.with_disjoint_body(CutCell::from_box(image, lo, hi)?);
+            }
             if !cut.class().is_fluid()
                 && let Some(idx) = complex.cell_index(&cell)
             {

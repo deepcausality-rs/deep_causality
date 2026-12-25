@@ -219,3 +219,32 @@ fn leray_projection_stays_divergence_free_under_strong_grading() {
         "graded-metric Leray projection divergence {div:e} above solve exactness"
     );
 }
+
+/// The edge lengths along the graded axis for `edges` edges.
+fn tanh_edges<R: RealField + FromPrimitive>(edges: usize, length: R, beta: R) -> Vec<R> {
+    let lattice = LatticeComplex::<1, R>::open([edges + 1]);
+    CubicalReggeGeometry::from_graded_tanh(&lattice, 0, length, beta)
+        .edge_lengths()
+        .expect("a graded metric is per edge")
+        .to_vec()
+}
+
+#[test]
+fn tanh_grading_stays_finite_where_the_hyperbolic_functions_overflow() {
+    // `cosh` overflows from about 89 in `f32`; in `f64` the same clustering is in range.
+    for (edges, beta) in [(1, 250.0), (2, 250.0), (3, 280.0), (5, 200.0), (5, -200.0)] {
+        let single = tanh_edges::<f32>(edges, 2.0, beta as f32);
+        let double = tanh_edges::<f64>(edges, 2.0, beta);
+        for (e, (s, d)) in single.iter().zip(&double).enumerate() {
+            // Below the smallest normal number of `f32` only the absolute error is bounded.
+            let tol = 4e-5 * d + f64::from(f32::MIN_POSITIVE);
+            assert!(
+                (f64::from(*s) - d).abs() <= tol,
+                "{edges} edges, {beta}, edge {e}: {s}, {d}"
+            );
+        }
+    }
+    // A vertex sits at the centre of an even number of edges, so the two beside it share the axis.
+    let extreme = tanh_edges::<f64>(4, 3.0, 4000.0);
+    assert_eq!(extreme, [0.0, 1.5, 1.5, 0.0]);
+}

@@ -6,6 +6,7 @@
 //! Analytic immersed-surface primitives a cut-cell registry can be built from.
 
 use super::source_geometry::SourceGeometry;
+use crate::TopologyError;
 use deep_causality_algebra::RealField;
 /// An analytic immersed surface bounding a **solid** region; the fluid is the complement.
 ///
@@ -50,13 +51,18 @@ impl<const D: usize, R: RealField> Primitive<D, R> {
             norm2 += (c / scale) * (c / scale);
         }
         let norm = norm2.sqrt();
+        // `norm ≥ 1`, so dividing by it first stays in range where `offset / scale` does not.
+        let mut unit_offset = offset / scale / norm;
+        if !unit_offset.is_finite() {
+            unit_offset = offset / norm / scale;
+        }
         let mut unit = normal;
         for c in &mut unit {
             *c = *c / scale / norm;
         }
         Self::Halfspace {
             normal: unit,
-            offset: offset / scale / norm,
+            offset: unit_offset,
         }
     }
 
@@ -72,6 +78,65 @@ impl<const D: usize, R: RealField> Primitive<D, R> {
     /// A solid ball of the given `radius` centred at `center`.
     pub fn ball(center: [R; D], radius: R) -> Self {
         Self::Ball { center, radius }
+    }
+
+    /// The copies of the body that reach the domain `[0, period)` when it repeats along every
+    /// axis with a period. The first has its centre in the domain. A half-space does not repeat
+    /// and is returned as it is, and so is a cylinder along its own axis.
+    pub(super) fn periodic_images(
+        &self,
+        periods: &[Option<R>; D],
+    ) -> Result<Vec<Self>, TopologyError> {
+        let (center, radius, along) = match self {
+            Primitive::Halfspace { .. } => return Ok(vec![self.clone()]),
+            Primitive::Cylinder {
+                axis,
+                center,
+                radius,
+            } => (*center, *radius, Some(*axis)),
+            Primitive::Ball { center, radius } => (*center, *radius, None),
+        };
+
+        let mut centers = vec![center];
+        for (a, period) in periods.iter().enumerate() {
+            let Some(period) = *period else { continue };
+            if along == Some(a) {
+                continue;
+            }
+            if radius + radius > period {
+                return Err(TopologyError::InvalidInput(format!(
+                    "the body is wider than the periodic axis {a} and overlaps itself"
+                )));
+            }
+            let c = center[a] - period * (center[a] / period).floor();
+            for image in &mut centers {
+                image[a] = c;
+            }
+            let shifted = if c - radius < R::zero() {
+                c + period
+            } else if c + radius > period {
+                c - period
+            } else {
+                continue;
+            };
+            let copies: Vec<[R; D]> = centers
+                .iter()
+                .map(|image| {
+                    let mut copy = *image;
+                    copy[a] = shifted;
+                    copy
+                })
+                .collect();
+            centers.extend(copies);
+        }
+
+        Ok(centers
+            .into_iter()
+            .map(|center| match along {
+                Some(axis) => Self::cylinder(axis, center, radius),
+                None => Self::ball(center, radius),
+            })
+            .collect())
     }
 
     /// The [`SourceGeometry`] tag for fragments clipped from this primitive.

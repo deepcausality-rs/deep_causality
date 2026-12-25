@@ -112,3 +112,24 @@ fn test_k_ring_on_an_axis_the_ring_wraps_around() {
     check_every_cell::<2, 2>([3, 4], [true, true]);
     check_every_cell::<3, 1>([5], [true]);
 }
+
+#[test]
+fn test_k_ring_of_any_radius_covers_the_grid() {
+    // A radius beyond the grid reaches every other cell, for every representable radius.
+    fn reach<const K: usize>(periodic: [bool; 2]) -> Vec<usize> {
+        let c = LatticeComplex::<2, f64>::new([5, 4], periodic);
+        let mut ids: Vec<_> = KRing::<K>.neighbors(&c, 7).collect();
+        ids.sort_unstable();
+        ids
+    }
+    for periodic in [[true, true], [true, false], [false, false]] {
+        let all = reach::<9>(periodic);
+        let cells = (0..2)
+            .map(|a| [5, 4][a] - usize::from(!periodic[a]))
+            .product::<usize>();
+        assert_eq!(all.len(), cells - 1);
+        assert_eq!(reach::<{ usize::MAX }>(periodic), all);
+        assert_eq!(reach::<{ usize::MAX / 2 + 1 }>(periodic), all);
+        assert_eq!(reach::<{ usize::MAX / 2 }>(periodic), all);
+    }
+}

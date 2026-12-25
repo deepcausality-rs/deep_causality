@@ -158,7 +158,7 @@ pub fn viscous_surface_force<const D: usize, R: DecNsScalar>(
             for (i, s) in sample.iter_mut().enumerate() {
                 *s = centroid[i] + delta_h * n[i];
             }
-            let u_sample = sample_velocity(&velocity, &sample, &dx);
+            let u_sample = sample_velocity(&velocity, &sample, &dx, complex);
 
             // u·n (the wall-normal component of the sampled velocity).
             let mut u_dot_n = R::zero();
@@ -188,14 +188,23 @@ pub fn viscous_surface_force<const D: usize, R: DecNsScalar>(
 /// [`sample_velocity`] and [`sample_scalar`] differ only in what an *absent* corner contributes
 /// (the no-slip zero for the velocity, the wall value for the scalar). Which corners they read must
 /// not differ, so that decision is made here once rather than in each sampler.
+///
+/// Along a periodic axis the point is first moved into the domain, so a body on the seam samples
+/// the fluid on its other side.
 fn cell_and_fraction<const D: usize, R: DecNsScalar>(
     p: &[R; D],
     dx: &[R; D],
+    complex: &LatticeComplex<D, R>,
 ) -> ([usize; D], [R; D]) {
     let mut lo = [0usize; D];
     let mut frac = [R::zero(); D];
     for j in 0..D {
-        let g = p[j] / dx[j];
+        let mut g = p[j] / dx[j];
+        if complex.periodic()[j]
+            && let Some(cells) = R::from_usize(complex.shape()[j])
+        {
+            g -= cells * (g / cells).floor();
+        }
         let f = g.floor();
         let (k, k_r) = if f >= R::zero() {
             match f.to_usize() {
@@ -211,26 +220,43 @@ fn cell_and_fraction<const D: usize, R: DecNsScalar>(
     (lo, frac)
 }
 
+/// The vertex at the `corner` of the cell with lower corner `lo`, where bit `j` of `corner` selects
+/// the upper side along axis `j`. The upper side of the last cell along a periodic axis is the
+/// first vertex.
+fn corner_vertex<const D: usize, R: DecNsScalar>(
+    lo: &[usize; D],
+    corner: usize,
+    complex: &LatticeComplex<D, R>,
+) -> [usize; D] {
+    core::array::from_fn(|j| {
+        let k = lo[j] + ((corner >> j) & 1);
+        if complex.periodic()[j] {
+            k % complex.shape()[j]
+        } else {
+            k
+        }
+    })
+}
+
 /// Multilinear interpolation of the vertex velocity field at the physical point `p` (lattice
 /// coordinates `position · dx`). Corners outside the domain contribute the no-slip zero.
 fn sample_velocity<const D: usize, R: DecNsScalar>(
     velocity: &BTreeMap<[usize; D], [R; D]>,
     p: &[R; D],
     dx: &[R; D],
+    complex: &LatticeComplex<D, R>,
 ) -> [R; D] {
-    let (lo, frac) = cell_and_fraction(p, dx);
+    let (lo, frac) = cell_and_fraction(p, dx, complex);
 
     let mut out = [R::zero(); D];
     for corner in 0..(1usize << D) {
-        let mut pos = [0usize; D];
+        let pos = corner_vertex(&lo, corner, complex);
         let mut weight = R::one();
-        for j in 0..D {
-            let bit = (corner >> j) & 1;
-            pos[j] = lo[j] + bit;
-            weight *= if bit == 1 {
-                frac[j]
+        for (j, &f) in frac.iter().enumerate() {
+            weight *= if (corner >> j) & 1 == 1 {
+                f
             } else {
-                R::one() - frac[j]
+                R::one() - f
             };
         }
         if let Some(v) = velocity.get(&pos) {
@@ -366,7 +392,7 @@ pub fn wall_heat_flux<const D: usize, R: DecNsScalar>(
             for (i, s) in sample.iter_mut().enumerate() {
                 *s = centroid[i] + delta_h * n[i];
             }
-            let t_sample = sample_scalar(&temperature, &sample, &dx, t_wall);
+            let t_sample = sample_scalar(&temperature, &sample, &dx, complex, t_wall);
 
             // ∂T/∂n from the wall to the first fluid sample, then Fourier's law. With n outward,
             // a fluid colder than the wall gives ∂T/∂n < 0 and hence q > 0 — heat leaving the wall.
@@ -385,21 +411,20 @@ fn sample_scalar<const D: usize, R: DecNsScalar>(
     temperature: &BTreeMap<[usize; D], R>,
     p: &[R; D],
     dx: &[R; D],
+    complex: &LatticeComplex<D, R>,
     fallback: R,
 ) -> R {
-    let (lo, frac) = cell_and_fraction(p, dx);
+    let (lo, frac) = cell_and_fraction(p, dx, complex);
 
     let mut out = R::zero();
     for corner in 0..(1usize << D) {
-        let mut pos = [0usize; D];
+        let pos = corner_vertex(&lo, corner, complex);
         let mut weight = R::one();
-        for j in 0..D {
-            let bit = (corner >> j) & 1;
-            pos[j] = lo[j] + bit;
-            weight *= if bit == 1 {
-                frac[j]
+        for (j, &f) in frac.iter().enumerate() {
+            weight *= if (corner >> j) & 1 == 1 {
+                f
             } else {
-                R::one() - frac[j]
+                R::one() - f
             };
         }
         out += weight * temperature.get(&pos).copied().unwrap_or(fallback);

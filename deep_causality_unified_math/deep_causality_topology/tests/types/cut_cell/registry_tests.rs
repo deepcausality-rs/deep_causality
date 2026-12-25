@@ -104,7 +104,10 @@ fn dual_fluid_fraction_is_zero_on_a_lattice_with_a_zero_extent() {
     let reg = CutCellRegistry::<2, f64>::new();
     let edge = LatticeCell::<2>::new([0, 0], 0b01);
 
-    assert_eq!(reg.dual_fluid_fraction(&lattice, &edge), 0.0);
+    assert_eq!(
+        reg.dual_fluid_fraction(&CubicalReggeGeometry::unit(), &lattice, &edge),
+        0.0
+    );
 }
 
 #[test]
@@ -115,7 +118,10 @@ fn dual_fluid_fraction_of_an_interior_edge_on_an_empty_registry_is_one() {
     let reg = CutCellRegistry::<2, f64>::new();
     let edge = LatticeCell::<2>::new([1, 1], 0b01);
 
-    assert_eq!(reg.dual_fluid_fraction(&lattice, &edge), 1.0);
+    assert_eq!(
+        reg.dual_fluid_fraction(&CubicalReggeGeometry::unit(), &lattice, &edge),
+        1.0
+    );
 }
 
 /// A registry over every top cell whose fluid fraction `(id + 1) / (count + 1)` differs from cell
@@ -174,7 +180,7 @@ fn check_incidence_accessors<const D: usize>(shape: [usize; D], periodic: [bool;
                 })
                 .sum();
             let want = sum / (1u32 << (D - k)) as f64;
-            let got = reg.dual_fluid_fraction(&lattice, &cell);
+            let got = reg.dual_fluid_fraction(&CubicalReggeGeometry::unit(), &lattice, &cell);
             assert!(
                 (got - want).abs() < TOL,
                 "{periodic:?}, {cell:?}: got {got}, want {want}"
@@ -209,7 +215,13 @@ fn dual_fractions_and_pinned_edges_follow_from_the_incident_cubes() {
 fn a_dual_fraction_wraps_a_position_given_past_a_periodic_axis() {
     let lattice = LatticeComplex::<2, f64>::new([5, 4], [true, false]);
     let reg = distinct_fractions(&lattice);
-    let at = |x| reg.dual_fluid_fraction(&lattice, &LatticeCell::<2>::vertex([x, 1]));
+    let at = |x| {
+        reg.dual_fluid_fraction(
+            &CubicalReggeGeometry::unit(),
+            &lattice,
+            &LatticeCell::<2>::vertex([x, 1]),
+        )
+    };
     assert_eq!(at(5), at(0));
 }
 
@@ -235,10 +247,14 @@ fn cell_merging_raises_only_free_measures_below_the_floor() {
         let volume = reg.clipped_cell_volume(&geom, &lattice, &top);
         assert!((volume - 6.0 * want).abs() < TOL, "{fraction}: {volume}");
         // The dual of the top cell itself is the cell's own fraction.
-        let dual = reg.dual_fluid_fraction(&lattice, &top);
+        let dual = reg.dual_fluid_fraction(&CubicalReggeGeometry::unit(), &lattice, &top);
         assert!((dual - want).abs() < TOL, "{fraction}: {dual}");
         // A vertex of the cell averages it with three fluid cells.
-        let vertex = reg.dual_fluid_fraction(&lattice, &LatticeCell::vertex(base));
+        let vertex = reg.dual_fluid_fraction(
+            &CubicalReggeGeometry::unit(),
+            &lattice,
+            &LatticeCell::vertex(base),
+        );
         let mean = ((3.0 + fraction) / 4.0).max(floor);
         assert!((vertex - mean).abs() < TOL, "{fraction}: {vertex}");
     }
@@ -263,4 +279,63 @@ fn the_volume_fraction_of_a_zero_volume_cell_is_zero() {
     assert_eq!(cut.volume_fraction(), 0.0);
     let cut = CutCell::<2, f64>::cut(8.0, 2.0, [[0.5; 2]; 2], Vec::new());
     assert_eq!(cut.volume_fraction(), 0.25);
+}
+
+/// On a graded metric the star times the primal volume is the wet part of the dual cell: every
+/// incident cube holds the box between `cell` and the midpoints of its own edges.
+fn check_graded_star(shape: [usize; 2], periodic: [bool; 2]) {
+    let lattice = LatticeComplex::<2, f64>::new(shape, periodic);
+    let geom = CubicalReggeGeometry::from_graded_geometric(&lattice, [1.0, 0.5], [1.7, 0.6]);
+    let reg = distinct_fractions(&lattice);
+    let spacing = |a: usize, i: usize| [1.0, 0.5][a] * [1.7f64, 0.6][a].powi(i as i32);
+    let cubes: Vec<_> = lattice.iter_cells(2).collect();
+    for k in 0..=2 {
+        let star = geom.cut_hodge_star_matrix(&lattice, &reg, k).unwrap();
+        for (i, cell) in lattice.iter_cells(k).enumerate() {
+            let active = |a: usize| cell.orientation() & (1 << a) != 0;
+            let wet: f64 = incident_cubes(&lattice, &cell)
+                .into_iter()
+                .map(|id| {
+                    let part: f64 = (0..2)
+                        .filter(|&a| !active(a))
+                        .map(|a| 0.5 * spacing(a, cubes[id].position()[a]))
+                        .product();
+                    part * reg
+                        .get(id)
+                        .expect("every cell is recorded")
+                        .volume_fraction()
+                })
+                .sum();
+            let primal: f64 = (0..2)
+                .filter(|&a| active(a))
+                .map(|a| spacing(a, cell.position()[a]))
+                .product();
+            let got = star.get_value_at(i, i) * primal;
+            assert!(
+                (got - wet).abs() < 1e-12 * wet.max(1.0),
+                "{cell:?}: {got} against {wet}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_cut_star_of_a_graded_metric_holds_the_wet_dual_volumes() {
+    check_graded_star([5, 4], [false, false]);
+    check_graded_star([5, 4], [true, false]);
+    check_graded_star([4, 5], [true, true]);
+}
+
+#[test]
+fn a_dual_fraction_weights_each_cube_by_its_share_of_the_dual_cell() {
+    // Edges of length 1 and 3 meet at the middle vertex; its dual cell reaches 0.5 into the wet
+    // one and 1.5 into the dry one.
+    let lattice = LatticeComplex::<1, f64>::open([3]);
+    let geom = CubicalReggeGeometry::from_edge_lengths(vec![1.0, 3.0]);
+    let mut reg = CutCellRegistry::<1, f64>::new();
+    reg.insert(1, CutCell::solid(3.0));
+    let vertex = LatticeCell::<1>::vertex([1]);
+    assert_eq!(reg.dual_fluid_fraction(&geom, &lattice, &vertex), 0.25);
+    let uniform = CubicalReggeGeometry::uniform(3.0);
+    assert_eq!(reg.dual_fluid_fraction(&uniform, &lattice, &vertex), 0.5);
 }

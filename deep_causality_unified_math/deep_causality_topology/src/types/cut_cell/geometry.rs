@@ -19,7 +19,7 @@
 //!   cancels when some `bⱼ` is small.
 //! - **Rectangle ∩ disk** (2D): the area as a sum over the rectangle's edges, each contributing
 //!   the disk's share of the triangle spanned by the edge and the disk centre; the arc by
-//!   splitting the circle at its crossings with the rectangle lines.
+//!   splitting the circle at its crossings with the rectangle lines, one arc per connected part.
 
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
@@ -169,18 +169,24 @@ pub(super) fn rect_disk_solid_area<R: RealField>(
         - disk_edge_area(y0, x0, x1, r)
 }
 
-/// The part of the circle of radius `r` centred at `center` that lies inside the axis-aligned
-/// rectangle `[lo0, hi0] × [lo1, hi1]`: its arc length, and the unit direction of its mean
-/// outward normal. For a single arc the direction points from the centre to the arc's midpoint.
-/// It is `None` when the normals cancel, as they do for the full circle.
-pub(super) fn circle_in_rect_arc<R: RealField + FromPrimitive>(
+/// One connected piece of a circle: its arc length and the unit direction of its mean outward
+/// normal, which points from the centre to the piece's midpoint.
+pub(super) type Arc<R> = (R, [R; 2]);
+
+/// The parts of the circle of radius `r` centred at `center` that lie inside the axis-aligned
+/// rectangle `[lo0, hi0] × [lo1, hi1]`, one [`Arc`] per connected part.
+///
+/// A part that turns through more than a half circle has normals opposed to its own mean, so it
+/// is divided into equal arcs of at most a quarter turn. The full circle gives four, whose
+/// normals are the axis directions.
+pub(super) fn circle_in_rect_arcs<R: RealField + FromPrimitive>(
     lo: [R; 2],
     hi: [R; 2],
     center: [R; 2],
     r: R,
-) -> (R, Option<[R; 2]>) {
+) -> Vec<Arc<R>> {
     if r <= R::zero() {
-        return (R::zero(), None);
+        return Vec::new();
     }
     // The in-rectangle indicator is piecewise constant in θ, and it can only change where the
     // circle crosses one of the four rectangle lines. Collecting those crossing angles and
@@ -217,25 +223,83 @@ pub(super) fn circle_in_rect_arc<R: RealField + FromPrimitive>(
     breaks.sort_by(|a, b| a.partial_cmp(b).unwrap_or(core::cmp::Ordering::Equal));
 
     let half = R::one() / (R::one() + R::one());
-    let mut inside_angle = R::zero();
-    // `½ ∫ (cos θ, sin θ) dθ` over the inside intervals. Only its direction is used.
-    let mut normal = [R::zero(); 2];
+    // Across a gap of angle `g` the circle leaves the rectangle by about `r·g²/8`. A gap whose
+    // excursion is rounding belongs to a circle that touches a side, and does not end the arc.
+    let touching = (R::epsilon() * R::from_f64(64.0).expect("64 is representable")).sqrt();
+    let mut parts: Vec<Vec<(R, R)>> = Vec::new();
     for w in breaks.windows(2) {
         let (a, b) = (w[0], w[1]);
         let mid = (a + b) * half;
-        let (cos, sin) = (mid.cos(), mid.sin());
-        let px = center[0] + r * cos;
-        let py = center[1] + r * sin;
+        let px = center[0] + r * mid.cos();
+        let py = center[1] + r * mid.sin();
         if px >= lo[0] && px <= hi[0] && py >= lo[1] && py <= hi[1] {
-            let chord = ((b - a) * half).sin();
-            inside_angle += b - a;
-            normal[0] += chord * cos;
-            normal[1] += chord * sin;
+            match parts.last_mut() {
+                Some(part) if part.last().is_some_and(|&(_, end)| a - end <= touching) => {
+                    part.push((a, b))
+                }
+                _ => parts.push(vec![(a, b)]),
+            }
         }
     }
+
+    // The part that reaches `2π` continues in the part that starts at zero.
+    let closes = match (parts.first(), parts.last()) {
+        (Some(first), Some(last)) => first[0].0 + two_pi - last[last.len() - 1].1 <= touching,
+        _ => false,
+    };
+    if closes && parts.len() == 1 {
+        let quarter = r * R::pi() * half;
+        let (one, zero) = (R::one(), R::zero());
+        return [[one, zero], [zero, one], [-one, zero], [zero, -one]]
+            .map(|normal| (quarter, normal))
+            .to_vec();
+    }
+    let mut starts: Vec<R> = parts.iter().map(|part| part[0].0).collect();
+    if closes && let Some(tail) = parts.pop() {
+        starts[0] = tail[0].0 - two_pi;
+        parts[0].extend(tail);
+    }
+
+    parts
+        .iter()
+        .zip(starts)
+        .flat_map(|(part, start)| arcs_of_part(part, start, r))
+        .collect()
+}
+
+/// The arcs of one connected part of a circle, given as the angular intervals that make it up and
+/// the angle it starts from.
+fn arcs_of_part<R: RealField + FromPrimitive>(part: &[(R, R)], start: R, r: R) -> Vec<Arc<R>> {
+    let half = R::one() / (R::one() + R::one());
+    let mut angle = R::zero();
+    // `½ ∫ (cos θ, sin θ) dθ` over the part. Only its direction is used.
+    let mut normal = [R::zero(); 2];
+    for &(a, b) in part {
+        let mid = (a + b) * half;
+        let chord = ((b - a) * half).sin();
+        angle += b - a;
+        normal[0] += chord * mid.cos();
+        normal[1] += chord * mid.sin();
+    }
+
+    if angle > R::pi() {
+        let count = if angle > R::pi() + R::pi() * half {
+            4
+        } else {
+            3
+        };
+        let step = angle / R::from_u32(count).expect("an arc count is representable");
+        return (0..count)
+            .map(|k| {
+                let k = R::from_u32(k).expect("an arc count is representable");
+                let mid = start + step * (k + half);
+                (r * step, [mid.cos(), mid.sin()])
+            })
+            .collect();
+    }
     let len = (normal[0] * normal[0] + normal[1] * normal[1]).sqrt();
-    // Below this the resultant is the rounding of a cancelling sum and has no direction.
-    let noise = R::epsilon() * R::from_f64(64.0).expect("64 is representable") * inside_angle;
-    let direction = (len > noise).then(|| [normal[0] / len, normal[1] / len]);
-    (r * inside_angle, direction)
+    if len <= R::zero() {
+        return Vec::new();
+    }
+    vec![(r * angle, [normal[0] / len, normal[1] / len])]
 }

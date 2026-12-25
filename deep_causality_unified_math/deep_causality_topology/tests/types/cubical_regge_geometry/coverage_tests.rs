@@ -13,8 +13,8 @@
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::utils_tests::{open_cube_3, unit_geometry};
 use deep_causality_topology::{
-    CellularComplex, ChainComplex, CubicalReggeGeometry, CutCellRegistry, Euclidean, HasHodgeStar,
-    LatticeComplex, Lorentzian, Manifold, Primitive, SignatureMarker,
+    CellularComplex, ChainComplex, CubicalReggeGeometry, CutCell, CutCellRegistry, Euclidean,
+    HasHodgeStar, LatticeComplex, Lorentzian, Manifold, Primitive, SignatureMarker,
 };
 
 const TOL: f64 = 1e-10;
@@ -183,7 +183,7 @@ fn per_edge_cut_star_with_solid_clips_dual() {
     // The unit lattice has unit primal and dual volumes, so the diagonal is the wetted fraction.
     let mut partly_wet = 0;
     for (i, cell) in lattice.cells(1).enumerate() {
-        let fraction = registry.dual_fluid_fraction(&lattice, &cell);
+        let fraction = registry.dual_fluid_fraction(&geom, &lattice, &cell);
         assert!((m.values()[i] - fraction).abs() < TOL, "edge {i}");
         if fraction > 0.0 && fraction < 0.25 {
             partly_wet += 1;
@@ -211,7 +211,19 @@ fn a_cut_body_has_no_uniform_axis_spacings() {
 
     let empty = geom.clone().with_cut_cells(CutCellRegistry::new());
     assert_eq!(empty.uniform_axis_spacings(), Some(vec![1.0; 3]));
-    assert_eq!(geom.with_cut_cells(registry).uniform_axis_spacings(), None);
+    assert_eq!(
+        geom.clone()
+            .with_cut_cells(registry)
+            .uniform_axis_spacings(),
+        None
+    );
+
+    // Recorded cells that are fully wetted leave the star uniform.
+    let wet = (0..lattice.num_cells(3))
+        .map(|id| (id, CutCell::fluid(1.0)))
+        .collect();
+    let dense = geom.with_cut_cells(CutCellRegistry::from_map(wet));
+    assert_eq!(dense.uniform_axis_spacings(), Some(vec![1.0; 3]));
 }
 
 #[test]
