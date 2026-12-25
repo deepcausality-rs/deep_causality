@@ -1,0 +1,21 @@
+deep_causality_unified_math/deep_causality_topology/tests/extensions/adjunction_stokes_tests.rs
+  s_98a5bd66dd13a5::t_205a96f9a55135 737-775
+deep_causality_unified_math/deep_causality_topology/src/extensions/hkt_gauge/hkt_adjunction_stokes.rs
+  s_98a5bd66dd13a5::t_f0b96ff8657a17 319,321,396,398-400
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4ae67d0d4ae7037b93a346c5a7210e7f824ace79",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
