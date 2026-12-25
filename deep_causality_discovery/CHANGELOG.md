@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_discovery-v0.7.5...deep_causality_discovery-v0.8.0) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality_discovery)* name no columns for an empty table and state the unit of the leak
+- *(deep_causality_discovery)* [**breaking**] decompose the joint distribution of target and features
+- *(deep_causality_discovery)* lock the graph cache and keep data out of error messages
+- *(deep_causality_discovery)* [**breaking**] load the requested columns and refuse unusable data
+- *(deep_causality_stats)* correct moments, sampling and binning at extremes and edges
+
+### Other
+
+- *(deep_causality_discovery)* pin the shares of the joint table and every numbered column
+
 ## [0.7.5](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_discovery-v0.7.4...deep_causality_discovery-v0.7.5) - 2026-12-01
 
 ### Other

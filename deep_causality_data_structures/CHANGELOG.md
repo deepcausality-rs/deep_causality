@@ -21,6 +21,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_data_structures-v0.11.0...deep_causality_data_structures-v0.12.0) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality_core)* print log entries with a single opening bracket
+- *(deep_causality_data_structures)* [**breaking**] keep the window size of VectorStorage after a rewind
+
+### Other
+
+- *(deep_causality_data_structures)* state the conditions of indexing, `arr` and rewinds
+
 ## [0.11.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_data_structures-v0.10.21...deep_causality_data_structures-v0.11.0) - 2026-09-29
 
 ### Added

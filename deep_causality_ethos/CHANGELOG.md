@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_ethos-v0.6.0...deep_causality_ethos-v0.7.0) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality)* use the given threshold, define non-inferable as neither, evolve the context
+- *(deep_causality_ethos)* name every cause in the two new error messages
+- *(deep_causality_ethos)* [**breaking**] give no verdict when a norm cannot be evaluated
+- *(deep_causality_ethos)* report missing and repeated norms instead of skipping them
+
+### Other
+
+- *(deep_causality_ethos)* make the random draws of the threshold test negligible
+
 ## [0.6.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_ethos-v0.5.0...deep_causality_ethos-v0.6.0) - 2026-10-28
 
 ### Added

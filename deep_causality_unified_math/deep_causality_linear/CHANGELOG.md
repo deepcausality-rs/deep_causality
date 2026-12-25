@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_linear-v0.2.4...deep_causality_linear-v0.3.0) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality_linear)* decompose matrices holding an entry without a finite reciprocal
+- *(deep_causality_linear)* solve right-hand sides wider than the exponent range
+- *(deep_causality_linear)* solve and eliminate at the ends of the range
+- *(deep_causality_linear)* return real eigenvalues for complex Hermitian matrices
+- *(deep_causality_linear)* [**breaking**] hold the matrix laws at every scale and rank
+
+### Other
+
+- *(deep_causality_linear)* complete the basis where every residual is the smallest possible
+- *(deep_causality_linear)* complete the left singular vectors in one pass over the candidates
+- *(deep_causality_linear)* check both coefficients of a least-squares solution
+
 ## [0.2.4](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_linear-v0.2.3...deep_causality_linear-v0.2.4) - 2026-09-29
 
 ### Other

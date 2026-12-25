@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_cfd-v0.3.5...deep_causality_cfd-v0.4.0) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality_cfd)* evaluate recombination, recovery temperature and the filter force as published
+- *(deep_causality_cfd)* refuse invalid settings early and leave the field unchanged on a refused step
+- *(deep_causality_cfd)* correct boundary, resume and sampling defects and refuse invalid input
+- *(deep_causality_topology)* [**breaking**] refuse groups and complexes the operations do not cover
+- *(deep_causality_topology)* [**breaking**] describe every wall fragment of a cut cell
+- *(deep_causality_cfd)* keep small rates and small meshes accurate
+- *(deep_causality_cfd)* name cut cells in the spectral diffusion error
+
+### Other
+
+- *(deep_causality_cfd)* name both checks of the recovery-temperature gate
+- *(deep_causality_cfd)* check the recovery-temperature stage against the shock relations
+- *(deep_causality_cfd)* pin the ionization network, the drag reference length and the radial guard
+- record the current output of the resonance example and the blend study
+- *(cfd)* record the cylinder results of the current boundary treatment
+- *(cfd)* record the divergence of the cylinder wake baseline
+- *(cfd)* record the cylinder results of the corrected cut-cell geometry
+
 ## [0.3.5](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_cfd-v0.3.4...deep_causality_cfd-v0.3.5) - 2026-11-26
 
 ### Other
