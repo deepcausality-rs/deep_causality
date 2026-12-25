@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.11](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_uncertain-v0.5.10...deep_causality_uncertain-v0.5.11) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality_uncertain)* step to the predecessor of a tiny upper bound in the QMC sampler
+- *(deep_causality_uncertain)* draw presence and value independently and decide extreme thresholds
+
 ## [0.5.10](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_uncertain-v0.5.9...deep_causality_uncertain-v0.5.10) - 2026-10-09
 
 ### Fixed

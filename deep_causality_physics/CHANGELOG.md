@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_physics-v0.10.4...deep_causality_physics-v0.11.0) - 2026-12-25
+
+### Added
+
+- *(deep_causality_stats)* [**breaking**] report an overflowing regression as Overflow
+
+### Fixed
+
+- *(deep_causality_topology)* [**breaking**] refuse groups and complexes the operations do not cover
+- *(deep_causality_topology)* [**breaking**] check orientability, links and chain closure exactly
+- *(deep_causality_topology)* [**breaking**] follow the standard conventions for gauge fields
+- *(deep_causality_physics)* [**breaking**] correct geodesic deviation and uniform EM fields
+- *(deep_causality_physics)* [**breaking**] build the Einstein tensor with the field's metric
+- *(deep_causality_topology)* [**breaking**] correct geometry, gauge and curvature results
+
+### Other
+
+- *(deep_causality_physics)* share the field-strength and Ricci contractions
+- *(deep_causality_physics)* make deep_causality_num_dual a dev-dependency
+
 ## [0.10.4](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_physics-v0.10.3...deep_causality_physics-v0.10.4) - 2026-11-26
 
 ### Other

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_metric-v0.4.0...deep_causality_metric-v0.4.1) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality_metric)* reject null generators in detect_convention
+- *(deep_causality_metric)* bound the scan of detect_convention
+- *(deep_causality_metric)* correct edge-case signatures and pin every sign convention
+
 ## [0.4.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_metric-v0.3.1...deep_causality_metric-v0.4.0) - 2026-09-29
 
 ### Added

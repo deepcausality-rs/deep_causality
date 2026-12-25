@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_quantum-v0.5.1...deep_causality_quantum-v0.5.2) - 2026-12-25
+
+### Fixed
+
+- satisfy the lints of Rust 1.101
+
+### Other
+
+- *(deep_causality_quantum)* state that eigen_hermitian assumes a Hermitian input
+
 ## [0.5.1](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_quantum-v0.5.0...deep_causality_quantum-v0.5.1) - 2026-10-28
 
 ### Added

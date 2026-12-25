@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.13](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_num_dual-v0.1.12...deep_causality_num_dual-v0.1.13) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality_num_dual)* give the slope of a power of a small negative base its sign
+- *(deep_causality_num_dual)* keep slopes in range in division and powf
+- *(deep_causality_num_dual)* keep slopes in range and undefined outside the domain
+- *(deep_causality_num_dual)* correct derivatives at negative bases and range ends
+
 ## [0.1.12](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_num_dual-v0.1.11...deep_causality_num_dual-v0.1.12) - 2026-09-29
 
 ### Other
