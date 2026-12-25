@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_algorithms-v0.6.0...deep_causality_algorithms-v0.7.0) - 2026-12-25
+
+### Added
+
+- *(deep_causality_stats)* [**breaking**] report an overflowing regression as Overflow
+
+### Fixed
+
+- *(deep_causality_algorithms)* rank a position with an overflowing BOSS score last
+- *(deep_causality_algorithms)* [**breaking**] score whole orders in BOSS, read permuted tensors, refuse non-finite input
+- *(deep_causality_stats)* report an overflowing residual variance as Overflow
+- *(deep_causality_algorithms)* normalize a permuted table in the order of its shape
+- *(deep_causality_algorithms)* decompose a permuted table by its shape in SURD
+
 ## [0.6.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_algorithms-v0.5.4...deep_causality_algorithms-v0.6.0) - 2026-12-01
 
 ### Fixed

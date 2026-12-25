@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality-v0.20.1...deep_causality-v0.21.0) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality)* use the given threshold, define non-inferable as neither, evolve the context
+- *(deep_causality)* [**breaking**] keep errors and logs in reasoning and compare inferences correctly
+- *(deep_causality_core)* print log entries with a single opening bracket
+
+### Other
+
+- *(deep_causality)* name the mode that compares UncertainBool with the threshold
+- *(deep_causality)* check which contextoid an operation adds
+- *(deep_causality)* pin every interpreter error and share the state machine helper
+- refresh the Float106 figures of the precision examples
+
 ## [0.20.1](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality-v0.20.0...deep_causality-v0.20.1) - 2026-11-26
 
 ### Other

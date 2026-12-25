@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_tensor-v0.6.6...deep_causality_tensor-v0.7.0) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality_tensor)* compute the train norm at every scale
+- *(deep_causality_tensor)* [**breaking**] count the elements of mean_axes at the working scalar
+- *(deep_causality_tensor)* carry non-finite entries and scales through the train norm
+- *(deep_causality_tensor)* read permuted tensors in shape order and repair the tensor-train solvers
+
 ## [0.6.6](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_tensor-v0.6.5...deep_causality_tensor-v0.6.6) - 2026-11-26
 
 ### Other

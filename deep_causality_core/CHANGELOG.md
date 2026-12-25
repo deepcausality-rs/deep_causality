@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.2](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_core-v0.14.1...deep_causality_core-v0.14.2) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality_core)* print log entries with a single opening bracket
+- *(deep_causality_core)* carry the context through PropagatingEffectWitness
+
+### Other
+
+- *(deep_causality_core)* state that `apply` does not carry a command
+- *(deep_causality_core)* tell a carried error from a missing value
+
 ## [0.14.1](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_core-v0.14.0...deep_causality_core-v0.14.1) - 2026-10-28
 
 ### Added

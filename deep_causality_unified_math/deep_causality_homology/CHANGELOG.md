@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.7](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_homology-v0.1.6...deep_causality_homology-v0.1.7) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality_homology)* refuse a dual of a chain from another group
+
+### Other
+
+- *(deep_causality_homology)* state when the ranks over F2 and Q differ
+- *(deep_causality_homology)* name the maps whose rank drops over the two-element field
+
 ## [0.1.6](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_homology-v0.1.5...deep_causality_homology-v0.1.6) - 2026-09-29
 
 ### Other
