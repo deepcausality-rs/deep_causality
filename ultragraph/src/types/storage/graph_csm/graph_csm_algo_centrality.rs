@@ -88,10 +88,11 @@ pub(crate) fn betweenness_centrality_impl<W, A: Adjacency<W>>(
     // Normalization
     if normalized {
         // At least three live nodes reach this point, so the scale is at least 2.
+        let ordered_pairs = (live - 1) as f64 * (live - 2) as f64;
         let scale = if directed {
-            ((live - 1) * (live - 2)) as f64
+            ordered_pairs
         } else {
-            ((live - 1) * (live - 2)) as f64 / 2.0
+            ordered_pairs / 2.0
         };
         for score in centrality.iter_mut() {
             *score /= scale;
@@ -113,7 +114,7 @@ pub(crate) fn pathway_betweenness_centrality_impl<W, A: Adjacency<W>>(
     let num_nodes = a.slots();
 
     let mut centrality = vec![0.0; num_nodes];
-    let mut valid_pathways = 0;
+    let mut valid_pathways = 0_usize;
 
     // Unlike the global version, we cannot easily group by source,
     // as the dependency calculation is specific to each target `t`.
@@ -218,6 +219,9 @@ fn run_length(xs: &[usize], i: &mut usize, value: usize) -> usize {
 }
 
 /// Brandes' BFS and path-counting phase from `s`. Returns (dist, sigma, pred, stack).
+///
+/// # Errors
+/// Returns `GraphError::AlgorithmError` when a number of shortest paths exceeds `f64::MAX`.
 #[allow(clippy::type_complexity)]
 #[inline]
 fn brandes_bfs_and_path_counting<W, A: Adjacency<W>>(
@@ -230,7 +234,7 @@ fn brandes_bfs_and_path_counting<W, A: Adjacency<W>>(
     let mut stack = Vec::new(); // S in Brandes' algorithm
     let mut queue = VecDeque::new();
     let mut dist = vec![None; num_nodes];
-    let mut sigma = vec![0.0; num_nodes]; // Number of shortest paths
+    let mut sigma = vec![0.0_f64; num_nodes]; // Number of shortest paths
     let mut pred: Vec<Vec<usize>> = vec![Vec::new(); num_nodes]; // Predecessors on shortest paths
     let mut neighbors_to_process = Vec::new(); // Reused to avoid reallocations
     let mut out = Vec::new();
@@ -271,6 +275,11 @@ fn brandes_bfs_and_path_counting<W, A: Adjacency<W>>(
             // Path counting
             if dist[w].ok_or(GraphError::AlgorithmError("Distance for w not set"))? == v_dist + 1 {
                 sigma[w] += sigma[v];
+                if sigma[w].is_infinite() {
+                    return Err(GraphError::AlgorithmError(
+                        "the number of shortest paths overflows f64",
+                    ));
+                }
                 pred[w].push(v);
             }
         }

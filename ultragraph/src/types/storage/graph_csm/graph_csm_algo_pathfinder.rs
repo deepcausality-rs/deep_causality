@@ -144,6 +144,11 @@ pub(crate) fn shortest_path_impl<W, A: Adjacency<W>>(
 
 /// Dijkstra over the passing edges. Every parallel edge is relaxed, so the lightest one wins
 /// under either mode.
+///
+/// # Errors
+/// Returns `GraphError::AlgorithmError` when an edge reachable from the start weighs less than
+/// `W::default()`, and when a path length falls below the length it extends, as an overflowing
+/// sum that wraps around does.
 pub(crate) fn shortest_weighted_path_impl<W, A: Adjacency<W>>(
     a: &A,
     start_index: usize,
@@ -155,6 +160,7 @@ where
     if !a.passes(start_index) || !a.passes(stop_index) {
         return Ok(None);
     }
+    refuse_negative_weights(a, start_index)?;
 
     if start_index == stop_index {
         return Ok(Some((vec![start_index], W::default())));
@@ -192,6 +198,11 @@ where
 
         for (v, weight) in a.out_edges(u) {
             let new_dist = dist + *weight;
+            if new_dist < dist {
+                return Err(GraphError::AlgorithmError(
+                    "the path length overflows the weight type",
+                ));
+            }
 
             if distances[v].is_none_or(|known| new_dist < known) {
                 distances[v] = Some(new_dist);
@@ -202,4 +213,30 @@ where
     }
 
     Ok(None)
+}
+
+/// Walks every edge reachable from `start` and refuses one that weighs less than `W::default()`:
+/// Dijkstra settles a node at its first visit, which such an edge could still improve.
+fn refuse_negative_weights<W, A: Adjacency<W>>(a: &A, start: usize) -> Result<(), GraphError>
+where
+    W: Ord + Default,
+{
+    let zero = W::default();
+    let mut seen = vec![false; a.slots()];
+    seen[start] = true;
+    let mut pending = vec![start];
+    while let Some(u) = pending.pop() {
+        for (v, weight) in a.out_edges(u) {
+            if *weight < zero {
+                return Err(GraphError::AlgorithmError(
+                    "shortest_weighted_path requires non-negative weights",
+                ));
+            }
+            if !seen[v] {
+                seen[v] = true;
+                pending.push(v);
+            }
+        }
+    }
+    Ok(())
 }

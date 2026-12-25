@@ -36,7 +36,9 @@ pub struct GateConfig<T> {
     pub ridge: T,
     /// Maximum Newton iterations.
     pub max_iter: usize,
-    /// Convergence tolerance on the maximum absolute Newton step.
+    /// Convergence tolerance on the maximum absolute Newton step. Default `1e-8`,
+    /// or `√ε / 2` of the scalar where that is larger. The iteration converges
+    /// quadratically, so a step of that size leaves an error of order `tol²`.
     pub tol: T,
 }
 
@@ -45,7 +47,10 @@ impl<T: RealField + FromPrimitive> Default for GateConfig<T> {
         Self {
             ridge: T::one(),
             max_iter: 100,
-            tol: from_f64::<T>(1e-8),
+            tol: larger(
+                from_f64::<T>(1e-8),
+                T::epsilon().sqrt() * from_f64::<T>(0.5),
+            ),
         }
     }
 }
@@ -161,10 +166,20 @@ pub fn fit_logistic_gate<T: RealField + FromPrimitive>(
 /// `logit(p) = ln(p / (1 − p))`, with `p` clamped away from `0` and `1` so the
 /// result is finite.
 fn logit_clamped<T: RealField + FromPrimitive>(p: T) -> T {
-    let eps = from_f64::<T>(1e-12);
-    let one = T::one();
-    let clamped = p.clamp(eps, one - eps);
-    (clamped / (one - clamped)).ln()
+    let clamped = clamp_probability(p);
+    (clamped / (T::one() - clamped)).ln()
+}
+
+/// Clamps a probability into `[δ, 1 − δ]`, so the logs of it and of its complement
+/// are finite. `δ` is `1e-12`, or the `ε` of the scalar where that is larger.
+pub(super) fn clamp_probability<T: RealField + FromPrimitive>(p: T) -> T {
+    let delta = larger(from_f64::<T>(1e-12), T::epsilon());
+    p.clamp(delta, T::one() - delta)
+}
+
+/// The larger of two finite values.
+fn larger<T: RealField>(a: T, b: T) -> T {
+    if a > b { a } else { b }
 }
 
 /// Constructs a `T` from an `f64` constant that is representable in every

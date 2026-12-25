@@ -46,7 +46,13 @@ fn test_update_node_on_frozen_graph() {
 #[test]
 fn test_update_non_existent_node() {
     let mut g: UltraGraph<i32> = UltraGraph::new();
-    assert!(g.update_node(0, 100).is_err());
+    assert_eq!(g.update_node(0, 100), Err(GraphError::NodeNotFound(0)));
+
+    // A tombstone is refused as well, and stays one.
+    g.add_node(1).unwrap();
+    g.remove_node(0).unwrap();
+    assert_eq!(g.update_node(0, 100), Err(GraphError::NodeNotFound(0)));
+    assert_eq!(g.get_node(0), None);
 }
 
 #[test]
@@ -75,7 +81,7 @@ fn test_remove_node_from_frozen_graph() {
 #[test]
 fn test_remove_non_existent_node() {
     let mut g: UltraGraph<i32> = UltraGraph::new();
-    assert!(g.remove_node(0).is_err());
+    assert_eq!(g.remove_node(0), Err(GraphError::NodeNotFound(0)));
 }
 
 #[test]
@@ -104,8 +110,12 @@ fn test_add_edge_to_frozen_graph() {
 fn test_add_edge_invalid_node() {
     let mut g = UltraGraph::new();
     let id0 = g.add_node(10).unwrap();
-    assert!(g.add_edge(id0, 99, ()).is_err());
-    assert!(g.add_edge(99, id0, ()).is_err());
+    for (source, target) in [(id0, 99), (99, id0)] {
+        assert_eq!(
+            g.add_edge(source, target, ()),
+            Err(GraphError::EdgeCreationError { source, target })
+        );
+    }
 }
 
 #[test]
@@ -139,7 +149,15 @@ fn test_remove_non_existent_edge() {
     let mut g = UltraGraph::new();
     let id0 = g.add_node(10).unwrap();
     let id1 = g.add_node(20).unwrap();
-    assert!(g.remove_edge(id0, id1).is_err());
+    for target in [id1, 99] {
+        assert_eq!(
+            g.remove_edge(id0, target),
+            Err(GraphError::EdgeNotFoundError {
+                source: id0,
+                target
+            })
+        );
+    }
 }
 
 #[test]
@@ -581,6 +599,34 @@ fn test_sorting_across_the_radix_threshold() {
     }
 }
 
+/// Above the radix threshold the targets are sorted on every byte, not on the low one alone:
+/// 1, 257 and 513 share their low byte. Each weight stays with its target.
+#[test]
+fn test_radix_sort_orders_targets_of_more_than_one_byte() {
+    const TARGETS: usize = 600;
+    let mut g: UltraGraphWeighted<usize, u64> = UltraGraphWeighted::new();
+    for position in 0..TARGETS {
+        g.add_node(position).unwrap();
+    }
+    // 7 is coprime to 600, so this visits every target once, out of order.
+    for step in 0..TARGETS {
+        let target = step * 7 % TARGETS;
+        g.add_edge(0, target, 1000 + target as u64).unwrap();
+    }
+
+    g.freeze();
+
+    let listed: Vec<(usize, u64)> = g
+        .get_edges(0)
+        .unwrap()
+        .into_iter()
+        .map(|(target, weight)| (target, *weight))
+        .collect();
+    let expected: Vec<(usize, u64)> = (0..TARGETS).map(|t| (t, 1000 + t as u64)).collect();
+    assert_eq!(listed, expected);
+    assert!((0..TARGETS).all(|target| g.contains_edge(0, target)));
+}
+
 /// `DynamicGraph::clear` is reached directly: the container replaces its state instead of calling
 /// it. Every node, edge and the root go, and the next position is 0.
 #[test]
@@ -665,4 +711,49 @@ fn test_with_capacity_reserves_each_edge_list() {
     g.add_node(1).unwrap();
     let (_, edges, _) = g.to_parts();
     assert!(edges.iter().all(|list| list.capacity() == 0));
+}
+
+/// `from_parts` refuses what no sequence of mutations can build.
+mod from_parts_refuses {
+    use ultragraph::DynamicGraph;
+
+    type Lists = Vec<Vec<(usize, u64)>>;
+
+    fn build(nodes: Vec<Option<u8>>, edges: Lists) -> DynamicGraph<u8, u64> {
+        DynamicGraph::from_parts((nodes, edges, None))
+    }
+
+    #[test]
+    #[should_panic(expected = "must equal the number of adjacency lists")]
+    fn test_tables_of_different_length() {
+        build(vec![Some(0), Some(1)], vec![vec![]]);
+    }
+
+    #[test]
+    #[should_panic(expected = "ends at position 2, which holds no node")]
+    fn test_an_edge_past_the_table() {
+        build(vec![Some(0), Some(1)], vec![vec![(1, 5), (2, 5)], vec![]]);
+    }
+
+    #[test]
+    #[should_panic(expected = "ends at position 1, which holds no node")]
+    fn test_an_edge_into_a_tombstone() {
+        build(vec![Some(0), None], vec![vec![(1, 5)], vec![]]);
+    }
+
+    #[test]
+    #[should_panic(expected = "start at position 1, which holds no node")]
+    fn test_an_edge_out_of_a_tombstone() {
+        build(vec![Some(0), None], vec![vec![], vec![(0, 5)]]);
+    }
+
+    #[test]
+    #[should_panic(expected = "Two edges from 0 to one target share a key")]
+    fn test_two_edges_with_one_key() {
+        // `u64` has the key `()`; the pair is not adjacent in the list.
+        build(
+            vec![Some(0), Some(1)],
+            vec![vec![(1, 5), (0, 5), (1, 6)], vec![]],
+        );
+    }
 }

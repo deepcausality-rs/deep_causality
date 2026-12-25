@@ -534,6 +534,60 @@ exclude_re = [
     "test_utils_csm\\.rs:\\d+:\\d+: replace get_test_action_with_tracker::action -> Result<\\(\\), ActionError> with Ok\\(\\(\\)\\)",
     # Not excluded: in `InferableReasoning::conjoint_delta`, `-` -> `+` on the line of `cum_conjoint` is
     # equal up to rounding, |1 - (T + N)/T| = |1 - (T - N)/T|, but its pattern also matches the next `-`.
+
+    # `deep_causality_algorithms`, clique picking. Each comparison is of two values that cannot be
+    # equal, or both branches store the same value on a tie.
+    'replace > with >= in mcs$',
+    'chordal\.rs:46:\d+: replace < with <= in mcs$',
+    'replace < with <= in CliqueTree::get_edge_id$',
+    'replace > with >= in CliqueTree::forbidden_sets$',
+    'dag_sampling/count\.rs:\d+:\d+: replace > with >= in count$',
+    'replace > with >= in ComponentSampler<T>::rec_count_init$',
+    'replace > with >= in ComponentSampler<T>::rec_sample_ordering$',
+    'replace < with (<=|>) in chain_components$',
+    'replace < with <= in sample_dag$',
+    'replace < with <= in representative_dag$',
+    # BRCD. A check that a later one repeats, or a flag that only skips work.
+    'brcd_algo\.rs:112:\d+: replace \|\| with && in run_with_cpdag$',
+    'replace \|\| with && in combinations$',
+    # `best > i`: the search moves a variable only to another position.
+    'replace > with >= in better_mutation$',
+    # The bits are disjoint.
+    "replace \\| with \\^ in Finder<'_, N, F>::valid_start$",
+    # A component is chordal, so the visited neighbours of a vertex form a clique: no unshielded
+    # collider arises, and no edge of the vertex is oriented before its visit.
+    'brcd_mec\.rs:27[34]:\d+: replace && with \|\| in mcs_enum$',
+    'replace creates_invalid_collider -> bool with false$',
+    'replace != with == in creates_invalid_collider$',
+    'brcd_mec\.rs:309:\d+: delete ! in creates_invalid_collider$',
+    # SURD. The threshold is a rounding level, which no exact value meets.
+    'replace > with >= in resolution$',
+    'replace > with >= in state_increments$',
+
+    # `ultragraph`. The capacity of an empty container is not observable through its API.
+    'replace UltraGraphContainer<N, W>::with_capacity -> Self with Default::default\(\)$',
+    # Low-link updates `if x < low { low = x }`: `<=` assigns an equal value.
+    'replace < with <= in articulation_points_impl$',
+    ':23: replace < with <= in bridges_impl$',
+    ':23: replace < with <= in biconnected_components_impl$',
+    ':27: replace < with <= in biconnected_components_impl$',
+    # The two sides cannot be equal here: a discovery index is unique, and a self-loop is left out.
+    ':31: replace < with <= in biconnected_components_impl$',
+    ':39: replace < with <= in bridges_impl$',
+    ':18: replace < with <= in biconnected_components_impl$',
+    'replace < with <= in build_symmetric_adjacency$',
+    # The orientation of an undirected edge: the vertices of a component are sorted afterwards, and
+    # the pairs of the symmetric adjacency are swapped consistently.
+    ':18: replace < with > in biconnected_components_impl$',
+    'replace < with > in build_symmetric_adjacency$',
+    # The size of an allocation.
+    'replace / with \* in biconnected_components_impl$',
+    # The choice between a linear and a binary search of the same sorted list.
+    'replace < with (==|>|<=) in <impl GraphView<N, W> for CsmGraph<N, W>>::contains_edge$',
+    # `if start < end`: `<=` also sorts the empty range of a node without edges.
+    'replace < with <= in <impl Freezable<N, W> for DynamicGraph<N, W>>::freeze$',
+    # The only caller passes at least 128 entries, so the shortcut for a short list is not taken.
+    'replace < with (==|<=) in radix_sort_adjacencies$',
 ]
 
 # ---------------------------------------------------------------------------------------------

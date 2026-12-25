@@ -17,8 +17,9 @@ where
         false
     }
 
+    /// True when no position holds a node; tombstones do not count.
     fn is_empty(&self) -> bool {
-        self.nodes.iter().all(Option::is_none) && self.root_index.is_none()
+        self.nodes.iter().all(Option::is_none)
     }
 
     /// Checks if a valid, non-tombstoned node exists at the given index.

@@ -53,11 +53,10 @@ pub trait FamilyScorer<T> {
     fn num_vars(&self) -> usize;
 }
 
-/// Smallest variance the score will use; a non-positive or non-finite variance
-/// (a constant column, or a Schur complement driven negative by round-off) is
-/// floored to this so `ln(σ²)` stays finite. Matches the tensor crate's
-/// `variance_floor` and the reference's practice of dropping zero-variance
-/// metrics before scoring.
+/// Smallest variance the score will use; a smaller one (a constant column, or a
+/// Schur complement driven negative by round-off) is floored to this so `ln(σ²)`
+/// stays finite. Matches the tensor crate's `variance_floor` and the reference's
+/// practice of dropping zero-variance metrics before scoring.
 const VARIANCE_FLOOR: f64 = 1e-12;
 
 /// Scores node families against a fixed sample covariance.
@@ -109,7 +108,8 @@ impl<'a, T: RealField + FromPrimitive> BicScorer<'a, T> {
     ///
     /// # Errors
     /// [`BrcdErrorEnum::NodeOutOfBounds`] if `node` or any parent index is
-    /// outside `0..num_vars`.
+    /// outside `0..num_vars`; [`BrcdErrorEnum::Overflow`] if the conditional
+    /// variance is not finite.
     pub fn score(&self, node: usize, parents: &[usize]) -> Result<T, BrcdError> {
         family_bic(
             self.cov,
@@ -141,7 +141,8 @@ impl<T: RealField + FromPrimitive> FamilyScorer<T> for BicScorer<'_, T> {
 ///
 /// # Errors
 /// [`BrcdErrorEnum::NodeOutOfBounds`] if `node` or any parent index is outside
-/// `0..k`; [`BrcdErrorEnum::DimensionMismatch`] if `cov` is not square 2-D.
+/// `0..k`; [`BrcdErrorEnum::DimensionMismatch`] if `cov` is not square 2-D;
+/// [`BrcdErrorEnum::Overflow`] if the conditional variance is not finite.
 pub fn family_bic<T: RealField + FromPrimitive>(
     cov: &CausalTensor<T>,
     n: usize,
@@ -155,11 +156,10 @@ pub fn family_bic<T: RealField + FromPrimitive>(
         .map_err(map_tensor_err)?;
 
     let floor = from_f64::<T>(VARIANCE_FLOOR);
-    let var = if raw.is_finite() && raw > floor {
-        raw
-    } else {
-        floor
-    };
+    if !raw.is_finite() {
+        return Err(BrcdError(BrcdErrorEnum::Overflow));
+    }
+    let var = if raw > floor { raw } else { floor };
 
     let n_t = from_usize::<T>(n);
     let half = from_f64::<T>(0.5);

@@ -93,8 +93,8 @@ The primary function is `surd_states`, which takes a `CausalTensor` representing
 returns a `SurdResult`.
 
 ```rust
-use deep_causality_algorithms::{surd_states, MaxOrder};
-use deep_causality_data_structures::CausalTensor;
+use deep_causality_algorithms::surd::{surd_states, MaxOrder};
+use deep_causality_tensor::CausalTensor;
 
 // Create a joint probability distribution for a target and 2 source variables.
 // Shape: [target_states, source1_states, source2_states] = [2, 2, 2]
@@ -127,8 +127,8 @@ if let Some(synergy) = full_result.synergistic_info().get(&vec![1, 2]) {
 cell as carrying no probability mass. A table without `None` cells gives the same result as `surd_states`.
 
 ```rust
-use deep_causality_algorithms::{surd_states_cdl, MaxOrder};
-use deep_causality_data_structures::CausalTensor;
+use deep_causality_algorithms::surd::{surd_states_cdl, MaxOrder};
+use deep_causality_tensor::CausalTensor;
 
 // Create a joint probability distribution with missing data (None values).
 // Shape: [target_states, source1_states, source2_states] = [2, 2, 2]
@@ -168,10 +168,10 @@ let data = vec![
     40.0, 40.0, 8.0, 43.0,
     50.0, 55.0, 3.0, 52.0,
 ];
-let mut tensor = CausalTensor::new(data, vec![5, 4]).unwrap();
+let tensor = CausalTensor::new(data, vec![5, 4]).unwrap();
 
 // Select 2 features, with the target variable in column 3.
-let selected_features_with_scores = mrmr_features_selector(&mut tensor, 2, 3).unwrap();
+let selected_features_with_scores = mrmr_features_selector(&tensor, 2, 3).unwrap();
 
 println!("Selected Features and Scores: {:?}", selected_features_with_scores);
 ```

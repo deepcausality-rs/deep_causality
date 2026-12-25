@@ -17,12 +17,13 @@
 use deep_causality_algorithms::brcd::brcd_error::{BrcdError, BrcdErrorEnum};
 use deep_causality_algorithms::brcd::brcd_mec::{MEC_ENUM_BOUND, mec_size as oracle_mec_size};
 use deep_causality_algorithms::dag_sampling::{
-    Graph, count_amos, count_chordal, mec_size as cp_mec_size,
+    Graph, count_amos, count_chordal, mec_size as cp_mec_size, sample_dag,
 };
-use deep_causality_num::Float106;
-use deep_causality_rand::{Rng, Xoshiro256};
+use deep_causality_num::{BFloat16, Float106};
+use deep_causality_rand::{Rng, RngCore, Xoshiro256};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::MixedGraph;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Builds an all-undirected `MixedGraph<()>` on `n` vertices from `edges`.
 fn undirected_graph(n: usize, edges: &[(usize, usize)]) -> MixedGraph<()> {
@@ -423,4 +424,209 @@ fn a_chordal_component_is_still_counted() {
     let cp = cp_mec_size::<f64, ()>(&g).expect("a chordal component is a valid CPDAG");
     let oracle = oracle_mec_size(&g).expect("likewise");
     assert!((cp - oracle as f64).abs() < 0.5, "cp={cp} oracle={oracle}");
+}
+
+/// The acyclic orientations of `edges` without an unshielded collider, each as a bit mask over the
+/// edges, found by orienting along every vertex order.
+fn moral_orientations(n: usize, edges: &[(usize, usize)]) -> BTreeSet<u32> {
+    let adjacent = |a: usize, b: usize| edges.contains(&(a.min(b), a.max(b)));
+    let mut masks = BTreeSet::new();
+    let mut order: Vec<usize> = Vec::new();
+    let mut stack = vec![(order.clone(), 0)];
+    while let Some((prefix, next)) = stack.pop() {
+        order = prefix;
+        if order.len() == n {
+            let place = |v: usize| order.iter().position(|&x| x == v).unwrap();
+            let mut mask = 0;
+            let mut parents = vec![Vec::new(); n];
+            for (i, &(a, b)) in edges.iter().enumerate() {
+                if place(a) < place(b) {
+                    parents[b].push(a);
+                } else {
+                    parents[a].push(b);
+                    mask |= 1 << i;
+                }
+            }
+            let moral = parents.iter().all(|ps| {
+                ps.iter()
+                    .all(|&a| ps.iter().all(|&b| a == b || adjacent(a, b)))
+            });
+            if moral {
+                masks.insert(mask);
+            }
+            continue;
+        }
+        if next < n {
+            stack.push((order.clone(), next + 1));
+            if !order.contains(&next) {
+                order.push(next);
+                stack.push((order.clone(), 0));
+            }
+        }
+    }
+    masks
+}
+
+/// The graph on `n` vertices whose edges are the set bits of `code`.
+fn edges_of(n: usize, code: usize) -> Vec<(usize, usize)> {
+    (0..n)
+        .flat_map(|a| ((a + 1)..n).map(move |b| (a, b)))
+        .enumerate()
+        .filter(|(i, _)| code >> i & 1 == 1)
+        .map(|(_, e)| e)
+        .collect()
+}
+
+/// The count equals the enumeration on every graph with up to five vertices and on a sample of
+/// those with six. A graph without a moral orientation is not chordal and is refused.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn the_count_equals_the_enumeration_on_small_graphs() {
+    for (n, step) in [(2, 1), (3, 1), (4, 1), (5, 1), (6, 151)] {
+        for code in (0..1usize << (n * (n - 1) / 2)).step_by(step) {
+            let edges = edges_of(n, code);
+            let expect = match moral_orientations(n, &edges).len() {
+                0 => Err(BrcdError(BrcdErrorEnum::NotACpdag)),
+                count => Ok(count as f64),
+            };
+            let g = undirected_graph(n, &edges);
+            assert_eq!(cp_mec_size::<f64, ()>(&g), expect, "n={n} {edges:?}");
+        }
+    }
+}
+
+/// Asserts that the count is the number of moral orientations of `edges`, and that every one of them
+/// is drawn with the same frequency.
+fn assert_uniform(n: usize, edges: &[(usize, usize)], rng: &mut Xoshiro256) {
+    let draws = 150;
+    let members = moral_orientations(n, edges);
+    let g = undirected_graph(n, edges);
+    let count = cp_mec_size::<f64, ()>(&g).unwrap();
+    assert_eq!(count, members.len() as f64, "n={n} {edges:?}");
+    let mut seen: BTreeMap<u32, usize> = BTreeMap::new();
+    for _ in 0..draws * members.len() {
+        let dag = sample_dag::<f64, (), _>(&g, rng).unwrap();
+        let mask = edges
+            .iter()
+            .enumerate()
+            .map(|(i, &(a, b))| u32::from(dag.parents(a).contains(&b)) << i)
+            .sum();
+        *seen.entry(mask).or_default() += 1;
+    }
+    assert!(seen.keys().eq(members.iter()), "n={n} {edges:?}: {seen:?}");
+    // Five standard deviations of a count with mean 150.
+    assert!(
+        seen.values().all(|&c| c.abs_diff(draws) < 62),
+        "n={n} {edges:?}: {seen:?}"
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn samples_are_uniform_over_the_class_on_small_graphs() {
+    let mut rng = Xoshiro256::from_seed(17);
+    for (n, step) in [(3, 1), (4, 1), (5, 61)] {
+        for code in (0..1usize << (n * (n - 1) / 2)).step_by(step) {
+            let edges = edges_of(n, code);
+            if !moral_orientations(n, &edges).is_empty() {
+                assert_uniform(n, &edges, &mut rng);
+            }
+        }
+    }
+}
+
+/// The union of cliques, given by their vertices, as a list of distinct edges.
+fn union_of_cliques(cliques: &[&[usize]]) -> Vec<(usize, usize)> {
+    let edges: BTreeSet<(usize, usize)> = cliques
+        .iter()
+        .flat_map(|c| c.iter().flat_map(|&a| c.iter().map(move |&b| (a, b))))
+        .filter(|(a, b)| a < b)
+        .collect();
+    edges.into_iter().collect()
+}
+
+/// Clique trees with nested separators and cliques that add two vertices at once, so that a branch
+/// of the tree has more than one orientation of its own.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn samples_are_uniform_over_nested_clique_trees() {
+    let mut rng = Xoshiro256::from_seed(18);
+    let trees: [&[&[usize]]; 5] = [
+        // The separator {2, 3} leaves the flower of the separator {1}.
+        &[&[2, 3, 4], &[1, 2, 3], &[0, 1]],
+        &[&[2, 3, 5], &[1, 2, 3], &[1, 2, 4], &[0, 1]],
+        // The last clique adds two vertices.
+        &[&[0, 1], &[1, 2], &[2, 3, 4]],
+        // The separator {1} lies inside the separator {1, 2}, on either side of which two vertices
+        // are added.
+        &[&[0, 1], &[1, 2, 3, 6], &[1, 2, 4, 5]],
+        // A branch hangs on a clique inside the flower of the separator {1}.
+        &[&[0, 1], &[1, 2, 6], &[1, 2, 3], &[3, 4, 5]],
+    ];
+    for cliques in trees {
+        let n = 1 + cliques.iter().copied().flatten().max().unwrap();
+        assert_uniform(n, &union_of_cliques(cliques), &mut rng);
+    }
+}
+
+/// A generator whose first word is given and whose others are pseudorandom.
+struct FirstWord(Option<u64>, Xoshiro256);
+
+impl RngCore for FirstWord {
+    fn next_u64(&mut self) -> u64 {
+        self.0.take().unwrap_or_else(|| self.1.next_u64())
+    }
+}
+
+impl Rng for FirstWord {}
+
+/// The four members of the class of a path on four vertices have their source at vertex 0 to 3. The
+/// first variate selects the clique that comes first. The cliques have the weights 2, 1 and 1, so
+/// each of the values 0, 1/4, 1/2 and 3/4 stands for one member.
+#[test]
+fn equally_spaced_variates_reach_the_cliques_in_proportion_to_their_weight() {
+    let path = undirected_graph(4, &[(0, 1), (1, 2), (2, 3)]);
+    let source = |quarter: u64| {
+        let mut rng = FirstWord(Some(quarter << 62), Xoshiro256::from_seed(3));
+        let dag = sample_dag::<f64, (), _>(&path, &mut rng).unwrap();
+        (0..4).find(|&v| dag.parents(v).is_empty()).unwrap()
+    };
+    assert!(source(0) >= 2 && source(1) >= 2);
+    assert_eq!((source(2), source(3)), (1, 0));
+}
+
+/// A variate just below one rounds to one at `BFloat16`, and still selects a clique.
+#[test]
+fn a_variate_that_rounds_to_one_selects_the_last_clique() {
+    let path = undirected_graph(4, &[(0, 1), (1, 2), (2, 3)]);
+    let mut rng = FirstWord(Some(u64::MAX), Xoshiro256::from_seed(3));
+    let dag = sample_dag::<BFloat16, (), _>(&path, &mut rng).unwrap();
+    assert!(dag.parents(0).is_empty());
+}
+
+/// A clique on `size` vertices.
+fn clique(size: usize) -> MixedGraph<()> {
+    let edges: Vec<(usize, usize)> = (0..size)
+        .flat_map(|a| ((a + 1)..size).map(move |b| (a, b)))
+        .collect();
+    undirected_graph(size, &edges)
+}
+
+/// A clique has `n!` members: `34!` fits an `f32` and `35!` does not, `170!` fits an `f64` and
+/// `171!` does not. Sizing and sampling refuse the larger one.
+#[test]
+fn a_count_beyond_the_scalar_is_an_error() {
+    let overflow = Some(BrcdError(BrcdErrorEnum::Overflow));
+    let factorial34: f64 = (1..=34).map(f64::from).product();
+    let count = f64::from(cp_mec_size::<f32, ()>(&clique(34)).unwrap());
+    assert!((count / factorial34 - 1.0).abs() < 1e-5, "{count}");
+    assert_eq!(cp_mec_size::<f32, ()>(&clique(35)).err(), overflow);
+    assert_eq!(cp_mec_size::<f64, ()>(&clique(171)).err(), overflow);
+
+    let mut rng = Xoshiro256::from_seed(1);
+    assert!(sample_dag::<f32, (), _>(&clique(34), &mut rng).is_ok());
+    assert_eq!(
+        sample_dag::<f32, (), _>(&clique(35), &mut rng).err(),
+        overflow
+    );
 }

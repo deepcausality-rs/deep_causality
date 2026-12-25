@@ -8,8 +8,7 @@
 //! Ported (counting-only API) from the authoritative `cliquepicking_rs::index_set`.
 //! The set stores its elements in ascending order with no duplicates, which lets
 //! membership use binary search and intersection/subset run as a linear merge.
-//! Only the operations exercised by the counting path are kept here; the sampler
-//! can grow the remaining ones later without disturbing this surface.
+//! Only the operations the counter and the sampler use are ported.
 
 /// A set of indices stored as a sorted, duplicate-free `Vec<usize>`.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]

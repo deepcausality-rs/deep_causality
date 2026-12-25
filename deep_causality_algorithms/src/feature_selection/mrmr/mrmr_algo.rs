@@ -6,7 +6,6 @@
 use crate::feature_selection::mrmr::mrmr_error::MrmrError;
 use crate::mrmr::mrmr_result::MrmrResult;
 use crate::mrmr::mrmr_utils;
-use alloc::collections::BTreeSet;
 use alloc::{format, string::ToString, vec::Vec};
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
@@ -23,8 +22,8 @@ use rayon::prelude::*;
 /// redundant among themselves. The algorithm iteratively selects features based on a score
 /// that balances relevance and redundancy.
 ///
-/// When compiled with the `parallel` feature flag, the main feature selection loops are parallelized using `rayon`
-/// to accelerate computation on multi-core systems.
+/// When compiled with the `parallel` feature flag, the candidates of each selection step are scored in
+/// parallel using `rayon`. The result is the same as without the feature.
 ///
 /// Missing values in the input `CausalTensor` are handled by pairwise deletion. `NaN` values
 /// in float types and `None` values in `Option<float>` types are treated as missing.
@@ -34,20 +33,17 @@ use rayon::prelude::*;
 /// 1. **First Feature**: The feature with the highest relevance (F-statistic) to the target variable is selected. Its score is this F-statistic.
 /// 2. **Subsequent Features**: For the remaining features, an mRMR score is calculated as `Relevance / Redundancy`. The feature with the highest mRMR score is chosen. Its score is this mRMR value.
 ///
-/// The score is normalized as percentage within the range of 0...1.
+/// The scores are divided by the largest of them, so they lie between 0 and 1. A selection whose
+/// scores are all zero is returned as it is.
 ///
-/// Since the mRMR score is calculated as Relevance / Redundancy (both of which are non-negative),
-/// the final mRMR score itself will always positive It quantifies the strength of
-/// relevance and redundancy, not the direction of correlation between features.
+/// Relevance and redundancy are both non-negative, so the score is non-negative. It quantifies the
+/// strength of relevance and redundancy, not the direction of correlation between features.
 ///
 /// # Note
 ///
 /// If multiple features have the same maximum relevance score (for the first feature) or the
 /// same maximum mRMR score (for subsequent features), the one with the lowest column index is
-/// chosen. The comparison itself ranks equal scores by index, so the serial and the `parallel`
-/// build select the same feature whatever order the candidates are compared in. The other tied
-/// features are not dropped
-/// from consideration; increase the num_features parameter to capture more of them and use
+/// chosen. The other tied features are not dropped from consideration; increase the num_features parameter to capture more of them and use
 /// subsequent processing i.e. with SURD to identify confounders.
 ///
 /// # Arguments
@@ -65,11 +61,10 @@ use rayon::prelude::*;
 /// # Errors
 ///
 /// This function can return the following `MrmrError` variants:
-/// * `MrmrError::InvalidInput` - If the tensor is not 2-dimensional, `num_features` is invalid, or `target_col` is out of bounds.
-/// * `MrmrError::SampleTooSmall` - If the number of rows in the tensor is less than 3, which is insufficient for F-statistic calculation.
-/// * `MrmrError::CalculationError` - For numerical issues during statistical calculations (e.g., in `pearson_correlation` or `f_statistic`).
-/// * `MrmrError::NotEnoughFeatures` - If the number of features requested is greater than the available features (excluding the target).
-/// * `MrmrError::FeatureScoreError` - If a calculated relevance, redundancy, or mRMR score is `NaN` or `Infinity`.
+/// * `MrmrError::InvalidInput` - If the tensor is not 2-dimensional, `num_features` is zero or greater than the number of columns other than the target, or `target_col` is out of bounds.
+/// * `MrmrError::SampleTooSmall` - If the tensor has fewer than 3 rows, or if pairwise deletion leaves a feature fewer than 3 rows shared with the target or fewer than 2 shared with a selected feature.
+/// * `MrmrError::CalculationError` - For numerical issues during statistical calculations, such as an infinite value in a compared column.
+/// * `MrmrError::FeatureScoreError` - If an mRMR score is `NaN` or infinite, as for a feature uncorrelated with every feature selected so far.
 ///
 /// # Examples
 ///
@@ -132,229 +127,20 @@ where
         ));
     }
 
-    let mut all_features: BTreeSet<usize> = (0..n_cols).collect();
-    all_features.remove(&target_col);
-
+    let mut candidates: Vec<usize> = (0..n_cols).filter(|&col| col != target_col).collect();
     let mut selected_features_with_scores: Vec<(usize, f64)> = Vec::with_capacity(num_features);
 
-    // First feature selection based on relevance only
-    #[cfg(feature = "parallel")]
-    let (first_feature, max_relevance) = {
-        let features: Vec<usize> = all_features.iter().copied().collect();
-        features
-            .into_par_iter()
-            .map(|feature_idx| {
-                let relevance = mrmr_utils::f_statistic(tensor, feature_idx, target_col)?;
-                if !relevance.is_finite() {
-                    Err(MrmrError::FeatureScoreError(format!(
-                        "Relevance score for feature {} is not finite: {}",
-                        feature_idx, relevance
-                    )))
-                } else {
-                    Ok((feature_idx, relevance))
-                }
-            })
-            .reduce(
-                || Ok((0, -1.0)),
-                |acc, res| {
-                    let acc = acc?;
-                    let res = res?;
-                    if mrmr_utils::outranks(res, acc) {
-                        Ok(res)
-                    } else {
-                        Ok(acc)
-                    }
-                },
-            )?
-    };
-
-    #[cfg(not(feature = "parallel"))]
-    let (first_feature, max_relevance) = {
-        let mut first_feature = 0;
-        let mut max_relevance = -1.0;
-
-        for &feature_idx in &all_features {
-            let relevance = mrmr_utils::f_statistic(tensor, feature_idx, target_col)?;
-            if !relevance.is_finite() {
-                return Err(MrmrError::FeatureScoreError(format!(
-                    "Relevance score for feature {} is not finite: {}",
-                    feature_idx, relevance
-                )));
-            }
-            if mrmr_utils::outranks((feature_idx, relevance), (first_feature, max_relevance)) {
-                max_relevance = relevance;
-                first_feature = feature_idx;
-            }
-        }
-        (first_feature, max_relevance)
-    };
-
-    if !max_relevance.is_finite() {
-        return Err(MrmrError::FeatureScoreError(format!(
-            "Initial max relevance score for feature {} is not finite: {}",
-            first_feature, max_relevance
-        )));
-    }
-    selected_features_with_scores.push((first_feature, max_relevance));
-    all_features.remove(&first_feature);
-
-    // Iterative selection of remaining features
     while selected_features_with_scores.len() < num_features {
-        #[cfg(feature = "parallel")]
-        let (best_feature, best_feature_score) = {
-            let features: Vec<usize> = all_features.iter().copied().collect();
-            features
-                .into_par_iter()
-                .map(|feature_idx| {
-                    let relevance = mrmr_utils::f_statistic(tensor, feature_idx, target_col)?;
-                    if !relevance.is_finite() {
-                        return Err(MrmrError::FeatureScoreError(format!(
-                            "Relevance score for feature {} is not finite: {}",
-                            feature_idx, relevance
-                        )));
-                    }
-
-                    let selected_indices: Vec<usize> = selected_features_with_scores
-                        .iter()
-                        .map(|(idx, _)| *idx)
-                        .collect();
-
-                    let redundancy: f64 = selected_indices
-                        .par_iter()
-                        .map(|&selected_idx| {
-                            let (correlation, _) = mrmr_utils::pearson_correlation(tensor, feature_idx, selected_idx)?;
-                            if !correlation.is_finite() {
-                                return Err(MrmrError::FeatureScoreError(format!(
-                                    "Correlation for feature {} and selected feature {} is not finite: {}",
-                                    feature_idx, selected_idx, correlation
-                                )))
-                            }
-                            Ok(correlation.abs())
-                        })
-                        .sum::<Result<f64, _>>()?;
-
-                    let redundancy = redundancy / selected_indices.len() as f64;
-
-                    if !redundancy.is_finite() {
-                        return Err(MrmrError::FeatureScoreError(format!(
-                            "Redundancy for feature {} is not finite: {}",
-                            feature_idx, redundancy
-                        )));
-                    }
-
-                    let mrmr_score = if redundancy == 0.0 {
-                        if relevance == 0.0 {
-                            return Err(MrmrError::FeatureScoreError(format!(
-                                "mRMR score for feature {} is NaN (relevance {} / redundancy {}).",
-                                feature_idx, relevance, redundancy
-                            )));
-                        } else {
-                            return Err(MrmrError::FeatureScoreError(format!(
-                                "mRMR score for feature {} is infinite (relevance {} / redundancy {}).",
-                                feature_idx, relevance, redundancy
-                            )));
-                        }
-                    } else {
-                        relevance / redundancy
-                    };
-
-                    if !mrmr_score.is_finite() {
-                        return Err(MrmrError::FeatureScoreError(format!(
-                            "mRMR score for feature {} is not finite: {}",
-                            feature_idx, mrmr_score
-                        )));
-                    }
-
-                    Ok((feature_idx, mrmr_score))
-                })
-                .reduce(
-                    || Ok((0, -1.0)),
-                    |acc, res| {
-                        let acc = acc?;
-                        let res = res?;
-                        if mrmr_utils::outranks(res, acc) {
-                            Ok(res)
-                        } else {
-                            Ok(acc)
-                        }
-                    },
-                )?
-        };
-
-        #[cfg(not(feature = "parallel"))]
-        let (best_feature, best_feature_score) = {
-            let mut best_feature = 0;
-            let mut max_mrmr_score = -1.0;
-
-            for &feature_idx in &all_features {
-                let relevance = mrmr_utils::f_statistic(tensor, feature_idx, target_col)?;
-                if !relevance.is_finite() {
-                    return Err(MrmrError::FeatureScoreError(format!(
-                        "Relevance score for feature {} is not finite: {}",
-                        feature_idx, relevance
-                    )));
-                }
-
-                let mut redundancy = 0.0;
-                let selected_indices: Vec<usize> = selected_features_with_scores
-                    .iter()
-                    .map(|(idx, _)| *idx)
-                    .collect();
-
-                for &selected_idx in &selected_indices {
-                    let (correlation, _) =
-                        mrmr_utils::pearson_correlation(tensor, feature_idx, selected_idx)?;
-                    if !correlation.is_finite() {
-                        return Err(MrmrError::FeatureScoreError(format!(
-                            "Correlation for feature {} and selected feature {} is not finite: {}",
-                            feature_idx, selected_idx, correlation
-                        )));
-                    }
-                    redundancy += correlation.abs();
-                }
-                redundancy /= selected_indices.len() as f64;
-
-                if !redundancy.is_finite() {
-                    return Err(MrmrError::FeatureScoreError(format!(
-                        "Redundancy for feature {} is not finite: {}",
-                        feature_idx, redundancy
-                    )));
-                }
-
-                let mrmr_score = if redundancy == 0.0 {
-                    if relevance == 0.0 {
-                        return Err(MrmrError::FeatureScoreError(format!(
-                            "mRMR score for feature {} is NaN (relevance {} / redundancy {}).",
-                            feature_idx, relevance, redundancy
-                        )));
-                    } else {
-                        return Err(MrmrError::FeatureScoreError(format!(
-                            "mRMR score for feature {} is infinite (relevance {} / redundancy {}).",
-                            feature_idx, relevance, redundancy
-                        )));
-                    }
-                } else {
-                    relevance / redundancy
-                };
-
-                // mRMR score is guaranteed to be finite here because non-finite cases (NaN or Infinity)
-                // due to redundancy being zero are handled by the preceding if block.
-                // Otherwise, the division of two finite numbers (relevance / redundancy) where
-                // redundancy is non-zero will always yield a finite result.
-
-                if mrmr_utils::outranks((feature_idx, mrmr_score), (best_feature, max_mrmr_score)) {
-                    max_mrmr_score = mrmr_score;
-                    best_feature = feature_idx;
-                }
-            }
-            (best_feature, max_mrmr_score)
-        };
-
-        // The best_feature_score is guaranteed to be finite here because all mrmr_score values
-        // are checked for finiteness within the loop before updating max_mrmr_score.
-        // If any mrmr_score was non-finite, an error would have been returned earlier.
-        selected_features_with_scores.push((best_feature, best_feature_score));
-        all_features.remove(&best_feature);
+        let best = best_candidate(&candidates, |feature_idx| {
+            score_candidate(
+                tensor,
+                feature_idx,
+                target_col,
+                &selected_features_with_scores,
+            )
+        })?;
+        selected_features_with_scores.push(best);
+        candidates.retain(|&feature_idx| feature_idx != best.0);
     }
 
     // Normalization step
@@ -370,4 +156,67 @@ where
     }
 
     Ok(MrmrResult::new(selected_features_with_scores))
+}
+
+/// Scores every candidate and returns the one that outranks all others, with its score.
+///
+/// The scores are compared in candidate order in the serial and in the `parallel` build, so both
+/// return the same feature, and the same error when several candidates fail.
+fn best_candidate<S>(candidates: &[usize], score: S) -> Result<(usize, f64), MrmrError>
+where
+    S: Fn(usize) -> Result<f64, MrmrError> + MaybeParallel,
+{
+    #[cfg(feature = "parallel")]
+    let scores: Vec<Result<f64, MrmrError>> =
+        candidates.par_iter().map(|&idx| score(idx)).collect();
+    #[cfg(not(feature = "parallel"))]
+    let scores = candidates.iter().map(|&idx| score(idx));
+
+    let mut best: Option<(usize, f64)> = None;
+    for (&idx, score) in candidates.iter().zip(scores) {
+        let candidate = (idx, score?);
+        if best.is_none_or(|best| mrmr_utils::outranks(candidate, best)) {
+            best = Some(candidate);
+        }
+    }
+    best.ok_or(MrmrError::NotEnoughFeatures)
+}
+
+/// The score of one candidate: its F-statistic against the target, divided by its mean absolute
+/// correlation with the features selected so far. The first feature is scored by its F-statistic
+/// alone.
+fn score_candidate<T, F>(
+    tensor: &CausalTensor<T>,
+    feature_idx: usize,
+    target_col: usize,
+    selected: &[(usize, f64)],
+) -> Result<f64, MrmrError>
+where
+    T: Copy + Into<Option<F>>,
+    F: RealField + FromPrimitive,
+{
+    let relevance = mrmr_utils::f_statistic(tensor, feature_idx, target_col)?;
+    if selected.is_empty() {
+        return Ok(relevance);
+    }
+
+    let mut redundancy = 0.0;
+    for &(selected_idx, _) in selected {
+        let (correlation, _) = mrmr_utils::pearson_correlation(tensor, feature_idx, selected_idx)?;
+        redundancy += correlation.abs();
+    }
+    redundancy /= selected.len() as f64;
+
+    let score = relevance / redundancy;
+    if score.is_finite() {
+        Ok(score)
+    } else {
+        Err(MrmrError::FeatureScoreError(format!(
+            "mRMR score for feature {} is {} (relevance {} / redundancy {}).",
+            feature_idx,
+            if score.is_nan() { "NaN" } else { "infinite" },
+            relevance,
+            redundancy
+        )))
+    }
 }
