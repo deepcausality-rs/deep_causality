@@ -3,7 +3,9 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 use deep_causality::utils_test::test_utils;
-use deep_causality::{AssumptionError, Model, NumericalValue, PropagatingEffect, Transferable};
+use deep_causality::{
+    Assumable, AssumptionError, Model, NumericalValue, PropagatingEffect, Transferable,
+};
 use std::sync::{Arc, RwLock};
 
 #[test]
@@ -96,9 +98,12 @@ fn test_assumptions_assumption_err() {
         .map(|&x| PropagatingEffect::from_value(x))
         .collect();
 
-    // Err(AssumptionFailed("Test error"),
+    // The error of the assumption function comes back unchanged.
     let res = model.verify_assumptions(&data);
-    assert!(res.is_err());
+    assert_eq!(
+        res,
+        Err(AssumptionError::AssumptionFailed("Test error".to_string()))
+    );
 }
 
 #[test]
@@ -130,10 +135,16 @@ fn test_verify_assumptions_failed() {
         .map(|&x| PropagatingEffect::from_value(x))
         .collect();
 
-    //  AssumptionError::AssumptionFailed("Assumption: id: 2, description: Test assumption that is always false, assumption_tested: true, assumption_valid: false")
+    // The error names the assumption that does not hold.
     let res = model.verify_assumptions(&data);
-    assert!(res.is_err());
+    let expected = "Assumption: id: 2, description: Test assumption that is always false, \
+                    assumption_tested: true, assumption_valid: false";
+    assert_eq!(
+        res,
+        Err(AssumptionError::AssumptionFailed(expected.to_string()))
+    );
 }
+
 #[test]
 fn test_verify_assumptions_success() {
     let id = 1;
@@ -165,4 +176,43 @@ fn test_verify_assumptions_success() {
 
     let res = model.verify_assumptions(&data);
     assert!(res.is_ok());
+}
+
+/// A model that carries an empty list has no assumptions, like a model that carries none.
+#[test]
+fn test_verify_assumptions_empty_list_err() {
+    let model = Model::new(
+        1,
+        "John Doe",
+        "This is a test model",
+        Some(Arc::new(vec![])),
+        Arc::new(test_utils::get_test_causaloid_deterministic(53)),
+        None,
+    );
+
+    let res = model.verify_assumptions(&[PropagatingEffect::from_value(1.0)]);
+    assert_eq!(res, Err(AssumptionError::NoAssumptionsDefined));
+}
+
+/// Verification stops at the first assumption that does not hold.
+#[test]
+fn test_verify_assumptions_stops_at_the_first_failure() {
+    let assumptions = Arc::new(vec![
+        test_utils::get_test_assumption(),
+        test_utils::get_test_assumption_false(),
+        test_utils::get_test_assumption(),
+    ]);
+    let model = Model::new(
+        1,
+        "John Doe",
+        "This is a test model",
+        Some(assumptions.clone()),
+        Arc::new(test_utils::get_test_causaloid_deterministic(53)),
+        None,
+    );
+
+    let res = model.verify_assumptions(&[PropagatingEffect::from_value(1.0)]);
+    assert!(matches!(res, Err(AssumptionError::AssumptionFailed(_))));
+    let tested: Vec<bool> = assumptions.iter().map(|a| a.assumption_tested()).collect();
+    assert_eq!(tested, [true, true, false]);
 }

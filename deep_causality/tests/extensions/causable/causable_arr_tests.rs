@@ -26,13 +26,12 @@ fn test_evaluate_deterministic_propagation() {
     // Case 1: All succeed, chain should be deterministically true.
     let effect_success = PropagatingEffect::from_value(0.99);
     let res = col.evaluate_collection(&effect_success, &AggregateLogic::All, None);
-    dbg!(&res);
-    assert!(!res.is_err()); // Check for no error
+    assert_eq!(res.value(), Some(&true));
 
     // Case 2: One fails, chain should be deterministically false.
     let effect_fail = PropagatingEffect::from_value(0.1);
     let res = col.evaluate_collection(&effect_fail, &AggregateLogic::All, Some(1.0));
-    assert!(!res.is_err()); // Check for no error
+    assert_eq!(res.value(), Some(&false));
 }
 
 #[test]
@@ -41,14 +40,13 @@ fn test_evaluate_probabilistic_propagation() {
 
     let effect_success = PropagatingEffect::from_value(0.99);
     let res = col.evaluate_collection(&effect_success, &AggregateLogic::All, Some(0.5));
-    dbg!(&res);
-    assert!(!res.is_err()); // Check for no error
+    assert_eq!(res.value(), Some(&1.0));
 
     // Case 2: One fails (Boolean(false) is treated as probability 0.0).
     // The chain should short-circuit and return a cumulative probability of 0.0.
     let effect_fail = PropagatingEffect::from_value(0.1);
     let res = col.evaluate_collection(&effect_fail, &AggregateLogic::All, Some(0.5));
-    assert!(!res.is_err());
+    assert_eq!(res.value(), Some(&0.0));
 }
 
 #[test]
@@ -64,7 +62,7 @@ fn test_get_all_items() {
 #[test]
 fn test_get_item_by_id() {
     let col = get_test_causality_array_bool_out();
-    assert!(col.get_item_by_id(1).is_some());
+    assert_eq!(col.get_item_by_id(1).map(|c| c.id()), Some(1));
 }
 
 #[test]

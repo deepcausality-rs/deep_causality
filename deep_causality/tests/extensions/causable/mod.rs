@@ -9,6 +9,8 @@ mod causable_arr_tests;
 #[cfg(test)]
 mod causable_btree_map_tests;
 #[cfg(test)]
+mod causable_containers_tests;
+#[cfg(test)]
 mod causable_empty_tests;
 #[cfg(test)]
 mod causable_map_tests;

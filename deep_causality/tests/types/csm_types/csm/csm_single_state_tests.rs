@@ -6,251 +6,156 @@
 use deep_causality::utils_test::test_utils;
 use deep_causality::utils_test::test_utils_csm;
 use deep_causality::{
-    BaseCausaloid, CSM, CausalAction, CausalEffect, CausalState, Causaloid, PropagatingEffect,
-    UncertainParameter,
+    ActionError, BaseCausaloid, CSM, CausalAction, CausalEffect, CausalState, Causaloid,
+    CsmEvaluable, PropagatingEffect, UncertainParameter,
 };
 use deep_causality_context::BaseContext;
-use std::sync::{Arc, RwLock};
+use std::fmt::Debug;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier, RwLock};
+
+type TestCsm = CSM<f64, bool, Arc<RwLock<BaseContext>>>;
+type TestState = CausalState<f64, bool, Arc<RwLock<BaseContext>>>;
+
+/// A state that is active for data at or above 0.55. Its own data is 0.23.
+fn state(id: usize, version: usize) -> TestState {
+    CausalState::new(
+        id,
+        version,
+        PropagatingEffect::from_value(0.23f64),
+        test_utils::get_test_causaloid_deterministic(23),
+        None,
+    )
+}
+
+/// The machine's own log entry for the evaluation of `id` with `data`, or the error text.
+fn machine_entry<O>(csm: &CSM<f64, O, Arc<RwLock<BaseContext>>>, id: usize, data: f64) -> String
+where
+    O: CsmEvaluable + Default + Debug + Clone + Send + Sync + 'static,
+{
+    match csm.eval_single_state(id, &PropagatingEffect::from_value(data)) {
+        Ok(effect) => effect.logs().messages().last().unwrap_or("").to_string(),
+        Err(err) => err.to_string(),
+    }
+}
 
 #[test]
 fn add_single_state() {
-    let id = 42;
-    let version = 1;
-    let data = PropagatingEffect::from_value(0.23f64);
-    let causaloid = test_utils::get_test_causaloid_deterministic(23);
-
-    let cs = CausalState::new(id, version, data, causaloid.clone(), None);
     let ca = test_utils_csm::get_test_action();
-    let state_action = &[(&cs, &ca)];
-    let csm = CSM::new(state_action);
+    let csm: TestCsm = CSM::new(&[(&state(42, 1), &ca)]);
+    let added = CausalAction::new(test_utils_csm::state_action, "added", 3);
 
-    assert_eq!(csm.len(), 1);
-    let data = PropagatingEffect::from_value(0.23f64);
-    let cs2 = CausalState::new(2, 2, data, causaloid, None);
-    let ca2 = test_utils_csm::get_test_action();
-    let state_action = (cs2, ca2);
+    assert!(csm.add_single_state((state(2, 5), added)).is_ok());
 
-    let res = csm.add_single_state(state_action);
-    dbg!(&res);
-
-    assert!(res.is_ok());
     assert_eq!(csm.len(), 2);
+    assert_eq!(
+        machine_entry(&csm, 2, 0.6),
+        "CSM state 2 (version 5): active; fired 'added' (version 3)"
+    );
+    assert_eq!(
+        machine_entry(&csm, 42, 0.6),
+        "CSM state 42 (version 1): active; fired 'Test action' (version 1)"
+    );
 }
 
 #[test]
 fn add_single_state_err_already_exists() {
-    let id = 42;
-    let version = 1;
-    let data = PropagatingEffect::from_value(0.23f64);
-    let causaloid = test_utils::get_test_causaloid_deterministic(23);
-
-    let cs = CausalState::new(id, version, data, causaloid.clone(), None);
     let ca = test_utils_csm::get_test_action();
-    let state_action = &[(&cs, &ca)];
-    let csm = CSM::new(state_action);
+    let csm: TestCsm = CSM::new(&[(&state(42, 1), &ca)]);
 
+    let err = csm.add_single_state((state(42, 2), ca)).unwrap_err();
+
+    assert!(err.to_string().contains("State 42 already exists"));
+    // The state that was there first stays.
     assert_eq!(csm.len(), 1);
-    let data = PropagatingEffect::from_value(0.23f64);
-    let cs2 = CausalState::new(id, 2, data, causaloid, None);
-    let ca2 = test_utils_csm::get_test_action();
-    let state_action = (cs2, ca2);
-
-    let res = csm.add_single_state(state_action);
-    dbg!(&res);
-
-    assert!(res.is_err());
-    assert_eq!(csm.len(), 1);
+    assert_eq!(
+        machine_entry(&csm, 42, 0.23),
+        "CSM state 42 (version 1): inactive"
+    );
 }
 
 #[test]
 fn update_single_state() {
-    let id = 42;
-    let version = 1;
-    let data = PropagatingEffect::from_value(0.23f64);
-    let causaloid = test_utils::get_test_causaloid_deterministic(23);
-
-    let cs = CausalState::new(id, version, data, causaloid, None);
     let ca = test_utils_csm::get_test_action();
+    let csm: TestCsm = CSM::new(&[(&state(42, 1), &ca)]);
+    let updated = CausalAction::new(test_utils_csm::state_action, "updated", 3);
 
-    let state_action = &[(&cs, &ca)];
+    assert!(csm.update_single_state((state(42, 2), updated)).is_ok());
 
-    let csm = CSM::new(state_action);
+    // Both the state and its action are replaced.
     assert_eq!(csm.len(), 1);
-
-    let id = 42; // Match existing state ID
-    let version = 1;
-    let data = PropagatingEffect::from_value(0.7f64);
-
-    let causaloid = test_utils::get_test_causaloid_deterministic(23);
-
-    let cs = CausalState::new(id, version, data, causaloid, None);
-    let ca = test_utils_csm::get_test_action();
-
-    let state_action = (cs, ca);
-
-    let res = csm.update_single_state(state_action);
-    dbg!(&res);
-
-    assert!(res.is_ok());
-    assert_eq!(csm.len(), 1);
+    assert_eq!(
+        machine_entry(&csm, 42, 0.6),
+        "CSM state 42 (version 2): active; fired 'updated' (version 3)"
+    );
 }
 
 #[test]
 fn update_single_state_err_not_found() {
-    let id = 42;
-    let version = 1;
-    let data = PropagatingEffect::from_value(0.23f64);
-    let causaloid = test_utils::get_test_causaloid_deterministic(23);
-
-    let cs = CausalState::new(id, version, data.clone(), causaloid.clone(), None);
     let ca = test_utils_csm::get_test_action();
-    let state_action = &[(&cs, &ca)];
-    let csm = CSM::new(state_action);
+    let csm: TestCsm = CSM::new(&[(&state(42, 1), &ca)]);
 
-    let cs_new = CausalState::new(99, version, data, causaloid, None);
-    let res = csm.update_single_state((cs_new, ca));
-    dbg!(&res);
+    let err = csm.update_single_state((state(99, 2), ca)).unwrap_err();
 
-    assert!(res.is_err());
+    assert!(err.to_string().contains("State 99 does not exist"));
+    assert_eq!(csm.len(), 1);
+    assert_eq!(
+        machine_entry(&csm, 42, 0.23),
+        "CSM state 42 (version 1): inactive"
+    );
+    assert!(machine_entry(&csm, 99, 0.23).contains("State 99 does not exist"));
 }
 
 #[test]
 fn remove_single_state() {
-    let id = 42;
-    let version = 1;
-    let data = PropagatingEffect::from_value(0.23f64);
-    let causaloid = test_utils::get_test_causaloid_deterministic(23);
-
-    let cs = CausalState::new(id, version, data.clone(), causaloid.clone(), None);
     let ca = test_utils_csm::get_test_action();
-    let state_action = &[(&cs, &ca)];
-    let csm = CSM::new(state_action);
-
-    assert_eq!(csm.len(), 1);
-
-    let cs2 = CausalState::new(2, 2, data, causaloid, None);
-    let ca2 = test_utils_csm::get_test_action();
-    let state_action = (cs2, ca2);
-
-    let res = csm.add_single_state(state_action);
-
-    assert!(res.is_ok());
+    let csm: TestCsm = CSM::new(&[(&state(42, 1), &ca), (&state(2, 2), &ca)]);
     assert_eq!(csm.len(), 2);
 
-    let res = csm.remove_single_state(2);
-    dbg!(&res);
+    assert!(csm.remove_single_state(2).is_ok());
 
-    assert!(res.is_ok());
     assert_eq!(csm.len(), 1);
+    assert!(machine_entry(&csm, 2, 0.23).contains("State 2 does not exist"));
+    assert_eq!(
+        machine_entry(&csm, 42, 0.23),
+        "CSM state 42 (version 1): inactive"
+    );
+
+    assert!(csm.remove_single_state(42).is_ok());
+    assert!(csm.is_empty());
 }
 
 #[test]
 fn remove_single_state_err_not_found() {
-    let id = 42;
-    let version = 1;
-    let data = PropagatingEffect::from_value(0.23f64);
-    let causaloid = test_utils::get_test_causaloid_deterministic(23);
-
-    let cs = CausalState::new(id, version, data, causaloid, None);
     let ca = test_utils_csm::get_test_action();
-    let state_action = &[(&cs, &ca)];
-    let csm = CSM::new(state_action);
+    let csm: TestCsm = CSM::new(&[(&state(42, 1), &ca)]);
 
-    assert_eq!(csm.len(), 1);
+    let err = csm.remove_single_state(99).unwrap_err();
 
-    let res = csm.remove_single_state(99);
-    dbg!(&res);
-
-    assert!(res.is_err());
+    assert!(
+        err.to_string()
+            .contains("State 99 does not exist and cannot be removed")
+    );
     assert_eq!(csm.len(), 1);
 }
 
-// use deep_causality::utils_test::test_utils;
-// use deep_causality::utils_test::test_utils_csm;
-// use deep_causality::{CSM, CausalState, PropagatingEffect, UncertainParameter};
-// use deep_causality_uncertain::Uncertain; // REMOVE
-
 #[test]
-fn eval_single_state_error_fail_action() {
-    let id = 42;
-    let version = 1;
-    let data = PropagatingEffect::from_value(true);
-    let causaloid = test_utils_csm::get_test_error_causaloid();
+fn eval_single_state_fires_the_action_of_an_active_state_once() {
+    static FIRED: AtomicUsize = AtomicUsize::new(0);
+    fn count() -> Result<(), ActionError> {
+        FIRED.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+    let action = CausalAction::new(count, "count", 1);
+    let other = test_utils_csm::get_test_error_action();
+    let csm: TestCsm = CSM::new(&[(&state(42, 1), &action), (&state(7, 1), &other)]);
 
-    let cs = CausalState::new(id, version, data, causaloid, None);
-    let ca = test_utils_csm::get_test_error_action();
-    let state_action = &[(&cs, &ca)];
-    let csm = CSM::new(state_action);
-
-    let data = PropagatingEffect::from_value(true);
-    let res = csm.eval_single_state(23, &data);
-    dbg!(&res);
-
-    assert!(res.is_err())
-}
-
-#[test]
-fn eval_single_state() {
-    let id = 42;
-    let version = 1;
-    let data = PropagatingEffect::from_value(0.23f64);
-    let causaloid = test_utils::get_test_causaloid_deterministic(23);
-
-    let cs = CausalState::new(id, version, data, causaloid, None);
-    let ca = test_utils_csm::get_test_action();
-    let state_action = &[(&cs, &ca)];
-    let csm = CSM::new(state_action);
-
-    let data = test_utils::get_test_single_data(0.23f64);
-    let res = csm.eval_single_state(23, &data);
-    dbg!(&res);
-
-    assert!(res.is_err())
-}
-
-#[test]
-fn eval_single_state_success_fires_action() {
-    let id = 42;
-    let version = 1;
-    let data = PropagatingEffect::from_value(0.23f64);
-    let causaloid = test_utils::get_test_causaloid_deterministic(23); // Returns Boolean(true)
-
-    let cs = CausalState::new(id, version, data, causaloid, None);
-    let ca = test_utils_csm::get_test_action(); // Succeeds
-    let state_action = &[(&cs, &ca)];
-    let csm = CSM::new(state_action);
-
-    // Data that makes the state active
-    let eval_data = test_utils::get_test_single_data(0.60f64);
-    // Use the correct ID
-    let res = csm.eval_single_state(id, &eval_data);
-    dbg!(&res);
-
-    assert!(res.is_ok());
-}
-
-// Test for the case where the state is not active, so the action is not fired.
-#[test]
-fn eval_single_state_success_inactive_no_action() {
-    let id = 42;
-    let version = 1;
-    // Use data that makes the state inactive (0.23 < 0.55 threshold)
-    let data = PropagatingEffect::from_value(0.23f64);
-    let causaloid = test_utils::get_test_causaloid_deterministic(23); // Returns Boolean(false)
-
-    let cs = CausalState::new(id, version, data, causaloid, None);
-    // Use an action that would fail to prove it's not being called.
-    let ca = test_utils_csm::get_test_error_action();
-    let state_action = &[(&cs, &ca)];
-    let csm = CSM::new(state_action);
-
-    // Data that makes the state inactive
-    let eval_data = PropagatingEffect::from_value(0.23f64);
-    // Use the correct ID
-    let res = csm.eval_single_state(id, &eval_data);
-    dbg!(&res);
-    // Should be Ok because the state is inactive, so the failing action is never fired.
-    assert!(res.is_ok());
+    // The threshold 0.55 is part of the active range.
+    for (data, fired) in [(0.23, 0), (0.55, 1), (0.54, 1), (0.60, 2)] {
+        let res = csm.eval_single_state(42, &PropagatingEffect::from_value(data));
+        assert!(res.is_ok(), "{res:?}");
+        assert_eq!(FIRED.load(Ordering::SeqCst), fired, "after {data}");
+    }
 }
 
 // Test for the case where the state does not exist.
@@ -269,7 +174,6 @@ fn eval_single_state_error_not_found() {
     let eval_data = PropagatingEffect::from_value(0.23f64);
     // Use a non-existent ID
     let res = csm.eval_single_state(99, &eval_data);
-    dbg!(&res);
 
     assert!(res.is_err());
     assert!(
@@ -297,7 +201,6 @@ fn eval_single_state_error_eval_fails() {
     let eval_data = PropagatingEffect::from_value(true);
     // Use the correct ID to ensure we get past the 'not found' check.
     let res = csm.eval_single_state(id, &eval_data);
-    dbg!(&res);
 
     // The result should be an error because state.eval_with_data failed.
     assert!(res.is_err());
@@ -324,7 +227,6 @@ fn eval_single_state_error_action_fails() {
     let eval_data = test_utils::get_test_single_data(0.60f64);
     // Use the correct ID
     let res = csm.eval_single_state(id, &eval_data);
-    dbg!(&res);
 
     assert!(res.is_err());
     let err_msg = res.unwrap_err().to_string();
@@ -357,54 +259,56 @@ fn eval_single_state_relay_effect_is_inactive_no_action() {
 
     let eval_data = PropagatingEffect::from_value(true);
     let res = csm.eval_single_state(id, &eval_data);
-    dbg!(&res);
 
     // The relay value is not active, so the failing action is never fired.
-    assert!(res.is_ok());
+    let effect = res.expect("the failing action is not fired");
+    assert_eq!(effect.command_target(), Some(7));
+    assert_eq!(
+        effect.logs().messages().last(),
+        Some("CSM state 42 (version 1): inactive")
+    );
 }
 
 #[test]
-fn eval_single_state_uncertain_bool_success() {
-    let id = 1;
-    let version = 1;
-    let data = PropagatingEffect::from_value(0.23f64);
+fn eval_single_state_uncertain_bool() {
     let causaloid = test_utils::get_test_causaloid_uncertain_bool();
     let params = Some(UncertainParameter::new(0.9, 0.99, 0.01, 100));
-
-    let cs = CausalState::new(id, version, data, causaloid, params);
+    let data = PropagatingEffect::from_value(0.23f64);
+    let cs = CausalState::new(1, 1, data, causaloid, params);
     let ca = test_utils_csm::get_test_action();
-    let state_action = &[(&cs, &ca)];
-    let csm = CSM::new(state_action);
+    let csm = CSM::new(&[(&cs, &ca)]);
 
-    let eval_data = PropagatingEffect::from_value(0.6);
-    let res = csm.eval_single_state(id, &eval_data);
-    dbg!(&res);
-
-    assert!(res.is_ok());
+    assert_eq!(
+        machine_entry(&csm, 1, 0.6),
+        "CSM state 1 (version 1): active; fired 'Test action' (version 1)"
+    );
+    assert_eq!(
+        machine_entry(&csm, 1, 0.1),
+        "CSM state 1 (version 1): inactive"
+    );
 }
 
 #[test]
-fn eval_single_state_uncertain_float_success() {
-    let id = 1;
-    let version = 1;
-    let data = PropagatingEffect::from_value(0.99f64);
+fn eval_single_state_uncertain_float() {
     let causaloid = test_utils::get_test_causaloid_uncertain_float();
     let params = Some(UncertainParameter::new(0.9, 0.99, 0.01, 100));
-
-    let cs = CausalState::new(id, version, data, causaloid, params);
+    let data = PropagatingEffect::from_value(0.23f64);
+    let cs = CausalState::new(1, 1, data, causaloid, params);
     let ca = test_utils_csm::get_test_action();
-    let state_action = &[(&cs, &ca)];
-    let csm = CSM::new(state_action);
+    let csm = CSM::new(&[(&cs, &ca)]);
 
-    let eval_data = PropagatingEffect::from_value(0.6);
-    let res = csm.eval_single_state(id, &eval_data);
-    dbg!(&res);
-
-    assert!(res.is_ok());
+    assert_eq!(
+        machine_entry(&csm, 1, 0.6),
+        "CSM state 1 (version 1): active; fired 'Test action' (version 1)"
+    );
+    assert_eq!(
+        machine_entry(&csm, 1, 0.1),
+        "CSM state 1 (version 1): inactive"
+    );
 }
 
 // The state version (2) and the action version (7) differ, so a swap between them shows.
-fn versioned_machine() -> CSM<f64, bool, Arc<RwLock<BaseContext>>> {
+fn versioned_machine() -> TestCsm {
     let causaloid = test_utils::get_test_causaloid_deterministic(23);
     let cs = CausalState::new(
         42,
@@ -452,4 +356,71 @@ fn eval_single_state_records_an_inactive_state() {
         effect.logs().messages().last(),
         Some("CSM state 42 (version 2): inactive")
     );
+}
+
+/// Eight threads add the same state id at the same moment. Exactly one of them succeeds, and the
+/// state it added is the one that stays.
+#[test]
+fn add_single_state_admits_one_of_many_concurrent_adds() {
+    const THREADS: usize = 8;
+    for _ in 0..200 {
+        let csm: TestCsm = CSM::new(&[]);
+        let barrier = Barrier::new(THREADS);
+        let winners: Vec<usize> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..THREADS)
+                .map(|version| {
+                    let state = state(5, version);
+                    let (csm, barrier) = (&csm, &barrier);
+                    s.spawn(move || {
+                        barrier.wait();
+                        csm.add_single_state((state, test_utils_csm::get_test_action()))
+                            .is_ok()
+                            .then_some(version)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().expect("the thread does not panic"))
+                .collect()
+        });
+
+        assert_eq!(winners.len(), 1, "{winners:?}");
+        let expected = format!(
+            "CSM state 5 (version {}): active; fired 'Test action' (version 1)",
+            winners[0]
+        );
+        assert_eq!(machine_entry(&csm, 5, 0.6), expected);
+    }
+}
+
+/// One thread adds and removes state 5 while four others update it without pause. An update that
+/// finds no state is refused, so the state is gone after every removal.
+#[test]
+fn update_single_state_does_not_bring_back_a_removed_state() {
+    let ca = test_utils_csm::get_test_action();
+    let csm: TestCsm = CSM::new(&[]);
+    let done = AtomicBool::new(false);
+    let barrier = Barrier::new(5);
+    let reappeared = std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                barrier.wait();
+                while !done.load(Ordering::SeqCst) {
+                    let _ = csm.update_single_state((state(5, 2), ca.clone()));
+                }
+            });
+        }
+        barrier.wait();
+        let reappeared = (0..20_000)
+            .filter(|_| {
+                let added = csm.add_single_state((state(5, 1), ca.clone())).is_ok();
+                let removed = csm.remove_single_state(5).is_ok();
+                !(added && removed && csm.is_empty())
+            })
+            .count();
+        done.store(true, Ordering::SeqCst);
+        reappeared
+    });
+    assert_eq!(reappeared, 0);
 }

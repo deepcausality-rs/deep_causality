@@ -35,7 +35,7 @@ fn test_verify_assumption_success() {
     let tested = assumption.assumption_tested();
     assert!(!tested);
 
-    let valid = assumption.assumption_tested();
+    let valid = assumption.assumption_valid();
     assert!(!valid);
 
     let data: Vec<PropagatingEffect<NumericalValue>> = test_utils::get_test_num_array()
@@ -60,7 +60,7 @@ fn test_assumption_valid() {
     let tested = assumption.assumption_tested();
     assert!(!tested);
 
-    let valid = assumption.assumption_tested();
+    let valid = assumption.assumption_valid();
     assert!(!valid);
 
     let data: Vec<PropagatingEffect<NumericalValue>> = test_utils::get_test_num_array()

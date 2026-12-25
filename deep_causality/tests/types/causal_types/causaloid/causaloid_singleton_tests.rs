@@ -370,3 +370,50 @@ fn test_none_output_error() {
         Some(&deep_causality::CausalityError::ValueNotAvailable())
     );
 }
+
+/// A context function that returns no value is reported as an error, with its log.
+#[test]
+fn test_context_function_without_a_value_is_an_error() {
+    fn no_value(
+        _: CausalEffect<f64>,
+        state: (),
+        context: Option<u8>,
+    ) -> PropagatingProcess<bool, (), u8> {
+        let mut logs = EffectLog::new();
+        logs.add_entry("looked up nothing");
+        PropagatingProcess::new(Ok(CausalEffect::none()), state, context, logs)
+    }
+    let causaloid: Causaloid<f64, bool, (), u8> =
+        Causaloid::new_with_context(1, no_value, 5, "no value");
+
+    let effect = causaloid.evaluate(&PropagatingEffect::from_value(0.5));
+
+    assert_eq!(effect.error(), Some(&CausalityError::ValueNotAvailable()));
+    assert!(effect.logs().messages().any(|m| m == "looked up nothing"));
+}
+
+/// An error on the incoming effect is returned with its log by every form of causaloid.
+#[test]
+fn test_incoming_error_wins_in_every_form() {
+    let singleton = test_utils::get_test_causaloid_deterministic(1);
+    let collection = BaseCausaloid::from_causal_collection(
+        2,
+        Arc::new(vec![singleton.clone()]),
+        "collection",
+        AggregateLogic::All,
+        0.5,
+    );
+    let graph = BaseCausaloid::from_causal_graph(3, "graph", Arc::new(CausaloidGraph::new(0)));
+    let error = CausalityError::MaxStepsExceeded();
+    let mut upstream = EffectLog::new();
+    upstream.add_entry("upstream");
+    let incoming: PropagatingEffect<f64> =
+        PropagatingEffect::new(Err(error.clone()), (), None, upstream);
+
+    for causaloid in [singleton, collection, graph] {
+        let id = causaloid.id();
+        let effect: PropagatingEffect<bool> = causaloid.evaluate(&incoming);
+        assert_eq!(effect.error(), Some(&error), "{id}");
+        assert!(effect.logs().messages().eq(["upstream"]), "{id}");
+    }
+}

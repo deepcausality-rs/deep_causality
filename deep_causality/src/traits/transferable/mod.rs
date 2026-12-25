@@ -30,20 +30,19 @@ pub trait Transferable {
     /// # Returns
     /// * `Ok(())` if all assumptions hold true.
     /// * `Err(AssumptionError::AssumptionFailed(String))` if an assumption is not met.
-    /// * `Err(AssumptionError::NoAssumptionsDefined)` if the model has no assumptions.
+    /// * `Err(AssumptionError::NoAssumptionsDefined)` if the model has no assumptions, or an empty list of them.
     /// * `Err(AssumptionError::NoDataToTestDefined)` if the effect slice is empty.
-    /// * `Err(AssumptionError::EvaluationError(...))` if an error occurs during evaluation.
+    /// * `Err(AssumptionError::EvaluationFailed(String))` if an error occurs during evaluation.
     ///
     fn verify_assumptions(&self, effect: &[PropagatingEffect<f64>]) -> Result<(), AssumptionError> {
         if effect.is_empty() {
             return Err(AssumptionError::NoDataToTestDefined);
         }
 
-        if self.get_assumptions().is_none() {
-            return Err(AssumptionError::NoAssumptionsDefined);
-        }
-
-        let assumptions = self.get_assumptions().as_ref().unwrap();
+        let assumptions = match self.get_assumptions() {
+            Some(assumptions) if !assumptions.is_empty() => assumptions,
+            _ => return Err(AssumptionError::NoAssumptionsDefined),
+        };
 
         for assumption in assumptions.iter() {
             // The `?` operator propagates any evaluation errors.

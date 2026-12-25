@@ -61,3 +61,15 @@ fn test_causaloid_graph() {
     assert!(c_graph.causal_collection().is_none());
     assert!(c_graph.causal_graph().is_some());
 }
+
+/// Two causaloids are equal when their ids are equal.
+#[test]
+fn test_equality_compares_ids() {
+    fn causal_fn(_input: ()) -> PropagatingEffect<bool> {
+        PropagatingEffect::from_value(true)
+    }
+    let causaloid = |id, description| BaseCausaloid::<(), bool>::new(id, causal_fn, description);
+
+    assert!(causaloid(1, "a") == causaloid(1, "b"));
+    assert!(causaloid(1, "a") != causaloid(2, "a"));
+}

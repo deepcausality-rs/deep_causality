@@ -179,11 +179,9 @@ fn test_is_empty() {
 
 #[test]
 fn test_item_conjoint_delta() {
-    // Exercises the per-item `Inferable::conjoint_delta` default implementation.
+    // Three of the five test observations show the effect: 1 - 3/5.
     let inf = get_test_inferable(0, false);
-    // conjoint_delta = abs(1.0 - observation)
-    let expected = (1.0 - inf.observation()).abs();
-    assert_eq!(inf.conjoint_delta(), expected);
+    assert!((inf.conjoint_delta() - 0.4).abs() < 1e-15);
 }
 
 #[test]
