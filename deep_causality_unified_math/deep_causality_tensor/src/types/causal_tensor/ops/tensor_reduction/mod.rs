@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 use core::iter::Sum;
 use core::ops::{Add, Div, Mul};
 use deep_causality_algebra::RealField;
-use deep_causality_num::Zero;
+use deep_causality_num::{FromPrimitive, Zero};
 
 impl<T> CausalTensor<T>
 where
@@ -110,7 +110,7 @@ where
         axes: &[usize],
     ) -> Result<Self, CausalTensorError>
     where
-        T: Div<T, Output = T> + From<u32> + Add<T, Output = T>,
+        T: Div<T, Output = T> + FromPrimitive + Add<T, Output = T>,
     {
         // First, calculate the sum.
         let mut sum_tensor = self.sum_axes(axes)?;
@@ -134,7 +134,7 @@ where
         }
 
         // Perform element-wise division of the sum tensor by the count.
-        let count_t: T = (count as u32).into(); // A reasonable conversion path
+        let count_t = T::from_usize(count).ok_or(CausalTensorError::InvalidOperation)?;
         for item in &mut sum_tensor.data {
             *item = item.clone() / count_t.clone();
         }

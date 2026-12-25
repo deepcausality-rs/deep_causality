@@ -3,6 +3,7 @@
  * Copyright (c) "2025" . The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use deep_causality_num::{BFloat16, Float106, FromPrimitive};
 use deep_causality_tensor::{CausalTensor, CausalTensorError, Tensor};
 
 // --- sum_axes tests ---
@@ -272,4 +273,29 @@ fn test_norm_sq_of_a_pythagorean_quadruple() {
     assert_eq!(sq, 49.0);
     let empty: CausalTensor<f64> = CausalTensor::new(vec![], vec![0]).unwrap();
     assert_eq!((empty.norm_l2(), empty.norm_sq()), (0.0, 0.0));
+}
+
+/// `(1 + 2 + ... + 6) / 6 = 7/2` in every shipped real scalar.
+#[test]
+fn test_mean_axes_at_every_precision() {
+    fn mean<T: deep_causality_algebra::RealField + FromPrimitive + Default>() -> T {
+        let data = (1..=6).map(|i| T::from_i32(i).unwrap()).collect();
+        let t = CausalTensor::new(data, vec![2, 3]).unwrap();
+        t.mean_axes(&[]).unwrap().as_slice()[0]
+    }
+    assert_eq!(mean::<f32>(), 3.5);
+    assert_eq!(mean::<f64>(), 3.5);
+    assert_eq!(mean::<BFloat16>(), BFloat16::from(3.5_f32));
+    assert_eq!(mean::<Float106>(), Float106::from(3.5));
+}
+
+/// An element type that cannot hold the element count has no mean to return.
+#[test]
+fn test_mean_axes_rejects_a_count_beyond_the_element_type() {
+    let ones = |n: usize| CausalTensor::new(vec![0_u8; n], vec![n]).unwrap();
+    assert_eq!(ones(255).mean_axes(&[]).unwrap().as_slice(), &[0]);
+    assert_eq!(
+        ones(256).mean_axes(&[]),
+        Err(CausalTensorError::InvalidOperation)
+    );
 }

@@ -175,7 +175,7 @@ pub trait Tensor<T> {
     /// # Type Parameters
     ///
     /// * `T`: Must implement `Div<T, Output = T>` for division.
-    /// * `T`: Must implement `From<u32>` to convert counts to the numeric type
+    /// * `T`: Must implement `FromPrimitive` to convert the element count to the numeric type.
     /// * `T`: Must implement `Add<T, Output = T>` for summation.
     ///
     /// # Arguments
@@ -186,7 +186,8 @@ pub trait Tensor<T> {
     ///
     /// A `Result` which is:
     /// - `Ok(Self)`: A new `CausalTensor` containing the means.
-    /// - `Err(CausalTensorError)`: If an invalid axis is specified.
+    /// - `Err(CausalTensorError)`: If an invalid axis is specified, if no element is averaged, or
+    ///   if `T` cannot hold the element count.
     ///
     /// # Examples
     ///
@@ -216,7 +217,7 @@ pub trait Tensor<T> {
     fn mean_axes(&self, axes: &[usize]) -> Result<Self, CausalTensorError>
     where
         T: Clone + Default + PartialOrd,
-        T: Div<T, Output = T> + From<u32> + Add<T, Output = T>,
+        T: Div<T, Output = T> + FromPrimitive + Add<T, Output = T>,
         Self: Sized;
     /// Computes the indices that would sort a 1-dimensional tensor (vector).
     ///
