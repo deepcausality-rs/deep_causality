@@ -29,11 +29,12 @@ The CDL keeps the type safety. Each stage returns a new typestate, and a stage m
 A run config built by `CdlConfigBuilder` is the **single source of truth**. It is a staged typestate builder: each required field is its own stage, so `build()` is reachable only once every required field is set (omitting one is a compile error), and `build()` then verifies that the referenced data files exist.
 
 ```rust
-// SURD config: dataset path, target, MRMR feature count, max order, thresholds.
+// SURD config: dataset path, target, MRMR feature count, bins per column, max order, thresholds.
 let cfg = CdlConfigBuilder::build_surd_config::<f64>()
     .with_path("./data.csv")
     .with_target_index(3)
     .with_num_features(3)
+    .with_num_bins(4)
     .with_max_order(MaxOrder::Max)
     .with_analyze(SurdAnalyzeConfig::new(0.01, 0.01, 0.01))
     .build()?;
@@ -52,7 +53,7 @@ let cfg = CdlConfigBuilder::build_brcd_config()
 - **SURD**: `surd_load_input → clean_data → feature_select → surd_discover → surd_analyze → finalize`
 - **BRCD**: `brcd_load_input → brcd_discover → brcd_analyze → finalize`
 
-The final stage emits a `CdlReport` carrying a `CdlDiscoveryOutcome` (the `Surd` or `Brcd` result); its `Display` renders the matching section with edge-construction recommendations (for example, "Strong unique influence: Recommended Direct edge in `CausaloidGraph`", or a ranked list of root-cause candidates). The report is where the pipeline ends and the model-construction workflow begins.
+The final stage emits a `CdlReport` carrying a `CdlDiscoveryOutcome` (the `Surd` or `Brcd` result); its `Display` renders the matching section: for SURD every information quantity by column name, then the influences above the configured thresholds (for example, "Strong unique influence from {pump_speed}: 0.412 bits."), for BRCD a ranked list of root-cause candidates. The report is where the pipeline ends and the model-construction workflow begins.
 
 ## What the code looks like
 
@@ -65,6 +66,7 @@ let config = CdlConfigBuilder::build_surd_config::<f64>()
     .with_path(&file_path)
     .with_target_index(3)
     .with_num_features(3)
+    .with_num_bins(4)
     .with_max_order(MaxOrder::Max)
     .with_analyze(SurdAnalyzeConfig::new(0.01, 0.01, 0.01))
     .build()?;
@@ -107,7 +109,7 @@ You want to write Causaloids directly when one of these is true:
 - The rules need to do something a discovery algorithm cannot produce (custom conditionals, side-effecting actions, calls into other libraries).
 - Performance constraints rule out the discovery phase.
 
-Most production systems use both. The CDL produces an initial discovery report from historical data; the operator constructs the `CausaloidGraph` from those recommendations and adds rules the data does not justify on its own.
+Most production systems use both. The CDL produces an initial discovery report from historical data; the operator constructs the `CausaloidGraph` from that report and adds rules the data does not justify on its own.
 
 ## The relationship to other concepts
 

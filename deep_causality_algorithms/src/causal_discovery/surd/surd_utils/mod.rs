@@ -13,21 +13,17 @@ pub(crate) mod surd_utils_cdl;
 #[cfg(test)]
 mod surd_utils_tests;
 
-/// Computes the difference between adjacent elements of a slice.
+/// Computes the difference of every element of a slice to the one before it.
 ///
-/// Returns a new `Vec` containing the differences. If the input slice has `N`
-/// elements, the output vector will have `N-1` elements. Returns an empty
-/// vector if the input has fewer than 2 elements.
-///
+/// The first element is measured against zero, as in NumPy's `np.diff(arr, prepend=0)`, so the
+/// output is as long as the input.
 pub(crate) fn diff<T: RealField>(slice: &[T]) -> Vec<T> {
     let mut result = Vec::new();
     if slice.is_empty() {
         return result;
     }
 
-    // Python's np.diff(arr, prepend=0) effectively calculates diff on [0] + arr
-    // So the first element is slice[0] - 0
-    result.push(slice[0] - T::zero()); // This is effectively slice[0]
+    result.push(slice[0]);
 
     for i in 1..slice.len() {
         result.push(slice[i] - slice[i - 1]);
@@ -47,8 +43,8 @@ pub(crate) fn diff<T: RealField>(slice: &[T]) -> Vec<T> {
 /// resolution (e.g. Miri's deliberate few-ULP fuzzing of `log2`) reorder
 /// would-be-tied terms, which then pair with a different neighbour in the hierarchy
 /// and produce a different (and target-state-inconsistent) decomposition. Quantizing
-/// the rank key makes the ranking invariant to perturbations below `tol`, so the
-/// result is a deterministic function of the data at the chosen resolution.
+/// the rank key makes the ranking invariant to perturbations far below `tol`, except
+/// where a value lies on the boundary between two grid cells.
 ///
 /// The quantized keys are finite, non-NaN floats, so the comparator is a genuine
 /// total order (no `sort_by` total-order violation).
@@ -62,20 +58,117 @@ pub(crate) fn arg_sort_stable<T: RealField>(slice: &[T], tol: T) -> Vec<usize> {
     indices
 }
 
+/// Total mass of a joint table.
+///
+/// # Errors
+/// `InvalidParameter` when the table has no target axis, when an axis has more than `1 / epsilon`
+/// states, over which a running sum can stop growing, when a cell is negative or not finite, and
+/// when the sum is not finite. `InvalidOperation` when the sum is below `1e-14`.
+pub(crate) fn table_mass<T: RealField + FromPrimitive + Default>(
+    table: &CausalTensor<T>,
+) -> Result<T, CausalTensorError> {
+    let invalid = |message: &str| CausalTensorError::InvalidParameter(message.to_string());
+    if table.num_dim() == 0 {
+        return Err(invalid("A joint table needs a target axis."));
+    }
+    if table
+        .shape()
+        .iter()
+        .any(|&states| from_f64::<T>(states as f64) * T::epsilon() > T::one())
+    {
+        return Err(invalid(
+            "An axis of the joint table has more states than the scalar type resolves.",
+        ));
+    }
+    if table
+        .as_slice()
+        .iter()
+        .any(|&cell| !cell.is_finite() || cell < T::zero())
+    {
+        return Err(invalid(
+            "Every cell of a joint table must be finite and non-negative.",
+        ));
+    }
+    let mass = marginal(table, &[])?.as_slice()[0];
+    if !mass.is_finite() {
+        return Err(invalid(
+            "The cells of the joint table sum past the scalar range.",
+        ));
+    }
+    if mass < from_f64(1e-14) {
+        return Err(CausalTensorError::InvalidOperation);
+    }
+    Ok(mass)
+}
+
+/// The information leak `H(T | sources) / H(T)`, clamped to `[0, 1]`.
+///
+/// It is zero for a constant target: when `H(T)` is at most `1e-14` bits, or when a single entry
+/// of the target marginal carries mass. The second test covers scalars whose rounding leaves
+/// `H(T)` above that floor.
+pub(crate) fn leak_fraction<T: RealField + FromPrimitive>(
+    h_target: T,
+    h_conditional: T,
+    target_marginal: &CausalTensor<T>,
+) -> T {
+    let occupied = target_marginal
+        .as_slice()
+        .iter()
+        .filter(|&&p| p > T::zero())
+        .count();
+    if occupied > 1 && h_target > from_f64(1e-14) {
+        (h_conditional / h_target).clamp(T::zero(), T::one())
+    } else {
+        T::zero()
+    }
+}
+
+/// Element-wise `joint / marginal` with broadcasting, where a zero marginal gives zero.
+///
+/// A marginal is zero only when every joint cell under it is, so the quotient there is `0 / 0`.
+/// `CausalTensorMathExt::safe_div` also treats every marginal below the scalar's epsilon as zero,
+/// which drops occupied states of a fine table at low precision.
+pub(crate) fn div_or_zero<T: RealField + Default>(
+    joint: &CausalTensor<T>,
+    marginal: &CausalTensor<T>,
+) -> Result<CausalTensor<T>, CausalTensorError> {
+    let divisor = marginal
+        .as_slice()
+        .iter()
+        .map(|&m| if m == T::zero() { T::one() } else { m })
+        .collect();
+    Ok(joint / &CausalTensor::new(divisor, marginal.shape().to_vec())?)
+}
+
+/// The smallest difference in information, in bits, that `T` resolves in a term weighted by
+/// `weight`: `floor`, or sixteen epsilons of `T` times `weight` where that is larger.
+pub(crate) fn resolution<T: RealField + FromPrimitive>(floor: f64, weight: T) -> T {
+    let floor = from_f64(floor);
+    let rounding = from_f64::<T>(16.0) * T::epsilon() * weight;
+    if rounding > floor { rounding } else { floor }
+}
+
+fn from_f64<T: FromPrimitive>(value: f64) -> T {
+    T::from_f64(value).expect("the constant is representable in every real scalar")
+}
+
 /// Sums out every axis of `p` that is not listed in `keep`.
 ///
 /// The kept axes retain their relative order. When `keep` lists every axis the tensor is
 /// returned unchanged; `sum_axes(&[])` would instead sum all elements into a scalar.
+///
+/// The axes are summed out one at a time, so the rounding error grows with the sum of their
+/// extents. Summing them in one pass lets it grow with the product.
 pub(crate) fn marginal<T: RealField + Default>(
     p: &CausalTensor<T>,
     keep: &[usize],
 ) -> Result<CausalTensor<T>, CausalTensorError> {
-    let axes_to_sum_out: Vec<usize> = (0..p.num_dim()).filter(|ax| !keep.contains(ax)).collect();
-    if axes_to_sum_out.is_empty() {
-        Ok(p.clone())
-    } else {
-        p.sum_axes(&axes_to_sum_out)
+    let mut result = p.clone();
+    // Last axis first, so the remaining axes keep their positions.
+    for axis in (0..p.num_dim()).rev().filter(|axis| !keep.contains(axis)) {
+        result = result.sum_axes(&[axis])?;
     }
+    Ok(result)
 }
 
 /// Generates all unique combinations of `r` elements from a given `pool`.
@@ -84,7 +177,6 @@ pub(crate) fn marginal<T: RealField + Default>(
 ///
 /// # Panics
 /// Panics if `r` is greater than the number of items in `pool`.
-/// ```
 pub(crate) fn combinations<T: Copy>(pool: &[T], r: usize) -> Vec<Vec<T>> {
     if r > pool.len() {
         panic!("Cannot choose r elements from a pool smaller than r.");
@@ -124,19 +216,8 @@ pub fn entropy_nvars<T: RealField + FromPrimitive + Default>(
     p: &CausalTensor<T>,
     axes: &[usize],
 ) -> Result<T, CausalTensorError> {
-    // Determine the axes to sum out to get the marginal distribution.
-    let all_axes: Vec<_> = (0..p.num_dim()).collect();
-    let axes_to_sum_out: Vec<_> = all_axes
-        .into_iter()
-        .filter(|ax| !axes.contains(ax))
-        .collect();
-
-    if axes_to_sum_out.is_empty() {
-        entropy(p.as_slice(), &EntropyConfig::bits()).map_err(stats_error)
-    } else {
-        let marginal = p.sum_axes(&axes_to_sum_out)?;
-        entropy(marginal.as_slice(), &EntropyConfig::bits()).map_err(stats_error)
-    }
+    let marginal = marginal(p, axes)?;
+    entropy(marginal.as_slice(), &EntropyConfig::bits()).map_err(stats_error)
 }
 
 fn stats_error(error: StatsError) -> CausalTensorError {

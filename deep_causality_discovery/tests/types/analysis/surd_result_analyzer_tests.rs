@@ -3,9 +3,12 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_algorithms::surd::SurdResult;
-use deep_causality_discovery::ProcessResultAnalyzer;
-use deep_causality_discovery::{SurdAnalyzeConfig, SurdResultAnalyzer};
+use deep_causality_algorithms::surd::{MaxOrder, SurdResult, surd_states_cdl};
+use deep_causality_discovery::{
+    AnalyzeError, Precision, ProcessResultAnalyzer, SurdAnalyzeConfig, SurdResultAnalyzer,
+};
+use deep_causality_num::{BFloat16, Float106, FromPrimitive};
+use deep_causality_tensor::CausalTensor;
 use std::collections::BTreeMap;
 
 // Helper function to create a default SurdResult for testing
@@ -29,159 +32,161 @@ fn create_test_surd_result(
     )
 }
 
-// Helper function to format variable indices for display (copied from source for testing)
-fn format_variables(vars: &[usize]) -> String {
-    if vars.is_empty() {
-        "Target".to_string() // Should not happen for source variables
-    } else {
-        vars.iter()
-            .map(|&i| format!("S{}", i))
-            .collect::<Vec<String>>()
-            .join(", ")
+const HIGH_LEAK: &str =
+    "  (High information leak suggests significant unobserved factors or randomness.)";
+const LOW_LEAK: &str =
+    "  (Low information leak suggests observed factors explain most of the target's behavior.)";
+const NO_SYNERGY: &str = "  No strong synergistic influences found above threshold.";
+const NO_UNIQUE: &str = "  No strong unique influences found above threshold.";
+const NO_REDUNDANCY: &str = "  No strong redundant influences found above threshold.";
+
+/// The full report for a leak text, its verdict and the lines of the three sections.
+fn report(leak: &str, verdict: &str, sections: [&[&str]; 3]) -> Vec<String> {
+    let headings = ["Synergistic", "Unique", "Redundant"];
+    let mut lines = vec![
+        "--- Causal Analysis Report ---".to_string(),
+        format!("\nInformation Leak: {leak} of the target entropy"),
+        verdict.to_string(),
+    ];
+    for (heading, body) in headings.iter().zip(sections) {
+        lines.push(format!("\n--- {heading} Influences ---"));
+        lines.extend(body.iter().map(|l| l.to_string()));
+    }
+    lines
+}
+
+fn analyze<T: Precision>(result: &SurdResult<T>, config: &SurdAnalyzeConfig) -> Vec<String> {
+    SurdResultAnalyzer.analyze(result, config).unwrap().0
+}
+
+#[test]
+fn test_analyze_without_influences_judges_the_leak() {
+    let config = SurdAnalyzeConfig::new(0.5, 0.5, 0.5);
+    let none: [&[&str]; 3] = [&[NO_SYNERGY], &[NO_UNIQUE], &[NO_REDUNDANCY]];
+    // One half is the first value that counts as high.
+    for (leak, text, verdict) in [
+        (0.6, "0.600", HIGH_LEAK),
+        (0.5, "0.500", HIGH_LEAK),
+        (0.3, "0.300", LOW_LEAK),
+    ] {
+        let result =
+            create_test_surd_result(leak, BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+        assert_eq!(analyze(&result, &config), report(text, verdict, none));
     }
 }
 
 #[test]
-fn test_format_variables_empty() {
-    assert_eq!(format_variables(&[]), "Target");
-}
-
-#[test]
-fn test_format_variables_single() {
-    assert_eq!(format_variables(&[0]), "S0");
-}
-
-#[test]
-fn test_format_variables_multiple() {
-    assert_eq!(format_variables(&[0, 1, 2]), "S0, S1, S2");
-}
-
-#[test]
-fn test_analyze_high_info_leak_no_influences() {
-    let surd_result = create_test_surd_result(
-        0.6, // High info leak
-        BTreeMap::new(),
-        BTreeMap::new(),
-        BTreeMap::new(),
+fn test_analyze_reports_each_kind_at_or_above_its_own_threshold() {
+    // Three different thresholds; each map holds one value below, one at and one above its own.
+    let result = create_test_surd_result(
+        0.4,
+        BTreeMap::from([(vec![1, 2], 0.24), (vec![1, 3], 0.25), (vec![2, 3], 0.26)]),
+        // The mutual information of a variable includes what it shares with others.
+        BTreeMap::from([(vec![1], 0.9), (vec![2], 0.9), (vec![3], 0.9)]),
+        BTreeMap::from([
+            (vec![1], 0.49),
+            (vec![2], 0.5),
+            (vec![3], 0.51),
+            (vec![1, 2], 0.74),
+            (vec![1, 3], 0.75),
+            (vec![1, 2, 3], 0.76),
+        ]),
     );
-    let config = SurdAnalyzeConfig::new(0.5, 0.5, 0.5);
-    let analyzer = SurdResultAnalyzer;
+    let config = SurdAnalyzeConfig::new(0.25, 0.5, 0.75);
+    assert_eq!(
+        analyze(&result, &config),
+        report(
+            "0.400",
+            LOW_LEAK,
+            [
+                &[
+                    "  Strong synergy from {S1, S3}: 0.250 bits.",
+                    "  Strong synergy from {S2, S3}: 0.260 bits.",
+                ],
+                &[
+                    "  Strong unique influence from {S2}: 0.500 bits.",
+                    "  Strong unique influence from {S3}: 0.510 bits.",
+                ],
+                &[
+                    "  Strong redundant influence from {S1, S2, S3}: 0.760 bits.",
+                    "  Strong redundant influence from {S1, S3}: 0.750 bits.",
+                ],
+            ]
+        )
+    );
+}
 
-    let analysis = analyzer.analyze(&surd_result, &config).unwrap();
-    let output = analysis.0.join("\n");
-    dbg!(&output);
-
-    assert!(output.contains("--- Causal Analysis Report ---"));
-    assert!(output.contains("Information Leak: 0.600 bits"));
-    assert!(output.contains(
-        "  (High information leak suggests significant unobserved factors or randomness.)"
-    ));
-    assert!(output.contains("No strong synergistic influences found above threshold."));
-    assert!(output.contains("No strong unique influences found above threshold."));
-    assert!(output.contains("No strong redundant influences found above threshold."));
+/// Closed forms for a fair binary target `T` and two binary sources, on tables `p[t][s1][s2]`.
+fn check_closed_forms<T: Precision>() {
+    let config = SurdAnalyzeConfig::default();
+    let run = |table: [f64; 8]| {
+        let cells = table
+            .iter()
+            .map(|&p| Some(<T as FromPrimitive>::from_f64(p).unwrap()))
+            .collect();
+        let table = CausalTensor::new(cells, vec![2, 2, 2]).unwrap();
+        analyze(&surd_states_cdl(&table, MaxOrder::Max).unwrap(), &config)
+    };
+    // T = S1 = S2: the one bit is shared, and neither source holds a unique part.
+    assert_eq!(
+        run([0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5]),
+        report(
+            "0.000",
+            LOW_LEAK,
+            [
+                &[NO_SYNERGY],
+                &[NO_UNIQUE],
+                &["  Strong redundant influence from {S1, S2}: 1.000 bits."],
+            ]
+        )
+    );
+    // T = S2, S1 independent: the bit is unique to S2.
+    assert_eq!(
+        run([0.25, 0.0, 0.25, 0.0, 0.0, 0.25, 0.0, 0.25]),
+        report(
+            "0.000",
+            LOW_LEAK,
+            [
+                &[NO_SYNERGY],
+                &["  Strong unique influence from {S2}: 1.000 bits."],
+                &[NO_REDUNDANCY],
+            ]
+        )
+    );
+    // T = S1 xor S2: the bit needs both sources.
+    assert_eq!(
+        run([0.25, 0.0, 0.0, 0.25, 0.0, 0.25, 0.25, 0.0]),
+        report(
+            "0.000",
+            LOW_LEAK,
+            [
+                &["  Strong synergy from {S1, S2}: 1.000 bits."],
+                &[NO_UNIQUE],
+                &[NO_REDUNDANCY],
+            ]
+        )
+    );
 }
 
 #[test]
-fn test_analyze_low_info_leak_no_influences() {
-    let surd_result = create_test_surd_result(
-        0.3, // Low info leak
-        BTreeMap::new(),
-        BTreeMap::new(),
-        BTreeMap::new(),
-    );
-    let config = SurdAnalyzeConfig::new(0.5, 0.5, 0.5);
-    let analyzer = SurdResultAnalyzer;
-
-    let analysis = analyzer.analyze(&surd_result, &config).unwrap();
-    let output = analysis.0.join("\n");
-
-    // Note: Information Leak output was removed from SurdResultAnalyzer
-    assert!(output.contains("--- Causal Analysis Report ---"));
-    assert!(output.contains("No strong synergistic influences found above threshold."));
-    assert!(output.contains("No strong unique influences found above threshold."));
-    assert!(output.contains("No strong redundant influences found above threshold."));
+fn test_analyze_names_the_kind_of_influence_of_a_real_decomposition() {
+    check_closed_forms::<f64>();
+    check_closed_forms::<f32>();
+    check_closed_forms::<BFloat16>();
+    check_closed_forms::<Float106>();
 }
 
 #[test]
-fn test_analyze_with_all_strong_influences() {
-    let mut synergistic_data = BTreeMap::new();
-    synergistic_data.insert(vec![0, 1], 0.6);
-
-    let mut mutual_data = BTreeMap::new();
-    mutual_data.insert(vec![0], 0.7);
-    mutual_data.insert(vec![1], 0.4);
-    mutual_data.insert(vec![0, 1], 0.8);
-
-    let mut redundant_data = BTreeMap::new();
-    redundant_data.insert(vec![0, 1], 0.6);
-
-    let surd_result = create_test_surd_result(
-        0.4, // Low info leak
-        synergistic_data,
-        mutual_data,
-        redundant_data,
-    );
-    let config = SurdAnalyzeConfig::new(0.5, 0.5, 0.5);
-    let analyzer = SurdResultAnalyzer;
-
-    let analysis = analyzer.analyze(&surd_result, &config).unwrap();
-    let output = analysis.0.join("\n");
-    dbg!(&output);
-
-    assert!(output.contains("Information Leak: 0.400 bits"));
-    assert!(output.contains(
-        "  (Low information leak suggests observed factors explain most of the target's behavior.)"
-    ));
-
-    assert!(output.contains("Strong synergy from {S0, S1}: 0.600 bits."));
-    assert!(!output.contains("Strong synergy from {S0, S2}: 0.300 bits."));
-
-    assert!(output.contains("Strong unique influence from {S0}: 0.700 bits."));
-    assert!(!output.contains("Strong unique influence from {S1}: 0.400 bits."));
-    assert!(!output.contains("Strong unique influence from {S0, S1}: 0.800 bits."));
-
-    assert!(output.contains("Strong redundant influence from {S0, S1}: 0.600 bits."));
-    assert!(!output.contains("Strong redundant influence from {S0, S2}: 0.300 bits."));
-}
-
-#[test]
-fn test_analyze_with_mixed_influences_and_thresholds() {
-    let mut synergistic_data = BTreeMap::new();
-    synergistic_data.insert(vec![0, 1], 0.8);
-    synergistic_data.insert(vec![0, 2], 0.6);
-
-    let mut mutual_data = BTreeMap::new();
-    mutual_data.insert(vec![0], 0.9);
-    mutual_data.insert(vec![1], 0.7);
-
-    let mut redundant_data = BTreeMap::new();
-    redundant_data.insert(vec![0, 1], 0.8);
-    redundant_data.insert(vec![0, 2], 0.6);
-
-    let surd_result = create_test_surd_result(
-        0.7, // High info leak
-        synergistic_data,
-        mutual_data,
-        redundant_data,
-    );
-    let config = SurdAnalyzeConfig::new(0.75, 0.85, 0.75); // Higher thresholds
-    let analyzer = SurdResultAnalyzer;
-
-    let analysis = analyzer.analyze(&surd_result, &config).unwrap();
-    let output = analysis.0.join("\n");
-    dbg!(&output);
-
-    assert!(output.contains("Information Leak: 0.700 bits"));
-    assert!(output.contains(
-        "  (High information leak suggests significant unobserved factors or randomness.)"
-    ));
-
-    assert!(output.contains("Strong synergy from {S0, S1}: 0.800 bits."));
-    assert!(!output.contains("No strong synergistic influences found above threshold.")); // Because there is one strong synergy
-
-    assert!(output.contains("Strong unique influence from {S0}: 0.900 bits."));
-    assert!(!output.contains("No strong unique influences found above threshold."));
-
-    assert!(output.contains("Strong redundant influence from {S0, S1}: 0.800 bits."));
-    assert!(!output.contains("No strong redundant influences found above threshold.")); // Because there is one strong redundancy
+fn test_analyze_refuses_a_nan_threshold() {
+    let result = create_test_surd_result(0.4, BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+    for (s, u, r) in [
+        (f64::NAN, 0.1, 0.1),
+        (0.1, f64::NAN, 0.1),
+        (0.1, 0.1, f64::NAN),
+    ] {
+        let error = SurdResultAnalyzer
+            .analyze(&result, &SurdAnalyzeConfig::new(s, u, r))
+            .unwrap_err();
+        assert!(matches!(error, AnalyzeError::AnalysisFailed(m) if m.contains("NaN")));
+    }
 }

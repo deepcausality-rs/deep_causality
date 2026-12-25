@@ -50,6 +50,7 @@ fn test_brcd_analyze_converges_to_brcd_outcome() {
     // BRCD has no feature-selection step.
     assert!(cdl.state.feature_selection.is_none());
     assert!(matches!(cdl.state.outcome, CdlDiscoveryOutcome::Brcd(_)));
-    // The analysis produced at least one rendered line.
-    assert!(!cdl.state.analysis.0.is_empty());
+    assert_eq!(cdl.state.records_count, 240);
+    // The analysis names the shifted variable y first.
+    assert!(cdl.state.analysis.0[2].starts_with("  1. {V1}  posterior="));
 }

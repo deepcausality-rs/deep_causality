@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 use deep_causality_discovery::{MissingValueImputer, PreprocessError};
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 
 #[test]
 fn test_impute_mean_2d_tensor_check() {
@@ -139,5 +139,45 @@ fn test_impute_mean_large_tensor() {
 
     for i in 0..result.as_slice().len() {
         assert!((result.as_slice()[i] - expected.as_slice()[i]).abs() < f64::EPSILON);
+    }
+}
+
+/// The transpose of a `2 x 3` matrix: a strided view whose buffer is not in row-major order.
+fn transposed(data: [f64; 6]) -> CausalTensor<f64> {
+    CausalTensor::new(data.to_vec(), vec![2, 3])
+        .unwrap()
+        .permute_axes(&[1, 0])
+        .unwrap()
+}
+
+#[test]
+fn test_impute_mean_reads_a_permuted_view_by_its_axes() {
+    // Rows (1, 10), (NaN, 20), (5, NaN); the column means are 3 and 15.
+    let tensor = transposed([1.0, f64::NAN, 5.0, 10.0, 20.0, f64::NAN]);
+    let result = MissingValueImputer::impute_mean(tensor).unwrap();
+    assert_eq!(result.shape(), &[3, 2]);
+    assert_eq!(result.as_slice(), &[1.0, 10.0, 3.0, 20.0, 5.0, 15.0]);
+}
+
+#[test]
+fn test_impute_mean_refuses_a_column_without_a_finite_mean() {
+    for column in [
+        [f64::INFINITY, f64::NAN, 1.0],
+        [f64::INFINITY, f64::NAN, f64::NEG_INFINITY],
+    ] {
+        let tensor = CausalTensor::new(column.to_vec(), vec![3, 1]).unwrap();
+        match MissingValueImputer::impute_mean(tensor) {
+            Err(PreprocessError::ImputeError(m)) => assert!(m.contains("column 0"), "{m}"),
+            other => panic!("expected an ImputeError, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn test_impute_mean_without_rows_or_columns() {
+    for shape in [vec![0, 2], vec![2, 0]] {
+        let tensor = CausalTensor::<f32>::new(vec![], shape.clone()).unwrap();
+        let result = MissingValueImputer::impute_mean(tensor).unwrap();
+        assert_eq!(result.shape(), shape);
     }
 }

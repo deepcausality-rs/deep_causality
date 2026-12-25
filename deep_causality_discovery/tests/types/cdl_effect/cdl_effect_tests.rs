@@ -34,7 +34,7 @@ fn test_cdl_bind_failure() {
 
     // Binding on error should verify skip
     let res = eff.bind(|x| CdlBuilder::pure(x * 2));
-    assert!(res.inner.is_err());
+    assert!(matches!(res.inner, Err(CdlError::AnalyzeError(_))));
 }
 
 #[test]

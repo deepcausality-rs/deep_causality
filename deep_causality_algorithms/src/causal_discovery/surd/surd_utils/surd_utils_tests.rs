@@ -10,6 +10,7 @@ use crate::causal_discovery::surd::surd_utils;
 use crate::causal_discovery::surd::surd_utils::surd_utils_cdl;
 use alloc::string::ToString;
 use alloc::{vec, vec::Vec};
+use deep_causality_num::BFloat16;
 use deep_causality_tensor::{CausalTensor, CausalTensorError};
 
 #[test]
@@ -19,6 +20,11 @@ fn test_diff_empty() {
     let diff = surd_utils::diff(data.as_slice());
 
     assert!(diff.is_empty());
+}
+
+#[test]
+fn test_diff_measures_the_first_element_against_zero() {
+    assert_eq!(surd_utils::diff(&[2.0, 5.0, 4.0]), vec![2.0, 3.0, -1.0]);
 }
 
 #[test]
@@ -110,11 +116,8 @@ fn test_entropy_nvars_marginal_path_with_zero_entry() {
 
 #[test]
 fn test_entropy_nvars_cdl_all_none_is_empty_input() {
-    // Behaviour change, decided with the migration: a marginal in which every entry is absent has
-    // no distribution to take the entropy of, and is refused rather than answered with zero. Zero
-    // is the entropy of a certain outcome, which is a different statement from having observed
-    // nothing. Distinct from the low-mass case below, where values are present but sum under
-    // epsilon, and which still returns zero.
+    // A marginal in which every entry is absent has no distribution to take the entropy of. Zero is
+    // the entropy of a certain outcome, which is a different statement from having observed nothing.
     let data: Vec<Option<f64>> = vec![None, None, None, None];
     let p = CausalTensor::new(data, vec![2, 2]).unwrap();
 
@@ -135,37 +138,25 @@ fn test_entropy_nvars_cdl_all_zero_returns_zero() {
 }
 
 #[test]
-fn test_entropy_nvars_cdl_discards_mass_below_epsilon_after_normalising() {
-    // The CDL path is the one place in the workspace that uses `ZeroPolicy::SkipBelow(ε)` rather
-    // than `SkipZero`, and the difference only shows on an entry that is positive but, once the
-    // distribution is normalised, lands below `f64::EPSILON`. Nothing else in this suite has one,
-    // so the choice between the two policies was unpinned.
-    //
-    // `(1, 1e-17)` normalises to about `(1, 1e-17)`. The first term contributes `−1·log₂1 = 0`, so
-    // the whole entropy is the second — and under `SkipBelow(ε)` that term is numerical residue
-    // rather than mass, so it is dropped and the answer is exactly zero. Under `SkipZero` it would
-    // be counted, at `−1e-17·log₂(1e-17) ≈ 5.6e-16`.
-    let data: Vec<Option<f64>> = vec![Some(1.0), Some(1e-17)];
-    let p = CausalTensor::new(data, vec![2]).unwrap();
+fn test_entropy_nvars_cdl_counts_mass_below_epsilon() {
+    // 256 equally likely outcomes have 8 bits. In `BFloat16` each of them has a probability of
+    // 1/256, half an epsilon.
+    let cell = Some(BFloat16::round_from_f64(1.0 / 256.0));
+    let p = CausalTensor::new(vec![cell; 256], vec![256]).unwrap();
 
     let h = surd_utils_cdl::entropy_nvars_cdl(&p, &[0]).unwrap();
-    assert_eq!(
-        h, 0.0,
-        "normalised mass below epsilon is residue, not a symbol"
-    );
+    assert_eq!(h, BFloat16::round_from_f64(8.0));
 }
 
 #[test]
-fn test_entropy_nvars_cdl_counts_mass_above_epsilon() {
-    // The other side of the same threshold, so the test above cannot be satisfied by a policy that
-    // simply discards every small entry. `(1, 1e-6)` normalises to about `(1, 1e-6)`, and
-    // `−1e-6·log₂(1e-6) ≈ 1.99e-5` — small, above epsilon, and counted.
+fn test_entropy_nvars_cdl_counts_a_rare_outcome() {
+    // `(1, 1e-6)` normalizes to about `(1, 1e-6)`. The entropy of a rare outcome of probability q
+    // is q (log2(1/q) + log2(e)) to first order: 1e-6 * (19.931569 + 1.442695).
     let data: Vec<Option<f64>> = vec![Some(1.0), Some(1e-6)];
     let p = CausalTensor::new(data, vec![2]).unwrap();
 
     let h = surd_utils_cdl::entropy_nvars_cdl(&p, &[0]).unwrap();
-    assert!(h > 1e-5, "mass above epsilon must contribute, got {h}");
-    assert!(h < 3e-5, "and it is the only contribution, got {h}");
+    assert!((h - 2.137_426_4e-5).abs() < 1e-10, "got {h}");
 }
 
 // ---------------------------------------------------------------------------
@@ -245,4 +236,60 @@ fn optional_entropy_strict_mass_boundary() {
         let h = super::surd_utils_cdl::entropy_nvars_cdl(&p, &[0]).unwrap();
         assert!((h - expected).abs() < 1e-14);
     }
+}
+
+#[test]
+fn test_resolution_is_the_floor_or_sixteen_epsilons() {
+    assert_eq!(surd_utils::resolution(1e-14, 1.0_f64), 1e-14);
+    assert_eq!(surd_utils::resolution(1e-9, 1.0_f64), 1e-9);
+    // f32::EPSILON is 2^-23 and the epsilon of BFloat16 is 2^-7.
+    assert_eq!(surd_utils::resolution(1e-9, 1.0_f32), 2.0_f32.powi(-19));
+    assert_eq!(surd_utils::resolution(1e-9, 0.25_f32), 2.0_f32.powi(-21));
+    assert_eq!(surd_utils::resolution(1e-9, 0.0_f32), 1e-9);
+    assert_eq!(
+        surd_utils::resolution(1e-9, BFloat16::round_from_f64(1.0)),
+        BFloat16::round_from_f64(0.125)
+    );
+}
+
+#[test]
+fn test_div_or_zero_broadcasts_and_maps_an_empty_marginal_to_zero() {
+    // The last marginal lies far below epsilon and is still a marginal.
+    let tiny = 2.0_f64.powi(-70);
+    let joint = CausalTensor::new(vec![1.0, 0.0, tiny, 3.0, 0.0, 3.0 * tiny], vec![2, 3]).unwrap();
+    let marginal = CausalTensor::new(vec![4.0, 0.0, 4.0 * tiny], vec![3]).unwrap();
+    let quotient = surd_utils::div_or_zero(&joint, &marginal).unwrap();
+    assert_eq!(quotient.shape(), &[2, 3]);
+    assert_eq!(quotient.as_slice(), &[0.25, 0.0, 0.25, 0.75, 0.0, 0.75]);
+}
+
+#[test]
+fn test_leak_fraction_is_a_clamped_ratio() {
+    let two = CausalTensor::new(vec![0.5_f64, 0.5], vec![2]).unwrap();
+    assert_eq!(surd_utils::leak_fraction(0.8, 0.2, &two), 0.25);
+    assert_eq!(surd_utils::leak_fraction(0.8, 0.9, &two), 1.0);
+    assert_eq!(surd_utils::leak_fraction(0.8, -0.1, &two), 0.0);
+    // At most 1e-14 bits of target entropy, or a single occupied target state: no leak.
+    assert_eq!(surd_utils::leak_fraction(1e-14, 1e-14, &two), 0.0);
+    assert_eq!(surd_utils::leak_fraction(1.1e-14, 1.1e-14, &two), 1.0);
+    let one = CausalTensor::new(vec![0.0_f64, 1.0], vec![2]).unwrap();
+    assert_eq!(surd_utils::leak_fraction(0.8, 0.2, &one), 0.0);
+}
+
+#[test]
+fn test_table_mass_accepts_a_total_at_its_lower_bound() {
+    let table = |cell: f64| CausalTensor::new(vec![cell], vec![1]).unwrap();
+    assert_eq!(surd_utils::table_mass(&table(1e-14)), Ok(1e-14));
+    assert_eq!(
+        surd_utils::table_mass(&table(0.99e-14)),
+        Err(CausalTensorError::InvalidOperation)
+    );
+}
+
+#[test]
+fn test_entropy_nvars_cdl_normalizes_a_table_with_a_zero_cell() {
+    // The weights 2 : 0 : 2 are a fair coin.
+    let p = CausalTensor::new(vec![Some(2.0_f64), Some(0.0), Some(2.0)], vec![3]).unwrap();
+    let h = surd_utils_cdl::entropy_nvars_cdl(&p, &[0]).unwrap();
+    assert!((h - 1.0).abs() < 1e-14, "{h}");
 }

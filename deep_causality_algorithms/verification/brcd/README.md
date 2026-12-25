@@ -80,14 +80,14 @@ Sock Shop, both cases:
 
 | case | supplied top-5 | learned top-5 | agree depth | Spearman | fault rank (supplied / learned) |
 |---|---|---|---|---|---|
-| carts_cpu_1 | `[42, 36, 26, 37, 17]` | `[42, 26, 36, 39, 37]` | 1 | 0.82 | 1 / 1 |
-| carts_cpu_2 | `[37, 43, 22, 0, 24]` | `[39, 0, 43, 37, 22]` | 0 | 0.78 | 1 / 4 |
+| carts_cpu_1 | `[42, 36, 26, 37, 17]` | `[42, 0, 36, 26, 16]` | 1 | 0.87 | 1 / 1 |
+| carts_cpu_2 | `[37, 43, 22, 0, 24]` | `[0, 43, 22, 37, 21]` | 0 | 0.79 | 1 / 4 |
 
 The two rankings agree at the top and diverge below. They agree where the mechanism shift is
 large enough that any reasonable structure ranks the same variable: the fault and a few
 strongly shifted metrics. They diverge below, because the order of moderate-importance
 variables depends on the edges, and the learned edges are not the service map's. Spearman
-stays near 0.8, so the rankings are broadly similar, but the leading agreement is shallow; on
+stays between 0.79 and 0.87, so the rankings are broadly similar, but the leading agreement is shallow; on
 `carts_cpu_2` the learned CPDAG pushes the fault from rank 1 to rank 4.
 
 The gap is expected. The paper offers BRCD-C (use the map) and the bootstrap variants

@@ -28,6 +28,7 @@ fn test_surd_full_pipeline_produces_report() {
         .with_path(file.path().to_str().unwrap())
         .with_target_index(3)
         .with_num_features(3)
+        .with_num_bins(4)
         .with_max_order(MaxOrder::Max)
         .with_analyze(SurdAnalyzeConfig::new(0.01, 0.01, 0.01))
         .build()

@@ -3,51 +3,41 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_algorithms::causal_discovery::surd::{MaxOrder, surd_states};
+use deep_causality_algorithms::causal_discovery::surd::{MaxOrder, surd_states, surd_states_cdl};
 use deep_causality_tensor::CausalTensor;
 
+const TOLERANCE: f64 = 1e-10;
+
+/// A table symmetric under flipping every variable, with S1 the more informative source at both
+/// target states. The expected values follow from Eq. S6 of Martínez-Sánchez & Lozano-Durán:
+/// S1 carries 1 - H(0.1) bits and S2 less, at both target states.
 #[test]
-fn test_surd_implementation_consistency() {
-    // Data from the bug report
+fn test_dense_and_optional_variants_give_the_expected_parts() {
     let data = vec![
-        0.40, 0.05, // T=0, S1=0, S2=0/1
+        0.40_f64, 0.05, // T=0, S1=0, S2=0/1
         0.02, 0.03, // T=0, S1=1, S2=0/1
         0.03, 0.02, // T=1, S1=0, S2=0/1
         0.05, 0.40, // T=1, S1=1, S2=0/1
     ];
-
     let shape = vec![2, 2, 2];
 
-    // 1. Run Standard SURD (Buggy)
-    let p_raw = CausalTensor::new(data.clone(), shape.clone()).unwrap();
-    let result_std = surd_states(&p_raw, MaxOrder::Max).unwrap();
-    let syn_std = result_std
-        .synergistic_info()
-        .get(&vec![1, 2])
-        .cloned()
-        .unwrap_or(0.0);
+    let dense = CausalTensor::new(data.clone(), shape.clone()).unwrap();
+    let optional = CausalTensor::new(data.into_iter().map(Some).collect(), shape).unwrap();
 
-    // 2. Run CDL SURD (Correct reference)
-    // Convert data to Option<f64>
-    let data_cdl: Vec<Option<f64>> = data.into_iter().map(Some).collect();
-    let p_raw_cdl = CausalTensor::new(data_cdl, shape).unwrap();
-    use deep_causality_algorithms::causal_discovery::surd::surd_states_cdl;
-
-    let result_cdl = surd_states_cdl(&p_raw_cdl, MaxOrder::Max).unwrap();
-    let syn_cdl = result_cdl
-        .synergistic_info()
-        .get(&vec![1, 2])
-        .cloned()
-        .unwrap_or(0.0);
-
-    println!("Standard Synergy [1,2]: {}", syn_std);
-    println!("CDL Synergy [1,2]:      {}", syn_cdl);
-
-    // The bug causes these to differ.
-    // Standard implementation zeros out info incorrectly, leading to specific value differences.
-    // We expect this assertion to FAIL before the fix.
-    assert!(
-        (syn_std - syn_cdl).abs() < 1e-10,
-        "Standard SURD does not match CDL reference! Bug reproduced."
-    );
+    for result in [
+        surd_states(&dense, MaxOrder::Max).unwrap(),
+        surd_states_cdl(&optional, MaxOrder::Max).unwrap(),
+    ] {
+        assert_eq!(result.redundant_info().len(), 2);
+        assert!(
+            (result.redundant_info()[&vec![1, 2]] - 0.365_690_445_359_434_24).abs() < TOLERANCE
+        );
+        assert!((result.redundant_info()[&vec![1]] - 0.165_313_961_051_284_65).abs() < TOLERANCE);
+        assert_eq!(result.synergistic_info().len(), 1);
+        assert!(
+            (result.synergistic_info()[&vec![1, 2]] - 0.034_211_250_899_307_766).abs() < TOLERANCE
+        );
+        // H(T) is one bit, so the leak is what I(T; S1, S2) leaves of it.
+        assert!((result.info_leak() - (1.0 - 0.565_215_657_310_026_7)).abs() < TOLERANCE);
+    }
 }

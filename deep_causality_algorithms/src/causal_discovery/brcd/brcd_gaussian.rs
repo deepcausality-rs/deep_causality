@@ -14,8 +14,7 @@
 //!
 //! This module ports that single-expert scorer and its pieces:
 //! * [`fit_ridge`] — `β = solve(XᵀX + λI, Xᵀy)`, `σ² = ‖resid‖² / max(n−p, 1)`
-//!   floored to `1e-12`, via the shared dense SPD solver
-//!   `brcd_linalg::solve_linear`.
+//!   floored to `1e-12`, via `deep_causality_stats::fit_ridge`.
 //! * [`transform_and_jacobian`] and [`effective_transform`] — the
 //!   none/log/log1p transform ladder with its `log → log1p → yeojohnson`
 //!   auto-downgrade (Yeo-Johnson is deferred; see design D7).
@@ -28,7 +27,7 @@
 //! builds on this in the next stage.
 
 use crate::causal_discovery::brcd::brcd_error::{BrcdError, BrcdErrorEnum};
-use crate::causal_discovery::brcd::brcd_gate::{GateConfig, fit_logistic_gate};
+use crate::causal_discovery::brcd::brcd_gate::{GateConfig, clamp_probability, fit_logistic_gate};
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
 use deep_causality_stats::{
@@ -51,7 +50,7 @@ pub enum Transform {
     None,
     /// `z = ln(x)`, requires `x > 0`; `log|dz/dx| = −ln(x)`.
     Log,
-    /// `z = ln(1 + x)`, requires `x ≥ −1`; `log|dz/dx| = −ln(1 + x)`.
+    /// `z = ln(1 + x)`, requires `x > −1`; `log|dz/dx| = −ln(1 + x)`.
     Log1p,
     /// Yeo-Johnson — **deferred** (design D7). Selected by the auto-downgrade
     /// ladder for data with values `< −1`; scoring it returns
@@ -95,7 +94,8 @@ impl<T: RealField> RidgeFit<T> {
 /// # Errors
 /// [`BrcdErrorEnum::EmptyData`] if `x` is empty, [`BrcdErrorEnum::DimensionMismatch`]
 /// if `y.len() != x.len()`, the rows are ragged, or a row is empty,
-/// [`BrcdErrorEnum::SingularSystem`] if the design has no unique solution at `ridge`, and
+/// [`BrcdErrorEnum::SingularSystem`] if the design has no unique solution at `ridge`,
+/// [`BrcdErrorEnum::NonFiniteInput`] if a value or `ridge` is NaN or infinite, and
 /// [`BrcdErrorEnum::Overflow`] if the normal equations, a coefficient or the residual variance leave
 /// the working scalar.
 pub fn fit_ridge<T: RealField + FromPrimitive>(
@@ -135,8 +135,9 @@ fn ridge_error(error: deep_causality_stats::StatsError) -> BrcdError {
             BrcdError(BrcdErrorEnum::DimensionMismatch)
         }
         deep_causality_stats::StatsErrorEnum::Overflow(_) => BrcdError(BrcdErrorEnum::Overflow),
-        // A vanishing pivot, or a non-finite observation the caller did not filter: both are the
-        // degenerate design `SingularSystem` already names.
+        deep_causality_stats::StatsErrorEnum::NonFiniteInput(_) => {
+            BrcdError(BrcdErrorEnum::NonFiniteInput)
+        }
         _ => BrcdError(BrcdErrorEnum::SingularSystem),
     }
 }
@@ -189,10 +190,10 @@ pub fn transform_and_jacobian<T: RealField>(x: T, kind: Transform) -> Result<(T,
             Ok((lx, -lx))
         }
         Transform::Log1p => {
-            if x < -T::one() {
+            if x <= -T::one() {
                 return Err(BrcdError(BrcdErrorEnum::InvalidTransformDomain));
             }
-            let l1p = (T::one() + x).ln();
+            let l1p = ln_1p(x);
             Ok((l1p, -l1p))
         }
         Transform::Yeojohnson => Err(BrcdError(BrcdErrorEnum::YeojohnsonUnsupported)),
@@ -212,7 +213,8 @@ pub fn transform_and_jacobian<T: RealField>(x: T, kind: Transform) -> Result<(T,
 /// (matching `deep_causality_tensor::gaussian_log_density`).
 ///
 /// # Errors
-/// As [`fit_ridge`] and [`transform_and_jacobian`].
+/// As [`fit_ridge`] and [`transform_and_jacobian`]; [`BrcdErrorEnum::Overflow`] also if the sample
+/// variance of a parentless family leaves the working scalar.
 pub fn gaussian_single_expert_logdensity<T: RealField + FromPrimitive>(
     y: &[T],
     parents: &[Vec<T>],
@@ -251,7 +253,7 @@ pub fn gaussian_single_expert_logdensity<T: RealField + FromPrimitive>(
             }
         }
         if x_fit.is_empty() {
-            (vec![mean(&z); n], variance_ddof1(&z))
+            (vec![mean(&z); n], variance_ddof1(&z)?)
         } else {
             let fit = fit_ridge(&x_fit, &z_fit, ridge)?;
             let mus = (0..n)
@@ -260,7 +262,7 @@ pub fn gaussian_single_expert_logdensity<T: RealField + FromPrimitive>(
             (mus, fit.sigma2)
         }
     } else {
-        (vec![mean(&z); n], variance_ddof1(&z))
+        (vec![mean(&z); n], variance_ddof1(&z)?)
     };
 
     let logdens = logpdf_rows(&z, &mu, sigma2);
@@ -305,8 +307,9 @@ impl<T: RealField + FromPrimitive> Default for GaussianFamilyConfig<T> {
 ///
 /// # Errors
 /// As [`transform_and_jacobian`]; [`BrcdErrorEnum::DimensionMismatch`] if `f` or `parents`
-/// lengths disagree with `node`; [`BrcdErrorEnum::Overflow`] if a ridge fit leaves the working
-/// scalar. A regime whose design has no unique solution is scored with a constant mean.
+/// lengths disagree with `node`; [`BrcdErrorEnum::Overflow`] if a ridge fit or a sample variance
+/// leaves the working scalar; [`BrcdErrorEnum::NonFiniteInput`] if a ridge fit is given a penalty that
+/// is NaN or infinite. A regime whose design has no unique solution is scored with a constant mean.
 pub fn gaussian_family_logdensity<T: RealField + FromPrimitive>(
     node: &[T],
     parents: &[Vec<T>],
@@ -378,7 +381,7 @@ pub fn gaussian_family_logdensity<T: RealField + FromPrimitive>(
             let one = T::one();
             (0..n)
                 .map(|i| {
-                    let p1 = clamp_unit(pi1[i]);
+                    let p1 = clamp_probability(pi1[i]);
                     logaddexp((one - p1).ln() + log_n0[i], p1.ln() + log_n1[i])
                 })
                 .collect()
@@ -389,6 +392,16 @@ pub fn gaussian_family_logdensity<T: RealField + FromPrimitive>(
 }
 
 // --- helpers ----------------------------------------------------------------
+
+/// `ln(1 + x)` for `x > −1`. The factor `x / (u − 1)` cancels the rounding of
+/// `u = 1 + x`, which would otherwise dominate the result for small `x`.
+fn ln_1p<T: RealField>(x: T) -> T {
+    let u = T::one() + x;
+    if u == T::one() || !u.is_finite() {
+        return x;
+    }
+    u.ln() * (x / (u - T::one()))
+}
 
 /// A fitted expert's conditional mean: a constant, or a linear predictor whose
 /// `beta` includes the intercept.
@@ -438,12 +451,12 @@ fn fit_expert<T: RealField + FromPrimitive>(
     ridge: T,
 ) -> Result<(ExpertMean<T>, T), BrcdError> {
     if idxs.is_empty() {
-        return Ok((ExpertMean::Const(mean(z_all)), variance_ddof1(z_all)));
+        return Ok((ExpertMean::Const(mean(z_all)), variance_ddof1(z_all)?));
     }
     let p = parents_t.first().map_or(0, Vec::len);
     if p == 0 {
         let ys: Vec<T> = idxs.iter().map(|&i| z_all[i]).collect();
-        return Ok((ExpertMean::Const(mean(&ys)), variance_ddof1(&ys)));
+        return Ok((ExpertMean::Const(mean(&ys)), variance_ddof1(&ys)?));
     }
     // `min_finite = 0`: fall back only when no rows are finite (`x_fit.is_empty()`).
     Ok(
@@ -451,7 +464,7 @@ fn fit_expert<T: RealField + FromPrimitive>(
             Some(fit) => (ExpertMean::Linear(fit.beta), fit.sigma2),
             None => {
                 let ys: Vec<T> = idxs.iter().map(|&i| z_all[i]).collect();
-                (ExpertMean::Const(mean(&ys)), variance_ddof1(&ys))
+                (ExpertMean::Const(mean(&ys)), variance_ddof1(&ys)?)
             }
         },
     )
@@ -469,7 +482,7 @@ fn fit_expert_guarded<T: RealField + FromPrimitive>(
     let p = parents_t.first().map_or(0, Vec::len);
     if p == 0 {
         let ys: Vec<T> = idxs.iter().map(|&i| z_all[i]).collect();
-        return Ok((ExpertMean::Const(mean(&ys)), variance_ddof1(&ys)));
+        return Ok((ExpertMean::Const(mean(&ys)), variance_ddof1(&ys)?));
     }
     // Guard `x_fit.len() <= p + 1` (p = feature count) → fall back.
     Ok(
@@ -477,7 +490,7 @@ fn fit_expert_guarded<T: RealField + FromPrimitive>(
             Some(fit) => (ExpertMean::Linear(fit.beta), fit.sigma2),
             None => {
                 let ys: Vec<T> = idxs.iter().map(|&i| z_all[i]).collect();
-                (ExpertMean::Const(mean(&ys)), variance_ddof1(&ys))
+                (ExpertMean::Const(mean(&ys)), variance_ddof1(&ys)?)
             }
         },
     )
@@ -662,12 +675,6 @@ fn logaddexp<T: RealField>(a: T, b: T) -> T {
     deep_causality_stats::log_add_exp(a, b)
 }
 
-/// Clamps a probability into `(ε, 1 − ε)` so its log is finite.
-fn clamp_unit<T: RealField + FromPrimitive>(p: T) -> T {
-    let eps = from_f64::<T>(1e-12);
-    p.clamp(eps, T::one() - eps)
-}
-
 /// Builds the design row `[1, features...]` (intercept prepended).
 fn design_row<T: RealField>(features: &[T]) -> Vec<T> {
     let mut row = Vec::with_capacity(features.len() + 1);
@@ -712,7 +719,8 @@ fn mean<T: RealField + FromPrimitive>(v: &[T]) -> T {
 }
 
 /// Sample variance with Bessel's correction; `1` when fewer than two values
-/// (matching `brcd.py`'s fallback).
+/// (matching `brcd.py`'s fallback). [`BrcdErrorEnum::Overflow`] if the variance of finite values is
+/// not finite; values that are not finite pass their non-finite variance on.
 ///
 /// Delegates to `deep_causality_stats::variance`, which is the same two-pass form, and keeps the
 /// sentinel in front of it. The crate refuses a sample shorter than two with a typed error, which
@@ -725,8 +733,12 @@ fn mean<T: RealField + FromPrimitive>(v: &[T]) -> T {
 /// The sentinel is applied to every refusal, not only to the short sample. The others —
 /// `EmptyInput`, and a count the scalar cannot hold — are unreachable for the shipped scalars, and
 /// an empty slice already meant `1` here before the delegation.
-fn variance_ddof1<T: RealField + FromPrimitive>(v: &[T]) -> T {
-    deep_causality_stats::variance(v).unwrap_or_else(|_| T::one())
+fn variance_ddof1<T: RealField + FromPrimitive>(v: &[T]) -> Result<T, BrcdError> {
+    let variance = deep_causality_stats::variance(v).unwrap_or_else(|_| T::one());
+    if !variance.is_finite() && v.iter().all(|x| x.is_finite()) {
+        return Err(BrcdError(BrcdErrorEnum::Overflow));
+    }
+    Ok(variance)
 }
 
 /// Returns `x` if it exceeds `floor`, else `floor`.

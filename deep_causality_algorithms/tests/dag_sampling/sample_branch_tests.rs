@@ -72,6 +72,7 @@ fn exercise(n: usize, edges: &[(usize, usize)], seed: u64) -> i128 {
             assert_eq!(edge.kind(), EdgeKind::Directed, "sample not fully directed");
         }
         assert!(!sample.has_cycle(), "sample is cyclic");
+        assert!(is_moral(&sample), "sample has an unshielded collider");
     }
     // Deterministic representative is also a valid fully-directed member.
     let rep = representative_dag::<()>(&g).expect("representative");
@@ -79,8 +80,18 @@ fn exercise(n: usize, edges: &[(usize, usize)], seed: u64) -> i128 {
         assert_eq!(edge.kind(), EdgeKind::Directed);
     }
     assert!(!rep.has_cycle());
+    assert!(is_moral(&rep));
 
     oracle as i128
+}
+
+/// Every two parents of a vertex are adjacent.
+fn is_moral(g: &MixedGraph<()>) -> bool {
+    (0..g.num_vertices()).all(|v| {
+        let ps = g.parents(v);
+        ps.iter()
+            .all(|&a| ps.iter().all(|&b| a == b || g.edge_kind(a, b).is_some()))
+    })
 }
 
 /// A 2-tree (every maximal clique is a triangle) built as a fan of triangles
