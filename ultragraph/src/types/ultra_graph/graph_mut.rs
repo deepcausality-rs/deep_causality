@@ -49,12 +49,13 @@ where
         }
     }
 
-    /// Adds a weighted edge between two nodes.
+    /// Adds a weighted edge between two nodes, or replaces the payload of the edge between them
+    /// that has the same key.
     ///
     /// # Errors
     ///
     /// - Returns `GraphError::GraphIsFrozen` if the graph is in a `Static` state.
-    /// - Returns an error if either node index is invalid or the edge already exists.
+    /// - Returns an error if either node index is invalid.
     fn add_edge(&mut self, a: usize, b: usize, weight: W) -> Result<(), GraphError> {
         match &mut self.state {
             GraphState::Dynamic(g) => g.add_edge(a, b, weight),

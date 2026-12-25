@@ -2,8 +2,10 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
+use std::ops::Add;
 use ultragraph::{
-    GraphError, GraphMut, PathfindingGraphAlgorithms, UltraGraph, UltraGraphWeighted,
+    EdgeKey, GraphError, GraphMut, ParallelEdges, PathfindingGraphAlgorithms, UltraGraph,
+    UltraGraphWeighted,
 };
 
 use ultragraph::utils::utils_tests;
@@ -28,15 +30,8 @@ fn test_is_reachable_on_static_graph() {
 #[test]
 fn test_is_reachable_invalid_node() {
     let g = utils_tests::get_acyclic_graph();
-    let res = g.is_reachable(0, 99);
-    assert!(res.is_ok());
-    let reachable = res.unwrap();
-    assert!(!reachable);
-
-    let res = g.is_reachable(99, 0);
-    assert!(res.is_ok());
-    let reachable = res.unwrap();
-    assert!(!reachable);
+    assert_eq!(g.is_reachable(0, 99), Ok(false));
+    assert_eq!(g.is_reachable(99, 0), Ok(false));
 }
 
 #[test]
@@ -49,10 +44,7 @@ fn test_shortest_path_len_on_static_graph() {
 #[test]
 fn test_shortest_path_len_is_one() {
     let g = utils_tests::get_acyclic_graph();
-    let res = g.shortest_path_len(0, 0);
-    assert!(res.is_ok());
-    let res = res.unwrap();
-    assert_eq!(res, Some(1));
+    assert_eq!(g.shortest_path_len(0, 0), Ok(Some(1)));
 }
 
 #[test]
@@ -72,10 +64,7 @@ fn test_shortest_path_is_one() {
     g.add_node(0).unwrap();
     g.freeze();
 
-    let res = g.shortest_path(0, 0);
-    assert!(res.is_ok());
-    let res = res.unwrap();
-    assert_eq!(res, Some(vec![0]));
+    assert_eq!(g.shortest_path(0, 0), Ok(Some(vec![0])));
 }
 
 #[test]
@@ -100,9 +89,10 @@ fn test_shortest_weighted_path_on_static_graph() {
     g.add_edge(2, 3, 1).unwrap();
     g.add_edge(3, 4, 1).unwrap();
 
-    let result = g.shortest_weighted_path(0, 4);
-    // triggers GraphNotFrozen error.
-    assert!(result.is_err());
+    assert_eq!(
+        g.shortest_weighted_path(0, 4),
+        Err(GraphError::GraphNotFrozen)
+    );
 
     // Freeze the graph to enable all algos.
     g.freeze();
@@ -187,5 +177,102 @@ fn test_shortest_weighted_path_terminates_on_zero_weight_loops() {
     assert_eq!(
         g.shortest_weighted_path(0, 2).unwrap(),
         Some((vec![0, 1, 2], 5))
+    );
+}
+
+fn frozen_weighted<W: Clone + Default + EdgeKey>(
+    nodes: usize,
+    edges: &[(usize, usize, W)],
+) -> UltraGraphWeighted<usize, W> {
+    let mut g = UltraGraphWeighted::new();
+    for position in 0..nodes {
+        g.add_node(position).unwrap();
+    }
+    for (a, b, weight) in edges {
+        g.add_edge(*a, *b, weight.clone()).unwrap();
+    }
+    g.freeze();
+    g
+}
+
+const NEGATIVE: GraphError =
+    GraphError::AlgorithmError("shortest_weighted_path requires non-negative weights");
+
+/// The direct edge 0 -> 2 weighs 1 and the detour over node 1 weighs 5 - 10 = -5. Node 2 is
+/// settled at 1 before the negative edge is met, so the query must refuse rather than answer 1.
+#[test]
+fn test_shortest_weighted_path_refuses_a_negative_edge() {
+    let g = frozen_weighted(3, &[(0, 2, 1), (0, 1, 5), (1, 2, -10)]);
+    assert_eq!(g.shortest_weighted_path(0, 2), Err(NEGATIVE));
+
+    // The projection runs the same body; without the negative edge it answers.
+    let all = g
+        .project((|_: &usize| true, |_: &i32| true), ParallelEdges::Merge)
+        .unwrap();
+    assert_eq!(all.shortest_weighted_path(0, 2), Err(NEGATIVE));
+    let non_negative = g
+        .project((|_: &usize| true, |w: &i32| *w >= 0), ParallelEdges::Merge)
+        .unwrap();
+    assert_eq!(
+        non_negative.shortest_weighted_path(0, 2),
+        Ok(Some((vec![0, 2], 1)))
+    );
+}
+
+/// A negative cycle has no shortest path. It is refused from every node that reaches it, also
+/// when start and stop coincide or the stop is out of reach.
+#[test]
+fn test_shortest_weighted_path_refuses_a_negative_cycle() {
+    let g = frozen_weighted(4, &[(0, 1, 1), (1, 2, 1), (2, 1, -3), (2, 3, 1)]);
+    for (start, stop) in [(0, 3), (0, 0), (1, 0), (2, 2)] {
+        assert_eq!(
+            g.shortest_weighted_path(start, stop),
+            Err(NEGATIVE),
+            "{start} to {stop}"
+        );
+    }
+}
+
+/// A negative edge the start does not reach cannot change the answer.
+#[test]
+fn test_shortest_weighted_path_ignores_a_negative_edge_out_of_reach() {
+    let g = frozen_weighted(4, &[(0, 1, 2), (2, 0, -4), (2, 3, -1)]);
+    assert_eq!(g.shortest_weighted_path(0, 1), Ok(Some((vec![0, 1], 2))));
+    assert_eq!(g.shortest_weighted_path(0, 3), Ok(None));
+}
+
+/// A weight whose sum wraps around, as `u8` does in a release build.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Wrapping(u8);
+
+impl EdgeKey for Wrapping {
+    type Key = ();
+
+    fn edge_key(&self) -> Self::Key {}
+}
+
+impl Add for Wrapping {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self {
+        Self(self.0.wrapping_add(rhs.0))
+    }
+}
+
+#[test]
+fn test_shortest_weighted_path_refuses_a_length_that_wraps_around() {
+    // 200 + 55 = 255 fits in a `u8`.
+    let g = frozen_weighted(3, &[(0, 1, Wrapping(200)), (1, 2, Wrapping(55))]);
+    assert_eq!(
+        g.shortest_weighted_path(0, 2),
+        Ok(Some((vec![0, 1, 2], Wrapping(255))))
+    );
+    // 200 + 56 = 256 wraps to 0.
+    let g = frozen_weighted(3, &[(0, 1, Wrapping(200)), (1, 2, Wrapping(56))]);
+    assert_eq!(
+        g.shortest_weighted_path(0, 2),
+        Err(GraphError::AlgorithmError(
+            "the path length overflows the weight type"
+        ))
     );
 }

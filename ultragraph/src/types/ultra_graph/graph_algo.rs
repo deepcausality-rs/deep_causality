@@ -33,27 +33,32 @@ where
     ///
     /// The implementation uses Brandes' algorithm, which is highly efficient.
     ///
-    /// * Time Complexity (Unweighted): The cost is dominated by running a BFS from every vertex.
-    ///   - O(V * (V + E)), which simplifies to O(V*E) for sparse graphs.
-    /// * Time Complexity (Weighted): The cost is dominated by running Dijkstra from every vertex.
-    ///   - O(V * (E + V log V)), which simplifies to O(V*E + V² log V).
+    /// Paths are measured in edges; edge weights are not read.
+    ///
+    /// * Time Complexity: The cost is dominated by running a BFS from every vertex, O(V * (V + E)).
     /// * Space Complexity: You only need to store the state for one source node s at a time.
     ///   - O(V + E).
-    ///
     ///
     /// # Arguments
     ///
     /// * `directed`: If `true`, the calculation considers the graph's edge directions.
     ///   If `false`, all edges are treated as bidirectional.
-    /// * `normalized`: If `true`, the centrality scores are normalized by dividing by the
-    ///   number of possible pairs of nodes. This allows for comparison between graphs of
-    ///   different sizes. If `false`, the raw count of paths is returned.
+    /// * `normalized`: If `true`, each score is divided by the number of pairs of other nodes:
+    ///   (n - 1)(n - 2) if `directed`, half of that otherwise, for n live nodes. This allows for
+    ///   comparison between graphs of different sizes. If `false`, the score is the sum over
+    ///   those pairs of the fraction of their shortest paths that pass through the node.
     ///
     /// # Returns
     ///
     /// A `Result` containing a vector of `(node_index, centrality_score)` tuples.
     /// The centrality score is an `f64` representing the node's importance.
     /// The vector is unsorted.
+    ///
+    /// # Errors
+    ///
+    /// - Returns `GraphError::GraphNotFrozen` if the graph is in a `Dynamic` state.
+    /// - Returns `GraphError::AlgorithmError` if the number of shortest paths between two nodes
+    ///   exceeds `f64::MAX`.
     fn betweenness_centrality(
         &self,
         directed: bool,
@@ -76,11 +81,11 @@ where
     ///
     /// The implementation uses Brandes' algorithm, which is highly efficient.
     ///
-    /// * Time Complexity (Unweighted): The cost is dominated by running a BFS from every vertex.
-    ///   - O(V * (V + E)), which simplifies to O(V*E) for sparse graphs.
-    /// * Time Complexity (Weighted): The cost is dominated by running Dijkstra from every vertex.
-    ///   - O(V * (E + V log V)), which simplifies to O(V*E + V² log V).
-    /// * Space Complexity: You only need to store the state for one source node s at a time.
+    /// Paths are measured in edges; edge weights are not read.
+    ///
+    /// * Time Complexity: The cost is dominated by running a BFS for each of the P pathways,
+    ///   O(P * (V + E)).
+    /// * Space Complexity: You only need to store the state for one pathway at a time.
     ///   - O(V + E).
     ///
     /// The algorithm correctly routes these paths through the entire graph, ensuring that
@@ -90,12 +95,19 @@ where
     /// # Arguments
     /// * `pathways`: A slice of `(start_node, end_node)` tuples defining the pathways to analyze.
     /// * `directed`: If `true`, considers edge directions.
-    /// * `normalized`: If `true`, normalizes scores by the number of provided pathways.
+    /// * `normalized`: If `true`, divides each score by the number of pathways that count. A
+    ///   pathway counts when both its ends hold a node and its end is reachable from its start;
+    ///   every other pathway is skipped. A pathway from a node to itself counts and adds no score.
     ///
     /// # Returns
-    /// An unsorted vector of `(node_index, centrality_score)` tuples for nodes that lie on
-    /// one or more of the specified pathways.
+    /// An unsorted vector of `(node_index, centrality_score)` tuples, one per live node. A node
+    /// that lies on none of the specified pathways scores 0.
     ///
+    /// # Errors
+    ///
+    /// - Returns `GraphError::GraphNotFrozen` if the graph is in a `Dynamic` state.
+    /// - Returns `GraphError::AlgorithmError` if the number of shortest paths from the start of a
+    ///   pathway to any node it reaches exceeds `f64::MAX`.
     fn pathway_betweenness_centrality(
         &self,
         pathways: &[(usize, usize)],
@@ -123,8 +135,8 @@ where
     ///
     /// # Errors
     ///
-    /// - Returns `GraphError::GraphNotFrozen` if the graph is in a `Dynamic` state.
-    /// - Returns an error if either node index is invalid.
+    /// Returns `GraphError::GraphNotFrozen` if the graph is in a `Dynamic` state. An index that
+    /// holds no node is not an error: the result is `Ok(false)`.
     fn is_reachable(&self, start_index: usize, stop_index: usize) -> Result<bool, GraphError> {
         match &self.state {
             GraphState::Static(g) => g.is_reachable(start_index, stop_index),
@@ -139,8 +151,8 @@ where
     ///
     /// # Errors
     ///
-    /// - Returns `GraphError::GraphNotFrozen` if the graph is in a `Dynamic` state.
-    /// - Returns an error if either node index is invalid.
+    /// Returns `GraphError::GraphNotFrozen` if the graph is in a `Dynamic` state. An index that
+    /// holds no node is not an error: the result is `Ok(None)`.
     fn shortest_path_len(
         &self,
         start_index: usize,
@@ -159,8 +171,8 @@ where
     ///
     /// # Errors
     ///
-    /// - Returns `GraphError::GraphNotFrozen` if the graph is in a `Dynamic` state.
-    /// - Returns an error if either node index is invalid.
+    /// Returns `GraphError::GraphNotFrozen` if the graph is in a `Dynamic` state. An index that
+    /// holds no node is not an error: the result is `Ok(None)`.
     fn shortest_path(
         &self,
         start_index: usize,
@@ -179,12 +191,23 @@ where
     ///
     /// # Type Parameters
     /// - `W`: The weight type, which must implement `Copy`, `Ord`, `Default`, and `core::ops::Add`.
+    ///   `W::default()` is the length of a path without edges, so it must be the zero of `Add`.
+    ///
+    /// # Time Complexity
+    ///
+    /// Every edge reachable from `start_index` is checked before the search, so a query costs
+    /// O(V + E) also when the two nodes are close or equal.
     ///
     /// # Errors
     ///
+    /// An index that holds no node is not an error: the result is `Ok(None)`.
+    ///
     /// - Returns `GraphError::GraphNotFrozen` if the graph is in a `Dynamic` state.
-    /// - Returns an error if either node index is invalid.
-    /// - Returns an error if the graph contains negative cycles (for algorithms like Dijkstra's).
+    /// - Returns `GraphError::AlgorithmError` if an edge reachable from `start_index` weighs less
+    ///   than `W::default()`, which includes every negative cycle.
+    /// - Returns `GraphError::AlgorithmError` if the length of any path the search extends wraps
+    ///   around in `W`. An `Add` that panics on overflow, as the primitive integers do in debug
+    ///   builds, panics instead.
     fn shortest_weighted_path(
         &self,
         start_index: usize,
@@ -308,8 +331,8 @@ where
     ///
     /// # Errors
     ///
-    /// - Returns `GraphError::GraphNotFrozen` if the graph is in a `Dynamic` state.
-    /// - Returns an error from the underlying implementation if the graph contains a cycle.
+    /// Returns `GraphError::GraphNotFrozen` if the graph is in a `Dynamic` state. A cycle is not an
+    /// error: the result is `Ok(None)`.
     fn topological_sort(&self) -> Result<Option<Vec<usize>>, GraphError> {
         match &self.state {
             GraphState::Static(g) => g.topological_sort(),

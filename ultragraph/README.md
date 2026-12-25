@@ -98,7 +98,8 @@ structure.
 * **`shortest_weighted_path(start_index, stop_
  index)`**: Finds the shortest path in a weighted graph
   using Dijkstra's algorithm, returning the path and its
-  total cost.
+  total cost. A negative weight reachable from the start is
+  an error.
 
 * **`strongly_connected_components()`**: Finds all
   Strongly Connected Components (SCCs) in the graph using
@@ -175,9 +176,9 @@ transposed graph's backward (inbound) edges.
    64) and a binary search for high-degree nodes.
 
 3. **Formal Evolutionary Lifecycle:** A two-state model for graph evolution: a mutable `DynamicGraph` with `O(1)` node
-   and edge additions, and the immutable `CsmGraph` for analysis. `O(V + E)` `.freeze()` and `.unfreeze()` operations
-   move between the states. Systems that evolve their structure, such as models of emergent causality, use this to
-   separate the mutation phase from the analysis phase.
+   additions and `O(out-degree)` edge additions, and the immutable `CsmGraph` for analysis. `.freeze()`, `O(V + E)` plus
+   a sort of each adjacency list, and `.unfreeze()`, `O(V + E)`, move between the states. Systems that evolve their
+   structure, such as models of emergent causality, use this to separate the mutation phase from the analysis phase.
 
 ## Install
 

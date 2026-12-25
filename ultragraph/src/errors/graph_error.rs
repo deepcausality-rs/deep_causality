@@ -12,7 +12,7 @@ pub enum GraphError {
     /// An operation was attempted on a node index that does not exist or has been removed.
     NodeNotFound(usize),
 
-    /// An edge could not be created, typically between two nodes.
+    /// An edge could not be created because its source or its target holds no node.
     EdgeCreationError { source: usize, target: usize },
 
     /// An operation was attempted on an edge that does not exist.
@@ -46,7 +46,7 @@ impl fmt::Display for GraphError {
             Self::EdgeCreationError { source, target } => {
                 write!(
                     f,
-                    "Edge from {source} to {target} could not be created; a node may not exist or the edge already exists."
+                    "Edge from {source} to {target} could not be created; at least one of the two nodes does not exist."
                 )
             }
             Self::EdgeNotFoundError { source, target } => {
