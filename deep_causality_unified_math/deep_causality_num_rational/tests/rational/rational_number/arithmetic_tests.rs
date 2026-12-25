@@ -303,6 +303,19 @@ fn a_quotient_whose_denominator_needs_the_signed_minimum_panics() {
 }
 
 #[test]
+#[should_panic(expected = "no canonical form")]
+fn a_sum_whose_numerator_is_the_signed_minimum_panics() {
+    // -128 fits in an `i8`, and invariant 4 excludes it from a numerator.
+    let _ = Rational::from_integer(-127_i8) + Rational::from_integer(-1_i8);
+}
+
+#[test]
+#[should_panic(expected = "no canonical form")]
+fn a_product_whose_numerator_is_the_signed_minimum_panics() {
+    let _ = Rational::from_integer(-64_i8) * Rational::from_integer(2_i8);
+}
+
+#[test]
 fn negation_is_total_because_the_numerator_is_never_the_signed_minimum() {
     // `-T::MIN` is not representable, so construction refuses that one value per width and
     // negation has nothing left to fail on.
