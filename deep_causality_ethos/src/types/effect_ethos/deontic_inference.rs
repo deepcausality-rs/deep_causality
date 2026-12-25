@@ -46,7 +46,7 @@ where
     /// * `Ok(Verdict)` if a verdict can be successfully derived.
     /// * `Err(DeonticError)` if the graph is not frozen, is not verified, no relevant norms are found,
     ///   a tagged or inherited norm is missing from the store, an active norm is missing from the
-    ///   graph, no teloids are active, conflict resolution fails, or the total cost of the optional
+    ///   graph, an uncertain norm cannot be evaluated, no teloids are active, conflict resolution fails, or the total cost of the optional
     ///   norms does not fit into an `i64`.
     fn evaluate_action(
         &self,
@@ -90,40 +90,34 @@ where
             })
             .collect::<Result<_, _>>()?;
 
-        let active_teloids: Vec<&Teloid<D, S, T, ST>> = candidates
-            .into_iter()
-            .filter(|teloid| {
-                if let Some(predicate) = teloid.activation_predicate() {
-                    // Handle deterministic predicate
-                    predicate(context, action)
-                } else if let Some(uncertain_predicate) = teloid.uncertain_activation_predicate() {
-                    // Handle uncertain predicate
-                    match uncertain_predicate(context, action) {
-                        Ok(uncertain_bool) => {
-                            // An uncertain predicate MUST have parameters.
-                            if let Some(params) = teloid.uncertain_parameter() {
-                                uncertain_bool
-                                    .probability_exceeds_from_entropy(
-                                        params.threshold(),
-                                        params.confidence(),
-                                        params.epsilon(),
-                                        params.max_samples(),
-                                    )
-                                    .unwrap_or(false) // Treat test error as inactive
-                            } else {
-                                // This case should be logically impossible if constructors are used correctly.
-                                // Treat as inactive as a safeguard.
-                                false
-                            }
-                        }
-                        Err(_) => false, // If predicate function fails, treat as inactive
-                    }
-                } else {
-                    // No predicate defined, treat as inactive
-                    false
-                }
-            })
-            .collect();
+        // A norm that cannot be evaluated ends the evaluation. Counting it as inactive would let a
+        // prohibition drop out unnoticed.
+        let mut active_teloids: Vec<&Teloid<D, S, T, ST>> = Vec::with_capacity(candidates.len());
+        for teloid in candidates {
+            let is_active = if let Some(predicate) = teloid.activation_predicate() {
+                predicate(context, action)
+            } else if let (Some(predicate), Some(params)) = (
+                teloid.uncertain_activation_predicate(),
+                teloid.uncertain_parameter(),
+            ) {
+                predicate(context, action)
+                    .map_err(|_| DeonticError::InconclusiveVerdict)?
+                    .probability_exceeds_from_entropy(
+                        params.threshold(),
+                        params.confidence(),
+                        params.epsilon(),
+                        params.max_samples(),
+                    )
+                    .map_err(|_| DeonticError::InconclusiveVerdict)?
+            } else {
+                // The constructors set a predicate, and its parameter if it is uncertain.
+                return Err(DeonticError::InconclusiveVerdict);
+            };
+
+            if is_active {
+                active_teloids.push(teloid);
+            }
+        }
 
         if active_teloids.is_empty() {
             return Err(DeonticError::InconclusiveVerdict);

@@ -602,18 +602,44 @@ fn test_an_uncertain_norm_is_active_when_its_probability_exceeds_the_threshold()
     assert_eq!(uncertain_verdict(even, with_threshold(0.8)), inactive);
 }
 
+/// A prohibition that cannot be evaluated does not drop out next to a norm that permits the action.
 #[test]
-fn test_an_uncertain_norm_that_cannot_be_evaluated_is_not_active() {
+fn test_an_uncertain_norm_that_cannot_be_evaluated_gives_no_verdict() {
     let failing: UncertainPredicate = |_, _| Err(CausalityError::MissingContext());
     let certain: UncertainPredicate = |_, _| Ok(UncertainBool::point(true));
-
-    assert_eq!(
-        uncertain_verdict(failing, UncertainParameter::default()),
-        Err(DeonticError::InconclusiveVerdict)
-    );
-    // The test needs a confidence above 0.5.
-    assert_eq!(
-        uncertain_verdict(certain, UncertainParameter::new(0.5, 0.4, 0.05, 100)),
-        Err(DeonticError::InconclusiveVerdict)
-    );
+    let valid = UncertainParameter::default;
+    let cases = [
+        (certain, valid(), Ok(TeloidModal::Impermissible)),
+        (failing, valid(), Err(DeonticError::InconclusiveVerdict)),
+        // The test needs a confidence above 0.5 and a threshold that is a number.
+        (
+            certain,
+            UncertainParameter::new(0.5, 0.4, 0.05, 100),
+            Err(DeonticError::InconclusiveVerdict),
+        ),
+        (
+            certain,
+            UncertainParameter::new(f64::NAN, 0.95, 0.05, 100),
+            Err(DeonticError::InconclusiveVerdict),
+        ),
+    ];
+    for (predicate, parameter, expected) in cases {
+        let ethos = add(TestEthos::new(), 1, &["drive"], TeloidModal::Optional(1));
+        let mut ethos = ethos
+            .add_uncertain_norm(
+                2,
+                "drive",
+                &["drive"],
+                predicate,
+                parameter,
+                TeloidModal::Impermissible,
+                1,
+                1,
+                1,
+            )
+            .unwrap();
+        ethos.verify_graph().unwrap();
+        let outcome = evaluate(&ethos, &["drive"]).map(|verdict| verdict.outcome());
+        assert_eq!(outcome, expected);
+    }
 }
