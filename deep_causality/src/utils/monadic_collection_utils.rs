@@ -46,7 +46,7 @@ pub trait Aggregatable: Verdict + Sized {
     /// - `bool` needs none and ignores it.
     /// - `f64` counts the values strictly above it, and above 0.5 when it is `None`. The other
     ///   modes ignore it.
-    /// - `UncertainBool` requires it in every mode and tests each effect against it.
+    /// - `UncertainBool` requires it in every mode. Only `Some(k)` tests each effect against it.
     ///
     /// # Errors
     ///
