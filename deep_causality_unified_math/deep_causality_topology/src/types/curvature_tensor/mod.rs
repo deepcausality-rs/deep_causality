@@ -403,6 +403,10 @@ where
             return zero;
         }
 
+        if dim == 0 {
+            return zero;
+        }
+
         // Each axis is rescaled so that the entries of the inverse metric are of order one. K does not
         // depend on the basis, while a product of three entries `1/r²` underflows `f32` from about
         // `r = 1e8`. The scales are powers of two, so the rescaling itself does not round.
@@ -423,12 +427,22 @@ where
         // Helper to get inverse metric component g^{ij}
         let g_inv = |i: usize, j: usize| -> T { inverse_metric[i * dim + j] };
 
-        // R^d_mnp on the rescaled axes
-        let riemann = |d: usize, m: usize, n: usize, p: usize| -> T {
-            self.get(d, m, n, p) * scales[m] * scales[n] / scales[d] * scales[p]
-        };
-
         let total = dim * dim * dim * dim;
+
+        // R^d_mnp on the rescaled axes
+        let riemann: Vec<T> = (0..total)
+            .map(|t| {
+                let (d, m, n, p) = (
+                    t / (dim * dim * dim),
+                    t / (dim * dim) % dim,
+                    t / dim % dim,
+                    t % dim,
+                );
+                let factors = [scales[m], scales[n], scales[p], T::one() / scales[d]];
+                scale_in_range(self.get(d, m, n, p), factors)
+            })
+            .collect();
+
         let mut r_up = vec![zero; total];
 
         // Raise the three lower indices: R^abcd = g^am g^bn g^cp R^d_mnp
@@ -441,7 +455,7 @@ where
                             for n in 0..dim {
                                 for p in 0..dim {
                                     // R^d_mnp from stored format
-                                    let r_d_mnp = riemann(d, m, n, p);
+                                    let r_d_mnp = riemann[idx4(d, m, n, p)];
                                     sum += g_inv(a, m) * g_inv(b, n) * g_inv(c, p) * r_d_mnp;
                                 }
                             }
@@ -460,7 +474,7 @@ where
                     for d in 0..dim {
                         let mut sum = zero;
                         for e in 0..dim {
-                            sum += metric[d * dim + e] * riemann(e, a, b, c);
+                            sum += metric[d * dim + e] * riemann[idx4(e, a, b, c)];
                         }
                         r_down[idx4(a, b, c, d)] = sum;
                     }
@@ -637,6 +651,29 @@ where
         scale *= two;
     }
     scale
+}
+
+/// The product of `value` and the positive `factors`. A value of one or more takes the smallest factor
+/// left, a smaller value the largest, so an intermediate product leaves the range of `T` only if the
+/// result does.
+fn scale_in_range<T>(value: T, mut factors: [T; 4]) -> T
+where
+    T: Field + Copy + PartialOrd + Float,
+{
+    factors.sort_by(|a, b| a.partial_cmp(b).unwrap_or(core::cmp::Ordering::Equal));
+    let mut left = factors.as_slice();
+    let mut product = value;
+    while let [smallest, .., largest] = left {
+        if Float::abs(product) >= T::one() {
+            product *= *smallest;
+            left = &left[1..];
+        } else {
+            product *= *largest;
+            left = &left[..left.len() - 1];
+        }
+    }
+    left.iter()
+        .fold(product, |product, &factor| product * factor)
 }
 
 /// Inverts a row-major `dim × dim` matrix by Gauss-Jordan elimination with partial pivoting.
