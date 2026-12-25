@@ -126,6 +126,7 @@ dc__edges() {
     cargo metadata --no-deps --format-version 1 | jq -r '
         ([.packages[].name]) as $members
         | .packages
+        | map(select(.publish != []))
         | sort_by(.name)[]
         | . as $p
         | .dependencies[]
