@@ -699,3 +699,37 @@ fn test_a_nan_off_diagonal_does_not_come_back_as_a_finite_spectrum() {
         }
     }
 }
+
+/// A Hadamard matrix of order 64 with its last column set to zero. Every coordinate vector has the
+/// squared residual `1/64`, the smallest that the best candidate can have, and the missing column
+/// of `U` is the removed one up to its sign.
+fn check_completion_from_equal_residuals<T: Working>(what: &str) {
+    let n = 64;
+    let sign = |i: usize, j: usize| {
+        if (i & j).count_ones() % 2 == 0 {
+            1.0
+        } else {
+            -1.0
+        }
+    };
+    let a: Vec<T> = (0..n * n)
+        .map(|t| (t / n, t % n))
+        .map(|(i, j)| lift(if j == n - 1 { 0.0 } else { sign(i, j) }))
+        .collect();
+    let (u, _, _) = svd_sorted(&dense(&a, n, n)).expect("SVD of a dense matrix");
+    let column: Vec<T> = (0..n).map(|i| u.as_slice()[i * n + n - 1]).collect();
+    let want: Vec<T> = (0..n)
+        .map(|i| {
+            lift::<T>(sign(i, n - 1) / 8.0) * lift(if column[0] < T::zero() { -1.0 } else { 1.0 })
+        })
+        .collect();
+    assert_close(&column, &want, lift(1.0 / 64.0), what);
+}
+
+#[test]
+fn test_the_basis_is_completed_from_equal_residuals() {
+    check_completion_from_equal_residuals::<BFloat16>("BFloat16");
+    check_completion_from_equal_residuals::<f32>("f32");
+    check_completion_from_equal_residuals::<f64>("f64");
+    check_completion_from_equal_residuals::<Float106>("Float106");
+}
