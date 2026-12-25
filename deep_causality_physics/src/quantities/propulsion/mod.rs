@@ -23,6 +23,9 @@ impl<R: deep_causality_algebra::RealField> Default for MassFlowRate<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> MassFlowRate<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -62,8 +65,9 @@ pub enum FlowBranch {
 }
 
 /// The isentropically expanded nozzle exit state: exit Mach number and the
-/// static exit quantities, as composed by `nozzle_exit_state_kernel`. Each
-/// component is a validated quantity; the struct only groups them.
+/// static exit quantities, as composed by `nozzle_exit_state_kernel`. The struct
+/// only groups them: pressure, temperature, density and velocity carry their own
+/// validation, and the Mach number is stored as given.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NozzleExitState<R: deep_causality_algebra::RealField> {
     mach: R,

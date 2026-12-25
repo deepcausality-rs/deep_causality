@@ -17,6 +17,9 @@ impl<R: deep_causality_algebra::RealField> Default for AlfvenSpeed<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> AlfvenSpeed<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -58,6 +61,9 @@ impl<R: deep_causality_algebra::RealField> Default for PlasmaBeta<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> PlasmaBeta<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -71,6 +77,8 @@ impl<R: deep_causality_algebra::RealField> PlasmaBeta<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `PlasmaBeta` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -97,6 +105,9 @@ impl<R: deep_causality_algebra::RealField> Default for MagneticPressure<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> MagneticPressure<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -110,6 +121,8 @@ impl<R: deep_causality_algebra::RealField> MagneticPressure<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `MagneticPressure` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -130,6 +143,9 @@ impl<R: deep_causality_algebra::RealField + Into<f64>> From<MagneticPressure<R>>
 pub struct LarmorRadius<R: deep_causality_algebra::RealField>(R);
 
 impl<R: deep_causality_algebra::RealField> LarmorRadius<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite, zero or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -143,6 +159,8 @@ impl<R: deep_causality_algebra::RealField> LarmorRadius<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `LarmorRadius` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -152,8 +170,8 @@ impl<R: deep_causality_algebra::RealField> LarmorRadius<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Default for LarmorRadius<R> {
-    /// Returns machine epsilon as the smallest representable positive value
-    /// that satisfies the > 0 constraint.
+    /// Returns machine epsilon, a small positive value that satisfies the > 0
+    /// constraint.
     fn default() -> Self {
         Self(R::epsilon())
     }
@@ -171,6 +189,9 @@ impl<R: deep_causality_algebra::RealField + Into<f64>> From<LarmorRadius<R>> for
 pub struct DebyeLength<R: deep_causality_algebra::RealField>(R);
 
 impl<R: deep_causality_algebra::RealField> DebyeLength<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite, zero or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -184,6 +205,8 @@ impl<R: deep_causality_algebra::RealField> DebyeLength<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `DebyeLength` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -193,8 +216,8 @@ impl<R: deep_causality_algebra::RealField> DebyeLength<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Default for DebyeLength<R> {
-    /// Returns machine epsilon as the smallest representable positive value
-    /// that satisfies the > 0 constraint.
+    /// Returns machine epsilon, a small positive value that satisfies the > 0
+    /// constraint.
     fn default() -> Self {
         Self(R::epsilon())
     }
@@ -212,6 +235,9 @@ impl<R: deep_causality_algebra::RealField + Into<f64>> From<DebyeLength<R>> for 
 pub struct PlasmaFrequency<R: deep_causality_algebra::RealField>(R);
 
 impl<R: deep_causality_algebra::RealField> PlasmaFrequency<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite, zero or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -225,6 +251,8 @@ impl<R: deep_causality_algebra::RealField> PlasmaFrequency<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `PlasmaFrequency` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -234,8 +262,8 @@ impl<R: deep_causality_algebra::RealField> PlasmaFrequency<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Default for PlasmaFrequency<R> {
-    /// Returns machine epsilon as the smallest representable positive value
-    /// that satisfies the > 0 constraint.
+    /// Returns machine epsilon, a small positive value that satisfies the > 0
+    /// constraint.
     fn default() -> Self {
         Self(R::epsilon())
     }
@@ -253,6 +281,9 @@ impl<R: deep_causality_algebra::RealField + Into<f64>> From<PlasmaFrequency<R>> 
 pub struct Conductivity<R: deep_causality_algebra::RealField>(R);
 
 impl<R: deep_causality_algebra::RealField> Conductivity<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite, zero or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -266,6 +297,8 @@ impl<R: deep_causality_algebra::RealField> Conductivity<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Conductivity` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -275,8 +308,8 @@ impl<R: deep_causality_algebra::RealField> Conductivity<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Default for Conductivity<R> {
-    /// Returns machine epsilon as the smallest representable positive value
-    /// that satisfies the > 0 constraint.
+    /// Returns machine epsilon, a small positive value that satisfies the > 0
+    /// constraint.
     fn default() -> Self {
         Self(R::epsilon())
     }
@@ -300,6 +333,9 @@ impl<R: deep_causality_algebra::RealField> Default for Diffusivity<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Diffusivity<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -313,6 +349,8 @@ impl<R: deep_causality_algebra::RealField> Diffusivity<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Diffusivity` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }

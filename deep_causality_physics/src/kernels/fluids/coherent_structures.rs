@@ -23,10 +23,23 @@
 //! which equals the Chong–Perry–Cantwell `Q` invariant **only** for
 //! incompressible flow (`tr(∇u) = 0`). For compressible flow the two differ
 //! by `0.5·(tr(∇u))²`. The Δ-criterion below uses the CPC convention.
+//!
+//! # References
+//! * Hunt, J. C. R., Wray, A. A., & Moin, P., "Eddies, streams, and convergence zones in turbulent
+//!   flows," Center for Turbulence Research Report CTR-S88 (1988), p. 193.
+//! * Jeong, J., & Hussain, F., "On the identification of a vortex," J. Fluid Mech. 285:69–94 (1995).
+//! * Chong, M. S., Perry, A. E., & Cantwell, B. J., "A general classification of three-dimensional
+//!   flow fields," Phys. Fluids A 2(5):765–777 (1990).
+//! * Zhou, J., Adrian, R. J., Balachandar, S., & Kendall, T. M., "Mechanisms for generating coherent
+//!   packets of hairpin vortices in channel flow," J. Fluid Mech. 387:353–396 (1999).
+//! * Chakraborty, P., Balachandar, S., & Adrian, R. J., "On the relationships between local vortex
+//!   identification schemes," J. Fluid Mech. 535:189–214 (2005).
 
 use crate::PhysicsError;
 use crate::VelocityGradient;
+use crate::kernels::fluids::dimensionless::ensure_finite;
 use crate::kernels::fluids::kinematics::velocity_gradient_invariants_kernel;
+use alloc::format;
 use deep_causality_algebra::RealField;
 use deep_causality_linear::{eigen_symmetric_3x3, trace_of_square_3x3};
 use deep_causality_num::FromPrimitive;
@@ -36,6 +49,8 @@ use deep_causality_num::FromPrimitive;
 /// Positive `Q` indicates regions where rotation dominates strain (vortex
 /// cores). Reduces algebraically to `-0.5·tr(G²)` for any velocity gradient,
 /// independent of compressibility.
+///
+/// Errors when the result is not finite.
 pub fn q_criterion_kernel<R>(grad_u: &VelocityGradient<R>) -> Result<R, PhysicsError>
 where
     R: RealField + FromPrimitive,
@@ -43,7 +58,7 @@ where
     let half = R::from_f64(0.5)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5) failed".into()))?;
     let g = grad_u.value();
-    Ok(-half * trace_of_square_3x3(g))
+    ensure_finite(-half * trace_of_square_3x3(g), "q_criterion_kernel")
 }
 
 /// Δ-criterion (Chong, Perry & Cantwell 1990; generalized form): the
@@ -59,14 +74,20 @@ where
 /// In the incompressible limit `P = 0`, `(p̃, q̃) = (Q, R)` and this reduces to
 /// the classical `Δ = (Q/3)³ + (R/2)²`. The general form here uses the
 /// trace-shifted invariants so the criterion is correct for compressible
-/// flow as well, matching the convention in Chakraborty, Balachandar & Adrian
-/// (2005).
+/// flow as well.
+///
+/// `Δ` scales with the sixth power of the gradient: in `f32` it overflows for entries above about
+/// `10⁶ s⁻¹` and underflows to zero below about `10⁻⁶ s⁻¹`.
+///
+/// # Errors
+/// `NumericalInstability` if a velocity-gradient invariant or `Δ` is not finite.
 pub fn delta_criterion_kernel<R>(grad_u: &VelocityGradient<R>) -> Result<R, PhysicsError>
 where
     R: RealField + FromPrimitive,
 {
-    let third = R::from_f64(1.0 / 3.0)
-        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(1/3) failed".into()))?;
+    let three = R::from_f64(3.0)
+        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(3.0) failed".into()))?;
+    let third = R::one() / three;
     let half = R::from_f64(0.5)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5) failed".into()))?;
     let two = R::from_f64(2.0)
@@ -80,7 +101,7 @@ where
     let q_d = two * p * p * p / twenty_seven - p * q * third + r;
     let p3 = p_d * third;
     let q2 = q_d * half;
-    Ok(p3 * p3 * p3 + q2 * q2)
+    finite_discriminant(p3 * p3 * p3 + q2 * q2, "delta_criterion_kernel")
 }
 
 /// λ₂-criterion (Jeong & Hussain 1995): the **second-largest** (middle)
@@ -89,6 +110,8 @@ where
 ///
 /// `λ₂ < 0` identifies a vortex core. Implemented via the closed-form Smith
 /// (1961) algorithm for 3×3 symmetric eigenvalues.
+///
+/// Errors when the result is not finite.
 pub fn lambda2_kernel<R>(grad_u: &VelocityGradient<R>) -> Result<R, PhysicsError>
 where
     R: RealField + FromPrimitive,
@@ -110,7 +133,7 @@ where
     let m = sym_3x3_add(&mat3_mul(&s, &s), &mat3_mul(&o, &o));
     let eigs = symmetric_3x3_eigenvalues(&m)?;
     // Middle eigenvalue (sorted descending → index 1).
-    Ok(eigs[1])
+    ensure_finite(eigs[1], "lambda2_kernel")
 }
 
 /// Swirling strength `λ_ci` (Zhou et al. 1999): the imaginary part of the
@@ -119,18 +142,25 @@ where
 /// Computed from the discriminant of the velocity-gradient characteristic
 /// polynomial via Cardano's formula on the depressed cubic. Returns
 /// the non-negative magnitude `|Im(λ)|`.
+///
+/// Near a repeated real eigenvalue the discriminant is a difference of nearly equal terms, so
+/// `λ_ci` is resolved there to about `√ε · ‖∇u‖`, where `ε` is the rounding unit of `R`.
+/// The discriminant scales with the sixth power of the gradient: in `f32` it overflows for entries
+/// above about `10⁶ s⁻¹` and underflows to zero below about `10⁻⁶ s⁻¹`, where the result is zero.
+///
+/// # Errors
+/// `NumericalInstability` if a velocity-gradient invariant or the discriminant is not finite.
 pub fn swirling_strength_kernel<R>(grad_u: &VelocityGradient<R>) -> Result<R, PhysicsError>
 where
     R: RealField + FromPrimitive,
 {
-    let third = R::from_f64(1.0 / 3.0)
-        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(1/3) failed".into()))?;
     let half = R::from_f64(0.5)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5) failed".into()))?;
     let two = R::from_f64(2.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0) failed".into()))?;
     let three = R::from_f64(3.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(3.0) failed".into()))?;
+    let third = R::one() / three;
     let twenty_seven = R::from_f64(27.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(27.0) failed".into()))?;
 
@@ -146,25 +176,35 @@ where
     // > 0  → 1 real + 2 complex conjugates (vortex regime)
     // ≤ 0  → 3 real roots  →  swirling strength = 0
     let disc = (q_d * half) * (q_d * half) + (p_d * third) * (p_d * third) * (p_d * third);
+    let disc = finite_discriminant(disc, "swirling_strength_kernel")?;
     if disc <= R::zero() {
         return Ok(R::zero());
     }
 
-    // Real cube roots u₁, u₂ of (−q_d/2 ± √disc).
-    let sqrt_disc = disc.sqrt();
-    let u1 = (-q_d * half + sqrt_disc).cbrt();
-    let u2 = (-q_d * half - sqrt_disc).cbrt();
+    // Real cube roots u₁, u₂ of (−q_d/2 ± √disc). The larger magnitude is a sum without
+    // cancellation, and u₁·u₂ = −p_d/3 gives the other root.
+    let u = ((q_d * half).abs() + disc.sqrt()).cbrt();
 
-    // Complex part of the eigenvalue pair: ±(√3 / 2) · (u₁ − u₂).
+    // Complex part of the eigenvalue pair: (√3 / 2) · |u₁ − u₂|. The difference is positive because
+    // the root of larger magnitude is `u`.
     let sqrt_3_over_2 = three.sqrt() * half;
-    let diff = u1 - u2;
-    let abs_diff = if diff < R::zero() { -diff } else { diff };
-    Ok(sqrt_3_over_2 * abs_diff)
+    Ok(sqrt_3_over_2 * (u + p_d * third / u))
 }
 
 // =============================================================================
 // Private helpers
 // =============================================================================
+
+/// `disc`, or an error if it is NaN or infinite.
+fn finite_discriminant<R: RealField>(disc: R, ctx: &str) -> Result<R, PhysicsError> {
+    if disc.is_finite() {
+        Ok(disc)
+    } else {
+        Err(PhysicsError::NumericalInstability(format!(
+            "{ctx}: discriminant is not finite"
+        )))
+    }
+}
 
 fn mat3_mul<R: RealField>(a: &[[R; 3]; 3], b: &[[R; 3]; 3]) -> [[R; 3]; 3] {
     let mut out = [[R::zero(); 3]; 3];
@@ -188,13 +228,9 @@ fn sym_3x3_add<R: RealField>(a: &[[R; 3]; 3], b: &[[R; 3]; 3]) -> [[R; 3]; 3] {
 
 /// Eigenvalues of a real symmetric 3×3 matrix, sorted descending.
 ///
-/// **Moved into `deep_causality_linear`** (`unified-math-next` task 6.7) as
-/// [`eigen_symmetric_3x3`]; this is the dispatch. The closed-form Smith (1961) algorithm is linear
-/// algebra and belonged in the linear-algebra crate, where the general `eigen_hermitian` already
-/// lives and where the two can be compared against each other — which is how the crate's suite
-/// checks this one, over 200 generated symmetric matrices.
+/// Delegates to the closed-form Smith (1961) algorithm [`eigen_symmetric_3x3`].
 ///
-/// # The accuracy note that came with the move
+/// # Accuracy
 ///
 /// The closed form is about `√ε` accurate where two eigenvalues coincide, against `ε` for a
 /// well-separated spectrum: the eigenvalues come off an `acos` whose derivative is unbounded at a

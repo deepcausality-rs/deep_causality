@@ -4,7 +4,7 @@
  */
 
 use deep_causality_physics::{
-    Velocity3, VelocityGradient, VorticityVector, enstrophy_density_kernel,
+    PhysicsErrorEnum, Velocity3, VelocityGradient, VorticityVector, enstrophy_density_kernel,
     helicity_density_kernel, rotation_rate_tensor_kernel, strain_rate_tensor_kernel,
     velocity_gradient_invariants_kernel, vorticity_from_gradient_kernel,
 };
@@ -289,4 +289,83 @@ fn test_enstrophy_f32_precision() {
     let w = VorticityVector::<f32>::new([3.0, 4.0, 0.0]).unwrap();
     let e = enstrophy_density_kernel(&w).unwrap();
     assert!((e - 12.5_f32).abs() < TOL_F32);
+}
+
+// =============================================================================
+// Hand-worked values on a full gradient, where no component vanishes
+// =============================================================================
+
+#[test]
+fn test_kinematic_kernels_on_a_full_gradient() {
+    let g =
+        VelocityGradient::<f64>::new([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 9.0, 10.0]]).unwrap();
+    assert_eq!(
+        strain_rate_tensor_kernel(&g).unwrap().value(),
+        &[[1.0, 3.0, 5.0], [3.0, 5.0, 7.5], [5.0, 7.5, 10.0]]
+    );
+    assert_eq!(
+        rotation_rate_tensor_kernel(&g).unwrap().value(),
+        &[[0.0, -1.0, -2.0], [1.0, 0.0, -1.5], [2.0, 1.5, 0.0]]
+    );
+    // ω = (∂u_z/∂y − ∂u_y/∂z, ∂u_x/∂z − ∂u_z/∂x, ∂u_y/∂x − ∂u_x/∂y).
+    assert_eq!(
+        vorticity_from_gradient_kernel(&g).value(),
+        &[3.0, -4.0, 2.0]
+    );
+    // P = −16. Q = (1·5 − 2·4) + (1·10 − 3·7) + (5·10 − 6·9) = −18.
+    // det = 1·(50 − 54) − 2·(40 − 42) + 3·(36 − 35) = 3, so R = −3.
+    let (p, q, r) = velocity_gradient_invariants_kernel(&g).unwrap();
+    assert_eq!((p, q), (-16.0, -18.0));
+    assert!((r + 3.0).abs() < 1e-13, "{r}");
+}
+
+#[test]
+fn test_enstrophy_counts_every_component() {
+    let w = VorticityVector::<f64>::new([3.0, 4.0, 12.0]).unwrap();
+    assert_eq!(enstrophy_density_kernel(&w).unwrap(), 84.5);
+}
+
+#[test]
+fn test_vorticity_is_minus_the_permutation_of_the_rotation_tensor() {
+    // ω_i = −ε_ijk Ω_jk, that is ω_x = −(Ω_yz − Ω_zy) and cyclic.
+    let g =
+        VelocityGradient::<f64>::new([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 9.0, 10.0]]).unwrap();
+    let omega = rotation_rate_tensor_kernel(&g).unwrap();
+    let o = omega.value();
+    assert_eq!(
+        vorticity_from_gradient_kernel(&g).value(),
+        &[o[2][1] - o[1][2], o[0][2] - o[2][0], o[1][0] - o[0][1]]
+    );
+}
+
+#[test]
+fn test_kinematic_kernels_refuse_a_non_finite_result() {
+    let g = VelocityGradient::new_unchecked([[0.0, f64::NAN, 0.0], [0.0; 3], [0.0; 3]]);
+    let omega = VorticityVector::<f32>::new([1.0e20, 0.0, 0.0]).unwrap();
+    for err in [
+        strain_rate_tensor_kernel(&g).unwrap_err(),
+        rotation_rate_tensor_kernel(&g).unwrap_err(),
+        enstrophy_density_kernel(&omega).unwrap_err(),
+    ] {
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("finite")),
+            "{err:?}"
+        );
+    }
+    let err = velocity_gradient_invariants_kernel(&g).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::NumericalInstability(m) if m.contains("finite")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn test_invariants_refuse_an_overflow_in_one_of_them() {
+    // diag(a, −a, 0) has P = 0, Q = −a² and R = 0. At a = 1e20 only Q is above the range of f32.
+    let g = VelocityGradient::<f32>::new([[1e20, 0.0, 0.0], [0.0, -1e20, 0.0], [0.0; 3]]).unwrap();
+    let err = velocity_gradient_invariants_kernel(&g).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::NumericalInstability(m) if m.contains("finite")),
+        "{err:?}"
+    );
 }

@@ -8,6 +8,8 @@
 //! from the crate root so consumers always import via `deep_causality_physics::TypeName`
 //! — imports remain stable regardless of where within `quantities/` a type lives.
 
+mod finite;
+
 // ── Cross-domain primitives ───────────────────────────────────────────────
 /// Dimensionless scalars: Ratio, PhaseAngle, Probability.
 pub mod dimensionless;

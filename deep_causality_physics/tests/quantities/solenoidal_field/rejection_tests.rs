@@ -61,3 +61,12 @@ fn from_hodge_projection_rejects_non_finite_components() {
     let err = SolenoidalField::from_hodge_projection(&decomposition).unwrap_err();
     assert!(format!("{err}").contains("non-finite coefficient at index 1"));
 }
+
+#[test]
+fn from_hodge_projection_of_an_empty_decomposition_is_empty() {
+    let none = || CausalTensor::new(Vec::<f64>::new(), vec![0]).unwrap();
+    let decomposition = HodgeDecomposition::new(none(), none(), none(), 1);
+    let field = SolenoidalField::from_hodge_projection(&decomposition).unwrap();
+    assert!(field.is_empty());
+    assert_eq!(field.len(), 0);
+}

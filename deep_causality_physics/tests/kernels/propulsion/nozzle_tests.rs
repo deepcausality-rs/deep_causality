@@ -181,3 +181,39 @@ fn test_nozzle_exit_state_rejects_bad_chamber() {
         "expected a Singularity refusal"
     );
 }
+
+#[test]
+fn test_inverse_area_mach_refuses_a_supersonic_ratio_beyond_the_bracket() {
+    // At gamma = 1.4, A/A* grows as M⁵/216, so 1e50 needs a Mach number far above the 1e9 cap.
+    let err = inverse_area_mach_kernel(1.0e50_f64, 1.4, FlowBranch::Supersonic).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::NumericalInstability(m) if m.contains("bracket exceeded cap")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn test_nozzle_kernels_refuse_non_finite_gas_properties() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        // The throat returns early, so it needs the check on gamma as much as any other ratio.
+        for ratio in [1.0, 4.0] {
+            let err = inverse_area_mach_kernel(ratio, bad, FlowBranch::Supersonic).unwrap_err();
+            assert!(
+                matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("specific heats")),
+                "A/A* = {ratio}, gamma = {bad}: {err:?}"
+            );
+        }
+        let err = nozzle_exit_state_kernel(
+            Pressure::new(2.0e6).unwrap(),
+            Temperature::new(3000.0).unwrap(),
+            4.0,
+            1.4,
+            bad,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::Singularity(m) if m.contains("gas constant")),
+            "R_s = {bad}: {err:?}"
+        );
+    }
+}

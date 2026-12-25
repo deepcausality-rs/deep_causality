@@ -7,6 +7,7 @@ pub(crate) mod chronometric;
 pub(crate) mod condensed;
 pub(crate) mod dynamics;
 pub(crate) mod em;
+pub(crate) mod finite;
 pub(crate) mod fluids;
 pub(crate) mod hypersonic;
 pub(crate) mod materials;

@@ -116,3 +116,25 @@ fn test_efficiency_default() {
     let eff = Efficiency::<f64>::default();
     assert!((eff.value() - 0.0).abs() < 1e-10);
 }
+
+#[test]
+fn test_entropy_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        match Entropy::<f64>::new(bad).unwrap_err().0 {
+            PhysicsErrorEnum::PhysicalInvariantBroken(msg) => {
+                assert!(msg.contains("Entropy must be finite"), "{msg}")
+            }
+            other => panic!("expected PhysicalInvariantBroken, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn test_efficiency_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(matches!(
+            Efficiency::<f64>::new(bad).unwrap_err().0,
+            PhysicsErrorEnum::PhysicalInvariantBroken(_)
+        ));
+    }
+}

@@ -44,22 +44,20 @@ fn test_wrapper_qgt() {
 
 #[test]
 fn test_wrapper_quasi_qgt() {
+    // Eigenvectors e_0, e_1 with v_x = sigma_x and v_y = sigma_y, bands one apart:
+    // <0|v_x|1> <1|v_y|0> = 1 * i.
+    let z = |re: f64, im: f64| Complex::new(re, im);
+    let tensor = |d: [Complex<f64>; 4]| CausalTensor::new(d.to_vec(), vec![2, 2]).unwrap();
+    let zero = z(0.0, 0.0);
+    let one = z(1.0, 0.0);
     let energies = CausalTensor::new(vec![0.0, 1.0], vec![2]).unwrap();
-    let u = QuantumEigenvector::new(
-        CausalTensor::new(vec![Complex::new(1.0, 0.0); 4], vec![2, 2]).unwrap(),
-    );
-    let v = QuantumVelocity::new(
-        CausalTensor::new(vec![Complex::new(0.1, 0.0); 4], vec![2, 2]).unwrap(),
-    );
+    let u = QuantumEigenvector::new(tensor([one, zero, zero, one]));
+    let v_x = QuantumVelocity::new(tensor([zero, one, one, zero]));
+    let v_y = QuantumVelocity::new(tensor([zero, z(0.0, -1.0), z(0.0, 1.0), zero]));
 
-    let effect = quasi_qgt::<f64>(&energies, &u, &v, &v, 0, 1e-12);
-    assert!(effect.is_ok());
-
-    if let Some(q) = effect.value() {
-        // Check that we got a valid complex number
-        assert!(q.re.is_finite());
-        assert!(q.im.is_finite());
-    }
+    let effect = quasi_qgt::<f64>(&energies, &u, &v_x, &v_y, 0, 0.0);
+    let q = effect.value_cloned().unwrap();
+    assert!(q.re.abs() < 1e-15 && (q.im - 1.0).abs() < 1e-15, "{q:?}");
 }
 
 #[test]

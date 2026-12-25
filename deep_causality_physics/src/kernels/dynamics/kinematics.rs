@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use crate::kernels::finite::require_finite;
 use crate::{Frequency, Mass, MomentOfInertia, PhysicsError};
 use alloc::{format, vec};
 use deep_causality_algebra::RealField;
@@ -42,8 +43,16 @@ impl<R: RealField> PhysicalVector<R> {
 /// * `velocity` - Velocity vector (multivector).
 ///
 /// # Returns
-/// * `Ok(f64)` - Kinetic energy in Joules.
-/// * `Err(PhysicsError)` - If an error occurs (unlikely with valid inputs).
+/// * `Ok(R)` - Kinetic energy in Joules.
+///
+/// # Errors
+/// * [`PhysicsError::NumericalInstability`] if the sum of the squared components or the energy is
+///   not finite.
+/// * [`PhysicsError::PhysicalInvariantBroken`] if `v²` is negative beyond the rounding of its terms,
+///   as for a spacelike vector in an indefinite metric.
+///
+/// # References
+/// * Ling, S. J., Sanny, J., and Moebs, W., "University Physics," Vol. 1, OpenStax (2016), Eq. 7.6.
 pub fn kinetic_energy_kernel<R>(
     mass: Mass<R>,
     velocity: &CausalMultiVector<R>,
@@ -52,14 +61,16 @@ where
     R: deep_causality_algebra::RealField + deep_causality_num::FromPrimitive,
 {
     let v_sq = velocity.squared_magnitude();
-    if !v_sq.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Velocity squared magnitude is not finite".into(),
-        ));
-    }
-    let neg_eps = R::from_f64(-1e-12)
-        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(-1e-12)".into()))?;
-    if v_sq < neg_eps {
+    // Rounding of `v²` is bounded by the sum of its unsigned terms.
+    let sixteen = R::from_f64(16.0)
+        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(16.0)".into()))?;
+    let scale = velocity
+        .data()
+        .iter()
+        .fold(R::zero(), |acc, &x| acc + x * x);
+    // `|v²|` does not exceed this sum.
+    require_finite(&[scale], "Velocity squared magnitude is not finite")?;
+    if v_sq < -(sixteen * R::epsilon() * scale) {
         return Err(PhysicsError::PhysicalInvariantBroken(
             "Negative squared speed in kinetic energy calculation".into(),
         ));
@@ -68,6 +79,7 @@ where
     let half = R::from_f64(0.5)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5)".into()))?;
     let e = half * mass.value() * v_sq_clamped;
+    require_finite(&[e], "Kinetic energy is not finite")?;
     Ok(e)
 }
 
@@ -78,7 +90,14 @@ where
 /// * `omega` - Angular frequency (magnitude of angular velocity).
 ///
 /// # Returns
-/// * `Ok(f64)` - Rotational kinetic energy in Joules.
+/// * `Ok(R)` - Rotational kinetic energy in Joules.
+///
+/// # Errors
+/// [`PhysicsError::NumericalInstability`] if the energy is not finite.
+///
+/// # References
+/// * Ling, S. J., Sanny, J., and Moebs, W., "University Physics," Vol. 1, OpenStax (2016),
+///   Eq. 10.18.
 pub fn rotational_kinetic_energy_kernel<R>(
     inertia: MomentOfInertia<R>,
     omega: Frequency<R>,
@@ -90,7 +109,26 @@ where
     let half = R::from_f64(0.5)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5)".into()))?;
     let e = half * inertia.value() * w * w;
+    require_finite(&[e], "Rotational kinetic energy is not finite")?;
     Ok(e)
+}
+
+/// The outer product of two finite multivectors, refused with `message` where an argument or the
+/// product is not finite. The product skips zero coefficients, so it does not show every non-finite
+/// argument.
+fn finite_outer_product<R>(
+    a: &CausalMultiVector<R>,
+    b: &CausalMultiVector<R>,
+    message: &str,
+) -> Result<CausalMultiVector<R>, PhysicsError>
+where
+    R: RealField,
+{
+    let product = a.outer_product(b);
+    for mv in [a, b, &product] {
+        require_finite(mv.data(), message)?;
+    }
+    Ok(product)
 }
 
 /// Calculates torque as the outer product of radius and force: $\tau = r \wedge F$.
@@ -103,6 +141,14 @@ where
 ///
 /// # Returns
 /// * `Result<PhysicalVector, PhysicsError>` - The torque bivector wrapped in a physical vector.
+///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if the metrics differ.
+/// * [`PhysicsError::NumericalInstability`] if an argument or the result is not finite.
+///
+/// # References
+/// * Ling, S. J., Sanny, J., and Moebs, W., "University Physics," Vol. 1, OpenStax (2016),
+///   Eq. 10.22.
 pub fn torque_kernel<R>(
     radius: &CausalMultiVector<R>,
     force: &CausalMultiVector<R>,
@@ -117,7 +163,7 @@ where
             force.metric()
         )));
     }
-    let t = radius.outer_product(force);
+    let t = finite_outer_product(radius, force, "Non-finite input or result in torque")?;
     Ok(PhysicalVector(t))
 }
 
@@ -129,6 +175,14 @@ where
 ///
 /// # Returns
 /// * `Result<PhysicalVector, PhysicsError>` - The angular momentum bivector.
+///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if the metrics differ.
+/// * [`PhysicsError::NumericalInstability`] if an argument or the result is not finite.
+///
+/// # References
+/// * Ling, S. J., Sanny, J., and Moebs, W., "University Physics," Vol. 1, OpenStax (2016),
+///   Eq. 11.5.
 pub fn angular_momentum_kernel<R>(
     radius: &CausalMultiVector<R>,
     momentum: &CausalMultiVector<R>,
@@ -143,6 +197,10 @@ where
             momentum.metric()
         )));
     }
-    let l = radius.outer_product(momentum);
+    let l = finite_outer_product(
+        radius,
+        momentum,
+        "Non-finite input or result in angular momentum",
+    )?;
     Ok(PhysicalVector(l))
 }

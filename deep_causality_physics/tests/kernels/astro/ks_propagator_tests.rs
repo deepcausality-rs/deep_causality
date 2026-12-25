@@ -253,3 +253,108 @@ fn float106_period_closes_tighter_than_f64() {
     let dr = d(r1[0], r0[0]) + d(r1[1], r0[1]) + d(r1[2], r0[2]);
     assert!(dr < 1e-6, "Float106 one-period closure: {dr}");
 }
+
+#[test]
+fn rejects_non_finite_inputs() {
+    let state = [7.0e6, 0.0, 0.0, 0.0, 7.5e3, 0.0, EARTH_GM];
+    for slot in 0..state.len() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut s = state;
+            s[slot] = bad;
+            let err =
+                KsPropagator::from_state([s[0], s[1], s[2]], [s[3], s[4], s[5]], s[6]).unwrap_err();
+            assert!(
+                matches!(err.0, PhysicsErrorEnum::NumericalInstability { .. }),
+                "slot {slot} = {bad}: {err}"
+            );
+        }
+    }
+    // Finite inputs whose square overflows.
+    let err = KsPropagator::from_state([1.0f64, 0.0, 0.0], [0.0, 1e200, 0.0], 1.0).unwrap_err();
+    assert!(matches!(
+        err.0,
+        PhysicsErrorEnum::NumericalInstability { .. }
+    ));
+}
+
+/// Half a turn about the z axis takes the orbit to one that starts at negative x, where the KS lift
+/// uses its other gauge. The propagated states differ by the same half turn.
+#[test]
+fn both_gauges_of_the_lift_give_the_same_orbit() {
+    let turn = |a: [f64; 3]| [-a[0], -a[1], a[2]];
+    let (r0, v0) = state_3d();
+    let direct = KsPropagator::from_state(r0, v0, EARTH_GM).unwrap();
+    let turned = KsPropagator::from_state(turn(r0), turn(v0), EARTH_GM).unwrap();
+    for dt in [-900.0, 0.0, 700.0, 4000.0] {
+        let (r, v) = direct.propagate(dt).unwrap();
+        let (rt, vt) = turned.propagate(dt).unwrap();
+        assert!(n3(turn(r), rt) < 1e-5, "position at {dt}");
+        assert!(n3(turn(v), vt) < 1e-8, "velocity at {dt}");
+    }
+}
+
+/// The smallest time step divided by the mean radius underflows to zero.
+#[test]
+fn a_vanishing_time_step_returns_the_epoch_state() {
+    let (r0, v0) = state_3d();
+    let ks = KsPropagator::from_state(r0, v0, EARTH_GM).unwrap();
+    for dt in [f64::from_bits(1), -f64::from_bits(1), 1e-300] {
+        let (r, v) = ks.propagate(dt).unwrap();
+        assert!(n3(r0, r) < 1e-7 && n3(v0, v) < 1e-10);
+    }
+}
+
+/// Vallado, D. A., "Fundamentals of Astrodynamics and Applications," Example 2-4 (Kepler's problem),
+/// as quoted in the test suite of poliastro: 40 minutes along a low Earth orbit, in km and km/s.
+#[test]
+fn propagates_the_published_kepler_example() {
+    let km = |v: [f64; 3]| v.map(|x| x * 1e3);
+    let r0 = km([1131.340, -2282.343, 6672.423]);
+    let v0 = km([-5.64305, 4.30333, 2.42879]);
+    let orbit = KsPropagator::from_state(r0, v0, EARTH_GM).unwrap();
+    let (r, v) = orbit.propagate(2400.0).unwrap();
+    // The initial velocity is printed to 1e-5 km/s, which 40 minutes turn into tens of metres.
+    let position = km([-4219.7527, 4363.0292, -3958.7666]);
+    let velocity = km([3.689866, -1.916735, -6.112511]);
+    assert!(n3(r, position) < 50.0, "off by {} m", n3(r, position));
+    assert!(n3(v, velocity) < 0.05, "off by {} m/s", n3(v, velocity));
+}
+
+#[test]
+fn a_time_step_that_is_not_finite_is_refused() {
+    let (r0, v0) = state_3d();
+    let ks = KsPropagator::from_state(r0, v0, EARTH_GM).unwrap();
+    for dt in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        let err = ks.propagate(dt).unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::NotConverged(_)),
+            "{dt}: {err}"
+        );
+    }
+}
+
+/// The energy of each state is finite and negative. Half of the first one underflows to zero, and twice
+/// the second one overflows.
+#[test]
+fn rejects_an_orbital_frequency_out_of_range() {
+    for gm in [f64::from_bits(1), 1.5e308] {
+        let err = KsPropagator::from_state([1.0, 0.0, 0.0], [0.0; 3], gm).unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)),
+            "GM = {gm:e}: {err}"
+        );
+    }
+}
+
+#[test]
+fn strang_step_refuses_an_acceleration_that_is_not_finite_at_the_end_of_the_step() {
+    let (r0, v0) = state_3d();
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let accel = |r: [f64; 3], _: [f64; 3]| if r == r0 { [0.0; 3] } else { [0.0, bad, 0.0] };
+        let err = ks_strang_step(r0, v0, EARTH_GM, 10.0, accel).unwrap_err();
+        assert!(
+            matches!(err.0, PhysicsErrorEnum::NumericalInstability(_)),
+            "{bad}: {err}"
+        );
+    }
+}

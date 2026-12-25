@@ -4,6 +4,7 @@
  */
 
 use crate::error::PhysicsError;
+use crate::quantities::finite::require_finite_quantity;
 
 /// Amount of Substance (Moles).
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
@@ -16,7 +17,11 @@ impl<R: deep_causality_algebra::RealField> Default for AmountOfSubstance<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> AmountOfSubstance<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        require_finite_quantity(val, "AmountOfSubstance")?;
         if val < R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Negative AmountOfSubstance".into(),
@@ -24,6 +29,8 @@ impl<R: deep_causality_algebra::RealField> AmountOfSubstance<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `AmountOfSubstance` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -52,13 +59,10 @@ impl<R: deep_causality_algebra::RealField> HalfLife<R> {
     /// Creates a new `HalfLife` instance.
     ///
     /// # Errors
-    /// Returns `PhysicsError` if `val <= 0.0`.
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite, zero or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
-        if !val.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "HalfLife must be finite".into(),
-            ));
-        }
+        require_finite_quantity(val, "HalfLife")?;
         if val <= R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "HalfLife must be positive (zero implies infinite decay rate)".into(),
@@ -66,6 +70,8 @@ impl<R: deep_causality_algebra::RealField> HalfLife<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `HalfLife` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -91,7 +97,11 @@ impl<R: deep_causality_algebra::RealField> Default for Activity<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Activity<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        require_finite_quantity(val, "Activity")?;
         if val < R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Negative Activity".into(),
@@ -99,6 +109,8 @@ impl<R: deep_causality_algebra::RealField> Activity<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Activity` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -124,7 +136,11 @@ impl<R: deep_causality_algebra::RealField> Default for EnergyDensity<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> EnergyDensity<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        require_finite_quantity(val, "EnergyDensity")?;
         if val < R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "Negative EnergyDensity".into(),
@@ -132,6 +148,8 @@ impl<R: deep_causality_algebra::RealField> EnergyDensity<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `EnergyDensity` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -156,6 +174,16 @@ use core::ops::{Add, Sub};
 ///
 /// Components are stored in (+---) signature convention (particle physics).
 /// Energy E is component 0, spatial momentum (px, py, pz) are components 1-3.
+///
+/// The mass, the transverse mass and the rapidity are differences of the stored E and momentum.
+/// The rounding of these components puts an absolute error of a few E²ε on m² and mT², with ε the
+/// machine epsilon of `R`. A mass far below E√ε is therefore not resolved and can come out as 0:
+/// a proton needs E ≪ 2700 GeV in `f32` and E ≪ 10 GeV in `BFloat16`.
+///
+/// # References
+/// * Navas, S., et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024), review 49,
+///   "Kinematics": transverse mass Eq. (49.39), rapidity and its shift by -atanh β under a boost
+///   Eq. (49.40), pseudorapidity Eq. (49.47).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FourMomentum<R: deep_causality_algebra::RealField> {
     /// Energy component E (GeV)
@@ -180,7 +208,7 @@ impl<R: deep_causality_algebra::RealField> Default for FourMomentum<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> FourMomentum<R> {
-    /// Creates a new 4-momentum.
+    /// Creates a new 4-momentum. The components are stored as given, without validation.
     pub const fn new(e: R, px: R, py: R, pz: R) -> Self {
         Self { e, px, py, pz }
     }
@@ -251,11 +279,11 @@ impl<R: deep_causality_algebra::RealField> FourMomentum<R> {
         (self.px * self.px + self.py * self.py).sqrt()
     }
 
-    /// Transverse mass: mT = √(m² + pT²)
+    /// Transverse mass: mT = √(m² + pT²) = √((E - pz)(E + pz))
+    ///
+    /// Returns NaN if |E| < |pz|.
     pub fn transverse_mass(&self) -> R {
-        let m_sq = self.invariant_mass_squared();
-        let pt_sq = self.px * self.px + self.py * self.py;
-        (m_sq + pt_sq).sqrt()
+        (self.lightcone_minus() * self.lightcone_plus()).sqrt()
     }
 
     /// Lightcone plus component: p+ = E + pz
@@ -277,34 +305,48 @@ impl<R: deep_causality_algebra::RealField> FourMomentum<R> {
 impl<R: deep_causality_algebra::RealField + deep_causality_num::FromPrimitive> FourMomentum<R> {
     /// Rapidity: y = 0.5 * ln((E + pz) / (E - pz))
     ///
-    /// Returns 0.0 if denominator is near zero.
+    /// Returns 0 for the zero vector, ±∞ if |E| = |pz|, and NaN if |E| < |pz|. E = |pz| also holds for
+    /// a massive particle whose mass is lost to rounding when E is stored.
     pub fn rapidity(&self) -> R {
-        let denom = self.e - self.pz;
-        let eps = R::from_f64(1e-10).expect("R::from_f64(1e-10) failed");
-        if denom.abs() < eps {
+        let pz = self.pz.abs();
+        if self.e == R::zero() && pz == R::zero() {
             return R::zero();
         }
         let half = R::from_f64(0.5).expect("R::from_f64(0.5) failed");
-        half * ((self.e + self.pz) / denom).ln()
+        let magnitude = half * ((self.e + pz) / (self.e - pz)).ln();
+        if self.pz < R::zero() {
+            -magnitude
+        } else {
+            magnitude
+        }
     }
 
     /// Pseudorapidity: η = -ln(tan(θ/2))
     ///
-    /// where θ is the polar angle from the beam axis (z).
+    /// where θ is the polar angle from the beam axis (z). Evaluated as
+    /// ±ln((|p| + |pz|) / pT) with the sign of pz, which does not subtract nearly equal numbers.
+    ///
+    /// Returns 0 for zero momentum, and ±∞ for a momentum along the beam axis.
     pub fn pseudorapidity(&self) -> R {
         let p = self.momentum_magnitude();
-        let eps = R::from_f64(1e-10).expect("R::from_f64(1e-10) failed");
-        if p.abs() < eps {
+        if p == R::zero() {
             return R::zero();
         }
-        let half = R::from_f64(0.5).expect("R::from_f64(0.5) failed");
-        half * ((p + self.pz) / (p - self.pz)).ln()
+        let magnitude = ((p + self.pz.abs()) / self.transverse_momentum()).ln();
+        if self.pz < R::zero() {
+            -magnitude
+        } else {
+            magnitude
+        }
     }
 
-    /// Lorentz boost along z-axis.
+    /// Lorentz boost along z-axis into a frame that moves with velocity `beta` (in units of c).
+    ///
+    /// Requires |beta| < 1. Otherwise E and pz of the result are not finite.
     pub fn boost_z(&self, beta: R) -> Self {
         let one = R::one();
-        let gamma = one / (one - beta * beta).sqrt();
+        // 1 - β² as a product, which keeps its precision for |β| near 1.
+        let gamma = one / ((one - beta) * (one + beta)).sqrt();
         let e_new = gamma * (self.e - beta * self.pz);
         let pz_new = gamma * (self.pz - beta * self.e);
         Self {
@@ -396,6 +438,10 @@ impl<R: deep_causality_algebra::RealField + deep_causality_num::FromPrimitive> H
 /// $$ f(z) = \frac{1}{z} (1-z)^a \exp\left(-\frac{b \cdot m_T^2}{z}\right) $$
 ///
 /// where z is the lightcone momentum fraction and mT is the transverse mass.
+///
+/// # References
+/// * Skands, P., Carrazza, S., & Rojo, J., "Tuning PYTHIA 8.1: the Monash 2013 Tune,"
+///   arXiv:1404.5630 (2014), Eq. (3) with equal a for both string ends.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LundParameters<R: deep_causality_algebra::RealField> {
     /// String tension κ (GeV/fm) - energy per unit length of the color flux tube
@@ -410,7 +456,7 @@ pub struct LundParameters<R: deep_causality_algebra::RealField> {
     strange_suppression: R,
     /// Diquark suppression factor qq/q (typically 0.05-0.15)
     diquark_suppression: R,
-    /// Spin-1 meson suppression relative to spin-0 (vector/pseudoscalar ratio)
+    /// Fraction of spin-1 mesons among the spin-0 and spin-1 mesons, V/(V+PS)
     vector_meson_fraction: R,
     /// Minimum invariant mass to continue fragmentation (GeV)
     min_invariant_mass: R,
@@ -419,9 +465,12 @@ pub struct LundParameters<R: deep_causality_algebra::RealField> {
 impl<R: deep_causality_algebra::RealField + deep_causality_num::FromPrimitive> Default
     for LundParameters<R>
 {
-    /// Default parameters tuned to LEP e+e- data.
+    /// Default parameters, taken from two versions of PYTHIA and not tuned together.
     ///
-    /// Based on PYTHIA 8 Monash tune. The `f64`-defined tune values are cast into
+    /// `lund_a` and `lund_b` are those of the PYTHIA 8 Monash 2013 tune (arXiv:1404.5630, Sec. 2.1).
+    /// σ_pT, s/u and the vector fraction are the defaults of PYTHIA 6.4 (arXiv:hep-ph/0603175); the
+    /// Monash tune has σ_pT = 0.335 GeV, s/u = 0.217, qq/q = 0.081 and a vector-to-pseudoscalar
+    /// ratio of 0.5, which is a fraction V/(V+PS) of 1/3. The `f64`-defined values are cast into
     /// the target real field `R` via [`crate::real_from_f64`].
     fn default() -> Self {
         use crate::real_from_f64;

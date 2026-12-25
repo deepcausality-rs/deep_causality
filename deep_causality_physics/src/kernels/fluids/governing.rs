@@ -15,8 +15,19 @@
 //! in isolation. The full material derivative `Du/Dt = ∂u/∂t + (u·∇)u` is.
 //! These kernels return the spatial RHS only; the explicit time-derivative
 //! term is the caller's concern.
+//!
+//! A kernel that returns a plain value has no error channel: non-finite input or an overflow gives a
+//! non-finite result.
+//!
+//! # References
+//! * Batchelor, G. K., "An Introduction to Fluid Dynamics," Cambridge University Press (1967), Ch. 3
+//!   (mass, momentum, dissipation, pressure work) and Ch. 5 (vorticity).
+//! * Landau, L. D., & Lifshitz, E. M., "Fluid Mechanics," 2nd ed., Pergamon (1987).
+//! * Patankar, S. V., "Numerical Heat Transfer and Fluid Flow," Hemisphere (1980) (scalar transport).
 
 use crate::PhysicsError;
+use crate::kernels::fluids::dimensionless::ensure_finite;
+use crate::kernels::fluids::turbulence::require_positive;
 use crate::{
     AccelerationVector, Density, KinematicViscosity, Pressure, Velocity3, VelocityGradient,
     ViscousStress, VorticityVector,
@@ -53,7 +64,7 @@ where
     ])
 }
 
-/// Viscous diffusion acceleration `ν · ∇²u`.
+/// Viscous diffusion acceleration `ν · ∇²u`, for incompressible flow of constant viscosity.
 ///
 /// Linear in both `nu` and `laplacian_u`. Returns the component-wise product
 /// scaled by kinematic viscosity. Vanishes in the inviscid limit `ν = 0`.
@@ -70,8 +81,7 @@ where
 
 /// Pressure gradient force per unit mass `−(1/ρ) · ∇p`.
 ///
-/// Errors when `ρ = 0` to avoid division by zero. `Density::new` already
-/// enforces `ρ ≥ 0`, so the only failure mode here is the boundary case.
+/// Errors unless `ρ` is finite and positive, or when the result is not finite.
 pub fn pressure_gradient_force_kernel<R>(
     rho: &Density<R>,
     grad_p: &[R; 3],
@@ -79,18 +89,13 @@ pub fn pressure_gradient_force_kernel<R>(
 where
     R: RealField,
 {
-    let r = rho.value();
-    if r == R::zero() {
-        return Err(PhysicsError::PhysicalInvariantBroken(
-            "pressure_gradient_force_kernel: density is zero".into(),
-        ));
-    }
+    let r = require_positive(rho.value(), "pressure_gradient_force_kernel: density")?;
     let inv_rho = R::one() / r;
-    Ok(AccelerationVector::new_unchecked([
+    AccelerationVector::new([
         -inv_rho * grad_p[0],
         -inv_rho * grad_p[1],
         -inv_rho * grad_p[2],
-    ]))
+    ])
 }
 
 // =============================================================================
@@ -121,6 +126,9 @@ where
 // =============================================================================
 
 /// Vorticity transport RHS: `−(u·∇)ω + (ω·∇)u + ν · ∇²ω`.
+///
+/// Holds for incompressible flow of constant density and viscosity under conservative body forces.
+/// The components are in `s⁻²`; [`AccelerationVector<R>`] serves as the container.
 ///
 /// Components:
 /// - Advection of vorticity: `(u·∇)ω_i = Σ_j u_j · grad_omega[i][j]`.
@@ -170,7 +178,7 @@ where
 // Scalar advection-diffusion
 // =============================================================================
 
-/// Generic scalar transport RHS: `−u · ∇φ + D · ∇²φ + S`.
+/// Generic scalar transport RHS: `−u · ∇φ + D · ∇²φ + S`, for incompressible flow and constant `D`.
 ///
 /// Reduces to pure advection when `diffusivity = 0`, to pure diffusion when
 /// `u = 0`, and to source-only when both vanish.
@@ -196,7 +204,7 @@ where
 /// Kinetic energy density `ρ · 0.5 · ‖u‖²` (J/m³).
 ///
 /// Non-negative for any finite inputs (density invariant `ρ ≥ 0`, squared norm
-/// non-negative).
+/// non-negative). Errors when the result is not finite.
 pub fn kinetic_energy_density_kernel<R>(
     rho: &Density<R>,
     u: &Velocity3<R>,
@@ -208,7 +216,10 @@ where
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(0.5) failed".into()))?;
     let u_raw = u.value();
     let speed_sq = u_raw[0] * u_raw[0] + u_raw[1] * u_raw[1] + u_raw[2] * u_raw[2];
-    Ok(rho.value() * half * speed_sq)
+    ensure_finite(
+        rho.value() * half * speed_sq,
+        "kinetic_energy_density_kernel",
+    )
 }
 
 /// Viscous dissipation rate `Φ = τ : ∇u` (W/m³).
@@ -218,9 +229,8 @@ where
 /// Clausius–Duhem inequality. Returned as a raw scalar; sign-checking is the
 /// caller's responsibility when the input `tau` is not guaranteed Newtonian.
 ///
-/// The `tau` argument is typed as [`ViscousStress<R>`] (not [`CauchyStress<R>`](crate::CauchyStress)),
-/// so the `Φ ≥ 0` Clausius–Duhem positivity guarantee is preserved at the
-/// type level rather than relying on docstring discipline.
+/// The `tau` argument is typed as [`ViscousStress<R>`], so the full Cauchy stress
+/// ([`CauchyStress<R>`](crate::CauchyStress)) cannot be passed by mistake.
 ///
 /// Tensor double-contraction:
 /// `τ : ∇u = Σ_i Σ_j τ_ij · grad_u[i][j]`.

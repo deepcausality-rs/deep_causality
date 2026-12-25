@@ -5,6 +5,8 @@
 
 #[cfg(test)]
 pub mod generic_real_field_tests;
+#[cfg(all(test, feature = "os-random"))]
+pub mod lund;
 #[cfg(test)]
 pub mod pdg_tests;
 #[cfg(test)]

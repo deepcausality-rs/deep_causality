@@ -4,7 +4,7 @@
  */
 
 use deep_causality_physics::{
-    Density, G, Length, Pressure, Speed, bernoulli_pressure_kernel, hydrostatic_pressure_kernel,
+    Density, Length, Pressure, Speed, bernoulli_pressure_kernel, hydrostatic_pressure_kernel,
 };
 
 // =============================================================================
@@ -22,19 +22,9 @@ fn test_hydrostatic_pressure_kernel_valid() {
     assert!(result.is_ok());
 
     let p_total = result.unwrap();
-    // Expected: 101325 + 1000 * 9.80665 * 10 ≈ 199391.5
-    let expected = p0.value() + density.value() * G * depth.value();
+    // 101325 + 1000 · 9.80665 · 10.
     assert!(
-        (p_total.value() - expected).abs() < 1.0,
-        "Expected {}, got {}",
-        expected,
-        p_total.value()
-    );
-    // The formula above is the kernel's own, retyped, so it only asserts the expression was
-    // written the same way twice. The independent number breaks that: 1 atm plus ten metres of
-    // water is 101325 + 1000 * 9.80665 * 10 = 199391.5 Pa.
-    assert!(
-        (p_total.value() - 199_391.5).abs() < 0.1,
+        (p_total.value() - 199_391.5).abs() < 1e-9,
         "P = {} Pa, expected 199391.5",
         p_total.value()
     );
@@ -74,16 +64,10 @@ fn test_bernoulli_pressure_kernel_valid() {
     assert!(result.is_ok());
 
     let p2 = result.unwrap();
-    // Verify using formula
-    let rho = density.value();
-    let kinetic_term = 0.5 * rho * (v1.value().powi(2) - v2.value().powi(2));
-    let potential_term = rho * G * (h1.value() - h2.value());
-    let expected = p1.value() + kinetic_term + potential_term;
-
+    // 100000 + 500·(25 − 100) + 1000·9.80665·5 = 100000 − 37500 + 49033.25.
     assert!(
-        (p2.value() - expected).abs() < 1.0,
-        "Expected {}, got {}",
-        expected,
+        (p2.value() - 111_533.25).abs() < 1e-9,
+        "P2 = {} Pa, expected 111533.25",
         p2.value()
     );
 }

@@ -199,3 +199,15 @@ fn test_stress_tensor_new_inner_into() {
     assert_eq!(inner.as_slice(), t.as_slice());
     assert!(format!("{st:?}").contains("StressTensor"));
 }
+
+#[test]
+fn test_stress_new_rejects_non_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        match Stress::<f64>::new(bad).unwrap_err().0 {
+            PhysicsErrorEnum::PhysicalInvariantBroken(msg) => {
+                assert!(msg.contains("Stress must be finite"), "{msg}")
+            }
+            other => panic!("expected PhysicalInvariantBroken, got {other:?}"),
+        }
+    }
+}

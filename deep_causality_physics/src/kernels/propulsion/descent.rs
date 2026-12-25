@@ -10,6 +10,7 @@
 //! powered-descent guidance (Açıkmeşe & Ploen 2007) are the named upgrade
 //! path beyond them.
 
+use crate::kernels::fluids::turbulence::require_positive;
 use crate::{Acceleration, Length, PhysicsError, Speed};
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
@@ -25,9 +26,12 @@ use deep_causality_num::FromPrimitive;
 ///   stop; that input is rejected, not extrapolated.
 ///
 /// # References
-/// * Closed-form constant-acceleration kinematics; Klumpp, A. R., "Apollo
-///   Lunar Descent Guidance," Automatica 10(2), 1974, and Açıkmeşe, B., &
-///   Ploen, S. R., JGCD 30(5), 2007, as the guidance upgrade path.
+/// * Ling, S. J., Sanny, J., & Moebs, W., "University Physics Volume 1,"
+///   OpenStax (2016), Sec. 3.4, Eq. (3.14) `v² = v₀² + 2a(x − x₀)` with `v = 0`.
+/// * Guidance upgrade path: Klumpp, A. R., "Apollo Lunar Descent Guidance,"
+///   Automatica 10(2):133–146, 1974; Açıkmeşe, B., & Ploen, S. R., "Convex
+///   Programming Approach to Powered Descent Guidance for Mars Landing,"
+///   J. Guidance, Control, and Dynamics 30(5):1353–1366, 2007.
 pub fn stopping_distance_kernel<R>(
     speed: Speed<R>,
     net_deceleration: Acceleration<R>,
@@ -44,7 +48,8 @@ where
     let v = speed.value();
     let two = R::from_f64(2.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0) failed".into()))?;
-    Length::new(v * v / (two * a))
+    let two_a = require_positive(two * a, "stopping_distance_kernel: 2 · a_net")?;
+    Length::new(v * v / two_a)
 }
 
 /// Ignition altitude for a constant-thrust vertical stopping burn
@@ -64,8 +69,8 @@ where
 /// * `margin` — additive altitude margin `h_margin` (m, ≥ 0).
 ///
 /// # References
-/// * Closed-form constant-acceleration kinematics (see
-///   [`stopping_distance_kernel`]).
+/// * Ling, Sanny & Moebs, "University Physics Volume 1," OpenStax (2016),
+///   Sec. 3.4, Eq. (3.14), applied to the net deceleration `a_T − g`.
 pub fn ignition_altitude_kernel<R>(
     speed: Speed<R>,
     thrust_acceleration: Acceleration<R>,
@@ -107,8 +112,8 @@ where
 /// * `gravity` — local gravitational acceleration `g` (m/s², > 0).
 ///
 /// # References
-/// * Closed-form constant-acceleration kinematics (see
-///   [`stopping_distance_kernel`]).
+/// * Ling, Sanny & Moebs, "University Physics Volume 1," OpenStax (2016),
+///   Sec. 3.4, Eq. (3.14), solved for the deceleration, plus gravity.
 pub fn suicide_burn_deceleration_kernel<R>(
     speed: Speed<R>,
     altitude: Length<R>,
@@ -132,5 +137,6 @@ where
     let v = speed.value();
     let two = R::from_f64(2.0)
         .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0) failed".into()))?;
-    Acceleration::new(v * v / (two * h) + g)
+    let two_h = require_positive(two * h, "suicide_burn_deceleration_kernel: 2 · h")?;
+    Acceleration::new(v * v / two_h + g)
 }

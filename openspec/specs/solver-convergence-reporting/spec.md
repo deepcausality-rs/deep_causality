@@ -67,9 +67,9 @@ stopped shrinking — and the error is reserved for the case where neither holds
 The stage SHALL record, for each of the four, whether its non-convergence is reachable at the inputs its callers actually supply.
 
 The electroweak solver is the one this change first called live. It is not: at the constants its only
-in-workspace caller supplies — `Z_MASS 91.1876`, `TOP_MASS 172.52`, `ALPHA_EM_MZ 1/127.95`,
-`FERMI_CONSTANT 1.1663787e-5` — it converges in 5 of its 20 iterations, with the step contracting by
-about 17.7× each time. It is a latent defect on a public function, which is worth fixing and is not
+in-workspace caller supplies — `Z_MASS 91.1880`, `TOP_MASS 172.57`, `ALPHA_EM_MZ 1/127.930`,
+`FERMI_CONSTANT 1.1663788e-5` — it converges in 5 of its 20 iterations, with the step contracting by
+about 17.6× each time. It is a latent defect on a public function, which is worth fixing and is not
 the same claim.
 
 This change has the vocabulary for that distinction already: the Meek stage measured whether R4 ever

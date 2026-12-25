@@ -9,17 +9,20 @@
 
 use deep_causality_physics::{
     Acceleration, Area, Density, FlowBranch, Force, Length, Mass, Pressure, Temperature,
-    choked_mass_flow, cordell_braun_plume_boundary, cordell_braun_plume_boundary_kernel,
-    ignition_altitude, inverse_area_mach, inverse_area_mach_kernel,
-    jarvinen_adams_baseline_axial_coefficient, jarvinen_adams_baseline_axial_coefficient_kernel,
-    momentum_flux_ratio, nozzle_exit_state, prandtl_meyer, prandtl_meyer_kernel,
-    propellant_mass_flow, propellant_mass_flow_kernel, srp_flow_regime_margin,
-    srp_flow_regime_margin_kernel, srp_jet_edge_mach, srp_jet_edge_mach_kernel,
-    srp_post_bow_shock_total_pressure, srp_post_bow_shock_total_pressure_kernel,
-    srp_preserved_drag_fraction, srp_preserved_drag_fraction_kernel, srp_terminal_shock_mach,
-    srp_terminal_shock_mach_kernel, srp_thrust_coefficient, srp_total_axial_force_coefficient,
+    choked_mass_flow, choked_mass_flow_kernel, cordell_braun_plume_boundary,
+    cordell_braun_plume_boundary_kernel, ignition_altitude, ignition_altitude_kernel,
+    inverse_area_mach, inverse_area_mach_kernel, jarvinen_adams_baseline_axial_coefficient,
+    jarvinen_adams_baseline_axial_coefficient_kernel, momentum_flux_ratio,
+    momentum_flux_ratio_kernel, nozzle_exit_state, nozzle_exit_state_kernel, prandtl_meyer,
+    prandtl_meyer_kernel, propellant_mass_flow, propellant_mass_flow_kernel,
+    srp_flow_regime_margin, srp_flow_regime_margin_kernel, srp_jet_edge_mach,
+    srp_jet_edge_mach_kernel, srp_post_bow_shock_total_pressure,
+    srp_post_bow_shock_total_pressure_kernel, srp_preserved_drag_fraction,
+    srp_preserved_drag_fraction_kernel, srp_terminal_shock_mach, srp_terminal_shock_mach_kernel,
+    srp_thrust_coefficient, srp_thrust_coefficient_kernel, srp_total_axial_force_coefficient,
     srp_total_axial_force_coefficient_kernel, stopping_distance, stopping_distance_kernel,
-    suicide_burn_deceleration, tsiolkovsky_delta_v,
+    suicide_burn_deceleration, suicide_burn_deceleration_kernel, tsiolkovsky_delta_v,
+    tsiolkovsky_delta_v_kernel,
 };
 
 const M_INF: f64 = 2.0;
@@ -37,13 +40,20 @@ fn test_performance_wrappers() {
         "propellant_mass_flow must carry the value its kernel produced"
     );
     assert!(!propellant_mass_flow(Force::new(1000.0_f64).unwrap(), 0.0).is_ok());
-    assert!(
+    assert_eq!(
         tsiolkovsky_delta_v(
             300.0_f64,
             Mass::new(1000.0).unwrap(),
             Mass::new(400.0).unwrap()
         )
-        .is_ok()
+        .value_cloned()
+        .unwrap(),
+        tsiolkovsky_delta_v_kernel(
+            300.0_f64,
+            Mass::new(1000.0).unwrap(),
+            Mass::new(400.0).unwrap()
+        )
+        .unwrap()
     );
     assert!(
         !tsiolkovsky_delta_v(
@@ -66,7 +76,7 @@ fn test_nozzle_wrappers() {
         "inverse_area_mach must carry the value its kernel produced"
     );
     assert!(!inverse_area_mach(0.5_f64, GAMMA, FlowBranch::Supersonic).is_ok());
-    assert!(
+    assert_eq!(
         nozzle_exit_state(
             Pressure::new(2.0e6_f64).unwrap(),
             Temperature::new(3000.0).unwrap(),
@@ -74,7 +84,16 @@ fn test_nozzle_wrappers() {
             GAMMA,
             287.0
         )
-        .is_ok()
+        .value_cloned()
+        .unwrap(),
+        nozzle_exit_state_kernel(
+            Pressure::new(2.0e6_f64).unwrap(),
+            Temperature::new(3000.0).unwrap(),
+            4.0,
+            GAMMA,
+            287.0
+        )
+        .unwrap()
     );
     assert!(
         !nozzle_exit_state(
@@ -99,14 +118,22 @@ fn test_descent_wrappers() {
         "stopping_distance must carry the value its kernel produced"
     );
     assert!(!stopping_distance(Speed_new(100.0), Acceleration::new(-1.0).unwrap()).is_ok());
-    assert!(
+    assert_eq!(
         ignition_altitude(
             Speed_new(200.0),
             Acceleration::new(30.0).unwrap(),
             Acceleration::new(9.8).unwrap(),
             Length::new(50.0).unwrap()
         )
-        .is_ok()
+        .value_cloned()
+        .unwrap(),
+        ignition_altitude_kernel(
+            Speed_new(200.0),
+            Acceleration::new(30.0).unwrap(),
+            Acceleration::new(9.8).unwrap(),
+            Length::new(50.0).unwrap()
+        )
+        .unwrap()
     );
     assert!(
         !ignition_altitude(
@@ -117,13 +144,20 @@ fn test_descent_wrappers() {
         )
         .is_ok()
     );
-    assert!(
+    assert_eq!(
         suicide_burn_deceleration(
             Speed_new(100.0),
             Length::new(600.0).unwrap(),
             Acceleration::new(9.8).unwrap()
         )
-        .is_ok()
+        .value_cloned()
+        .unwrap(),
+        suicide_burn_deceleration_kernel(
+            Speed_new(100.0),
+            Length::new(600.0).unwrap(),
+            Acceleration::new(9.8).unwrap()
+        )
+        .unwrap()
     );
     assert!(
         !suicide_burn_deceleration(
@@ -137,13 +171,20 @@ fn test_descent_wrappers() {
 
 #[test]
 fn test_srp_wrappers() {
-    assert!(
+    assert_eq!(
         srp_thrust_coefficient(
             Force::new(1000.0_f64).unwrap(),
             Pressure::new(500.0).unwrap(),
             Area::new(0.5).unwrap()
         )
-        .is_ok()
+        .value_cloned()
+        .unwrap(),
+        srp_thrust_coefficient_kernel(
+            Force::new(1000.0_f64).unwrap(),
+            Pressure::new(500.0).unwrap(),
+            Area::new(0.5).unwrap()
+        )
+        .unwrap()
     );
     assert!(
         !srp_thrust_coefficient(
@@ -153,14 +194,22 @@ fn test_srp_wrappers() {
         )
         .is_ok()
     );
-    assert!(
+    assert_eq!(
         momentum_flux_ratio(
             Density::new(2.0_f64).unwrap(),
             Speed_new(100.0),
             Density::new(0.5).unwrap(),
             Speed_new(200.0)
         )
-        .is_ok()
+        .value_cloned()
+        .unwrap(),
+        momentum_flux_ratio_kernel(
+            Density::new(2.0_f64).unwrap(),
+            Speed_new(100.0),
+            Density::new(0.5).unwrap(),
+            Speed_new(200.0)
+        )
+        .unwrap()
     );
     assert!(
         !momentum_flux_ratio(
@@ -220,7 +269,7 @@ fn test_plume_wrappers() {
         "prandtl_meyer must carry the value its kernel produced"
     );
     assert!(!prandtl_meyer(0.5_f64, GAMMA).is_ok());
-    assert!(
+    assert_eq!(
         choked_mass_flow(
             Area::new(1.0e-4_f64).unwrap(),
             Pressure::new(2.0e6).unwrap(),
@@ -228,7 +277,16 @@ fn test_plume_wrappers() {
             GAMMA,
             287.0
         )
-        .is_ok()
+        .value_cloned()
+        .unwrap(),
+        choked_mass_flow_kernel(
+            Area::new(1.0e-4_f64).unwrap(),
+            Pressure::new(2.0e6).unwrap(),
+            Temperature::new(3000.0).unwrap(),
+            GAMMA,
+            287.0
+        )
+        .unwrap()
     );
     assert!(
         !choked_mass_flow(

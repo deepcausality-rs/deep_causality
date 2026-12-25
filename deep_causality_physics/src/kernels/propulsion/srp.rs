@@ -12,6 +12,8 @@
 use crate::constants::{
     JARVINEN_ADAMS_BASELINE_CA0, JARVINEN_ADAMS_PRESERVED_DRAG_M2, real_from_f64,
 };
+use crate::kernels::fluids::dimensionless::ensure_finite;
+use crate::kernels::fluids::turbulence::require_positive;
 use crate::{Area, Density, Force, PhysicsError, Pressure, Speed};
 use alloc::format;
 use deep_causality_algebra::RealField;
@@ -75,7 +77,7 @@ where
 ///
 /// # References
 /// * Jarvinen & Adams, MC 70-3001-R2, NASA NAS 7-576 (1970), Nomenclature
-///   p. v (`papers/jarvinen_adams_1970_ntrs_19720005324.pdf`).
+///   p. vi (`papers/jarvinen_adams_1970_ntrs_19720005324.pdf`).
 pub fn srp_thrust_coefficient_kernel<R>(
     thrust: Force<R>,
     q_inf: Pressure<R>,
@@ -102,19 +104,22 @@ where
             "Reference area must be positive".into(),
         ));
     }
-    Ok(t / (q * s))
+    let q_s = require_positive(q * s, "srp_thrust_coefficient_kernel: q∞ · S_ref")?;
+    ensure_finite(t / q_s, "srp_thrust_coefficient_kernel")
 }
 
 /// Jet-to-freestream momentum-flux ratio
 ///
 /// $$ J = \frac{\rho_j u_j^2}{\rho_\infty u_\infty^2} $$
 ///
-/// the second similarity input of the Cordell plume model.
+/// the similarity number of a jet in a crossflow or counterflow. The Cordell
+/// plume model does not take it as an input.
 ///
 /// # References
-/// * Cordell & Braun, "Analytical Modeling of Supersonic Retropropulsion
-///   Plume Structures," JSR 50(4):763–770, 2013; Cordell dissertation,
-///   Georgia Tech (2013) (`papers/cordell_2013_srp_analytic.pdf`).
+/// * Fdida, N., Mallart-Martinez, N., Le Pichon, T., & Vincent-Randonnier, A.,
+///   "Characterization of a kerosene liquid jet injected in a high temperature
+///   Mach 2 supersonic crossflow," Experiments in Fluids (2022),
+///   arXiv:2510.18537, p. 5 (jet-to-crossflow momentum flux ratio, there `q`).
 pub fn momentum_flux_ratio_kernel<R>(
     rho_jet: Density<R>,
     u_jet: Speed<R>,
@@ -130,7 +135,11 @@ where
             "Freestream momentum flux must be positive".into(),
         ));
     }
-    Ok(rho_jet.value() * u_jet.value() * u_jet.value() / denom)
+    let denom = require_positive(denom, "momentum_flux_ratio_kernel: ρ∞ · u∞²")?;
+    ensure_finite(
+        rho_jet.value() * u_jet.value() * u_jet.value() / denom,
+        "momentum_flux_ratio_kernel",
+    )
 }
 
 /// Preserved-drag fraction of the central-nozzle SRP configuration — the
@@ -188,11 +197,13 @@ where
 ///
 /// composed from the sibling kernels ([`srp_preserved_drag_fraction_kernel`]
 /// and [`jarvinen_adams_baseline_axial_coefficient_kernel`]); no correlation
-/// is restated here. At M = 2.0 this reproduces the report's Fig. 56
-/// directly (`C_A0 = 1.25`); at other Mach numbers in [0.6, 2.0] the M = 2.0
-/// preserved-drag shape is scaled by the local baseline — an approximation
-/// the report's M = 1.5 data (Fig. 33) supports in shape, labeled here as
-/// such. The composition carries the measured non-monotone band: the total
+/// is restated here. At M = 2.0 (`C_A0 = 1.25`) this follows the points of the
+/// report's Fig. 56 except the one at C_T ≈ 1.55, which the table does not
+/// hold: the figure shows ≈ 1.22 there and the interpolation gives 1.54. At
+/// other Mach numbers in [0.6, 2.0] the M = 2.0 preserved-drag shape is scaled
+/// by the local baseline, which is an approximation: at M = 1.5 and C_T = 4
+/// Fig. 33 shows a forebody coefficient of ≈ −0.3, and this scaling gives −0.10.
+/// The composition carries the measured non-monotone band: the total
 /// axial force *dips below* the unpowered value for low C_T (minimum ≈ 0.73
 /// vs 1.25 unpowered at C_T ≈ 0.46, M = 2.0) before thrust dominates —
 /// lighting the engine gently buys less deceleration than coasting.
@@ -229,7 +240,7 @@ where
 /// apply to the central configuration this kernel serves.
 ///
 /// # References
-/// * Jarvinen & Adams (1970), §3.1.2–3.1.3 (pp. 25–32), Fig. 18 (p. 35),
+/// * Jarvinen & Adams (1970), §3.1.2–3.1.4 (pp. 25–32), Fig. 18 (p. 35),
 ///   Conclusion 3 (p. 145); Korzun, Cruz & Braun, IEEE Aerospace (2008), p. 6.
 pub fn srp_flow_regime_margin_kernel<R>(c_t: R, transition_c_t: R) -> Result<R, PhysicsError>
 where

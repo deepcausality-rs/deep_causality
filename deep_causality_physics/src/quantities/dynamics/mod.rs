@@ -19,6 +19,9 @@ impl<R: deep_causality_algebra::RealField> Default for Acceleration<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Acceleration<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -27,6 +30,8 @@ impl<R: deep_causality_algebra::RealField> Acceleration<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Acceleration` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -52,6 +57,9 @@ impl<R: deep_causality_algebra::RealField> Default for Force<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Force<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -60,6 +68,8 @@ impl<R: deep_causality_algebra::RealField> Force<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Force` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -85,6 +95,9 @@ impl<R: deep_causality_algebra::RealField> Default for Torque<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> Torque<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -93,6 +106,8 @@ impl<R: deep_causality_algebra::RealField> Torque<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `Torque` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }
@@ -118,6 +133,9 @@ impl<R: deep_causality_algebra::RealField> Default for MomentOfInertia<R> {
 }
 
 impl<R: deep_causality_algebra::RealField> MomentOfInertia<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN, infinite or negative.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
         if !val.is_finite() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -131,6 +149,8 @@ impl<R: deep_causality_algebra::RealField> MomentOfInertia<R> {
         }
         Ok(Self(val))
     }
+    /// Creates a new `MomentOfInertia` without validation.
+    /// Use only if the value meets the conditions that `new` checks.
     pub fn new_unchecked(val: R) -> Self {
         Self(val)
     }

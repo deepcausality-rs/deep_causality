@@ -14,6 +14,7 @@ pub(crate) mod kernels;
 pub mod quantities;
 #[cfg(feature = "topology")]
 pub mod theories;
+pub(crate) mod utils;
 #[cfg(feature = "alloc")]
 // Test fixtures, public because Bazel test targets cannot reach the `tests` tree, hidden
 // because they are not API.

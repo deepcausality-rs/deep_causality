@@ -8,6 +8,7 @@
 //! bookkeeping and throttle mapping live in the CFD-side stages.
 
 use crate::constants::{EARTH_GRAVITY_ACCELERATION, real_from_f64};
+use crate::kernels::fluids::turbulence::require_positive;
 use crate::{Force, Mass, MassFlowRate, PhysicsError, Speed};
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
@@ -46,7 +47,8 @@ where
         ));
     }
     let g0: R = real_from_f64(EARTH_GRAVITY_ACCELERATION);
-    MassFlowRate::new(t / (isp_s * g0))
+    let exhaust_velocity = require_positive(isp_s * g0, "propellant_mass_flow_kernel: Isp · g0")?;
+    MassFlowRate::new(t / exhaust_velocity)
 }
 
 /// Tsiolkovsky rocket equation

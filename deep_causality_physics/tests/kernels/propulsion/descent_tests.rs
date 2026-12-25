@@ -22,6 +22,17 @@ fn test_stopping_distance_identity() {
 }
 
 #[test]
+fn test_stopping_distance_reproduces_a_textbook_example() {
+    // OpenStax, University Physics Volume 1, Example 3.10: a car at 30.0 m/s stops in 64.3 m at
+    // 7.00 m/s² (dry concrete) and in 90.0 m at 5.00 m/s² (wet concrete).
+    for (a, printed) in [(7.0_f64, 64.3), (5.0, 90.0)] {
+        let d = stopping_distance_kernel(Speed::new(30.0).unwrap(), Acceleration::new(a).unwrap())
+            .unwrap();
+        assert!((d.value() - printed).abs() < 0.05, "a = {a}: {d:?}");
+    }
+}
+
+#[test]
 fn test_stopping_distance_rejects_nonpositive_deceleration() {
     assert!(
         matches!(
@@ -176,4 +187,26 @@ fn test_suicide_burn_rejects_ground_contact_and_bad_gravity() {
         ),
         "expected a Singularity refusal"
     );
+}
+
+#[test]
+fn test_descent_kernels_refuse_an_infinite_divisor() {
+    let v = Speed::<f64>::new(100.0).unwrap();
+    let g = Acceleration::<f64>::new(9.81).unwrap();
+    for (err, message) in [
+        (
+            stopping_distance_kernel(v, Acceleration::new_unchecked(f64::INFINITY)).unwrap_err(),
+            "2 · a_net",
+        ),
+        (
+            suicide_burn_deceleration_kernel(v, Length::new_unchecked(f64::INFINITY), g)
+                .unwrap_err(),
+            "2 · h",
+        ),
+    ] {
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains(message)),
+            "{err:?}"
+        );
+    }
 }

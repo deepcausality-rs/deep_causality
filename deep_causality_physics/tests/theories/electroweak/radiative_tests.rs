@@ -22,175 +22,126 @@ use deep_causality_physics::{
 // Veltman Screening Correction (Δρ) Tests
 // ============================================================================
 
+/// The top correction is 3.1337e-3 for 100 GeV, and grows with the square of the mass.
 #[test]
-fn test_calculate_delta_rho_with_top_mass() {
-    // Δρ = (3 · G_F · m_t²) / (8 · π² · √2)
-    let delta_rho: f64 = calculate_delta_rho(TOP_MASS);
-
-    // Δρ should be positive (top mass enhances ρ)
-    assert!(
-        delta_rho > 0.0,
-        "Δρ should be positive for non-zero top mass"
-    );
-
-    // Expected value ≈ 0.009 - 0.010 for m_t ≈ 173 GeV
-    assert!(
-        delta_rho > 0.008 && delta_rho < 0.012,
-        "Δρ = {} should be ≈ 0.01 for top mass ≈ 173 GeV",
-        delta_rho
-    );
-}
-
-#[test]
-fn test_calculate_delta_rho_zero_mass() {
-    // Δρ should be 0 for zero top mass
-    let delta_rho: f64 = calculate_delta_rho(0.0);
-    assert!(
-        delta_rho.abs() < 1e-15,
-        "Δρ should be 0 for zero top mass, got {}",
-        delta_rho
-    );
-}
-
-#[test]
-fn test_calculate_delta_rho_scales_with_mass_squared() {
-    // Δρ ∝ m_t²
-    let delta_rho_100: f64 = calculate_delta_rho(100.0);
-    let delta_rho_200: f64 = calculate_delta_rho(200.0);
-
-    // If m doubles, Δρ should quadruple
-    let ratio = delta_rho_200 / delta_rho_100;
-    assert!(
-        (ratio - 4.0).abs() < 1e-10,
-        "Δρ should scale as m², ratio = {}",
-        ratio
-    );
+fn test_calculate_delta_rho() {
+    for (mass, scale) in [(100.0, 1.0), (200.0, 4.0), (0.0, 0.0)] {
+        let delta_rho: f64 = calculate_delta_rho(mass);
+        assert!((delta_rho - 3.1337e-3 * scale).abs() < 1e-7, "{delta_rho}");
+    }
 }
 
 // ============================================================================
 // Weak Radiative Correction (Δr_weak) Tests
 // ============================================================================
 
+/// `cot²θ = 3` at `sin²θ = 1/4`.
 #[test]
 fn test_calculate_delta_r_weak() {
-    // Δr_weak = - (cos²θ_W / sin²θ_W) · Δρ
-    let sin2_theta_w = 0.23122; // PDG value
-    let delta_rho = 0.01;
-
-    let delta_r_weak: f64 = calculate_delta_r_weak(sin2_theta_w, delta_rho);
-
-    // cot²θ = cos²θ/sin²θ = (1 - 0.231)/0.231 ≈ 3.33
-    // Δr_weak ≈ -3.33 × 0.01 ≈ -0.033
-    assert!(
-        delta_r_weak < 0.0,
-        "Δr_weak should be negative, got {}",
-        delta_r_weak
-    );
-    assert!(
-        (delta_r_weak + 0.033).abs() < 0.01,
-        "Δr_weak = {} should be ≈ -0.033",
-        delta_r_weak
-    );
-}
-
-#[test]
-fn test_calculate_delta_r_weak_zero_delta_rho() {
-    let sin2_theta_w = 0.23122;
-    let delta_r_weak: f64 = calculate_delta_r_weak(sin2_theta_w, 0.0);
-
-    assert!(
-        delta_r_weak.abs() < 1e-15,
-        "Δr_weak should be 0 when Δρ = 0"
-    );
+    let delta_r: f64 = calculate_delta_r_weak(0.25, 0.01);
+    assert!((delta_r + 0.03).abs() < 1e-16, "{delta_r}");
 }
 
 // ============================================================================
 // Effective Weak Mixing Angle Tests
 // ============================================================================
 
+/// `1/4 + 3/4 · 0.01`.
 #[test]
 fn test_calculate_effective_angle() {
-    // sin²θ_eff = sin²θ_W + cos²θ_W · Δρ
-    let sin2_theta_w = 0.23122;
-    let delta_rho = 0.01;
-
-    let sin2_eff: f64 = calculate_effective_angle(sin2_theta_w, delta_rho);
-
-    // cos²θ = 1 - 0.231 = 0.769
-    // sin²θ_eff = 0.231 + 0.769 × 0.01 ≈ 0.2387
-    let expected = sin2_theta_w + (1.0 - sin2_theta_w) * delta_rho;
-    assert!(
-        (sin2_eff - expected).abs() < 1e-10,
-        "sin²θ_eff = {} should equal {}",
-        sin2_eff,
-        expected
-    );
-}
-
-#[test]
-fn test_calculate_effective_angle_zero_delta_rho() {
-    let sin2_theta_w = 0.23122;
-    let sin2_eff: f64 = calculate_effective_angle(sin2_theta_w, 0.0);
-
-    assert!(
-        (sin2_eff - sin2_theta_w).abs() < 1e-15,
-        "sin²θ_eff should equal sin²θ_W when Δρ = 0"
-    );
-}
-
-#[test]
-fn test_effective_angle_increases_with_delta_rho() {
-    let sin2_theta_w = 0.23122;
-    let eff_1: f64 = calculate_effective_angle(sin2_theta_w, 0.005);
-    let eff_2: f64 = calculate_effective_angle(sin2_theta_w, 0.010);
-
-    assert!(eff_2 > eff_1, "Larger Δρ should give larger sin²θ_eff");
+    let sin2: f64 = calculate_effective_angle(0.25, 0.01);
+    assert!((sin2 - 0.2575).abs() < 1e-15, "{sin2}");
 }
 
 // ============================================================================
 // W Mass Solver Tests
 // ============================================================================
 
+/// The solution satisfies `M_W² (1 - M_W²/M_Z²) (1 - Δr) = π α / (√2 G_F)` with the weak Δr and
+/// α(M_Z), and with the reported Δr and α(0). The measured mass is
+/// 80.3692 ± 0.0133 GeV (PDG 2024, Eq. 10.62).
 #[test]
-fn test_solve_w_mass_physical_inputs() {
-    let mz = Z_MASS;
-    let top_mass = TOP_MASS;
-    let alpha_mz = ALPHA_EM_MZ;
-    let alpha_0 = ALPHA_EM;
-    let g_f = FERMI_CONSTANT;
+fn test_solve_w_mass_solves_both_forms_of_the_mass_relation() {
+    let c = solve_w_mass(Z_MASS, TOP_MASS, ALPHA_EM_MZ, ALPHA_EM, FERMI_CONSTANT).unwrap();
+    let mw = c.w_mass_corrected;
+    assert!((mw - 80.3692).abs() < 0.0133, "{mw}");
 
-    let result = solve_w_mass(mz, top_mass, alpha_mz, alpha_0, g_f);
-    assert!(
-        result.is_ok(),
-        "solve_w_mass should succeed with physical inputs"
-    );
+    let sin2 = 1.0 - (mw / Z_MASS).powi(2);
+    let coupling = 2.0_f64.sqrt() * FERMI_CONSTANT * mw * mw * sin2 / core::f64::consts::PI;
+    let delta_r_weak = -(1.0 - sin2) / sin2 * c.delta_rho;
+    let weak = coupling * (1.0 - delta_r_weak) / ALPHA_EM_MZ;
+    assert!((weak - 1.0).abs() < 1e-7, "{weak}");
+    let standard = coupling * (1.0 - c.delta_r) / ALPHA_EM;
+    assert!((standard - 1.0).abs() < 1e-7, "{standard}");
 
-    let corrections = result.unwrap();
+    assert_eq!(c.delta_rho, calculate_delta_rho(TOP_MASS));
+    assert!((c.sin2_theta_eff - sin2 - (1.0 - sin2) * c.delta_rho).abs() < 1e-7);
+}
 
-    // W mass should be in physical range (80.3 - 80.4 GeV)
-    assert!(
-        corrections.w_mass_corrected > 80.0 && corrections.w_mass_corrected < 81.0,
-        "M_W = {} should be ≈ 80.4 GeV",
-        corrections.w_mass_corrected
-    );
+/// A type with fewer digits stops at its own accuracy.
+#[test]
+fn test_solve_w_mass_f32() {
+    let args = [Z_MASS, TOP_MASS, ALPHA_EM_MZ, ALPHA_EM, FERMI_CONSTANT].map(|x| x as f32);
+    let c = solve_w_mass(args[0], args[1], args[2], args[3], args[4]).unwrap();
+    assert!((c.w_mass_corrected - 80.3692).abs() < 0.0133);
+}
 
-    // Δρ should be positive
-    assert!(corrections.delta_rho > 0.0, "Δρ should be positive");
+/// At a fixed Δρ the relation depends on `M_Z² G_F` and `M_W / M_Z` alone. The top mass fixes Δρ.
+#[test]
+fn test_solve_w_mass_f32_scales_with_the_z_mass() {
+    let reference: f64 = solve_w_mass(Z_MASS, TOP_MASS, ALPHA_EM_MZ, ALPHA_EM, FERMI_CONSTANT)
+        .unwrap()
+        .w_mass_corrected
+        / Z_MASS;
+    for scale in [1.0e-2, 1.0, 1.0e3, 1.0e6] {
+        let g_f = FERMI_CONSTANT / scale / scale;
+        let args = [Z_MASS * scale, TOP_MASS, ALPHA_EM_MZ, ALPHA_EM, g_f].map(|x| x as f32);
+        let c = solve_w_mass(args[0], args[1], args[2], args[3], args[4]).unwrap();
+        let ratio = c.w_mass_corrected / args[0];
+        assert!(
+            (ratio - reference as f32).abs() <= 4.0 * f32::EPSILON,
+            "scale {scale}: {ratio}, expected {reference}"
+        );
+    }
+}
 
-    // Δr should be positive (dominated by QED running in standard Δr)
-    // Note: Δr_std ≈ 1 - (α(0)/α(M_Z)) × (1 - Δr_weak) ≈ 0.035-0.04
-    assert!(
-        corrections.delta_r > 0.0,
-        "Standard Δr should be positive, got {}",
-        corrections.delta_r
-    );
+#[test]
+fn test_solve_w_mass_refuses_non_finite_input() {
+    let args = [Z_MASS, TOP_MASS, ALPHA_EM_MZ, ALPHA_EM, FERMI_CONSTANT];
+    for bad in [f64::NAN, f64::INFINITY] {
+        for i in 0..args.len() {
+            let mut a = args;
+            a[i] = bad;
+            let error = solve_w_mass(a[0], a[1], a[2], a[3], a[4]).unwrap_err();
+            assert!(
+                matches!(error.0, PhysicsErrorEnum::NumericalInstability(_)),
+                "argument {i} = {bad}: {error:?}"
+            );
+        }
+    }
+}
 
-    // Effective sin²θ should be close to on-shell value
-    assert!(
-        corrections.sin2_theta_eff > 0.22 && corrections.sin2_theta_eff < 0.24,
-        "sin²θ_eff = {} should be ≈ 0.231",
-        corrections.sin2_theta_eff
-    );
+#[test]
+fn test_solve_w_mass_refuses_unphysical_signs() {
+    let args = [Z_MASS, TOP_MASS, ALPHA_EM_MZ, ALPHA_EM, FERMI_CONSTANT];
+    let solve = |i: usize, value: f64| {
+        let mut a = args;
+        a[i] = value;
+        solve_w_mass(a[0], a[1], a[2], a[3], a[4])
+    };
+    for (i, x) in args.into_iter().enumerate() {
+        let error = solve(i, -x).unwrap_err();
+        assert!(
+            matches!(error.0, PhysicsErrorEnum::PhysicalInvariantBroken(_)),
+            "argument {i}: {error:?}"
+        );
+    }
+    // Zero is refused for the couplings and accepted for the top mass, where Δρ vanishes.
+    assert!(matches!(
+        solve(3, 0.0).unwrap_err().0,
+        PhysicsErrorEnum::PhysicalInvariantBroken(_)
+    ));
+    assert_eq!(solve(1, 0.0).unwrap().delta_rho, 0.0);
 }
 
 #[test]
@@ -214,40 +165,21 @@ fn test_solve_w_mass_negative_discriminant() {
     );
 }
 
+/// Without a top quark the equation is a quadratic in `M_W²`.
 #[test]
-fn test_solve_w_mass_zero_top_mass() {
-    // Zero top mass means Δρ = 0
-    let result = solve_w_mass(Z_MASS, 0.0, ALPHA_EM_MZ, ALPHA_EM, FERMI_CONSTANT);
-    assert!(
-        result.is_ok(),
-        "solve_w_mass should succeed with zero top mass"
-    );
-
-    let corrections = result.unwrap();
-    assert!(
-        corrections.delta_rho.abs() < 1e-15,
-        "Δρ should be 0 for zero top mass"
-    );
+fn test_solve_w_mass_without_corrections() {
+    let c = solve_w_mass(Z_MASS, 0.0, ALPHA_EM_MZ, ALPHA_EM, FERMI_CONSTANT).unwrap();
+    assert_eq!(c.delta_rho, 0.0);
+    let ratio = 4.0 * core::f64::consts::PI * ALPHA_EM_MZ
+        / (2.0_f64.sqrt() * FERMI_CONSTANT * Z_MASS * Z_MASS);
+    let expected = Z_MASS * ((1.0 + (1.0 - ratio).sqrt()) / 2.0).sqrt();
+    assert!((c.w_mass_corrected - expected).abs() < 1e-11);
+    assert!((c.delta_r - (1.0 - ALPHA_EM / ALPHA_EM_MZ)).abs() < 1e-15);
 }
 
-// ============================================================================
-// Integration with ElectroweakParams
-// ============================================================================
-
+/// PDG 2024, Sec. 10, Eq. (10.23): `ρ_t = 0.00934 (m_t / 172.61 GeV)²`.
 #[test]
-fn test_radiative_corrections_through_electroweak_params() {
-    use deep_causality_physics::theories::ElectroweakParams;
-
-    let params = ElectroweakParams::<f64>::standard_model_precision();
-
-    // Verify corrections are computed
-    let corrections = params.corrections();
-    assert!(
-        corrections.is_some(),
-        "Precision mode should have corrections"
-    );
-
-    let c = corrections.unwrap();
-    assert!(c.delta_rho > 0.0, "Δρ should be positive");
-    assert!(c.w_mass_corrected > 80.0, "M_W should be > 80 GeV");
+fn test_delta_rho_matches_the_published_value() {
+    let delta_rho: f64 = calculate_delta_rho(172.61);
+    assert!((delta_rho - 0.00934).abs() < 5e-6, "{delta_rho}");
 }

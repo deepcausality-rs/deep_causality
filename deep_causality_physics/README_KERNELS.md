@@ -139,7 +139,7 @@ error against published JGM-3 / IERS 2010 references, from clock time dilation a
 use deep_causality_physics::{FourMomentum, LundParameters, lund_string_fragmentation_kernel};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Configure Lund parameters (defaults tuned to LEP e+e- data)
+    // Configure Lund parameters (defaults from PYTHIA)
     let params = LundParameters::default();
 
     // Define a quark-antiquark string (e.g., from e+e- → qq̄)

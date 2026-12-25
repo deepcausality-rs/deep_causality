@@ -5,6 +5,7 @@
 
 use crate::PhysicsError;
 use crate::Probability;
+use crate::kernels::finite::require_finite;
 use alloc::{format, vec, vec::Vec};
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
@@ -13,16 +14,32 @@ use deep_causality_tensor::{CausalTensor, EinSumOp, Tensor};
 /// Generalized Master Equation Kernel.
 ///
 /// Implements the GME for systems with memory effects (non-Markovianity).
-/// $P_{n+1} = T \cdot P_n + \sum_{k=0}^{m} \mathcal{K}_k \cdot P_{n-k} \cdot \Delta t$
+/// $P_{n+1} = T \cdot P_n + \sum_{k=0}^{m-1} \mathcal{K}_k \cdot P_{n-k}$
+///
+/// The time step does not appear: each $\mathcal{K}_k$ is the memory kernel already multiplied by
+/// $\Delta t$. Without a Markov operator the first term is zero. Every component of the result is
+/// clamped to $[0, 1]$; the sum is not normalized.
 ///
 /// # Arguments
 /// * `state` - Current state vector ($P_n$).
 /// * `history` - History of state vectors ($P_{n-k}$).
-/// * `markov_operator` - Optional Markov transition matrix ($T$).
-/// * `memory_kernel` - List of memory kernel tensors ($\mathcal{K}_k$).
+/// * `markov_operator` - Optional Markov transition matrix ($T$), of shape `[n, n]`.
+/// * `memory_kernel` - List of memory kernel tensors ($\mathcal{K}_k$), each of shape `[n, n]`.
 ///
 /// # Returns
 /// * `Result<Vec<Probability<R>>, PhysicsError>` - The updated state vector.
+///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if `history` and `memory_kernel` differ in length, a history
+///   entry does not have the length `n` of `state`, or an operator is not of shape `[n, n]`.
+/// * [`PhysicsError::NumericalInstability`] if a component of the state, the history, an operator or the
+///   result is not finite.
+///
+/// # References
+/// * Zwanzig, R., "Ensemble Method in the Theory of Irreversibility," Journal of Chemical Physics
+///   33(5), 1338-1341 (1960).
+/// * Cerrillo, J., and Cao, J., "Non-Markovian Dynamical Maps: Numerical Processing of Open Quantum
+///   Trajectories," Physical Review Letters 112, 110401 (2014), arXiv:1307.7743, Eqs. 3-5.
 pub fn generalized_master_equation_kernel<R>(
     state: &[Probability<R>],
     history: &[Vec<Probability<R>>],
@@ -44,6 +61,19 @@ where
     // Convert state to tensor for operations (Column vector [n, 1] for matmul)
     let state_vec: Vec<R> = state.iter().map(|p| p.value()).collect();
     let n = state_vec.len();
+    require_finite(&state_vec, "Non-finite state in the master equation")?;
+    for operator in markov_operator.into_iter().chain(memory_kernel) {
+        if operator.shape() != [n, n] {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "Operator shape {:?} != [{n}, {n}]",
+                operator.shape()
+            )));
+        }
+        require_finite(
+            operator.as_slice(),
+            "Non-finite operator in the master equation",
+        )?;
+    }
     let state_tensor = CausalTensor::new(state_vec, vec![n, 1]).map_err(PhysicsError::from)?;
 
     // 2. Markov Step
@@ -67,6 +97,7 @@ where
                 n
             )));
         }
+        require_finite(&hist_vec, "Non-finite history in the master equation")?;
         let hist_tensor = CausalTensor::new(hist_vec, vec![n, 1]).map_err(PhysicsError::from)?;
 
         // K * P_hist
@@ -81,6 +112,7 @@ where
     let result_data = p_new_tensor.data();
     let mut result_probs = Vec::with_capacity(n);
     for &val in result_data {
+        require_finite(&[val], "Master equation produced a non-finite probability")?;
         let clamped = val.clamp(R::zero(), R::one());
         result_probs.push(Probability::new_unchecked(clamped));
     }
@@ -108,6 +140,18 @@ where
 ///
 /// # Returns
 /// * Tuple of (Updated State, Updated Covariance).
+///
+/// # Errors
+/// * [`PhysicsError::DimensionMismatch`] if the shapes of the arguments do not fit together.
+/// * [`PhysicsError::NumericalInstability`] if an argument other than `_process_noise`, or the
+///   result, is not finite.
+/// * The tensor error of a failed product or of a singular innovation covariance.
+///
+/// # References
+/// * Kalman, R. E., "A New Approach to Linear Filtering and Prediction Problems," Journal of Basic
+///   Engineering 82(1), 35-45 (1960).
+/// * Welch, G., and Bishop, G., "An Introduction to the Kalman Filter," TR 95-041, University of
+///   North Carolina at Chapel Hill (2004), Eqs. 1.11-1.13.
 pub fn kalman_filter_linear_kernel<R>(
     x_pred: &CausalTensor<R>,
     p_pred: &CausalTensor<R>,
@@ -122,6 +166,16 @@ where
     // instantiated with satisfies it.
     R: RealField + Default + core::iter::Sum + FromPrimitive,
 {
+    for tensor in [
+        x_pred,
+        p_pred,
+        measurement,
+        measurement_matrix,
+        measurement_noise,
+    ] {
+        require_finite(tensor.as_slice(), "Non-finite input in the Kalman update")?;
+    }
+
     // H * x
     let hx = measurement_matrix
         .matmul(x_pred)
@@ -160,6 +214,11 @@ where
     let s: CausalTensor<R> = hph_t.add(measurement_noise);
 
     // S^-1
+    // The inverse of an infinite covariance is zero: the measurement would be ignored.
+    require_finite(
+        s.as_slice(),
+        "Non-finite innovation covariance in the Kalman update",
+    )?;
     let s_inv = s.inverse().map_err(PhysicsError::from)?;
 
     // P * H^T
@@ -218,6 +277,10 @@ where
     let krkt = kr.matmul(&kt).map_err(PhysicsError::from)?;
 
     let p_new: CausalTensor<R> = joseph_main.add(&krkt);
+
+    for tensor in [&x_new, &p_new] {
+        require_finite(tensor.as_slice(), "Non-finite result in the Kalman update")?;
+    }
 
     Ok((x_new, p_new))
 }

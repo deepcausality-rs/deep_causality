@@ -4,6 +4,7 @@
  */
 
 use crate::error::PhysicsError;
+use crate::kernels::finite::require_finite;
 use alloc::format;
 use deep_causality_algebra::RealField;
 use deep_causality_multivector::{CausalMultiVector, MultiVector};
@@ -22,7 +23,13 @@ use deep_causality_multivector::{CausalMultiVector, MultiVector};
 ///
 /// # Returns
 /// * `Ok(CausalMultiVector<R>)` - Force bivector ($J \wedge B$).
-/// * `Err(PhysicsError)` - If dimension mismatch occurs.
+///
+/// # Errors
+/// * `DimensionMismatch` - The metrics differ.
+/// * `NumericalInstability` - A non-finite input or result.
+///
+/// # References
+/// * Tong, D., "Electromagnetism," lecture notes, University of Cambridge (2015), Eq. 1.3.
 pub fn lorentz_force_kernel<R>(
     j: &CausalMultiVector<R>,
     b: &CausalMultiVector<R>,
@@ -37,11 +44,11 @@ where
             b.metric()
         )));
     }
-    let f = j.outer_product(b);
-    if f.data().iter().any(|v| !v.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Non-finite value in Lorentz force (J ∧ B)".into(),
-        ));
+    // The product skips zero coefficients, so a non-finite component can leave no trace in it.
+    for mv in [j, b] {
+        require_finite(mv.data(), "Non-finite input in Lorentz force")?;
     }
+    let f = j.outer_product(b);
+    require_finite(f.data(), "Non-finite value in Lorentz force (J ∧ B)")?;
     Ok(f)
 }

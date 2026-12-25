@@ -3,8 +3,8 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_multivector::{CausalMultiVector, Metric, MultiVector};
-use deep_causality_physics::{MaxwellSolver, PhysicsErrorEnum};
+use deep_causality_multivector::{CausalMultiVector, Metric};
+use deep_causality_physics::{MaxwellSolver, PhysicsError, PhysicsErrorEnum};
 
 // ============================================================================
 // Field Calculation Tests
@@ -27,12 +27,14 @@ fn test_field_calculation_success() {
     // F = d ^ A = e1 ^ e2 = e12
     let f = MaxwellSolver::calculate_field_tensor::<f64>(&d, &a).unwrap();
 
-    let mag = f.squared_magnitude();
-    assert!(
-        (mag - 1.0).abs() < 1e-9,
-        "Expected magnitude 1.0, got {}",
-        mag
-    );
+    for (blade, v) in f.data().iter().enumerate() {
+        let want = if blade == 6 { 1.0 } else { 0.0 };
+        assert_eq!(*v, want, "blade {blade}");
+    }
+
+    // The wedge is antisymmetric: A ^ d = -(d ^ A).
+    let reversed = MaxwellSolver::calculate_field_tensor::<f64>(&a, &d).unwrap();
+    assert_eq!(reversed.data()[6], -1.0);
 }
 
 #[test]
@@ -175,11 +177,7 @@ fn test_potential_divergence_non_finite() {
 #[test]
 fn test_current_density_success() {
     let metric = Metric::Minkowski(4);
-    // J = d . F
-    // Let d = e1 (index 2)
-    // Let F = e12 (index 6, which is 1010?? No 110. 2^4=6).
-    // e1 . (e1 ^ e2) = e2.
-    // So J should be e2 (index 4).
+    // J = d . F with d = e1 (index 2) and F = e1 ^ e2 (index 2 | 4 = 6).
 
     let mut d_data = vec![0.0; 16];
     d_data[2] = 1.0;
@@ -199,9 +197,6 @@ fn test_current_density_success() {
     // `Metric::Minkowski` is west coast, (+ - - -): e0 squares to +1 and every spatial basis
     // vector squares to -1. So e1 . e1 = -1 and the answer is -e2, on blade index 4.
     //
-    // The assertion used to accept either sign, with a comment reasoning from the east-coast
-    // signature (where e1 . e1 = +1 and the answer would be +e2). Under the signature this crate
-    // actually uses, -1 is the only correct value.
     let d_out: &[f64] = j.data();
     assert!((d_out[4] + 1.0).abs() < 1e-9, "e2 component = {}", d_out[4]);
     for (i, v) in d_out.iter().enumerate() {
@@ -233,24 +228,13 @@ fn test_current_density_mismatch() {
 #[test]
 fn test_poynting_flux_success() {
     let metric = Metric::Euclidean(3);
-    // S = E x B
-    // E = e1 (index 1 in 3D?)
-    // B = e2 (index 2 in 3D)
-    // S = e1 ^ e2 = e12 (index 3 in 3D bitmask: 1|2=3)
-
-    let mut e_data = vec![0.0; 8];
-    e_data[1] = 1.0;
-    let e = CausalMultiVector::new(e_data, metric).unwrap();
-
-    let mut b_data = vec![0.0; 8];
-    b_data[2] = 1.0;
-    let b = CausalMultiVector::new(b_data, metric).unwrap();
+    // E ^ B = I (E x B). For E = (1, 2, 3) and B = (4, -5, 6), E x B = (27, 6, -13), so the
+    // coefficients are e12 (3) = -13, e13 (5) = -6 and e23 (6) = 27.
+    let e = CausalMultiVector::new(vec![0.0, 1.0, 2.0, 0.0, 3.0, 0.0, 0.0, 0.0], metric).unwrap();
+    let b = CausalMultiVector::new(vec![0.0, 4.0, -5.0, 0.0, 6.0, 0.0, 0.0, 0.0], metric).unwrap();
 
     let s = MaxwellSolver::calculate_poynting_flux::<f64>(&e, &b).unwrap();
-
-    // Check index 3
-    let val = s.data()[3];
-    assert!((val - 1.0).abs() < 1e-9);
+    assert_eq!(s.data(), &[0.0, 0.0, 0.0, -13.0, 0.0, -6.0, 27.0, 0.0]);
 }
 
 #[test]
@@ -266,4 +250,99 @@ fn test_poynting_flux_mismatch() {
         ),
         "expected a DimensionMismatch refusal"
     );
+}
+
+// ============================================================================
+// Pure-grade validation
+// ============================================================================
+
+#[test]
+fn test_potential_divergence_grade_check_is_relative_to_the_largest_component() {
+    let metric = Metric::Euclidean(3);
+    let mixed = |vector: f32, scalar: f32| {
+        CausalMultiVector::new(vec![scalar, vector, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], metric).unwrap()
+    };
+    let unit = mixed(1.0, 0.0);
+
+    // One f32 rounding unit of a component of 1e6 is 0.06, a rounding residue.
+    let residue = mixed(1.0e6, 0.06);
+    let div = MaxwellSolver::calculate_potential_divergence::<f32>(&unit, &residue).unwrap();
+    assert_eq!(div, 1.0e6);
+
+    // A scalar part as large as the vector part is not a vector at any scale.
+    for scale in [1.0_f32, 1.0e-12] {
+        let err = MaxwellSolver::calculate_potential_divergence::<f32>(&unit, &mixed(scale, scale))
+            .unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("grade 0")),
+            "scale {scale}: {err:?}"
+        );
+    }
+}
+
+#[test]
+fn test_potential_divergence_of_a_zero_potential_is_zero() {
+    let metric = Metric::Euclidean(3);
+    let unit = CausalMultiVector::new(vec![0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], metric);
+    let zero = CausalMultiVector::new(vec![0.0; 8], metric).unwrap();
+    let div = MaxwellSolver::calculate_potential_divergence::<f64>(&unit.unwrap(), &zero);
+    assert_eq!(div.unwrap(), 0.0);
+}
+
+#[test]
+fn test_potential_divergence_refuses_a_nan_component_of_any_grade() {
+    let metric = Metric::Euclidean(3);
+    let unit = CausalMultiVector::new(vec![0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], metric);
+    let unit = unit.unwrap();
+    // The bivector slot does not enter the scalar product, so only the check can see it.
+    let bad = CausalMultiVector::new(vec![0.0, 1.0, 0.0, f64::NAN, 0.0, 0.0, 0.0, 0.0], metric);
+    assert!(matches!(
+        MaxwellSolver::calculate_potential_divergence::<f64>(&unit, &bad.unwrap())
+            .unwrap_err()
+            .0,
+        PhysicsErrorEnum::NumericalInstability { .. }
+    ));
+}
+
+fn is_unstable<T>(result: Result<T, PhysicsError>) -> bool {
+    matches!(
+        result.map(|_| ()).unwrap_err().0,
+        PhysicsErrorEnum::NumericalInstability { .. }
+    )
+}
+
+#[test]
+fn test_potential_divergence_refuses_residues_whose_products_overflow() {
+    // The bivector residue 1e284 is within rounding of 1e300. The scalar product of e1 and e2 is
+    // zero, the product of e1 with the residue overflows.
+    let metric = Metric::Euclidean(3);
+    let d = CausalMultiVector::new(vec![0.0, 1e300, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], metric);
+    let a = CausalMultiVector::new(vec![0.0, 0.0, 1e300, 1e284, 0.0, 0.0, 0.0, 0.0], metric);
+    assert!(is_unstable(
+        MaxwellSolver::calculate_potential_divergence::<f64>(&d.unwrap(), &a.unwrap())
+    ));
+}
+
+#[test]
+fn test_solver_refuses_a_non_finite_factor_of_a_zero_field() {
+    let vector = |x: f64| {
+        CausalMultiVector::new(
+            vec![0.0, x, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            Metric::Euclidean(3),
+        )
+        .unwrap()
+    };
+    for bad in [f64::NAN, f64::INFINITY] {
+        for (a, b) in [(bad, 0.0), (0.0, bad)] {
+            let (a, b) = (vector(a), vector(b));
+            assert!(is_unstable(MaxwellSolver::calculate_field_tensor(&a, &b)));
+            assert!(is_unstable(MaxwellSolver::calculate_current_density(
+                &a, &b
+            )));
+            assert!(is_unstable(MaxwellSolver::calculate_poynting_flux(&a, &b)));
+            assert!(is_unstable(MaxwellSolver::calculate_potential_divergence(
+                &a, &b
+            )));
+        }
+    }
 }

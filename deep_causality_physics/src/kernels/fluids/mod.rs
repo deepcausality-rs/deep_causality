@@ -19,7 +19,6 @@ pub use crate::quantities::fluids::*;
 pub use mechanics::*;
 pub use wrappers::*;
 
-// Group `pub use` re-exports are commented out until each group's gates close.
 pub use boundary_layer::*;
 pub use coherent_structures::*;
 pub use compressible::*;

@@ -5,12 +5,8 @@
 
 //! Generic real-field coverage for the condensed-matter kernels.
 //!
-//! The per-kernel suites (`moire_tests`, `phase_tests`, `qgt_tests`,
-//! `wrappers_tests`) pin `f64` and assert exact numerics. This suite proves the
-//! same kernels are genuinely generic over `R: RealField` by instantiating each
-//! one at **both `f32` and `f64`**, and verifies the new constant accessors cast
-//! the `f64` physical constants into the target precision. Tolerances are kept
-//! loose so a single generic body is valid at both precisions.
+//! Runs the constant accessors and the kernels with a scalar closed form at `f32` and `f64`.
+//! `moire_tests` and `qgt_tests` check their kernels at several scalar types themselves.
 
 use deep_causality_algebra::RealField;
 use deep_causality_haft::Functor;
@@ -18,12 +14,10 @@ use deep_causality_multivector::{CausalMultiVector, CausalMultiVectorWitness, Me
 use deep_causality_num::FromPrimitive;
 use deep_causality_num_complex::Complex;
 use deep_causality_physics::{
-    Concentration, Displacement, Energy, GRAPHENE_LATTICE_CONST, Length, Mobility, Momentum,
-    OrderParameter, QuantumEigenvector, QuantumMetric, QuantumVelocity, REDUCED_PLANCK_CONSTANT,
-    Ratio, Speed, Stiffness, TwistAngle, bistritzer_macdonald_kernel, cahn_hilliard_flux_kernel,
-    effective_band_drude_weight_kernel, foppl_von_karman_strain_simple_kernel,
-    ginzburg_landau_free_energy_kernel, graphene_lattice_const, quantum_geometric_tensor_kernel,
-    real_from_f64, reduced_planck_constant,
+    Concentration, Energy, GRAPHENE_LATTICE_CONST, Length, Mobility, OrderParameter, QuantumMetric,
+    REDUCED_PLANCK_CONSTANT, cahn_hilliard_flux_kernel, effective_band_drude_weight_kernel,
+    ginzburg_landau_free_energy_kernel, graphene_lattice_const, real_from_f64,
+    reduced_planck_constant,
 };
 use deep_causality_tensor::CausalTensor;
 
@@ -61,72 +55,6 @@ fn constants_accessors_f64() {
 fn real_from_f64_round_trips_both_precisions() {
     assert_eq!(real_from_f64::<f32>(2.5), 2.5_f32);
     assert_eq!(real_from_f64::<f64>(2.5), 2.5_f64);
-}
-
-// ---------------------------------------------------------------------------
-// Bistritzer–MacDonald (the two-constant kernel)
-// ---------------------------------------------------------------------------
-
-fn run_bistritzer<R: RealField + FromPrimitive>() {
-    let theta = TwistAngle::new(real_from_f64::<R>(0.02)).unwrap();
-    let w = Energy::new(real_from_f64::<R>(0.11)).unwrap();
-    let vf = Speed::new(real_from_f64::<R>(1.0e6)).unwrap();
-    let k =
-        Momentum::new(CausalMultiVector::new(vec![R::zero(); 8], Metric::Euclidean(3)).unwrap());
-
-    let res = bistritzer_macdonald_kernel::<R>(theta, w, vf, k, 1);
-    assert!(res.is_ok());
-    let h = res.unwrap();
-    assert_eq!(h.shape(), &[8, 8]);
-    for c in h.as_slice() {
-        assert!(c.re.is_finite() && c.im.is_finite());
-    }
-}
-
-#[test]
-fn bistritzer_f32() {
-    run_bistritzer::<f32>();
-}
-
-#[test]
-fn bistritzer_f64() {
-    run_bistritzer::<f64>();
-}
-
-// ---------------------------------------------------------------------------
-// Föppl–von Kármán (simple / local form)
-// ---------------------------------------------------------------------------
-
-fn run_foppl_simple<R: RealField + FromPrimitive + Default>() {
-    let eps = CausalTensor::new(
-        vec![
-            real_from_f64::<R>(0.01),
-            R::zero(),
-            R::zero(),
-            real_from_f64::<R>(0.02),
-        ],
-        vec![2, 2],
-    )
-    .unwrap();
-    let disp = Displacement::new(eps);
-    let e = Stiffness::new(real_from_f64::<R>(1.0e9)).unwrap();
-    let nu = Ratio::new(real_from_f64::<R>(0.3)).unwrap();
-
-    let res = foppl_von_karman_strain_simple_kernel::<R>(&disp, e, nu);
-    assert!(res.is_ok());
-    for s in res.unwrap().as_slice() {
-        assert!(s.is_finite());
-    }
-}
-
-#[test]
-fn foppl_simple_f32() {
-    run_foppl_simple::<f32>();
-}
-
-#[test]
-fn foppl_simple_f64() {
-    run_foppl_simple::<f64>();
 }
 
 // ---------------------------------------------------------------------------
@@ -190,38 +118,8 @@ fn cahn_f64() {
 }
 
 // ---------------------------------------------------------------------------
-// Quantum geometric tensor + Drude weight
+// Drude weight
 // ---------------------------------------------------------------------------
-
-fn run_qgt<R: RealField + FromPrimitive>() {
-    let energies = CausalTensor::new(vec![R::zero(), R::one()], vec![2]).unwrap();
-    let u = QuantumEigenvector::new(
-        CausalTensor::new(vec![Complex::new(R::one(), R::zero()); 4], vec![2, 2]).unwrap(),
-    );
-    let v = QuantumVelocity::new(
-        CausalTensor::new(
-            vec![Complex::new(real_from_f64::<R>(0.1), real_from_f64::<R>(0.2)); 4],
-            vec![2, 2],
-        )
-        .unwrap(),
-    );
-    let reg = real_from_f64::<R>(1.0e-9);
-
-    let res = quantum_geometric_tensor_kernel::<R>(&energies, &u, &v, &v, 0, reg);
-    assert!(res.is_ok());
-    let q = res.unwrap();
-    assert!(q.re.is_finite() && q.im.is_finite());
-}
-
-#[test]
-fn qgt_f32() {
-    run_qgt::<f32>();
-}
-
-#[test]
-fn qgt_f64() {
-    run_qgt::<f64>();
-}
 
 fn run_drude<R: RealField + FromPrimitive>() {
     let en = Energy::new(real_from_f64::<R>(1.0)).unwrap();
@@ -232,7 +130,9 @@ fn run_drude<R: RealField + FromPrimitive>() {
 
     let res = effective_band_drude_weight_kernel::<R>(en, e0, curv, g, a);
     assert!(res.is_ok());
-    assert!(res.unwrap().value().is_finite());
+    // (curvature + band gap * metric) a^2 = 0.3 + 0.5 * 0.2 = 0.4.
+    let d = res.unwrap().value();
+    assert!((d - real_from_f64::<R>(0.4)).abs() < real_from_f64::<R>(1.0e-6));
 }
 
 #[test]

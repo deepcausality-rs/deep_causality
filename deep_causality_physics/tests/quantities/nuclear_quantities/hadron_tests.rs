@@ -26,3 +26,10 @@ fn test_hadron_rapidity() {
     let expected = 0.5_f64 * (18.0_f64 / 2.0_f64).ln();
     assert!((h.rapidity() - expected).abs() < 1e-10);
 }
+
+#[test]
+fn test_hadron_mass_of_a_massive_particle() {
+    // m^2 = 13^2 - 3^2 - 4^2 = 144.
+    let h = Hadron::<f64>::new(2212, FourMomentum::new(13.0, 3.0, 4.0, 0.0));
+    assert_eq!(h.mass(), 12.0);
+}

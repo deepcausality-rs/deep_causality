@@ -9,6 +9,9 @@ use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
 
 /// Calculates orbital velocity: $v = \sqrt{\frac{GM}{r}}$.
+///
+/// # References
+/// * Bate, R. R., Mueller, D. D., & White, J. E., "Fundamentals of Astrodynamics," Dover (1971).
 pub fn orbital_velocity_kernel<R>(
     mass_primary: &Mass<R>,
     radius: &Length<R>,
@@ -30,6 +33,9 @@ where
 }
 
 /// Calculates escape velocity: $v_e = \sqrt{\frac{2GM}{r}}$.
+///
+/// # References
+/// * Bate, R. R., Mueller, D. D., & White, J. E., "Fundamentals of Astrodynamics," Dover (1971).
 pub fn escape_velocity_kernel<R>(
     mass_primary: &Mass<R>,
     radius: &Length<R>,
@@ -52,6 +58,10 @@ where
 }
 
 /// Calculates Schwarzschild radius: $r_s = \frac{2GM}{c^2}$.
+///
+/// # References
+/// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
+///   Eq. (7.29), where the metric is singular at `r = 2GM` for `c = 1`.
 pub fn schwarzschild_radius_kernel<R>(mass: &Mass<R>) -> Result<Length<R>, PhysicsError>
 where
     R: RealField + FromPrimitive,

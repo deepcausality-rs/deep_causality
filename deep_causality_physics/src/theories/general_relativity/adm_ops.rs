@@ -29,7 +29,17 @@ where
     /// Returns 0 if constraint is satisfied (in vacuum).
     ///
     /// # Arguments
-    /// * `matter_density` - Energy density ρ (default 0 for vacuum)
+    /// * `matter_density` - Energy density ρ at the point, one element (0 for vacuum)
+    ///
+    /// # Errors
+    /// * [`PhysicsError::DimensionMismatch`] if a tensor does not have the number of elements of one
+    ///   point.
+    /// * [`PhysicsError::NumericalInstability`] if the spatial metric is singular, or an input or the
+    ///   result is not finite.
+    ///
+    /// # References
+    /// * Gourgoulhon, E., "3+1 Formalism and Bases of Numerical Relativity," arXiv:gr-qc/0703035 (2007),
+    ///   Eq. (4.65).
     fn hamiltonian_constraint(
         &self,
         matter_density: Option<&CausalTensor<S>>,
@@ -67,11 +77,29 @@ where
     /// The **partial derivative terms** (∂_j T^j_i) require values at neighboring points, which
     /// are not available in the current point-wise `AdmState` structure. For a complete
     /// constraint evaluation, use this on a grid and add the finite-difference derivative.
+    ///
+    /// # Errors
+    /// * [`PhysicsError::CalculationError`] without spatial Christoffel symbols.
+    /// * [`PhysicsError::DimensionMismatch`] if a tensor does not have the number of elements of one
+    ///   point; `matter_momentum` has three.
+    /// * [`PhysicsError::NumericalInstability`] if the spatial metric is singular, or an input or the
+    ///   result is not finite.
+    ///
+    /// # References
+    /// * Gourgoulhon, E., "3+1 Formalism and Bases of Numerical Relativity," arXiv:gr-qc/0703035 (2007),
+    ///   Eq. (4.66).
     fn momentum_constraint(
         &self,
         matter_momentum: Option<&CausalTensor<S>>,
     ) -> Result<CausalTensor<S>, PhysicsError>;
 
-    /// Returns the trace of extrinsic curvature K.
+    /// Returns the trace of extrinsic curvature `K = γ^ij K_ij`.
+    ///
+    /// # Errors
+    /// As [`AdmOps::hamiltonian_constraint`].
+    ///
+    /// # References
+    /// * Gourgoulhon, E., "3+1 Formalism and Bases of Numerical Relativity," arXiv:gr-qc/0703035 (2007),
+    ///   Eq. (2.44).
     fn mean_curvature(&self) -> Result<CausalTensor<S>, PhysicsError>;
 }

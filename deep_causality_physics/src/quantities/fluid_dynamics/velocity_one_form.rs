@@ -19,7 +19,7 @@ use crate::error::physics_error::PhysicsError;
 /// and `Mul<R>` (and nothing more) so a whole-field state satisfies the
 /// `Rk4`/`Euler` arrow bounds. Divergence-freeness is *not* an invariant of
 /// this type — that is [`crate::SolenoidalField`]'s job, reachable only
-/// through a projection.
+/// through a projection. `Add` and `Mul<R>` do not re-check finiteness.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VelocityOneForm<R: RealField> {
     field: CausalTensor<R>,

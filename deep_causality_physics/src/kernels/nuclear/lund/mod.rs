@@ -20,7 +20,10 @@
 //!
 //! - B. Andersson et al., "Parton Fragmentation and String Dynamics",
 //!   Physics Reports 97 (1983) 31-145
-//! - T. Sjöstrand et al., "PYTHIA 8.3", Comput. Phys. Commun. 265 (2021) 107810
+//! - T. Sjöstrand, S. Mrenna and P. Skands, "PYTHIA 6.4 Physics and Manual",
+//!   JHEP 05 (2006) 026, arXiv:hep-ph/0603175, Sec. 12.1 and 12.2
+//! - C. Bierlich et al., "A comprehensive guide to the physics and usage of PYTHIA 8.3",
+//!   SciPost Phys. Codebases 8 (2022), arXiv:2203.11601
 
 #[cfg(feature = "os-random")]
 mod flavor;

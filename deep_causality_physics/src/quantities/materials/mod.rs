@@ -22,7 +22,15 @@ impl<R: RealField> Default for Stress<R> {
 }
 
 impl<R: RealField> Stress<R> {
+    /// # Errors
+    /// Returns `PhysicsError::PhysicalInvariantBroken` if `val` is
+    /// NaN or infinite.
     pub fn new(val: R) -> Result<Self, PhysicsError> {
+        if !val.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "Stress must be finite".into(),
+            ));
+        }
         Ok(Self(val))
     }
     pub fn value(&self) -> R {

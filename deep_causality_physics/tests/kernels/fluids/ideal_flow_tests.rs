@@ -216,3 +216,55 @@ fn test_dynamic_pressure_quadratic_scaling_f32() {
     let q_2 = dynamic_pressure_kernel(&rho, &u_2).unwrap();
     assert!((q_2.value() - 4.0 * q_ref.value()).abs() < 1e-4 * q_2.value());
 }
+
+#[test]
+fn test_path_differentials_use_both_components() {
+    // u·dy − v·dx = 2·7 − 3·5 and u·dx + v·dy = 2·5 + 3·7.
+    assert_eq!(stream_function_2d_kernel(2.0_f64, 3.0, 5.0, 7.0), -1.0);
+    assert_eq!(velocity_potential_2d_kernel(2.0_f64, 3.0, 5.0, 7.0), 31.0);
+}
+
+#[test]
+fn test_total_head_with_all_three_terms() {
+    // p/(ρg) = 5 m, u²/(2g) = 5 m and h = 3 m.
+    let head = bernoulli_total_head_kernel(
+        &Pressure::<f64>::new(98_066.5).unwrap(),
+        &Density::new(2000.0).unwrap(),
+        &Speed::new(98.0665_f64.sqrt()).unwrap(),
+        &Length::new(3.0).unwrap(),
+    )
+    .unwrap();
+    assert!((head.value() - 13.0).abs() < 1e-12, "{}", head.value());
+}
+
+#[test]
+fn test_circulation_contracts_every_component_and_refuses_a_non_finite_edge() {
+    // 1·4 + 2·5 + 3·6 = 32 on the first edge, and 2·1 + 0·7 − 1·2 = 0 on the second.
+    let velocities = [
+        Velocity3::<f64>::new([1.0, 2.0, 3.0]).unwrap(),
+        Velocity3::<f64>::new([2.0, 0.0, -1.0]).unwrap(),
+    ];
+    let gamma = circulation_kernel(&velocities, &[[4.0, 5.0, 6.0], [1.0, 7.0, 2.0]]).unwrap();
+    assert_eq!(gamma, 32.0);
+    let err =
+        circulation_kernel(&velocities, &[[4.0, f64::NAN, 6.0], [1.0, 7.0, 2.0]]).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("finite")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn test_bernoulli_head_refuses_an_infinite_density() {
+    let err = bernoulli_total_head_kernel(
+        &Pressure::new(1.0e5).unwrap(),
+        &Density::new_unchecked(f64::INFINITY),
+        &Speed::new(1.0).unwrap(),
+        &Length::new(1.0).unwrap(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("ρ · g")),
+        "{err:?}"
+    );
+}

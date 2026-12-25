@@ -356,3 +356,100 @@ fn test_pressure_work_zero_for_zero_divergence() {
     let w = pressure_work_kernel(&p, 0.0);
     assert_eq!(w, 0.0);
 }
+
+// =============================================================================
+// Hand-worked values where every component and every term contributes
+// =============================================================================
+
+const U: [f64; 3] = [2.0, -1.0, 3.0];
+const GRAD_U: [[f64; 3]; 3] = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 10.0]];
+
+#[test]
+fn test_vector_kernels_on_full_inputs() {
+    let u = Velocity3::new(U).unwrap();
+    let g = VelocityGradient::new(GRAD_U).unwrap();
+    // Row i of the gradient, contracted with u: 2 − 2 + 9, 8 − 5 + 18, 14 − 8 + 30.
+    assert_eq!(
+        convective_acceleration_kernel(&u, &g).value(),
+        &[9.0, 21.0, 36.0]
+    );
+
+    let a = pressure_gradient_force_kernel(&Density::new(4.0).unwrap(), &[8.0, -2.0, 6.0]).unwrap();
+    assert_eq!(a.value(), &[-2.0, 0.5, -1.5]);
+
+    // (ω·∇)u = (2, 8, 13), (u·∇)ω = (7, 9, 8) and ν∇²ω = (2, −1, 3).
+    let rhs = vorticity_transport_kernel(
+        &VorticityVector::new([1.0, 2.0, -1.0]).unwrap(),
+        &u,
+        &g,
+        &[[3.0, 5.0, 2.0], [1.0, -1.0, 2.0], [4.0, 3.0, 1.0]],
+        &[4.0, -2.0, 6.0],
+        &KinematicViscosity::new(0.5).unwrap(),
+    );
+    assert_eq!(rhs.value(), &[-3.0, -2.0, 8.0]);
+}
+
+#[test]
+fn test_scalar_kernels_on_full_inputs() {
+    let u = Velocity3::new(U).unwrap();
+    // u·∇ρ = 2 − 4 − 6 = −8, and ρ∇·u = 1.5.
+    let grad = [1.0, 4.0, -2.0];
+    let rho = Density::new(3.0).unwrap();
+    assert_eq!(continuity_rhs_kernel(&rho, &u, &grad, 0.5), 6.5);
+    // 8 + 0.5·4 + 1.
+    assert_eq!(
+        scalar_advection_diffusion_kernel(&u, &grad, 4.0, 0.5, 1.0),
+        11.0
+    );
+    // ½·2·(9 + 16 + 144).
+    let e = kinetic_energy_density_kernel(
+        &Density::new(2.0).unwrap(),
+        &Velocity3::new([3.0, 4.0, 12.0]).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(e, 169.0);
+    // τ:∇u = (2 + 2) + (4 + 15 − 6) + (−8 + 50).
+    let tau = ViscousStress::new([[2.0, 1.0, 0.0], [1.0, 3.0, -1.0], [0.0, -1.0, 5.0]]).unwrap();
+    let g = VelocityGradient::new(GRAD_U).unwrap();
+    assert_eq!(viscous_dissipation_rate_kernel(&tau, &g), 59.0);
+    // p∇·u.
+    assert_eq!(
+        pressure_work_kernel(&Pressure::new(8.0).unwrap(), -0.25),
+        -2.0
+    );
+}
+
+#[test]
+fn test_pressure_gradient_force_refuses_a_non_finite_gradient() {
+    let rho = Density::<f64>::new(1.0).unwrap();
+    for bad in [f64::NAN, f64::INFINITY] {
+        let err = pressure_gradient_force_kernel(&rho, &[0.0, bad, 0.0]).unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("finite")),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
+fn test_pressure_gradient_force_refuses_an_invalid_density() {
+    for bad in [f64::NAN, f64::INFINITY, -1.0, 0.0] {
+        let err = pressure_gradient_force_kernel(&Density::new_unchecked(bad), &[1.0, 2.0, 3.0])
+            .unwrap_err();
+        assert!(
+            matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("density")),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
+fn test_kinetic_energy_density_refuses_an_overflowing_result() {
+    let rho = Density::<f32>::new(1.0).unwrap();
+    let u = Velocity3::<f32>::new([1.0e20, 0.0, 0.0]).unwrap();
+    let err = kinetic_energy_density_kernel(&rho, &u).unwrap_err();
+    assert!(
+        matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m) if m.contains("finite")),
+        "{err:?}"
+    );
+}

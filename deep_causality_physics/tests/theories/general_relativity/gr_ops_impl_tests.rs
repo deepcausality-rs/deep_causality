@@ -5,177 +5,513 @@
 
 //! Tests for gr_ops_impl.rs - GR gauge field operations and trait methods
 
+use deep_causality_algebra::RealField;
 use deep_causality_metric::{EastCoastMetric, LorentzianMetric};
+use deep_causality_num::FromPrimitive;
 use deep_causality_physics::theories::GR;
-use deep_causality_physics::theories::general_relativity::{GrOps, schwarzschild_metric_at};
-use deep_causality_physics::{NEWTONIAN_CONSTANT_OF_GRAVITATION, PhysicsErrorEnum, SPEED_OF_LIGHT};
+use deep_causality_physics::theories::general_relativity::{GrOps, lie_index_to_pair};
+use deep_causality_physics::{PhysicsError, PhysicsErrorEnum, SPEED_OF_LIGHT};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
     GaugeField, LatticeComplex, Manifold, Simplex, SimplicialComplexBuilder,
 };
-// ============================================================================
-// GR Gauge Field Integration Tests
-// ============================================================================
 
-#[test]
-fn test_gr_gauge_field_integration() {
-    // Construct a GR field for Schwarzschild
+const MINKOWSKI: [[f64; 4]; 4] = [
+    [-1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 0.0, 1.0],
+];
 
-    // Build a complex with 1 vertex (0-simplex)
+/// A field on `points` separate vertices. The connection and the curvature may have any shape with
+/// the right number of elements.
+fn field_on<S>(points: usize, connection: CausalTensor<S>, riemann: CausalTensor<S>) -> GR<S>
+where
+    S: RealField + FromPrimitive + Default + std::fmt::Debug,
+{
     let mut builder = SimplicialComplexBuilder::new(0);
-    builder
-        .add_simplex(Simplex::new(vec![0]))
-        .expect("Failed to add simplex");
-    let complex = builder.build().expect("Failed to build complex");
-
-    let num_simplices = complex.total_simplices(); // Should be 1
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex.clone(), data, 0).expect("Failed to create manifold");
-
-    let mass = 1.0;
-    let r = 10.0;
-
-    // Use Metric Tensor as connection (GR expects g in connection slot)
-    // Padded to [N, 4, 6] for GaugeField Lorentz validation
-    let metric_4x4 = schwarzschild_metric_at(mass, r).unwrap();
-    let m_data = metric_4x4.as_slice();
-
-    // Construct padded data: 1 point, 4 rows, 6 cols.
-    let mut conn_data = vec![0.0; num_simplices * 4 * 6];
-    for p in 0..num_simplices {
-        for row in 0..4 {
-            for col in 0..4 {
-                conn_data[p * 24 + row * 6 + col] = m_data[row * 4 + col];
-            }
-        }
+    for vertex in 0..points {
+        builder.add_simplex(Simplex::new(vec![vertex])).unwrap();
     }
-    let metric_tensor = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
+    let base = Manifold::new(builder.build().unwrap(), CausalTensor::zeros(&[points]), 0).unwrap();
+    let metric = EastCoastMetric::minkowski_4d().into_metric();
+    GaugeField::new(base, metric, connection, riemann).unwrap()
+}
 
-    // Riemann tensor in Lie-algebra form [N, 4, 4, 6]
-    // For a proper test, we would compute this from Christoffel symbols.
-    // Here we use zeros, which should give K = 0.
-    let riemann_data = vec![0.0; num_simplices * 4 * 4 * 6];
-    let riemann = CausalTensor::from_vec(riemann_data, &[num_simplices, 4, 4, 6]);
+/// The connection slot `[N, 4, 6]` holding one metric for each point.
+fn padded(metrics: &[[[f64; 4]; 4]]) -> CausalTensor<f64> {
+    let data = metrics
+        .iter()
+        .flatten()
+        .flat_map(|row| [row[0], row[1], row[2], row[3], 0.0, 0.0])
+        .collect();
+    CausalTensor::from_vec(data, &[metrics.len(), 4, 6])
+}
 
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
+/// A field without curvature that has the given metric at each point.
+fn flat_field(metrics: &[[[f64; 4]; 4]]) -> GR<f64> {
+    let points = metrics.len();
+    field_on(
+        points,
+        padded(metrics),
+        CausalTensor::zeros(&[points, 4, 4, 6]),
+    )
+}
 
-    // Create GR field
-    let gravity: GR<f64> = GaugeField::new(base, topo_metric, metric_tensor, riemann).unwrap();
+/// The exterior Schwarzschild solution in its coordinate basis.
+fn schwarzschild_field(mass: f64, r: f64, theta: f64) -> GR<f64> {
+    let f = 1.0 - 2.0 * mass / r;
+    let tidal = mass / r.powi(3);
+    // Orthonormal R_abab for the pairs (t,r), (t,θ), (t,φ), (r,θ), (r,φ), (θ,φ), in
+    // the order of the Lorentz generators.
+    let pairs = [
+        (0, 1, -2.0 * tidal),
+        (0, 2, tidal),
+        (0, 3, tidal),
+        (1, 2, -tidal),
+        (1, 3, -tidal),
+        (2, 3, 2.0 * tidal),
+    ];
+    let g = [-f, 1.0 / f, r * r, (r * theta.sin()).powi(2)];
+    let mut metric = [[0.0; 4]; 4];
+    for (i, &g_ii) in g.iter().enumerate() {
+        metric[i][i] = g_ii;
+    }
+    let mut riemann = vec![0.0; 96];
+    for (lie, &(a, b, frame)) in pairs.iter().enumerate() {
+        let lowered = frame * (g[a] * g[b]).abs();
+        // R^a_bab = g^aa R_abab and R^b_aab = -g^bb R_abab.
+        riemann[(a * 4 + b) * 6 + lie] = lowered / g[a];
+        riemann[(b * 4 + a) * 6 + lie] = -lowered / g[b];
+    }
+    field_on(
+        1,
+        padded(&[metric]),
+        CausalTensor::from_vec(riemann, &[1, 4, 4, 6]),
+    )
+}
 
-    // Verify gauge group name
-    assert_eq!(gravity.gauge_group_name(), "SO(3,1)");
+/// A field over Minkowski space whose only stored curvature component is `R^ρ_σ` along `lie`.
+fn single_component_field(rho: usize, sigma: usize, lie: usize, value: f64) -> GR<f64> {
+    let mut riemann = vec![0.0; 96];
+    riemann[(rho * 4 + sigma) * 6 + lie] = value;
+    field_on(
+        1,
+        padded(&[MINKOWSKI]),
+        CausalTensor::from_vec(riemann, &[1, 4, 4, 6]),
+    )
+}
 
-    // Test Kretschmann scalar computation - should now succeed
-    let k_res = gravity.kretschmann_scalar();
+fn assert_dimension_mismatch<T: std::fmt::Debug>(result: Result<T, PhysicsError>) {
+    let error = result.unwrap_err();
     assert!(
-        k_res.is_ok(),
-        "Kretschmann scalar should compute successfully with Lie→Geometric mapping"
-    );
-
-    // With zero Riemann tensor, K should be 0
-    let k_value = k_res.unwrap();
-    assert!(
-        k_value.abs() < 1e-12,
-        "Kretschmann scalar should be 0 for zero Riemann, got {}",
-        k_value
+        matches!(error.0, PhysicsErrorEnum::DimensionMismatch(_)),
+        "{error:?}"
     );
 }
 
-#[test]
-fn test_geodesic_deviation_interface() {
-    // Use N=1 for simple mocking
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder
-        .add_simplex(Simplex::new(vec![0]))
-        .expect("Failed to add simplex");
-    let complex = builder.build().expect("Failed to build complex");
-
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).expect("Failed to create manifold");
-    let dim = 4;
-
-    // Mock Metric Tensor (Minkowski-like for simplicity) padded to [1, 4, 6]
-    let mut conn_data = vec![0.0; num_simplices * 4 * 6];
-    // East Coast signature (-1, +1, +1, +1)
-    conn_data[0] = -1.0; // g_00
-    conn_data[7] = 1.0; // g_11
-    conn_data[14] = 1.0; // g_22
-    conn_data[21] = 1.0; // g_33
-    let metric_tensor = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
-
-    // Riemann tensor in Lie-algebra form [N, 4, 4, 6]
-    // Zeros for flat spacetime - no tidal forces
-    let riemann = CausalTensor::from_vec(
-        vec![0.0; num_simplices * 4 * 4 * 6],
-        &[num_simplices, 4, 4, 6],
-    );
-
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gravity: GR<f64> = GaugeField::new(base, topo_metric, metric_tensor, riemann).unwrap();
-
-    let velocity = vec![1.0, 0.0, 0.0, 0.0];
-    let separation = vec![0.0, 1.0, 0.0, 0.0];
-
-    // Geodesic deviation should succeed with Lie→Geometric expansion
-    let deviation = gravity.geodesic_deviation(&velocity, &separation);
+fn assert_numerical_instability<T: std::fmt::Debug>(result: Result<T, PhysicsError>) {
+    let error = result.unwrap_err();
     assert!(
-        deviation.is_ok(),
-        "Geodesic deviation should compute successfully, got {:?}",
-        deviation.err()
+        matches!(error.0, PhysicsErrorEnum::NumericalInstability(_)),
+        "{error:?}"
     );
+}
 
-    let result = deviation.unwrap();
-    assert_eq!(result.len(), dim, "Result should have 4 components");
+fn assert_calculation_error<T: std::fmt::Debug>(result: Result<T, PhysicsError>) {
+    let error = result.unwrap_err();
+    assert!(
+        matches!(error.0, PhysicsErrorEnum::CalculationError(_)),
+        "{error:?}"
+    );
+}
 
-    // For flat spacetime (zero Riemann), deviation acceleration should be zero
-    for (i, &val) in result.iter().enumerate() {
+// ============================================================================
+// Curvature
+// ============================================================================
+
+/// The exterior Schwarzschild solution in its coordinate basis has `K = 48 M² / r⁶` at every
+/// latitude, although the metric and the Riemann components are far from their flat values.
+#[test]
+fn test_kretschmann_scalar_of_schwarzschild_in_coordinates() {
+    let (mass, r) = (1.0_f64, 10.0_f64);
+    let expected = 48.0 * mass * mass / r.powi(6);
+
+    for theta in [0.4_f64, 1.0, core::f64::consts::FRAC_PI_2] {
+        let k = schwarzschild_field(mass, r, theta)
+            .kretschmann_scalar()
+            .unwrap();
         assert!(
-            val.abs() < 1e-12,
-            "Deviation component {} should be 0 for flat spacetime, got {}",
-            i,
-            val
+            (k / expected - 1.0).abs() < 1e-12,
+            "theta {theta}: K = {k:e}, expected {expected:e}"
         );
     }
 }
 
+/// A space of constant curvature `k` has `R^ρ_σμν = k (δ^ρ_μ g_σν - δ^ρ_ν g_σμ)`, and so
+/// `R_μν = 3k g_μν`, `R = 12k` and `G_μν = -3k g_μν` in every coordinate basis. Neighbouring
+/// geodesics accelerate by `D²ξ = k (u (u·ξ) - ξ (u·u))`: apart along a timelike `u` if `k > 0`.
 #[test]
-fn test_compute_riemann_from_christoffel() {
-    // Build a simple complex
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder
-        .add_simplex(Simplex::new(vec![0]))
-        .expect("Failed to add simplex");
-    let complex = builder.build().expect("Failed to build complex");
+fn test_einstein_tensor_and_geodesic_deviation_of_constant_curvature() {
+    let k = 0.25_f64;
+    let diagonal = [
+        [-0.8, 0.0, 0.0, 0.0],
+        [0.0, 1.25, 0.0, 0.0],
+        [0.0, 0.0, 100.0, 0.0],
+        [0.0, 0.0, 0.0, 30.0],
+    ];
+    let skewed = [
+        [-0.5, 1.0, 0.0, 0.25],
+        [1.0, 2.0, 0.5, 0.0],
+        [0.0, 0.5, 3.0, -1.0],
+        [0.25, 0.0, -1.0, 4.0],
+    ];
+    let pairs = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
 
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).expect("Failed to create manifold");
+    for g in [diagonal, skewed] {
+        let mut connection = vec![0.0; 24];
+        let mut riemann = vec![0.0; 96];
+        for rho in 0..4 {
+            connection[rho * 6..rho * 6 + 4].copy_from_slice(&g[rho]);
+            for sigma in 0..4 {
+                for (lie, &(mu, nu)) in pairs.iter().enumerate() {
+                    let mu_term = if rho == mu { g[sigma][nu] } else { 0.0 };
+                    let nu_term = if rho == nu { g[sigma][mu] } else { 0.0 };
+                    riemann[(rho * 4 + sigma) * 6 + lie] = k * (mu_term - nu_term);
+                }
+            }
+        }
 
-    // Create connection tensor (simulating Christoffel symbol data) [N, 4, 6]
-    let conn_data = vec![0.0; num_simplices * 4 * 6];
-    let connection = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
+        let gravity = field_on(
+            1,
+            CausalTensor::from_vec(connection, &[1, 4, 6]),
+            CausalTensor::from_vec(riemann, &[1, 4, 4, 6]),
+        );
 
-    // Create field strength (will be replaced by computation)
-    let fs_data = vec![0.0; num_simplices * 4 * 4 * 6];
-    let field_strength = CausalTensor::from_vec(fs_data, &[num_simplices, 4, 4, 6]);
+        assert!((gravity.ricci_scalar().unwrap() - 12.0 * k).abs() < 1e-12);
+        let einstein = gravity.einstein_tensor().unwrap();
+        assert_eq!(einstein.shape(), &[4, 4]);
+        for (i, &got) in einstein.as_slice().iter().enumerate() {
+            let want = -3.0 * k * g[i / 4][i % 4];
+            assert!(
+                (got - want).abs() < 1e-11,
+                "G_{}{} = {got}, expected {want}",
+                i / 4,
+                i % 4
+            );
+        }
 
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-
-    // Create GR field with Christoffel in connection slot
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, field_strength).unwrap();
-
-    // Test that compute_riemann_from_christoffel returns the expected shape
-    let riemann = gr
-        .compute_riemann_from_christoffel(&LatticeComplex::open([1; 4]), &[1.0; 4])
-        .expect("one point");
-
-    // Should have shape [N, 4, 4, 6]
-    assert_eq!(riemann.shape()[0], num_simplices);
-    assert_eq!(riemann.shape()[1], 4);
-    assert_eq!(riemann.shape()[2], 4);
-    assert_eq!(riemann.shape()[3], 6);
+        let (u, xi) = ([1.0, 0.25, 0.0, 0.5], [0.0, 1.0, -2.0, 0.5]);
+        let dot = |a: &[f64; 4], b: &[f64; 4]| -> f64 {
+            (0..16).map(|i| g[i / 4][i % 4] * a[i / 4] * b[i % 4]).sum()
+        };
+        let deviation = gravity.geodesic_deviation(&u, &xi).unwrap();
+        for (i, &got) in deviation.iter().enumerate() {
+            let want = k * (u[i] * dot(&u, &xi) - xi[i] * dot(&u, &u));
+            assert!(
+                (got - want).abs() < 1e-11,
+                "component {i}: {got}, expected {want}"
+            );
+        }
+        assert_dimension_mismatch(gravity.geodesic_deviation(&u[..3], &xi));
+    }
 }
+
+/// The curvature radius of the Schwarzschild solution is `(r⁶ / 48M²)^(1/4)`.
+#[test]
+fn test_kretschmann_curvature_radius_of_schwarzschild() {
+    let gravity = schwarzschild_field(3.0, 10.0, 1.0);
+    let expected = (1e6_f64 / 432.0).sqrt().sqrt();
+    let radius = gravity.kretschmann_curvature_radius().unwrap();
+    assert!((radius / expected - 1.0).abs() < 1e-12, "{radius}");
+}
+
+#[test]
+fn test_kretschmann_curvature_radius_flat_spacetime() {
+    let gravity = flat_field(&[MINKOWSKI]);
+    assert_eq!(gravity.kretschmann_scalar().unwrap(), 0.0);
+    assert!(
+        gravity
+            .kretschmann_curvature_radius()
+            .unwrap()
+            .is_infinite()
+    );
+}
+
+/// `R^0_1` along (2,3) has one timelike index, so its square enters K with a minus sign: the two
+/// orders of the pair give `K = -2 R²`.
+#[test]
+fn test_kretschmann_curvature_radius_refuses_a_negative_scalar() {
+    let gravity = single_component_field(0, 1, 5, 3.0);
+    assert!((gravity.kretschmann_scalar().unwrap() + 18.0).abs() < 1e-12);
+    assert_calculation_error(gravity.kretschmann_curvature_radius());
+}
+
+#[test]
+fn test_kretschmann_curvature_radius_refuses_nan() {
+    let gravity = single_component_field(1, 2, 5, f64::NAN);
+    assert_numerical_instability(gravity.kretschmann_curvature_radius());
+}
+
+/// The curvature component is finite and its square is not. An infinite `K` would give the radius 0.
+#[test]
+fn test_kretschmann_scalar_that_overflows_is_refused() {
+    let gravity = single_component_field(1, 2, 5, 1e200);
+    assert_numerical_instability(gravity.kretschmann_scalar());
+    assert_numerical_instability(gravity.kretschmann_curvature_radius());
+}
+
+/// An implementation of [`GrOps`] that states its Kretschmann scalar and nothing else.
+struct StatedKretschmann(f64);
+
+impl GrOps<f64> for StatedKretschmann {
+    fn kretschmann_scalar(&self) -> Result<f64, PhysicsError> {
+        Ok(self.0)
+    }
+    fn ricci_tensor(&self) -> Result<CausalTensor<f64>, PhysicsError> {
+        unimplemented!()
+    }
+    fn ricci_scalar(&self) -> Result<f64, PhysicsError> {
+        unimplemented!()
+    }
+    fn einstein_tensor(&self) -> Result<CausalTensor<f64>, PhysicsError> {
+        unimplemented!()
+    }
+    fn geodesic_deviation(&self, _: &[f64], _: &[f64]) -> Result<Vec<f64>, PhysicsError> {
+        unimplemented!()
+    }
+    fn proper_time(&self, _: &[Vec<f64>]) -> Result<f64, PhysicsError> {
+        unimplemented!()
+    }
+    fn metric_tensor(&self) -> &CausalTensor<f64> {
+        unimplemented!()
+    }
+    fn compute_riemann_from_christoffel(
+        &self,
+        _: &LatticeComplex<4, f64>,
+        _: &[f64; 4],
+    ) -> Result<CausalTensor<f64>, PhysicsError> {
+        unimplemented!()
+    }
+    fn momentum_constraint_field(
+        &self,
+        _: &CausalTensor<f64>,
+        _: Option<&CausalTensor<f64>>,
+    ) -> Result<CausalTensor<f64>, PhysicsError> {
+        unimplemented!()
+    }
+}
+
+/// The provided method checks the scalar of any implementation of the trait.
+#[test]
+fn test_curvature_radius_of_a_stated_scalar() {
+    let radius = StatedKretschmann(16.0).kretschmann_curvature_radius();
+    assert!((radius.unwrap() - 0.5).abs() < 1e-15);
+    for k in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN, -1.0] {
+        assert_calculation_error(StatedKretschmann(k).kretschmann_curvature_radius());
+    }
+}
+
+#[test]
+fn test_curvature_operations_refuse_a_field_strength_that_is_not_finite() {
+    let (u, xi) = ([1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]);
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let gravity = single_component_field(0, 0, 0, value);
+        assert_numerical_instability(gravity.ricci_tensor());
+        assert_numerical_instability(gravity.ricci_scalar());
+        assert_numerical_instability(gravity.einstein_tensor());
+        assert_numerical_instability(gravity.kretschmann_scalar());
+        assert_numerical_instability(gravity.geodesic_deviation(&u, &xi));
+        assert_numerical_instability(gravity.geodesic_deviation_si(&u, &xi));
+    }
+}
+
+/// The inputs are finite and the results are not.
+#[test]
+fn test_curvature_results_that_overflow_are_refused() {
+    // R_01 = R^ρ_0ρ1 is the sum of two components of 1.5e308.
+    let mut riemann = vec![0.0; 96];
+    riemann[(2 * 4) * 6 + 3] = -1.5e308; // R^2_012 = -R^2_021
+    riemann[(3 * 4) * 6 + 4] = -1.5e308; // R^3_013 = -R^3_031
+    let riemann = CausalTensor::from_vec(riemann, &[1, 4, 4, 6]);
+    let gravity = field_on(1, padded(&[MINKOWSKI]), riemann);
+    assert_numerical_instability(gravity.ricci_tensor());
+
+    // R_11 = 1e200 with g^11 = 1e200.
+    let mut metric = MINKOWSKI;
+    metric[1][1] = 1e-200;
+    let mut riemann = vec![0.0; 96];
+    riemann[(2 * 4 + 1) * 6 + 3] = -1e200; // R^2_112 = -R^2_121
+    let riemann = CausalTensor::from_vec(riemann, &[1, 4, 4, 6]);
+    let gravity = field_on(1, padded(&[metric]), riemann);
+    assert!(gravity.ricci_tensor().is_ok());
+    assert_numerical_instability(gravity.ricci_scalar());
+
+    // R^1_010 = -1e300 gives an acceleration that is finite until it is multiplied by c².
+    let gravity = single_component_field(1, 0, 0, 1e300);
+    let (u, xi) = ([1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]);
+    assert!(gravity.geodesic_deviation(&u, &xi).is_ok());
+    assert_numerical_instability(gravity.geodesic_deviation_si(&u, &xi));
+}
+
+/// A space of constant curvature `k`, `R^ρ_σμν = k (δ^ρ_μ g_σν - δ^ρ_ν g_σμ)`, has `R = 12 k`. The
+/// axes are spherical at 1 AU, where the determinant 5e44 of the metric overflows `f32`.
+#[test]
+fn test_ricci_scalar_in_f32_at_the_distance_of_the_sun() {
+    let (k, r) = (0.25f32, 1.5e11f32);
+    let g = [-1.0, 1.0, r * r, r * r];
+    let mut connection = vec![0.0; 24];
+    let mut riemann = vec![0.0; 96];
+    for (i, &g_ii) in g.iter().enumerate() {
+        connection[i * 6 + i] = g_ii;
+    }
+    for lie in 0..6 {
+        let (mu, nu) = lie_index_to_pair(lie).unwrap();
+        riemann[(mu * 4 + nu) * 6 + lie] = k * g[nu];
+        riemann[(nu * 4 + mu) * 6 + lie] = -k * g[mu];
+    }
+    let gravity: GR<f32> = field_on(
+        1,
+        CausalTensor::from_vec(connection, &[1, 4, 6]),
+        CausalTensor::from_vec(riemann, &[1, 4, 4, 6]),
+    );
+    let scalar = gravity.ricci_scalar().unwrap();
+    assert!((scalar / (12.0 * k) - 1.0).abs() < 1e-6, "{scalar}");
+}
+
+/// The scalars do not depend on the unit of length. In coordinates counted in units of 10⁵ the
+/// metric entries are 10⁻¹⁰ of their former size, and the curvature is that of the same space.
+#[test]
+fn test_kretschmann_scalar_of_a_metric_in_small_units() {
+    let mut metric = MINKOWSKI;
+    metric.iter_mut().flatten().for_each(|g| *g *= 1e-10);
+    assert_eq!(flat_field(&[metric]).kretschmann_scalar().unwrap(), 0.0);
+}
+
+#[test]
+fn test_curvature_scalars_refuse_a_singular_metric() {
+    let mut degenerate = MINKOWSKI;
+    degenerate[2] = degenerate[1];
+    for metric in [[[0.0; 4]; 4], degenerate] {
+        let gravity = flat_field(&[metric]);
+        assert_numerical_instability(gravity.kretschmann_scalar());
+        assert_numerical_instability(gravity.ricci_scalar());
+    }
+}
+
+#[test]
+fn test_curvature_scalars_refuse_a_metric_that_is_not_finite() {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut metric = MINKOWSKI;
+        metric[1][1] = value;
+        let gravity = flat_field(&[metric]);
+        assert_numerical_instability(gravity.kretschmann_scalar());
+        assert_numerical_instability(gravity.ricci_scalar());
+    }
+}
+
+/// The constructor checks the number of elements only, so a field may hold a metric in a shape that
+/// does not say where its rows are.
+#[test]
+fn test_curvature_scalars_refuse_a_metric_of_another_shape() {
+    for shape in [&[8, 3][..], &[24], &[2, 12]] {
+        let gravity = field_on(
+            1,
+            CausalTensor::from_vec(vec![1.0; 24], shape),
+            CausalTensor::zeros(&[1, 4, 4, 6]),
+        );
+        assert_dimension_mismatch(gravity.ricci_scalar());
+        assert_dimension_mismatch(gravity.einstein_tensor());
+    }
+}
+
+#[test]
+fn test_curvature_contractions_refuse_several_points() {
+    let gravity = flat_field(&[MINKOWSKI, MINKOWSKI]);
+    assert_dimension_mismatch(gravity.ricci_tensor());
+    assert_dimension_mismatch(gravity.ricci_scalar());
+    assert_dimension_mismatch(gravity.einstein_tensor());
+    assert_dimension_mismatch(gravity.kretschmann_scalar());
+    assert_dimension_mismatch(gravity.geodesic_deviation(&[1.0, 0.0, 0.0, 0.0], &[0.0; 4]));
+}
+
+/// Dust falling from rest above a mass is stretched along the radius by `2M/r³` and squeezed across
+/// it by `M/r³`. The SI form multiplies by c².
+#[test]
+fn test_geodesic_deviation_is_the_newtonian_tide() {
+    let (mass, r) = (1.0_f64, 10.0_f64);
+    let gravity = schwarzschild_field(mass, r, core::f64::consts::FRAC_PI_2);
+    let at_rest = [1.0 / 0.8_f64.sqrt(), 0.0, 0.0, 0.0];
+    for (axis, tide) in [(1, 2.0 * mass / r.powi(3)), (2, -mass / r.powi(3))] {
+        let mut separation = [0.0; 4];
+        separation[axis] = 0.5;
+        let geometric = gravity.geodesic_deviation(&at_rest, &separation).unwrap();
+        let si = gravity
+            .geodesic_deviation_si(&at_rest, &separation)
+            .unwrap();
+        for i in 0..4 {
+            let expected = tide * separation[i];
+            assert!((geometric[i] - expected).abs() < 1e-15);
+            // c² = 8.987551787368176e16 m²/s²
+            assert!((si[i] - 8.987551787368176e16 * expected).abs() < 1e2);
+        }
+    }
+}
+
+// ============================================================================
+// Paths and masses
+// ============================================================================
+
+/// `τ² = 5² - 3²` in the rest frame. The same interval in coordinates `t = t' + x'/2` needs the
+/// off-diagonal metric components.
+#[test]
+fn test_proper_time_of_a_moving_clock() {
+    let mut skewed = MINKOWSKI;
+    skewed[0][1] = -0.5;
+    skewed[1][0] = -0.5;
+    skewed[1][1] = 0.75;
+    let origin = vec![0.0; 4];
+    for (metric, end) in [
+        (MINKOWSKI, vec![5.0, 3.0, 0.0, 0.0]),
+        (skewed, vec![3.5, 3.0, 0.0, 0.0]),
+    ] {
+        let gravity = flat_field(&[metric]);
+        let path = [origin.clone(), end];
+        let tau = gravity.proper_time(&path).unwrap();
+        assert!((tau - 4.0).abs() < 1e-14, "{tau}");
+        let seconds = gravity.proper_time_si(&path).unwrap();
+        assert!((seconds * SPEED_OF_LIGHT - 4.0).abs() < 1e-14, "{seconds}");
+    }
+}
+
+#[test]
+fn test_proper_time_refuses_several_points() {
+    let gravity = flat_field(&[MINKOWSKI, MINKOWSKI]);
+    assert_dimension_mismatch(gravity.proper_time(&[vec![0.0; 4], vec![1.0, 0.0, 0.0, 0.0]]));
+}
+
+/// The solar mass parameter GM = 1.32712440018e20 m³/s² gives a radius of 2953.25 m. The tolerance
+/// covers the uncertainty of G in the mass.
+#[test]
+fn test_schwarzschild_radius_of_the_sun() {
+    let radius = GR::<f64>::schwarzschild_radius(1.98841e30);
+    assert!((radius - 2953.25).abs() < 0.1, "{radius}");
+}
+
+#[test]
+fn test_metric_tensor_is_the_connection_slot() {
+    let gravity = flat_field(&[MINKOWSKI]);
+    assert_eq!(gravity.metric_tensor(), &padded(&[MINKOWSKI]));
+}
+
+#[test]
+fn test_gauge_group_name() {
+    assert_eq!(flat_field(&[MINKOWSKI]).gauge_group_name(), "SO(3,1)");
+}
+
+// ============================================================================
+// Spin connection
+// ============================================================================
 
 /// A connection on a single point is uniform, so `R_μν = [A_μ, A_ν]` with the Lorentz bracket. A rotation and a
 /// boost about different axes give a boost about the third: `[J₁, K₂] = K₃`.
@@ -264,1020 +600,141 @@ fn test_compute_riemann_from_christoffel_rejects_a_grid_of_another_size() {
 }
 
 // ============================================================================
-// Momentum Constraint Field
+// Momentum constraint
 // ============================================================================
 
-#[test]
-fn test_momentum_constraint_field() {
-    // Build a simple complex with 3 vertices (3 points for multi-point test)
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder
-        .add_simplex(Simplex::new(vec![0]))
-        .expect("add simplex");
-    builder
-        .add_simplex(Simplex::new(vec![1]))
-        .expect("add simplex");
-    builder
-        .add_simplex(Simplex::new(vec![2]))
-        .expect("add simplex");
-    let complex = builder.build().expect("build complex");
-
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).expect("create manifold");
-
-    // Create 4x6 connection tensor for SO(3,1) Lorentz gauge group
-    // The momentum_constraint_field extracts spatial metric assuming 4-column inner stride
-    // idx = base + (i+1)*4 + (j+1), so spatial diagonals at offsets 5, 10, 15
-    let mut metric_4x6 = vec![0.0; num_simplices * 4 * 6];
-    for p in 0..num_simplices {
-        let base_idx = p * 24; // 4 * 6 = 24 per point
-        // g_00 = -1 (timelike) at row 0, col 0 → offset 0
-        metric_4x6[base_idx] = -1.0;
-        // Spatial diagonals: extraction uses (i+1)*4 + (j+1)
-        // g_11: (1)*4 + 1 = 5
-        metric_4x6[base_idx + 5] = 1.0;
-        // g_22: (2)*4 + 2 = 10
-        metric_4x6[base_idx + 10] = 1.0;
-        // g_33: (3)*4 + 3 = 15
-        metric_4x6[base_idx + 15] = 1.0;
-    }
-    let connection = CausalTensor::from_vec(metric_4x6, &[num_simplices, 4, 6]);
-
-    let fs_data = vec![0.0; num_simplices * 4 * 4 * 6];
-    let field_strength = CausalTensor::from_vec(fs_data, &[num_simplices, 4, 4, 6]);
-
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, field_strength).unwrap();
-
-    // Create extrinsic curvature K_ij = 0 (flat space)
-    let k_data = vec![0.0; num_simplices * 3 * 3];
-    let k_tensor = CausalTensor::from_vec(k_data, &[num_simplices, 3, 3]);
-
-    // Test momentum_constraint_field
-    let result = gr.momentum_constraint_field(&k_tensor, None);
-    assert!(result.is_ok(), "Expected Ok, got {:?}", result.err());
-
-    let m = result.unwrap();
-
-    // Should have shape [N, 3]
-    assert_eq!(m.shape()[0], num_simplices);
-    assert_eq!(m.shape()[1], 3);
-
-    // For flat space with K=0, momentum constraint should be zero
-    for val in m.as_slice() {
-        assert!(
-            val.abs() < 1e-12,
-            "Expected M_i = 0 for flat space with K=0, got {}",
-            val
-        );
-    }
+/// A spatial metric with off-diagonal entries.
+fn oblique() -> [[f64; 4]; 4] {
+    let mut metric = MINKOWSKI;
+    metric[1] = [0.0, 2.0, 0.5, 0.0];
+    metric[2] = [0.0, 0.5, 3.0, -1.0];
+    metric[3] = [0.0, 0.0, -1.0, 4.0];
+    metric
 }
 
+/// K_ij of a uniformly shearing slice.
+const SHEAR: [f64; 9] = [0.3, 0.1, 0.0, 0.1, -0.2, 0.4, 0.0, 0.4, 0.5];
+
+/// A uniform slice has `D_j T^j_i = 0`, so the constraint is `-8π j_i`, with `8π = 25.1327…`.
 #[test]
-fn test_momentum_constraint_2d_k_tensor() {
-    // Test single-point [3, 3] K_ij shape
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
-
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    let mut conn_data = vec![0.0; num_simplices * 4 * 6];
-    conn_data[0] = -1.0;
-    conn_data[5] = 1.0;
-    conn_data[10] = 1.0;
-    conn_data[15] = 1.0;
-    let connection = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
-
-    let riemann = CausalTensor::zeros(&[num_simplices, 4, 4, 6]);
-
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    // 2D K_ij tensor [3, 3]
-    let k_2d = CausalTensor::zeros(&[3, 3]);
-    let result = gr.momentum_constraint_field(&k_2d, None);
-
-    assert!(result.is_ok(), "2D K_ij should work: {:?}", result.err());
-    let m = result.unwrap();
-    assert_eq!(m.shape(), &[3], "Single-point output should be [3]");
-}
-
-#[test]
-fn test_momentum_constraint_wrong_2d_shape() {
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
-
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    let mut conn_data = vec![0.0; num_simplices * 4 * 6];
-    conn_data[0] = -1.0;
-    conn_data[5] = 1.0;
-    conn_data[10] = 1.0;
-    conn_data[15] = 1.0;
-    let connection = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
-    let riemann = CausalTensor::zeros(&[num_simplices, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    // Wrong 2D shape [2, 3]
-    let bad_k = CausalTensor::zeros(&[2, 3]);
-    let result = gr.momentum_constraint_field(&bad_k, None);
-
-    assert!(
-        matches!(
-            result.as_ref().unwrap_err().0,
-            PhysicsErrorEnum::DimensionMismatch { .. }
-        ),
-        "expected a DimensionMismatch refusal"
-    );
-}
-
-#[test]
-fn test_momentum_constraint_wrong_3d_shape() {
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
-
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    let mut conn_data = vec![0.0; num_simplices * 4 * 6];
-    conn_data[0] = -1.0;
-    conn_data[5] = 1.0;
-    conn_data[10] = 1.0;
-    conn_data[15] = 1.0;
-    let connection = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
-    let riemann = CausalTensor::zeros(&[num_simplices, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    // Wrong 3D shape [N, 2, 3]
-    let bad_k = CausalTensor::zeros(&[num_simplices, 2, 3]);
-    let result = gr.momentum_constraint_field(&bad_k, None);
-
-    assert!(
-        matches!(
-            result.as_ref().unwrap_err().0,
-            PhysicsErrorEnum::DimensionMismatch { .. }
-        ),
-        "expected a DimensionMismatch refusal"
-    );
-}
-
-#[test]
-fn test_momentum_constraint_wrong_dimension() {
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
-
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    let mut conn_data = vec![0.0; num_simplices * 4 * 6];
-    conn_data[0] = -1.0;
-    conn_data[5] = 1.0;
-    conn_data[10] = 1.0;
-    conn_data[15] = 1.0;
-    let connection = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
-    let riemann = CausalTensor::zeros(&[num_simplices, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    // 1D K should fail
-    let k_1d = CausalTensor::zeros(&[9]);
-    let result = gr.momentum_constraint_field(&k_1d, None);
-    assert!(
-        matches!(
-            result.as_ref().unwrap_err().0,
-            PhysicsErrorEnum::DimensionMismatch { .. }
-        ),
-        "expected a DimensionMismatch refusal"
-    );
-
-    // 4D K should fail
-    let k_4d = CausalTensor::zeros(&[1, 1, 3, 3]);
-    let result = gr.momentum_constraint_field(&k_4d, None);
-    assert!(
-        matches!(
-            result.as_ref().unwrap_err().0,
-            PhysicsErrorEnum::DimensionMismatch { .. }
-        ),
-        "expected a DimensionMismatch refusal"
-    );
-}
-
-#[test]
-fn test_momentum_constraint_matter_size_mismatch() {
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    builder.add_simplex(Simplex::new(vec![1])).unwrap();
-    let complex = builder.build().unwrap();
-
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    let mut conn_data = vec![0.0; num_simplices * 4 * 6];
-    for p in 0..num_simplices {
-        conn_data[p * 24] = -1.0;
-        conn_data[p * 24 + 5] = 1.0;
-        conn_data[p * 24 + 10] = 1.0;
-        conn_data[p * 24 + 15] = 1.0;
-    }
-    let connection = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
-    let riemann = CausalTensor::zeros(&[num_simplices, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    // K_ij with 2 points
-    let k = CausalTensor::zeros(&[num_simplices, 3, 3]);
-
-    // Matter momentum with wrong size (3 instead of 6)
-    let wrong_j = CausalTensor::from_vec(vec![1.0, 0.0, 0.0], &[3]);
-    let result = gr.momentum_constraint_field(&k, Some(&wrong_j));
-
-    assert!(
-        matches!(
-            result.as_ref().unwrap_err().0,
-            PhysicsErrorEnum::DimensionMismatch { .. }
-        ),
-        "expected a DimensionMismatch refusal"
-    );
-}
-
-// ============================================================================
-// GR Ops Trait Default Methods
-// ============================================================================
-
-#[test]
-fn test_kretschmann_curvature_radius_flat_spacetime() {
-    // For flat spacetime (K = 0), curvature radius should be infinity
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder
-        .add_simplex(Simplex::new(vec![0]))
-        .expect("Failed to add simplex");
-    let complex = builder.build().expect("Failed to build complex");
-
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).expect("Failed to create manifold");
-
-    // Minkowski metric padded to [N, 4, 6]
-    let mut conn_data = vec![0.0; num_simplices * 4 * 6];
-    conn_data[0] = -1.0; // g_00
-    conn_data[7] = 1.0; // g_11
-    conn_data[14] = 1.0; // g_22
-    conn_data[21] = 1.0; // g_33
-    let metric_tensor = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
-
-    // Zero Riemann tensor -> K = 0
-    let riemann = CausalTensor::from_vec(
-        vec![0.0; num_simplices * 4 * 4 * 6],
-        &[num_simplices, 4, 4, 6],
-    );
-
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gravity: GR<f64> = GaugeField::new(base, topo_metric, metric_tensor, riemann).unwrap();
-
-    // For K = 0, curvature radius should be infinity
-    let r_curv = gravity.kretschmann_curvature_radius().unwrap();
-    assert!(
-        r_curv.is_infinite(),
-        "Curvature radius should be infinity for flat spacetime"
-    );
-}
-
-#[test]
-fn test_kretschmann_curvature_radius_curved_spacetime() {
-    // A non-zero Riemann field strength over a non-singular Minkowski metric
-    // yields K > 0, exercising the non-flat branch of the
-    // `kretschmann_curvature_radius` default method (R_curv = K^(-1/4)).
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
-
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    // Non-singular Minkowski metric padded to [N, 4, 6] (stride 6).
-    let mut conn_data = vec![0.0; num_simplices * 4 * 6];
-    conn_data[0] = -1.0; // g_00
-    conn_data[7] = 1.0; // g_11
-    conn_data[14] = 1.0; // g_22
-    conn_data[21] = 1.0; // g_33
-    let metric_tensor = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
-
-    // Non-zero Lie field strength [N, 4, 4, 6] → non-zero Riemann → K > 0.
-    // Use a purely *spatial* component so every raised index multiplies the
-    // +1 spatial part of the (-+++) metric, keeping K = R_μνρσ R^μνρσ positive.
-    // Layout: flat = ((rho*4 + sigma)*6) + lie_idx. Choose rho=1, sigma=2,
-    // lie_idx=5 → pair (2,3): all indices spatial.
-    let mut fs = vec![0.0; num_simplices * 4 * 4 * 6];
-    // flat = ((rho*4 + sigma)*6) + lie_idx with rho=1, sigma=2, lie_idx=5.
-    let (rho, sigma, lie_idx) = (1usize, 2usize, 5usize);
-    let idx = (rho * 4 + sigma) * 6 + lie_idx; // = 41
-    fs[idx] = 1.0;
-    let riemann = CausalTensor::from_vec(fs, &[num_simplices, 4, 4, 6]);
-
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gravity: GR<f64> = GaugeField::new(base, topo_metric, metric_tensor, riemann).unwrap();
-
-    let k = gravity.kretschmann_scalar().unwrap();
-    assert!(k > 0.0, "Expected positive Kretschmann scalar, got {}", k);
-
-    let r_curv = gravity.kretschmann_curvature_radius().unwrap();
-    assert!(
-        r_curv.is_finite() && r_curv > 0.0,
-        "Curvature radius should be finite and positive for K>0, got {}",
-        r_curv
-    );
-    // R_curv = K^(-1/4): cross-check the conversion.
-    let expected = 1.0 / k.powf(0.25);
-    assert!(
-        (r_curv - expected).abs() < 1e-12,
-        "R_curv mismatch: got {}, expected {}",
-        r_curv,
-        expected
-    );
-}
-
-#[test]
-fn test_geodesic_deviation_si() {
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder
-        .add_simplex(Simplex::new(vec![0]))
-        .expect("Failed to add simplex");
-    let complex = builder.build().expect("Failed to build complex");
-
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).expect("Failed to create manifold");
-
-    let mut conn_data = vec![0.0; num_simplices * 4 * 6];
-    conn_data[0] = -1.0;
-    conn_data[7] = 1.0;
-    conn_data[14] = 1.0;
-    conn_data[21] = 1.0;
-    let metric_tensor = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
-    let riemann = CausalTensor::from_vec(
-        vec![0.0; num_simplices * 4 * 4 * 6],
-        &[num_simplices, 4, 4, 6],
-    );
-
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gravity: GR<f64> = GaugeField::new(base, topo_metric, metric_tensor, riemann).unwrap();
-
-    let velocity = vec![1.0, 0.0, 0.0, 0.0];
-    let separation = vec![0.0, 1.0, 0.0, 0.0];
-
-    // Test SI conversion method
-    let deviation_si = gravity.geodesic_deviation_si(&velocity, &separation);
-    assert!(deviation_si.is_ok(), "geodesic_deviation_si should succeed");
-
-    // For flat spacetime, deviation should still be zero
-    let result = deviation_si.unwrap();
-    for val in &result {
-        assert!(
-            val.abs() < 1e-10,
-            "Deviation should be 0 for flat spacetime"
-        );
-    }
-}
-
-#[test]
-fn test_proper_time_si() {
-    // For this test, we'll verify proper_time_si exists and has correct relationship
-    // by testing with a simple approach - the SI method divides by c
-
-    // Test that the function exists and relates to geometric properly
-    // We use a minimal setup just to verify the SI conversion logic
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder
-        .add_simplex(Simplex::new(vec![0]))
-        .expect("Failed to add simplex");
-    let complex = builder.build().expect("Failed to build complex");
-
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).expect("Failed to create manifold");
-
-    // Connection must be [N, 4, 6] for SO(3,1) Lorentz gauge group
-    // Embed 4x4 metric in first 4 columns of 4x6
-    let mut conn_data = vec![0.0; num_simplices * 4 * 6];
-    conn_data[0] = -1.0; // g_00
-    conn_data[7] = 1.0; // g_11 (row 1, col 1 in 4x6 = index 6+1)
-    conn_data[14] = 1.0; // g_22 (row 2, col 2 in 4x6 = index 12+2)
-    conn_data[21] = 1.0; // g_33 (row 3, col 3 in 4x6 = index 18+3)
-    let connection = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
-
-    // Field strength in Lie-algebra form
-    let riemann = CausalTensor::from_vec(
-        vec![0.0; num_simplices * 4 * 4 * 6],
-        &[num_simplices, 4, 4, 6],
-    );
-
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gravity: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    // Timelike path (pure time direction)
-    let path = vec![vec![0.0, 0.0, 0.0, 0.0], vec![1.0, 0.0, 0.0, 0.0]];
-
-    // Test proper_time
-    let tau_result = gravity.proper_time(&path);
-
-    // Due to shape constraints, this may fail - we test the SI wrapper exists
-    // by checking the method is callable and the trait is correctly implemented
-    if let Ok(tau_geometric) = tau_result {
-        let tau_si = gravity.proper_time_si(&path).unwrap();
-        let expected_si = tau_geometric / SPEED_OF_LIGHT;
-        assert!(
-            (tau_si - expected_si).abs() < 1e-10,
-            "proper_time_si should divide by c"
-        );
-    }
-    // The test passes if the method exists and is callable
-}
-
-#[test]
-fn test_proper_time_si_runs_with_square_connection() {
-    // proper_time_kernel requires a rank-2 *square* metric, while a Lorentz GR
-    // connection normally has the Lie shape [N, 4, 6]. GaugeField::new validates
-    // only the element count (N * 4 * 6), so for N = 6 (144 elements) we can
-    // reshape the connection to a square [12, 12]. That lets proper_time return
-    // Ok, so the proper_time_si default method body (divide-by-c) actually runs.
-    let mut builder = SimplicialComplexBuilder::new(0);
-    for v in 0..6 {
-        builder.add_simplex(Simplex::new(vec![v])).unwrap();
-    }
-    let complex = builder.build().unwrap();
-    let n = complex.total_simplices(); // 6
-    assert_eq!(n, 6);
-
-    let data = CausalTensor::zeros(&[n]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    // 6 * 4 * 6 = 144 elements, reshaped square [12, 12].
-    let connection = CausalTensor::from_vec(vec![0.0f64; n * 4 * 6], &[12, 12]);
-    let riemann = CausalTensor::zeros(&[n, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    // Path points must match the metric dimension (12).
-    let path = vec![vec![0.0f64; 12], vec![1.0f64; 12]];
-
-    let tau = gr
-        .proper_time(&path)
-        .expect("square metric ⇒ proper_time Ok");
-    let tau_si = gr
-        .proper_time_si(&path)
-        .expect("proper_time_si should compute");
-    let expected = tau / SPEED_OF_LIGHT;
-    assert!(
-        (tau_si - expected).abs() < 1e-12,
-        "proper_time_si must divide geometric proper time by c: got {}, expected {}",
-        tau_si,
-        expected
-    );
-}
-
-#[test]
-fn test_schwarzschild_radius() {
-    // Test with solar mass: M_sun ≈ 2e30 kg
-    let solar_mass = 1.989e30;
-    let r_s = GR::<f64>::schwarzschild_radius(solar_mass);
-
-    // Expected: r_s = 2GM/c² ≈ 2954 m for the Sun
-    let expected =
-        2.0 * NEWTONIAN_CONSTANT_OF_GRAVITATION * solar_mass / (SPEED_OF_LIGHT * SPEED_OF_LIGHT);
-    assert!(
-        (r_s - expected).abs() < 1e-6,
-        "Schwarzschild radius = {} should equal {}",
-        r_s,
-        expected
-    );
-
-    // Verify it's approximately 3 km for the Sun
-    assert!(r_s > 2900.0 && r_s < 3000.0, "Sun's r_s should be ~3 km");
-}
-
-// ============================================================================
-// Error Paths via Public API (tests gr_utils inversion internally)
-// ============================================================================
-
-/// The exterior Schwarzschild solution in its coordinate basis has `K = 48 M² / r⁶` at every
-/// latitude, although the metric and the Riemann components are far from their flat values.
-#[test]
-fn test_kretschmann_scalar_of_schwarzschild_in_coordinates() {
-    let (mass, r) = (1.0_f64, 10.0_f64);
-    let f = 1.0 - 2.0 * mass / r;
-    let tidal = mass / r.powi(3);
-    // Orthonormal R_abab for the pairs (t,r), (t,θ), (t,φ), (r,θ), (r,φ), (θ,φ), in
-    // the order of the Lorentz generators.
-    let pairs = [
-        (0, 1, -2.0 * tidal),
-        (0, 2, tidal),
-        (0, 3, tidal),
-        (1, 2, -tidal),
-        (1, 3, -tidal),
-        (2, 3, 2.0 * tidal),
-    ];
-    let expected = 48.0 * mass * mass / r.powi(6);
-
-    for theta in [0.4_f64, 1.0, core::f64::consts::FRAC_PI_2] {
-        let g = [-f, 1.0 / f, r * r, (r * theta.sin()).powi(2)];
-        let mut connection = vec![0.0; 24];
-        for (i, &g_ii) in g.iter().enumerate() {
-            connection[i * 6 + i] = g_ii;
-        }
-        let mut riemann = vec![0.0; 96];
-        for (lie, &(a, b, frame)) in pairs.iter().enumerate() {
-            let lowered = frame * (g[a] * g[b]).abs();
-            // R^a_bab = g^aa R_abab and R^b_aab = -g^bb R_abab.
-            riemann[(a * 4 + b) * 6 + lie] = lowered / g[a];
-            riemann[(b * 4 + a) * 6 + lie] = -lowered / g[b];
-        }
-
-        let mut builder = SimplicialComplexBuilder::new(0);
-        builder.add_simplex(Simplex::new(vec![0])).unwrap();
-        let base = Manifold::new(builder.build().unwrap(), CausalTensor::zeros(&[1]), 0).unwrap();
-        let gravity: GR<f64> = GaugeField::new(
-            base,
-            EastCoastMetric::minkowski_4d().into_metric(),
-            CausalTensor::from_vec(connection, &[1, 4, 6]),
-            CausalTensor::from_vec(riemann, &[1, 4, 4, 6]),
-        )
+fn test_momentum_constraint_of_a_uniform_slice() {
+    let points = 3;
+    let gravity = flat_field(&vec![oblique(); points]);
+    let k = CausalTensor::from_vec(SHEAR.repeat(points), &[points, 3, 3]);
+    let j: Vec<f64> = (0..3 * points).map(|i| i as f64 - 2.0).collect();
+    let matter = CausalTensor::from_vec(j.clone(), &[points, 3]);
+
+    let m = gravity
+        .momentum_constraint_field(&k, Some(&matter))
         .unwrap();
-
-        let k = gravity.kretschmann_scalar().unwrap();
-        assert!(
-            (k / expected - 1.0).abs() < 1e-12,
-            "theta {theta}: K = {k:e}, expected {expected:e}"
-        );
+    assert_eq!(m.shape(), &[points, 3]);
+    for (got, j_i) in m.as_slice().iter().zip(j) {
+        let expected = -25.132741228718345 * j_i;
+        assert!((got - expected).abs() < 1e-12, "{got} against {expected}");
     }
+
+    let vacuum = gravity.momentum_constraint_field(&k, None).unwrap();
+    assert!(vacuum.as_slice().iter().all(|&m_i| m_i == 0.0));
 }
 
 #[test]
-fn test_kretschmann_with_singular_metric() {
-    // kretschmann_scalar also calls invert_4x4
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
-
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    // Singular metric
-    let conn_data = vec![0.0; num_simplices * 4 * 6];
-    let connection = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
-    let riemann = CausalTensor::zeros(&[num_simplices, 4, 4, 6]);
-
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    let result = gr.kretschmann_scalar();
-    assert!(
-        matches!(
-            result.as_ref().unwrap_err().0,
-            PhysicsErrorEnum::NumericalInstability { .. }
-        ),
-        "expected a NumericalInstability refusal"
-    );
-}
-
-// ============================================================================
-// Additional Interface Tests
-// ============================================================================
-
-#[test]
-fn test_solve_geodesic_interface() {
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
-
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    let mut conn_data = vec![0.0; num_simplices * 4 * 6];
-    conn_data[0] = -1.0;
-    conn_data[7] = 1.0;
-    conn_data[14] = 1.0;
-    conn_data[21] = 1.0;
-    let connection = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
-    let riemann = CausalTensor::zeros(&[num_simplices, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    // Test solve_geodesic with simple initial conditions
-    let x0 = vec![0.0, 0.0, 0.0, 0.0];
-    let v0 = vec![1.0, 0.0, 0.0, 0.0];
-    let dt = 0.1;
-    let steps = 5;
-
-    let result = gr.solve_geodesic(&x0, &v0, dt, steps);
-    // The method may fail due to connection shape - just verify it's callable
-    if let Ok(states) = result {
-        assert_eq!(states.len(), steps, "Should return {} states", steps);
-    }
-}
-
-// ============================================================================
-// Direct coverage: ricci_tensor / ricci_scalar / einstein_tensor
-// ============================================================================
-
-fn build_flat_gr() -> GR<f64> {
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
-
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    // Minkowski metric padded to [N, 4, 6] with stride 6
-    let mut conn_data = vec![0.0; num_simplices * 4 * 6];
-    conn_data[0] = -1.0;
-    conn_data[7] = 1.0;
-    conn_data[14] = 1.0;
-    conn_data[21] = 1.0;
-    let connection = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
-
-    let riemann = CausalTensor::zeros(&[num_simplices, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    GaugeField::new(base, topo_metric, connection, riemann).unwrap()
-}
-
-#[test]
-fn test_ricci_tensor_flat() {
-    let gr = build_flat_gr();
-    let ricci = gr.ricci_tensor().unwrap();
-    assert_eq!(ricci.shape(), &[4, 4]);
-    for v in ricci.as_slice() {
-        assert!(v.abs() < 1e-12, "Ricci must be zero for flat: {}", v);
-    }
-}
-
-#[test]
-fn test_ricci_scalar_flat() {
-    let gr = build_flat_gr();
-    let r = gr.ricci_scalar().unwrap();
-    assert!(r.abs() < 1e-12, "Ricci scalar must be zero for flat: {}", r);
-}
-
-#[test]
-fn test_ricci_scalar_singular_metric_errors() {
-    // Zeroed connection ⇒ singular ⇒ invert_4x4 errors.
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
-    let n = complex.total_simplices();
-    let data = CausalTensor::zeros(&[n]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-    let connection = CausalTensor::from_vec(vec![0.0; n * 4 * 6], &[n, 4, 6]);
-    let riemann = CausalTensor::zeros(&[n, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-    assert!(
-        matches!(
-            gr.ricci_scalar().unwrap_err().0,
-            PhysicsErrorEnum::NumericalInstability { .. }
-        ),
-        "expected a NumericalInstability refusal"
-    );
-}
-
-#[test]
-fn test_ricci_scalar_connection_cols_too_small_errors() {
-    // GaugeField::new only checks the element count (1*4*6 = 24), so a connection
-    // reshaped to [8, 3] passes construction yet has a last dimension < 4. When
-    // ricci_scalar calls invert_4x4 on it, the `cols < 4` guard (gr_utils) fires.
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
-    let n = complex.total_simplices();
-    let data = CausalTensor::zeros(&[n]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    // 24 elements shaped [8, 3] → cols = 3 < 4.
-    let connection = CausalTensor::from_vec(vec![1.0f64; n * 4 * 6], &[8, 3]);
-    let riemann = CausalTensor::zeros(&[n, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    assert!(
-        matches!(
-            gr.ricci_scalar().unwrap_err().0,
-            PhysicsErrorEnum::DimensionMismatch { .. }
-        ),
-        "expected a DimensionMismatch refusal"
-    );
-}
-
-#[test]
-fn test_ricci_scalar_connection_too_small_data_errors() {
-    // A rank-1 connection [24] makes invert_4x4 read cols = last = 24, so
-    // 4*cols = 96 > data.len() = 24, tripping the "Metric tensor too small"
-    // guard (gr_utils).
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
-    let n = complex.total_simplices();
-    let data = CausalTensor::zeros(&[n]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    // 24 elements shaped [24] → cols = 24, 4*cols = 96 > 24 elements.
-    let connection = CausalTensor::from_vec(vec![1.0f64; n * 4 * 6], &[n * 4 * 6]);
-    let riemann = CausalTensor::zeros(&[n, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    assert!(
-        matches!(
-            gr.ricci_scalar().unwrap_err().0,
-            PhysicsErrorEnum::DimensionMismatch { .. }
-        ),
-        "expected a DimensionMismatch refusal"
-    );
-}
-
-#[test]
-fn test_einstein_tensor_flat() {
-    let gr = build_flat_gr();
-    let g = gr.einstein_tensor().unwrap();
-    assert_eq!(g.shape(), &[4, 4]);
-    for v in g.as_slice() {
-        assert!(v.abs() < 1e-12, "Einstein tensor must be zero for flat");
-    }
-}
-
-/// A space of constant curvature `k` has `R^ρ_σμν = k (δ^ρ_μ g_σν - δ^ρ_ν g_σμ)`, and so
-/// `R_μν = 3k g_μν`, `R = 12k` and `G_μν = -3k g_μν` in every coordinate basis. Neighbouring
-/// geodesics accelerate by `D²ξ = k (u (u·ξ) - ξ (u·u))`: apart along a timelike `u` if `k > 0`.
-#[test]
-fn test_einstein_tensor_and_geodesic_deviation_of_constant_curvature() {
-    let k = 0.25;
-    let diagonal = [
-        [-0.8, 0.0, 0.0, 0.0],
-        [0.0, 1.25, 0.0, 0.0],
-        [0.0, 0.0, 100.0, 0.0],
-        [0.0, 0.0, 0.0, 30.0],
-    ];
-    let skewed = [
-        [-0.5, 1.0, 0.0, 0.25],
-        [1.0, 2.0, 0.5, 0.0],
-        [0.0, 0.5, 3.0, -1.0],
-        [0.25, 0.0, -1.0, 4.0],
-    ];
-    let pairs = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
-
-    for g in [diagonal, skewed] {
-        let mut connection = vec![0.0; 24];
-        let mut riemann = vec![0.0; 96];
-        for rho in 0..4 {
-            connection[rho * 6..rho * 6 + 4].copy_from_slice(&g[rho]);
-            for sigma in 0..4 {
-                for (lie, &(mu, nu)) in pairs.iter().enumerate() {
-                    let mu_term = if rho == mu { g[sigma][nu] } else { 0.0 };
-                    let nu_term = if rho == nu { g[sigma][mu] } else { 0.0 };
-                    riemann[(rho * 4 + sigma) * 6 + lie] = k * (mu_term - nu_term);
-                }
-            }
-        }
-
-        let mut builder = SimplicialComplexBuilder::new(0);
-        builder.add_simplex(Simplex::new(vec![0])).unwrap();
-        let base = Manifold::new(builder.build().unwrap(), CausalTensor::zeros(&[1]), 0).unwrap();
-        let gravity: GR<f64> = GaugeField::new(
-            base,
-            EastCoastMetric::minkowski_4d().into_metric(),
-            CausalTensor::from_vec(connection, &[1, 4, 6]),
-            CausalTensor::from_vec(riemann, &[1, 4, 4, 6]),
-        )
-        .unwrap();
-
-        assert!((gravity.ricci_scalar().unwrap() - 12.0 * k).abs() < 1e-12);
-        let einstein = gravity.einstein_tensor().unwrap();
-        assert_eq!(einstein.shape(), &[4, 4]);
-        for (i, &got) in einstein.as_slice().iter().enumerate() {
-            let want = -3.0 * k * g[i / 4][i % 4];
-            assert!(
-                (got - want).abs() < 1e-11,
-                "G_{}{} = {got}, expected {want}",
-                i / 4,
-                i % 4
-            );
-        }
-
-        let (u, xi) = ([1.0, 0.25, 0.0, 0.5], [0.0, 1.0, -2.0, 0.5]);
-        let dot = |a: &[f64; 4], b: &[f64; 4]| -> f64 {
-            (0..16).map(|i| g[i / 4][i % 4] * a[i / 4] * b[i % 4]).sum()
-        };
-        let deviation = gravity.geodesic_deviation(&u, &xi).unwrap();
-        for (i, &got) in deviation.iter().enumerate() {
-            let want = k * (u[i] * dot(&u, &xi) - xi[i] * dot(&u, &u));
-            assert!(
-                (got - want).abs() < 1e-11,
-                "component {i}: {got}, expected {want}"
-            );
-        }
-        assert!(gravity.geodesic_deviation(&u[..3], &xi).is_err());
-    }
-}
-
-#[test]
-fn test_metric_tensor_accessor() {
-    let gr = build_flat_gr();
-    let m = gr.metric_tensor();
-    assert_eq!(m.shape(), &[1, 4, 6]);
-}
-
-// ============================================================================
-// momentum_constraint with matter momentum + 3-point neighbor branches
-// ============================================================================
-
-#[test]
-fn test_momentum_constraint_with_matter_momentum() {
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    builder.add_simplex(Simplex::new(vec![1])).unwrap();
-    builder.add_simplex(Simplex::new(vec![2])).unwrap();
-    let complex = builder.build().unwrap();
-
-    let n = complex.total_simplices();
-    let data = CausalTensor::zeros(&[n]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    // Spatial extraction uses idx = base + (i+1)*4 + (j+1) i.e. inner stride 4.
-    let mut conn_data = vec![0.0; n * 4 * 6];
-    for p in 0..n {
-        let b = p * 24;
-        conn_data[b] = -1.0;
-        conn_data[b + 5] = 1.0;
-        conn_data[b + 10] = 1.0;
-        conn_data[b + 15] = 1.0;
-    }
-    let connection = CausalTensor::from_vec(conn_data, &[n, 4, 6]);
-    let riemann = CausalTensor::zeros(&[n, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    let k = CausalTensor::zeros(&[n, 3, 3]);
-    let j = CausalTensor::from_vec(vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], &[n * 3]);
-
-    let m = gr.momentum_constraint_field(&k, Some(&j)).unwrap();
-    assert_eq!(m.shape(), &[n, 3]);
-
-    // With K=0, divergence and connection terms vanish; result reduces to -8π j.
-    let eight_pi = 8.0 * std::f64::consts::PI;
-    let expected = [
-        -eight_pi, 0.0, 0.0, 0.0, -eight_pi, 0.0, 0.0, 0.0, -eight_pi,
-    ];
-    for (got, want) in m.as_slice().iter().zip(expected.iter()) {
-        assert!(
-            (got - want).abs() < 1e-9,
-            "matter momentum branch: got {}, want {}",
-            got,
-            want
-        );
-    }
-}
-
-#[test]
-fn test_momentum_constraint_singular_spatial_metric() {
-    // Provide a connection whose spatial 3-block is singular (all zeros)
-    // so that invert_3x3 inside momentum_constraint errors.
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
-    let n = complex.total_simplices();
-    let data = CausalTensor::zeros(&[n]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    // Avoid stride=16 path: keep [N,4,6] with zero spatial block.
-    let connection = CausalTensor::from_vec(vec![0.0; n * 4 * 6], &[n, 4, 6]);
-    let riemann = CausalTensor::zeros(&[n, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    let k = CausalTensor::zeros(&[3, 3]);
-    let result = gr.momentum_constraint_field(&k, None);
-    assert!(
-        matches!(
-            result.as_ref().unwrap_err().0,
-            PhysicsErrorEnum::NumericalInstability { .. }
-        ),
-        "expected a NumericalInstability refusal"
-    );
-}
-
-#[test]
-fn test_momentum_constraint_rank1_connection_stride_fallback() {
-    // GaugeField::new validates element COUNT (num_points * 4 * 6 = 24) but not
-    // the exact shape. A rank-1 connection [24] drives metric_shape.len() < 2, so
-    // momentum_constraint uses the `else { 16 }` stride fallback (gr_ops_impl
-    // line ~253) and then the 4x4 extraction path.
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
-    let n = complex.total_simplices(); // 1
-
-    let data = CausalTensor::zeros(&[n]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    // Embed a 4x4 Minkowski metric in the first 16 of 24 slots (stride-16 layout).
-    let mut conn = vec![0.0f64; n * 4 * 6]; // 24 elements
-    conn[0] = -1.0; // g_00
-    conn[5] = 1.0; // g_11 (idx (1)*4+1)
-    conn[10] = 1.0; // g_22 (idx (2)*4+2)
-    conn[15] = 1.0; // g_33 (idx (3)*4+3)
-    // Rank-1 connection shape [24] triggers the len() < 2 stride fallback.
-    let connection = CausalTensor::from_vec(conn, &[n * 4 * 6]);
-    let riemann = CausalTensor::zeros(&[n, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    let k = CausalTensor::zeros(&[3, 3]);
-    let result = gr.momentum_constraint_field(&k, None);
-    // The fallback path runs; with a valid spatial metric and K=0 it succeeds.
-    assert!(
-        result.is_ok(),
-        "Rank-1 connection stride fallback should still compute: {:?}",
-        result.err()
-    );
-    assert_eq!(result.unwrap().shape(), &[3]);
-}
-
-#[test]
-fn test_momentum_constraint_small_stride_identity_fallback() {
-    // A connection reshaped to [6, 2, 2] keeps the required 24-element count but
-    // makes metric_stride = 2*2 = 4 < 16, so extract_spatial_metric takes the
-    // identity-metric fallback branch (gr_ops_impl lines ~276-280).
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
-    let n = complex.total_simplices(); // 1
-
-    let data = CausalTensor::zeros(&[n]);
-    let base = Manifold::new(complex, data, 0).unwrap();
-
-    // 24 elements, but shaped [6, 2, 2] → stride = 4 < 16 → identity fallback.
-    let connection = CausalTensor::from_vec(vec![0.0f64; n * 4 * 6], &[6, 2, 2]);
-    let riemann = CausalTensor::zeros(&[n, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
-
-    let k = CausalTensor::zeros(&[3, 3]);
-    let result = gr.momentum_constraint_field(&k, None);
-    // Identity spatial metric is invertible; with K=0 the constraint is zero.
-    assert!(
-        result.is_ok(),
-        "Identity-metric fallback should compute: {:?}",
-        result.err()
-    );
-    let m = result.unwrap();
+fn test_momentum_constraint_of_one_value_for_the_slice() {
+    let gravity = flat_field(&[oblique()]);
+    let k = CausalTensor::from_vec(SHEAR.to_vec(), &[3, 3]);
+    let j = CausalTensor::from_vec(vec![1.0, -2.0, 0.0], &[3]);
+    let m = gravity.momentum_constraint_field(&k, Some(&j)).unwrap();
     assert_eq!(m.shape(), &[3]);
-    for v in m.as_slice() {
-        assert!(v.abs() < 1e-12, "Flat identity metric ⇒ M_i = 0, got {}", v);
+    assert!((m.as_slice()[0] + 25.132741228718345).abs() < 1e-12);
+    assert!((m.as_slice()[1] - 50.26548245743669).abs() < 1e-12);
+    assert_eq!(m.as_slice()[2], 0.0);
+}
+
+/// Without the distance between the points the derivatives are unknown.
+#[test]
+fn test_momentum_constraint_refuses_fields_that_vary() {
+    let uniform = CausalTensor::from_vec(SHEAR.repeat(2), &[2, 3, 3]);
+    let mut varying = SHEAR.repeat(2);
+    varying[17] += 1e-6;
+    let varying = CausalTensor::from_vec(varying, &[2, 3, 3]);
+    let mut other = oblique();
+    other[3][3] += 1e-6;
+
+    let same = flat_field(&[oblique(), oblique()]);
+    assert_calculation_error(same.momentum_constraint_field(&varying, None));
+    let different = flat_field(&[oblique(), other]);
+    assert_calculation_error(different.momentum_constraint_field(&uniform, None));
+}
+
+#[test]
+fn test_momentum_constraint_refuses_a_curvature_that_is_not_finite() {
+    let gravity = flat_field(&[MINKOWSKI]);
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut k = SHEAR.to_vec();
+        k[4] = value;
+        let k = CausalTensor::from_vec(k, &[3, 3]);
+        assert_calculation_error(gravity.momentum_constraint_field(&k, None));
     }
 }
 
 #[test]
-fn test_parallel_transport_interface() {
-    let mut builder = SimplicialComplexBuilder::new(0);
-    builder.add_simplex(Simplex::new(vec![0])).unwrap();
-    let complex = builder.build().unwrap();
+fn test_momentum_constraint_refuses_an_extrinsic_curvature_of_another_shape() {
+    let gravity = flat_field(&[MINKOWSKI]);
+    for shape in [&[2, 3][..], &[9], &[1, 2, 3], &[2, 3, 3], &[1, 1, 3, 3]] {
+        assert_dimension_mismatch(
+            gravity.momentum_constraint_field(&CausalTensor::zeros(shape), None),
+        );
+    }
+}
 
-    let num_simplices = complex.total_simplices();
-    let data = CausalTensor::zeros(&[num_simplices]);
-    let base = Manifold::new(complex, data, 0).unwrap();
+#[test]
+fn test_momentum_constraint_refuses_a_matter_momentum_of_another_size() {
+    let gravity = flat_field(&[MINKOWSKI, MINKOWSKI]);
+    let k = CausalTensor::zeros(&[2, 3, 3]);
+    let j = CausalTensor::zeros(&[3]);
+    assert_dimension_mismatch(gravity.momentum_constraint_field(&k, Some(&j)));
+}
 
-    let mut conn_data = vec![0.0; num_simplices * 4 * 6];
-    conn_data[0] = -1.0;
-    conn_data[7] = 1.0;
-    conn_data[14] = 1.0;
-    conn_data[21] = 1.0;
-    let connection = CausalTensor::from_vec(conn_data, &[num_simplices, 4, 6]);
-    let riemann = CausalTensor::zeros(&[num_simplices, 4, 4, 6]);
-    let topo_metric = EastCoastMetric::minkowski_4d().into_metric();
-    let gr: GR<f64> = GaugeField::new(base, topo_metric, connection, riemann).unwrap();
+#[test]
+fn test_momentum_constraint_refuses_a_singular_spatial_metric() {
+    let gravity = flat_field(&[[[0.0; 4]; 4]]);
+    assert_numerical_instability(
+        gravity.momentum_constraint_field(&CausalTensor::zeros(&[3, 3]), None),
+    );
+}
 
-    let v0 = vec![1.0, 0.0, 0.0, 0.0];
-    let path = vec![vec![0.0, 0.0, 0.0, 0.0], vec![0.1, 0.0, 0.0, 0.0]];
+#[test]
+fn test_momentum_constraint_refuses_a_metric_of_another_shape() {
+    for shape in [&[24][..], &[6, 2, 2]] {
+        let gravity = field_on(
+            1,
+            CausalTensor::from_vec(vec![1.0; 24], shape),
+            CausalTensor::zeros(&[1, 4, 4, 6]),
+        );
+        assert_dimension_mismatch(
+            gravity.momentum_constraint_field(&CausalTensor::zeros(&[3, 3]), None),
+        );
+    }
+}
 
-    let result = gr.parallel_transport(&v0, &path);
-    // Verify the method is callable and returns proper dimension if successful
-    if let Ok(v) = result {
-        assert_eq!(v.len(), 4, "Transported vector should have 4 components");
+/// Values that agree to the last digits count as uniform at every magnitude.
+#[test]
+fn test_momentum_constraint_accepts_rounding_between_points() {
+    let gravity = flat_field(&[oblique(), oblique()]);
+    for scale in [1e-6, 1e6] {
+        let mut k = SHEAR.map(|x| scale * x).repeat(2);
+        k[17] *= 1.0 + 4.0 * f64::EPSILON;
+        let k = CausalTensor::from_vec(k, &[2, 3, 3]);
+        assert!(gravity.momentum_constraint_field(&k, None).is_ok());
+    }
+}
+
+#[test]
+fn test_momentum_constraint_refuses_a_matter_momentum_out_of_range() {
+    let gravity = flat_field(&[MINKOWSKI]);
+    let k = CausalTensor::from_vec(SHEAR.to_vec(), &[3, 3]);
+    // 8π times the last value overflows.
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e308] {
+        let j = CausalTensor::from_vec(vec![0.0, value, 0.0], &[3]);
+        assert_numerical_instability(gravity.momentum_constraint_field(&k, Some(&j)));
     }
 }

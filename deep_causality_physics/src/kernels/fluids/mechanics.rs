@@ -14,6 +14,9 @@ use deep_causality_num::FromPrimitive;
 /// This guards against physically unrealisable inputs (e.g. a numerical
 /// experiment with a negative reference pressure `P_0` and small `\rho g h`)
 /// rather than producing a silently invalid pressure value.
+///
+/// # References
+/// * Batchelor, G. K., "An Introduction to Fluid Dynamics," Cambridge University Press (1967).
 pub fn hydrostatic_pressure_kernel<R>(
     p0: &Pressure<R>,
     density: &Density<R>,
@@ -36,6 +39,11 @@ where
 ///
 /// Solves for $P_2$:
 /// $P_2 = P_1 + \frac{1}{2}\rho(v_1^2 - v_2^2) + \rho g(h_1 - h_2)$
+///
+/// Holds along a streamline of a steady, incompressible flow without viscous losses.
+///
+/// # References
+/// * Batchelor, G. K., "An Introduction to Fluid Dynamics," Cambridge University Press (1967), Ch. 3.
 pub fn bernoulli_pressure_kernel<R>(
     p1: &Pressure<R>,
     v1: &Speed<R>,

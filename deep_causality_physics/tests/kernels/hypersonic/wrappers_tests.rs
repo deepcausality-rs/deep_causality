@@ -11,13 +11,15 @@ use deep_causality_physics::{
     electron_impact_ionization_n_rate_kernel, electron_impact_ionization_o_rate,
     electron_impact_ionization_o_rate_kernel, finite_rate_ionization_fixed_point,
     finite_rate_ionization_fixed_point_kernel, n2_dissociation_equilibrium,
-    n2_dissociation_equilibrium_kernel, no_dissociative_recombination_rate,
+    n2_dissociation_equilibrium_kernel, no_associative_ionization_rate,
+    no_associative_ionization_rate_kernel, no_dissociative_recombination_rate,
     no_dissociative_recombination_rate_kernel, o2_dissociation_equilibrium,
-    o2_dissociation_equilibrium_kernel, park2t_ionization_surrogate,
+    o2_dissociation_equilibrium_kernel, park_controlling_temperature,
+    park_controlling_temperature_kernel, park2t_ionization_surrogate,
     park2t_ionization_surrogate_kernel, rankine_hugoniot_temperature,
     rankine_hugoniot_temperature_kernel, recovery_temperature, recovery_temperature_kernel,
     saha_ionization_fraction, saha_ionization_fraction_kernel, vibrational_relaxation,
-    vibrational_relaxation_kernel,
+    vibrational_relaxation_kernel, zeldovich_exchange_rate, zeldovich_exchange_rate_kernel,
 };
 
 #[test]
@@ -225,6 +227,21 @@ fn test_finite_rate_network_wrappers() {
     );
 
     let t = Temperature::<f64>::new(6_000.0).unwrap();
+    assert_eq!(
+        no_associative_ionization_rate(t).value_cloned().unwrap(),
+        no_associative_ionization_rate_kernel(t).unwrap()
+    );
+    assert_eq!(
+        zeldovich_exchange_rate(t).value_cloned().unwrap(),
+        zeldovich_exchange_rate_kernel(t).unwrap()
+    );
+    let t_vib = Temperature::<f64>::new(3_000.0).unwrap();
+    assert_eq!(
+        park_controlling_temperature(t, t_vib, 0.7)
+            .value_cloned()
+            .unwrap(),
+        park_controlling_temperature_kernel(t, t_vib, 0.7).unwrap()
+    );
     // Delegation, not merely success: `assert!(x.is_ok())` alone passed even when a wrapper
     // discarded its kernel's answer and returned a constant.
     let effect = n2_dissociation_equilibrium(t);

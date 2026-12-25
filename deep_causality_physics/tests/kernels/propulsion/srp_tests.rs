@@ -70,9 +70,9 @@ fn test_thrust_coefficient_rejects_degenerate() {
 fn test_preserved_drag_interpolates_between_knots_and_rejects_nan() {
     // A C_T strictly between two digitized abscissae exercises the
     // interpolation arm (not an exact knot): between 0.46 (0.22) and 0.72
-    // (0.17) the value lies strictly inside (0.17, 0.22).
-    let mid = srp_preserved_drag_fraction_kernel(0.6_f64).unwrap();
-    assert!(mid < 0.22 && mid > 0.17, "interpolated fraction {mid}");
+    // (0.17), a quarter of the way at 0.525, the value is 0.22 − 0.0125.
+    let quarter = srp_preserved_drag_fraction_kernel(0.525_f64).unwrap();
+    assert!((quarter - 0.2075).abs() < 1e-12, "{quarter}");
     // A non-finite C_T reaches the interpolator's finiteness guard (it passes
     // the c_t < 0 check because NaN comparisons are false).
     assert!(
@@ -86,16 +86,15 @@ fn test_preserved_drag_interpolates_between_knots_and_rejects_nan() {
 
 #[test]
 fn test_momentum_flux_ratio_definition() {
-    // J = (rho_j u_j^2)/(rho_inf u_inf^2): equal states -> 1.0.
     let j = momentum_flux_ratio_kernel(
         Density::new(2.0_f64).unwrap(),
-        Speed::new(100.0).unwrap(),
+        Speed::new(300.0).unwrap(),
         Density::new(0.5).unwrap(),
-        Speed::new(200.0).unwrap(),
+        Speed::new(100.0).unwrap(),
     )
     .unwrap();
-    // (2 * 100^2) / (0.5 * 200^2) = 20000 / 20000 = 1.0
-    assert!((j - 1.0).abs() < 1e-12);
+    // (2 * 300^2) / (0.5 * 100^2) = 180000 / 5000
+    assert!((j - 36.0).abs() < 1e-12);
 }
 
 #[test]
@@ -182,9 +181,9 @@ fn test_baseline_axial_coefficient_digitized_points() {
         let got = jarvinen_adams_baseline_axial_coefficient_kernel(m).unwrap();
         assert!((got - ca0).abs() < 1e-9, "M {m}: got {got}, expected {ca0}");
     }
-    // Interpolation between knots stays inside the bracket.
-    let mid = jarvinen_adams_baseline_axial_coefficient_kernel(0.70_f64).unwrap();
-    assert!(mid > 0.60 && mid < 0.68);
+    // A quarter of the way from 0.60 (0.60) to 0.80 (0.68).
+    let quarter = jarvinen_adams_baseline_axial_coefficient_kernel(0.65_f64).unwrap();
+    assert!((quarter - 0.62).abs() < 1e-12, "{quarter}");
 }
 
 #[test]
@@ -216,6 +215,8 @@ fn test_total_axial_force_non_monotone_band() {
     // buys less deceleration than coasting), then rises as thrust dominates.
     let unpowered = JARVINEN_ADAMS_CA0_M2;
     let at_046 = srp_total_axial_force_coefficient_kernel(0.46_f64, 2.0).unwrap();
+    // 0.46 + 0.22·1.25.
+    assert!((at_046 - 0.735).abs() < 1e-12, "{at_046}");
     assert!(
         at_046 < unpowered,
         "low-C_T total axial force {at_046} should dip below unpowered {unpowered}"
@@ -235,7 +236,10 @@ fn test_total_axial_force_non_monotone_band() {
 #[test]
 fn test_flow_regime_margin_sign() {
     let transition = JARVINEN_ADAMS_TRANSITION_CT_M2; // 1.0 at M = 2
-    assert!(srp_flow_regime_margin_kernel(2.0_f64, transition).unwrap() > 0.0);
+    assert_eq!(
+        srp_flow_regime_margin_kernel(2.5_f64, transition).unwrap(),
+        1.5
+    );
     assert!(srp_flow_regime_margin_kernel(0.5_f64, transition).unwrap() < 0.0);
     assert!(
         srp_flow_regime_margin_kernel(1.0_f64, transition)
@@ -261,4 +265,43 @@ fn test_flow_regime_margin_rejects_bad_inputs() {
         ),
         "expected a PhysicalInvariantBroken refusal"
     );
+}
+
+#[test]
+fn test_unpowered_vehicle_has_a_zero_thrust_coefficient_below_the_transition() {
+    let c_t = srp_thrust_coefficient_kernel(
+        Force::new(0.0_f64).unwrap(),
+        Pressure::new(500.0).unwrap(),
+        Area::new(0.5).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(c_t, 0.0);
+    assert_eq!(srp_flow_regime_margin_kernel(c_t, 1.5).unwrap(), -1.5);
+}
+
+#[test]
+fn test_srp_similarity_numbers_refuse_a_non_finite_divisor_or_result() {
+    let thrust = Force::<f64>::new(1.0e5).unwrap();
+    let area = Area::<f64>::new(1.0).unwrap();
+    let rho = Density::<f64>::new(1.0).unwrap();
+    let u = Speed::<f64>::new(1.0).unwrap();
+    for bad in [f64::NAN, f64::INFINITY] {
+        for err in [
+            srp_thrust_coefficient_kernel(thrust, Pressure::new_unchecked(bad), area).unwrap_err(),
+            srp_thrust_coefficient_kernel(
+                Force::new_unchecked(bad),
+                Pressure::new(1.0e4).unwrap(),
+                area,
+            )
+            .unwrap_err(),
+            momentum_flux_ratio_kernel(rho, u, rho, Speed::new_unchecked(bad)).unwrap_err(),
+            momentum_flux_ratio_kernel(rho, Speed::new_unchecked(bad), rho, u).unwrap_err(),
+        ] {
+            assert!(
+                matches!(&err.0, PhysicsErrorEnum::PhysicalInvariantBroken(m)
+                    if m.contains("finite")),
+                "{err:?}"
+            );
+        }
+    }
 }
