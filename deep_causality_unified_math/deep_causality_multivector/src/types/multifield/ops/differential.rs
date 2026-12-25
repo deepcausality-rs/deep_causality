@@ -137,7 +137,7 @@ where
         T: Ring + core::ops::Neg<Output = T>,
     {
         let n = self.metric.dimension();
-        let gammas = gamma::get_gammas::<T>(&self.metric);
+        let gammas = gamma::gammas::<T>(n);
         let matrix_dim = Self::compute_matrix_dim(n);
 
         // Applies gamma matrix to a field tensor

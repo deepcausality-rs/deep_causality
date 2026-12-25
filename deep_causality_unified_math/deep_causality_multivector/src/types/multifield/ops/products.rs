@@ -62,6 +62,7 @@ where
             .collect();
 
         Self::from_coefficients(&mvs_res, self.shape, self.dx)
+            .expect("a field holds one multivector per cell, of a metric with matrices")
     }
 
     /// Computes the cross product via Hodge dual of wedge.
@@ -92,5 +93,6 @@ where
 
         // Upload
         Self::from_coefficients(&mvs, self.shape, self.dx)
+            .expect("a field holds one multivector per cell, of a metric with matrices")
     }
 }

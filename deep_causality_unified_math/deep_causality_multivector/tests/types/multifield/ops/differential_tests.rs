@@ -55,7 +55,7 @@ fn sample(
     let mvs: Vec<_> = cells(shape)
         .map(|c| f([0, 1, 2].map(|a| c[a] as f64 * dx[a])))
         .collect();
-    CausalMultiField::from_coefficients(&mvs, shape, dx)
+    CausalMultiField::from_coefficients(&mvs, shape, dx).unwrap()
 }
 
 fn is_interior(shape: [usize; 3], cell: [usize; 3], axis: usize) -> bool {
@@ -124,7 +124,7 @@ fn test_partial_derivative_is_zero_on_axes_shorter_than_three_cells() {
             let mut shape = [3, 3, 3];
             shape[axis as usize] = extent;
             let mvs = random_mvs(7, 9 * extent, metric);
-            let field = CausalMultiField::from_coefficients(&mvs, shape, DX);
+            let field = CausalMultiField::from_coefficients(&mvs, shape, DX).unwrap();
             for other in AXES {
                 let derivative = field.partial_derivative(other);
                 assert_eq!(derivative.shape(), field.data().shape());
@@ -153,7 +153,7 @@ fn test_partial_derivative_converges_with_second_order() {
             let mvs: Vec<_> = [1.0 - h, 1.0, 1.0 + h]
                 .map(|x: f64| CausalMultiVector::scalar(x.sin(), metric))
                 .to_vec();
-            let field = CausalMultiField::from_coefficients(&mvs, shape, dx);
+            let field = CausalMultiField::from_coefficients(&mvs, shape, dx).unwrap();
             let derivative = coefficients(field.partial_derivative(axis), &field);
             derivative[1].data()[0] - 1.0_f64.cos()
         };
@@ -166,7 +166,8 @@ fn test_partial_derivative_converges_with_second_order() {
 fn test_partial_derivative_reads_a_permuted_tensor_in_shape_order() {
     // The transpose of every cell matrix commutes with a derivative along the grid.
     let field =
-        CausalMultiField::from_coefficients(&random_mvs(7, 60, Metric::Euclidean(3)), SHAPE, DX);
+        CausalMultiField::from_coefficients(&random_mvs(7, 60, Metric::Euclidean(3)), SHAPE, DX)
+            .unwrap();
     let transpose = |t: &CausalTensor<f64>| t.permute_axes(&[0, 1, 2, 4, 3]).expect("five axes");
     let transposed = CausalMultiField::from((transpose(field.data()), field.metric(), DX, SHAPE));
 
@@ -265,7 +266,9 @@ fn test_curl_of_a_scalar_gradient_vanishes() {
         .iter()
         .map(|mv| CausalMultiVector::scalar(mv.data()[0], metric))
         .collect();
-    let gradient = CausalMultiField::from_coefficients(&phi, shape, DX).gradient();
+    let gradient = CausalMultiField::from_coefficients(&phi, shape, DX)
+        .unwrap()
+        .gradient();
     let curl = gradient.curl().to_coefficients();
 
     let zero = CausalMultiVector::scalar(0.0, metric);

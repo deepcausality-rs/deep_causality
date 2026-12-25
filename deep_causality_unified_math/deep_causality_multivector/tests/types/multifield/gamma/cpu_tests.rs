@@ -9,7 +9,8 @@
 
 use deep_causality_metric::Metric;
 use deep_causality_multivector::{
-    CausalMultiVector, get_basis_gammas, get_dual_basis_gammas, get_gammas, matrix_dim, num_blades,
+    CausalMultiVector, CausalMultiVectorError, get_basis_gammas, get_dual_basis_gammas, get_gammas,
+    matrix_dim, num_blades,
 };
 use deep_causality_tensor::CausalTensor;
 
@@ -62,70 +63,52 @@ fn test_matrix_dim_and_num_blades() {
 
 #[test]
 fn test_tensor_shapes() {
-    for n in 0..=5 {
+    for n in 0..=3 {
         let metric = Metric::Euclidean(n);
         let (d, b) = (matrix_dim(n), num_blades(n));
-        assert_eq!(get_gammas::<f64>(&metric).shape(), &[n, d, d]);
-        assert_eq!(get_basis_gammas::<f64>(&metric).shape(), &[b, d, d]);
-        assert_eq!(get_dual_basis_gammas::<f64>(&metric).shape(), &[b, d, d]);
+        assert_eq!(get_gammas::<f64>(&metric).unwrap().shape(), &[n, d, d]);
+        assert_eq!(
+            get_basis_gammas::<f64>(&metric).unwrap().shape(),
+            &[b, d, d]
+        );
+        assert_eq!(
+            get_dual_basis_gammas::<f64>(&metric).unwrap().shape(),
+            &[b, d, d]
+        );
     }
 }
 
 #[test]
 fn test_gammas_satisfy_the_clifford_relation() {
-    // {γ_i, γ_j} = 2 g_ij I, for positive and null generators in any order.
-    let sign_patterns: [&[i32]; 10] = [
-        &[1],
-        &[0],
-        &[1, 1],
-        &[1, 0],
-        &[0, 1],
-        &[1, 1, 1],
-        &[1, 1, 0],
-        &[0, 1, 1],
-        &[1, 0, 1],
-        &[0, 0, 1],
-    ];
-    for signs in sign_patterns {
-        let metric = Metric::from_signs(signs).expect("valid signs");
-        let (d, gammas) = matrices(get_gammas::<f64>(&metric));
-        for i in 0..signs.len() {
-            for j in 0..signs.len() {
-                let g_ij = if i == j { f64::from(signs[i]) } else { 0.0 };
+    // {γ_i, γ_j} = 2 δ_ij I
+    for n in 1..=3 {
+        let (d, gammas) = matrices(get_gammas::<f64>(&Metric::Euclidean(n)).unwrap());
+        for i in 0..n {
+            for j in 0..n {
+                let square = if i == j { 2.0 } else { 0.0 };
                 assert_eq!(
                     anticommutator(d, &gammas[i], &gammas[j]),
-                    scaled_identity(d, 2.0 * g_ij),
-                    "generators {i}, {j} of {signs:?}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn test_every_euclidean_generator_squares_to_the_identity() {
-    for n in 1..=7 {
-        let (d, gammas) = matrices(get_gammas::<f64>(&Metric::Euclidean(n)));
-        for (i, g) in gammas.iter().enumerate() {
-            assert_eq!(mul(d, g, g), scaled_identity(d, 1.0), "γ_{i} of Cl({n})");
-        }
-    }
-}
-
-#[test]
-fn test_generators_of_one_level_and_even_generators_anticommute() {
-    // Generators 2k and 2k + 1 share tensor factor k; even generators sit on distinct factors.
-    for n in 2..=7 {
-        let (d, gammas) = matrices(get_gammas::<f64>(&Metric::Euclidean(n)));
-        for i in (0..n).step_by(2) {
-            for j in (i + 1..n).filter(|&j| j == i + 1 || j % 2 == 0) {
-                assert_eq!(
-                    anticommutator(d, &gammas[i], &gammas[j]),
-                    scaled_identity(d, 0.0),
+                    scaled_identity(d, square),
                     "generators {i}, {j} of Cl({n})"
                 );
             }
         }
+    }
+}
+
+#[test]
+fn test_metrics_without_a_representation_are_rejected() {
+    for metric in [
+        Metric::Euclidean(4),
+        Metric::NonEuclidean(1),
+        Metric::Minkowski(4),
+        Metric::PGA(3),
+        Metric::from_signature(2, 0, 1),
+    ] {
+        let expected = Err(CausalMultiVectorError::unsupported_matrix_metric(metric));
+        assert_eq!(get_gammas::<f64>(&metric), expected);
+        assert_eq!(get_basis_gammas::<f64>(&metric), expected);
+        assert_eq!(get_dual_basis_gammas::<f64>(&metric), expected);
     }
 }
 
@@ -135,7 +118,7 @@ fn test_basis_gammas_multiply_like_the_blades() {
     for n in 0..=3 {
         let metric = Metric::Euclidean(n);
         let blades = num_blades(n);
-        let (d, basis) = matrices(get_basis_gammas::<f64>(&metric));
+        let (d, basis) = matrices(get_basis_gammas::<f64>(&metric).unwrap());
         let blade = |i: usize| {
             let data = (0..blades).map(|k| if k == i { 1.0 } else { 0.0 });
             CausalMultiVector::new(data.collect(), metric).expect("2^n coefficients")
@@ -159,10 +142,10 @@ fn test_basis_gammas_multiply_like_the_blades() {
 
 #[test]
 fn test_single_generator_blades_are_the_generators() {
-    for n in 1..=5 {
+    for n in 1..=3 {
         let metric = Metric::Euclidean(n);
-        let (_, gammas) = matrices(get_gammas::<f64>(&metric));
-        let (_, basis) = matrices(get_basis_gammas::<f64>(&metric));
+        let (_, gammas) = matrices(get_gammas::<f64>(&metric).unwrap());
+        let (_, basis) = matrices(get_basis_gammas::<f64>(&metric).unwrap());
         for (i, g) in gammas.iter().enumerate() {
             assert_eq!(&basis[1 << i], g, "blade of generator {i} in Cl({n})");
         }
@@ -171,10 +154,10 @@ fn test_single_generator_blades_are_the_generators() {
 
 #[test]
 fn test_dual_basis_is_the_transposed_inverse() {
-    for n in 0..=5 {
+    for n in 0..=3 {
         let metric = Metric::Euclidean(n);
-        let (d, basis) = matrices(get_basis_gammas::<f64>(&metric));
-        let (_, dual) = matrices(get_dual_basis_gammas::<f64>(&metric));
+        let (d, basis) = matrices(get_basis_gammas::<f64>(&metric).unwrap());
+        let (_, dual) = matrices(get_dual_basis_gammas::<f64>(&metric).unwrap());
         for (i, (b, dual_b)) in basis.iter().zip(&dual).enumerate() {
             let inverse: Matrix = (0..d * d).map(|n| dual_b[n % d * d + n / d]).collect();
             assert_eq!(
@@ -189,10 +172,10 @@ fn test_dual_basis_is_the_transposed_inverse() {
 #[test]
 fn test_dual_basis_is_trace_orthogonal() {
     // Σ_rc Γ_I[r, c] Dual_J[r, c] = Tr(Γ_I Γ_J⁻¹) = D δ_IJ
-    for n in 0..=5 {
+    for n in 0..=3 {
         let metric = Metric::Euclidean(n);
-        let (d, basis) = matrices(get_basis_gammas::<f64>(&metric));
-        let (_, dual) = matrices(get_dual_basis_gammas::<f64>(&metric));
+        let (d, basis) = matrices(get_basis_gammas::<f64>(&metric).unwrap());
+        let (_, dual) = matrices(get_dual_basis_gammas::<f64>(&metric).unwrap());
         for (i, b) in basis.iter().enumerate() {
             for (j, dual_b) in dual.iter().enumerate() {
                 let trace: f64 = b.iter().zip(dual_b).map(|(x, y)| x * y).sum();

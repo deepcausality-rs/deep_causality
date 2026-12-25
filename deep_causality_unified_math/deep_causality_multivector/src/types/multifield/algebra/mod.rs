@@ -108,6 +108,7 @@ where
         let mvs = self.to_coefficients();
         let reversed: Vec<_> = mvs.iter().map(|mv| mv.reversion()).collect();
         Self::from_coefficients(&reversed, self.shape, self.dx)
+            .expect("a field holds one multivector per cell, of a metric with matrices")
     }
 
     /// Computes the multiplicative inverse of the field.
@@ -123,6 +124,7 @@ where
             .map(|mv| mv.inverse().expect("Failed to invert multivector"))
             .collect();
         Self::from_coefficients(&inverted, self.shape, self.dx)
+            .expect("a field holds one multivector per cell, of a metric with matrices")
     }
 }
 

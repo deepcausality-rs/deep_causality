@@ -9,6 +9,7 @@
 
 use deep_causality_metric::Metric;
 use deep_causality_multivector::{CausalMultiField, CausalMultiVector, MultiVector};
+use deep_causality_tensor::CausalTensor;
 
 const SHAPE: [usize; 3] = [2, 1, 3];
 const DX: [f64; 3] = [0.5, 0.25, 2.0];
@@ -32,7 +33,7 @@ fn random_mvs(seed: u64, count: usize, metric: Metric) -> Vec<CausalMultiVector<
 }
 
 fn field(mvs: &[CausalMultiVector<f64>]) -> CausalMultiField<f64> {
-    CausalMultiField::from_coefficients(mvs, SHAPE, DX)
+    CausalMultiField::from_coefficients(mvs, SHAPE, DX).unwrap()
 }
 
 /// Compares every coefficient and the geometry.
@@ -181,7 +182,9 @@ fn test_double_hodge_dual_negates_in_cl3() {
 #[test]
 #[should_panic(expected = "Hodge dual failed")]
 fn test_hodge_dual_of_a_degenerate_metric_panics() {
-    CausalMultiField::<f64>::zeros(SHAPE, Metric::PGA(3), DX).hodge_dual();
+    let [x, y, z] = SHAPE;
+    let data = CausalTensor::<f64>::zeros(&[x, y, z, 4, 4]);
+    CausalMultiField::from((data, Metric::PGA(3), DX, SHAPE)).hodge_dual();
 }
 
 // =============================================================================
@@ -194,15 +197,15 @@ macro_rules! mismatch_panics {
         #[test]
         #[should_panic(expected = "Shape mismatch")]
         fn $shape_test() {
-            let a = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX);
-            let _ = a.$op(&CausalMultiField::ones([1, 1, 1], Metric::Euclidean(3), DX));
+            let a = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX).unwrap();
+            let _ = a.$op(&CausalMultiField::ones([1, 1, 1], Metric::Euclidean(3), DX).unwrap());
         }
 
         #[test]
         #[should_panic(expected = "Metric mismatch")]
         fn $metric_test() {
-            let a = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX);
-            let _ = a.$op(&CausalMultiField::ones(SHAPE, Metric::Minkowski(3), DX));
+            let a = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX).unwrap();
+            let _ = a.$op(&CausalMultiField::ones(SHAPE, Metric::Euclidean(2), DX).unwrap());
         }
     )*};
 }

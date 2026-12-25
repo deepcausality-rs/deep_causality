@@ -16,18 +16,9 @@ use deep_causality_tensor::CausalTensor;
 #[test]
 fn test_metric_returns_correct_signature() {
     let metric = Metric::from_signature(3, 0, 0);
-    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
+    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]).unwrap();
 
     assert_eq!(field.metric(), metric);
-}
-
-#[test]
-fn test_metric_with_mixed_signature() {
-    let metric = Metric::from_signature(1, 3, 0); // Minkowski-like
-    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    assert_eq!(field.metric(), metric);
-    assert_eq!(field.metric().dimension(), 4);
 }
 
 // =============================================================================
@@ -38,7 +29,7 @@ fn test_metric_with_mixed_signature() {
 fn test_dx_returns_correct_spacing() {
     let metric = Metric::from_signature(3, 0, 0);
     let dx = [0.5, 1.0, 2.0];
-    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, dx);
+    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, dx).unwrap();
 
     assert_eq!(*field.dx(), dx);
 }
@@ -47,7 +38,7 @@ fn test_dx_returns_correct_spacing() {
 fn test_dx_with_uniform_spacing() {
     let metric = Metric::from_signature(3, 0, 0);
     let dx = [1.0, 1.0, 1.0];
-    let field = CausalMultiField::<f32>::zeros([4, 4, 4], metric, dx);
+    let field = CausalMultiField::<f32>::zeros([4, 4, 4], metric, dx).unwrap();
 
     assert_eq!(field.dx()[0], 1.0);
     assert_eq!(field.dx()[1], 1.0);
@@ -62,7 +53,7 @@ fn test_dx_with_uniform_spacing() {
 fn test_shape_returns_correct_dimensions() {
     let metric = Metric::from_signature(3, 0, 0);
     let shape = [4, 5, 6];
-    let field = CausalMultiField::<f32>::zeros(shape, metric, [1.0, 1.0, 1.0]);
+    let field = CausalMultiField::<f32>::zeros(shape, metric, [1.0, 1.0, 1.0]).unwrap();
 
     assert_eq!(*field.shape(), shape);
 }
@@ -71,7 +62,7 @@ fn test_shape_returns_correct_dimensions() {
 fn test_shape_with_cubic_grid() {
     let metric = Metric::from_signature(3, 0, 0);
     let shape = [8, 8, 8];
-    let field = CausalMultiField::<f32>::zeros(shape, metric, [1.0, 1.0, 1.0]);
+    let field = CausalMultiField::<f32>::zeros(shape, metric, [1.0, 1.0, 1.0]).unwrap();
 
     assert_eq!(field.shape()[0], 8);
     assert_eq!(field.shape()[1], 8);
@@ -86,7 +77,7 @@ fn test_shape_with_cubic_grid() {
 fn test_num_cells_calculates_product() {
     let metric = Metric::from_signature(3, 0, 0);
     let shape = [2, 3, 4];
-    let field = CausalMultiField::<f32>::zeros(shape, metric, [1.0, 1.0, 1.0]);
+    let field = CausalMultiField::<f32>::zeros(shape, metric, [1.0, 1.0, 1.0]).unwrap();
 
     assert_eq!(field.num_cells(), 2 * 3 * 4);
 }
@@ -95,7 +86,7 @@ fn test_num_cells_calculates_product() {
 fn test_num_cells_with_unit_dimension() {
     let metric = Metric::from_signature(3, 0, 0);
     let shape = [1, 1, 1];
-    let field = CausalMultiField::<f32>::zeros(shape, metric, [1.0, 1.0, 1.0]);
+    let field = CausalMultiField::<f32>::zeros(shape, metric, [1.0, 1.0, 1.0]).unwrap();
 
     assert_eq!(field.num_cells(), 1);
 }
@@ -104,7 +95,7 @@ fn test_num_cells_with_unit_dimension() {
 fn test_num_cells_with_large_grid() {
     let metric = Metric::from_signature(3, 0, 0);
     let shape = [10, 10, 10];
-    let field = CausalMultiField::<f32>::zeros(shape, metric, [1.0, 1.0, 1.0]);
+    let field = CausalMultiField::<f32>::zeros(shape, metric, [1.0, 1.0, 1.0]).unwrap();
 
     assert_eq!(field.num_cells(), 1000);
 }
@@ -117,7 +108,7 @@ fn test_num_cells_with_large_grid() {
 fn test_matrix_dim_for_cl3() {
     // Cl(3,0,0): N=3, ceil(3/2)=2, 2^2=4
     let metric = Metric::from_signature(3, 0, 0);
-    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
+    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]).unwrap();
 
     assert_eq!(field.matrix_dim(), 4);
 }
@@ -126,36 +117,18 @@ fn test_matrix_dim_for_cl3() {
 fn test_matrix_dim_for_cl2() {
     // Cl(2,0,0): N=2, ceil(2/2)=1, 2^1=2
     let metric = Metric::from_signature(2, 0, 0);
-    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
+    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]).unwrap();
 
     assert_eq!(field.matrix_dim(), 2);
-}
-
-#[test]
-fn test_matrix_dim_for_cl4() {
-    // Cl(4,0,0): N=4, ceil(4/2)=2, 2^2=4
-    let metric = Metric::from_signature(4, 0, 0);
-    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    assert_eq!(field.matrix_dim(), 4);
 }
 
 #[test]
 fn test_matrix_dim_for_cl1() {
     // Cl(1,0,0): N=1, ceil(1/2)=1, 2^1=2
     let metric = Metric::from_signature(1, 0, 0);
-    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
+    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]).unwrap();
 
     assert_eq!(field.matrix_dim(), 2);
-}
-
-#[test]
-fn test_matrix_dim_for_minkowski() {
-    // Cl(1,3,0): N=4, ceil(4/2)=2, 2^2=4
-    let metric = Metric::from_signature(1, 3, 0);
-    let field = CausalMultiField::<f32>::zeros([2, 2, 2], metric, [1.0, 1.0, 1.0]);
-
-    assert_eq!(field.matrix_dim(), 4);
 }
 
 // =============================================================================
@@ -166,7 +139,7 @@ fn test_matrix_dim_for_minkowski() {
 fn test_data_returns_tensor_reference() {
     let metric = Metric::from_signature(3, 0, 0);
     let shape = [2, 2, 2];
-    let field = CausalMultiField::<f32>::zeros(shape, metric, [1.0, 1.0, 1.0]);
+    let field = CausalMultiField::<f32>::zeros(shape, metric, [1.0, 1.0, 1.0]).unwrap();
 
     let data = field.data();
     let tensor_shape = CausalTensor::shape(data);

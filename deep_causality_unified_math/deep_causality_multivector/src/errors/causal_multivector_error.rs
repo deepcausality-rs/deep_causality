@@ -30,6 +30,8 @@ pub enum CausalMultiVectorErrorInner {
     /// Raised by the partial `Adjunction` operations, `counit` and `right_adjunct`, which return a
     /// bare `B` taken out of the container. An empty multivector has no `B` to give.
     EmptyMultiVector,
+    /// Error when the real matrix representation is asked for a metric it does not represent.
+    UnsupportedMatrixMetric(Metric),
 }
 
 impl core::error::Error for CausalMultiVectorError {}
@@ -39,6 +41,13 @@ impl CausalMultiVectorError {
     pub fn empty_multivector() -> Self {
         Self {
             inner: CausalMultiVectorErrorInner::EmptyMultiVector,
+        }
+    }
+
+    /// Creates an UnsupportedMatrixMetric error, for a metric without a matrix representation.
+    pub fn unsupported_matrix_metric(metric: Metric) -> Self {
+        Self {
+            inner: CausalMultiVectorErrorInner::UnsupportedMatrixMetric(metric),
         }
     }
 
@@ -99,6 +108,13 @@ impl fmt::Display for CausalMultiVectorError {
                     f,
                     "Metric mismatch between operands: {:?} vs {:?}",
                     left, right
+                )
+            }
+            CausalMultiVectorErrorInner::UnsupportedMatrixMetric(metric) => {
+                write!(
+                    f,
+                    "No matrix representation for metric {:?}: only Euclidean metrics of dimension 0 to 3 have one",
+                    metric
                 )
             }
             CausalMultiVectorErrorInner::EmptyMultiVector => {

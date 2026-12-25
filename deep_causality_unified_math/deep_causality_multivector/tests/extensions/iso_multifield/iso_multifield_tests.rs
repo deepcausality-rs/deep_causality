@@ -22,7 +22,7 @@ fn make_field() -> CausalMultiField<f32> {
             CausalMultiVector::new(data, Metric::from_signature(2, 0, 0)).expect("2^2 coefficients")
         })
         .collect();
-    CausalMultiField::from_coefficients(&mvs, [2, 1, 3], [0.1, 0.2, 0.3])
+    CausalMultiField::from_coefficients(&mvs, [2, 1, 3], [0.1, 0.2, 0.3]).unwrap()
 }
 
 // =============================================================================

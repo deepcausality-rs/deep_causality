@@ -18,20 +18,23 @@ fn assert_same_values(narrow: CausalTensor<f32>, wide: CausalTensor<f64>) {
 #[test]
 fn test_gammas_agree_across_precisions() {
     let metric = Metric::from_signature(3, 0, 0);
-    assert_same_values(get_gammas(&metric), get_gammas(&metric));
+    assert_same_values(get_gammas(&metric).unwrap(), get_gammas(&metric).unwrap());
 }
 
 #[test]
 fn test_basis_gammas_agree_across_precisions() {
     let metric = Metric::from_signature(3, 0, 0);
-    assert_same_values(get_basis_gammas(&metric), get_basis_gammas(&metric));
+    assert_same_values(
+        get_basis_gammas(&metric).unwrap(),
+        get_basis_gammas(&metric).unwrap(),
+    );
 }
 
 #[test]
 fn test_dual_basis_gammas_agree_across_precisions() {
     let metric = Metric::from_signature(3, 0, 0);
     assert_same_values(
-        get_dual_basis_gammas(&metric),
-        get_dual_basis_gammas(&metric),
+        get_dual_basis_gammas(&metric).unwrap(),
+        get_dual_basis_gammas(&metric).unwrap(),
     );
 }

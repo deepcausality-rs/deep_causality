@@ -39,7 +39,7 @@ fn operand_pairs() -> Vec<[Vec<CausalMultiVector<f64>>; 2]> {
 }
 
 fn field(mvs: &[CausalMultiVector<f64>]) -> CausalMultiField<f64> {
-    CausalMultiField::from_coefficients(mvs, SHAPE, DX)
+    CausalMultiField::from_coefficients(mvs, SHAPE, DX).unwrap()
 }
 
 fn cellwise(
@@ -65,7 +65,11 @@ fn assert_field(actual: &CausalMultiField<f64>, expected: &[CausalMultiVector<f6
 #[test]
 fn test_is_zero_reads_every_coefficient_of_every_cell() {
     let metric = Metric::Euclidean(2);
-    assert!(CausalMultiField::<f64>::zeros(SHAPE, metric, DX).is_zero());
+    assert!(
+        CausalMultiField::<f64>::zeros(SHAPE, metric, DX)
+            .unwrap()
+            .is_zero()
+    );
 
     for cell in 0..6 {
         for blade in 0..4 {
@@ -129,7 +133,7 @@ fn test_mul_is_the_cellwise_geometric_product() {
 #[test]
 fn test_ones_is_the_two_sided_identity_of_mul() {
     for [a, _] in operand_pairs() {
-        let one = CausalMultiField::ones(SHAPE, a[0].metric(), DX);
+        let one = CausalMultiField::ones(SHAPE, a[0].metric(), DX).unwrap();
         assert_field(&(&one * &field(&a)), &a);
         assert_field(&(&field(&a) * &one), &a);
     }
@@ -146,16 +150,16 @@ macro_rules! mismatch_panics {
         #[test]
         #[should_panic(expected = "Shape mismatch")]
         fn $shape_test() {
-            let $a = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX);
-            let $b = CausalMultiField::<f64>::ones([1, 1, 1], Metric::Euclidean(3), DX);
+            let $a = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX).unwrap();
+            let $b = CausalMultiField::<f64>::ones([1, 1, 1], Metric::Euclidean(3), DX).unwrap();
             let _ = $op;
         }
 
         #[test]
         #[should_panic(expected = "Metric mismatch")]
         fn $metric_test() {
-            let $a = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX);
-            let $b = CausalMultiField::<f64>::ones(SHAPE, Metric::Minkowski(3), DX);
+            let $a = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX).unwrap();
+            let $b = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(2), DX).unwrap();
             let _ = $op;
         }
     )*};

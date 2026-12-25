@@ -33,6 +33,7 @@ where
 
         // Upload back
         Self::from_coefficients(&mvs, self.shape, self.dx)
+            .expect("a field holds one multivector per cell, of a metric with matrices")
     }
 
     /// Extracts the scalar part (grade 0): ⟨F⟩₀.

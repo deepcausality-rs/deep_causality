@@ -30,7 +30,7 @@ fn random_mvs(seed: u64, count: usize, metric: Metric) -> Vec<CausalMultiVector<
 }
 
 fn field(mvs: &[CausalMultiVector<f64>]) -> CausalMultiField<f64> {
-    CausalMultiField::from_coefficients(mvs, SHAPE, DX)
+    CausalMultiField::from_coefficients(mvs, SHAPE, DX).unwrap()
 }
 
 /// Keeps the coefficients of the given blades and clears the others.

@@ -32,7 +32,7 @@ fn random_mvs(seed: u64, count: usize, metric: Metric) -> Vec<CausalMultiVector<
 }
 
 fn field(mvs: &[CausalMultiVector<f64>]) -> CausalMultiField<f64> {
-    CausalMultiField::from_coefficients(mvs, SHAPE, DX)
+    CausalMultiField::from_coefficients(mvs, SHAPE, DX).unwrap()
 }
 
 /// Compares every coefficient and the geometry.
@@ -121,15 +121,15 @@ macro_rules! mismatch_panics {
         #[test]
         #[should_panic(expected = "Shape mismatch")]
         fn $shape_test() {
-            let a = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX);
-            let _ = a.$op(&CausalMultiField::ones([1, 1, 1], Metric::Euclidean(3), DX));
+            let a = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX).unwrap();
+            let _ = a.$op(&CausalMultiField::ones([1, 1, 1], Metric::Euclidean(3), DX).unwrap());
         }
 
         #[test]
         #[should_panic(expected = "Metric mismatch")]
         fn $metric_test() {
-            let a = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX);
-            let _ = a.$op(&CausalMultiField::ones(SHAPE, Metric::Minkowski(3), DX));
+            let a = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX).unwrap();
+            let _ = a.$op(&CausalMultiField::ones(SHAPE, Metric::Euclidean(2), DX).unwrap());
         }
     )*};
 }
@@ -163,7 +163,7 @@ fn test_normalize_has_unit_magnitude_and_keeps_the_direction() {
 #[test]
 fn test_normalize_zero_field_is_returned_unchanged() {
     // A zero field has no direction; scaling by 1 / 0 would fill it with NaN.
-    let field = CausalMultiField::<f64>::zeros(SHAPE, Metric::Euclidean(3), DX);
+    let field = CausalMultiField::<f64>::zeros(SHAPE, Metric::Euclidean(3), DX).unwrap();
     assert_eq!(field.normalize(), field);
 }
 
@@ -190,7 +190,7 @@ fn test_inverse_of_versors_is_two_sided() {
     let inverse = a.inverse();
 
     // Rounding of the division by the squared norm and of one matrix product.
-    let one = CausalMultiField::ones(SHAPE, metric, DX);
+    let one = CausalMultiField::ones(SHAPE, metric, DX).unwrap();
     assert!(max_difference(&(&a * &inverse), &one) < 1e-14);
     assert!(max_difference(&(&inverse * &a), &one) < 1e-14);
     assert_eq!(inverse.dx(), &DX);
@@ -205,7 +205,8 @@ fn test_inverse_of_a_scaled_vector() {
         &[mv([0.0, 2.0, 0.0, 0.0]), mv([4.0, 0.0, 0.0, 0.0])],
         [2, 1, 1],
         DX,
-    );
+    )
+    .unwrap();
     assert_eq!(
         a.inverse().to_coefficients(),
         [mv([0.0, 0.5, 0.0, 0.0]), mv([0.25, 0.0, 0.0, 0.0])]
@@ -215,7 +216,9 @@ fn test_inverse_of_a_scaled_vector() {
 #[test]
 #[should_panic(expected = "Failed to invert multivector")]
 fn test_inverse_of_a_zero_cell_panics() {
-    CausalMultiField::<f64>::zeros(SHAPE, Metric::Euclidean(3), DX).inverse();
+    CausalMultiField::<f64>::zeros(SHAPE, Metric::Euclidean(3), DX)
+        .unwrap()
+        .inverse();
 }
 
 // =============================================================================
@@ -250,7 +253,7 @@ fn test_reversion_reverses_products() {
 
 #[test]
 fn test_squared_magnitude_of_zeros() {
-    let field = CausalMultiField::<f64>::zeros(SHAPE, Metric::Euclidean(3), DX);
+    let field = CausalMultiField::<f64>::zeros(SHAPE, Metric::Euclidean(3), DX).unwrap();
     assert_eq!(field.squared_magnitude(), 0.0);
 }
 
@@ -259,7 +262,7 @@ fn test_squared_magnitude_is_the_squared_frobenius_norm() {
     // Cl(2) represents a + b e1 + c e2 + d e12 as [[a + c, b - d], [b + d, a - c]].
     let metric = Metric::Euclidean(2);
     let mv = |data: [f64; 4]| CausalMultiVector::new(data.to_vec(), metric).expect("2^n");
-    let single = |data| CausalMultiField::from_coefficients(&[mv(data)], [1, 1, 1], DX);
+    let single = |data| CausalMultiField::from_coefficients(&[mv(data)], [1, 1, 1], DX).unwrap();
 
     // 3 * I
     assert_eq!(single([3.0, 0.0, 0.0, 0.0]).squared_magnitude(), 18.0);
@@ -270,7 +273,8 @@ fn test_squared_magnitude_is_the_squared_frobenius_norm() {
         &[mv([3.0, 0.0, 0.0, 0.0]), mv([1.0, 2.0, 3.0, 4.0])],
         [2, 1, 1],
         DX,
-    );
+    )
+    .unwrap();
     assert_eq!(both.squared_magnitude(), 78.0);
 }
 

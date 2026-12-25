@@ -10,14 +10,11 @@
 //!
 //! # Supported metrics
 //!
-//! The matrices represent the algebra for Euclidean metrics of dimension 0 to 3. For any other
-//! metric their product differs from the geometric product, and nothing reports it:
-//!
-//! - A generator of negative square is represented by a matrix that squares to `+I`.
-//! - From dimension 4 on, some generators commute, `γ1` and `γ3` for one.
-//! - A generator of zero square is the zero matrix, so its blades have no dual and
-//!   [`get_dual_basis_gammas`] is not finite.
+//! The matrices represent the algebra for Euclidean metrics of dimension 0 to 3. Every public
+//! function that takes a metric returns an error for any other one, because there the matrix
+//! product differs from the geometric product.
 
+use crate::CausalMultiVectorError;
 use alloc::vec;
 use deep_causality_algebra::Field;
 use deep_causality_metric::Metric;
@@ -37,14 +34,40 @@ pub fn num_blades(n: usize) -> usize {
     1 << n
 }
 
+/// Returns an error unless the matrix product represents the geometric product of `metric`.
+pub(crate) fn check_metric(metric: &Metric) -> Result<(), CausalMultiVectorError> {
+    match metric.signature() {
+        (0..=3, 0, 0) => Ok(()),
+        _ => Err(CausalMultiVectorError::unsupported_matrix_metric(*metric)),
+    }
+}
+
 /// Computes a single element of a gamma matrix.
 ///
-/// Uses the Brauer-Weyl construction for Clifford algebra representations.
-pub fn compute_gamma_element<T>(gamma_idx: usize, row: usize, col: usize, metric: &Metric) -> T
+/// Uses the Brauer-Weyl construction for Clifford algebra representations. An element outside the
+/// matrix is zero.
+///
+/// # Errors
+///
+/// Returns an error for a metric other than a Euclidean one of dimension 0 to 3.
+pub fn compute_gamma_element<T>(
+    gamma_idx: usize,
+    row: usize,
+    col: usize,
+    metric: &Metric,
+) -> Result<T, CausalMultiVectorError>
 where
     T: Field + core::ops::Neg<Output = T>,
 {
-    let n = metric.dimension();
+    check_metric(metric)?;
+    Ok(gamma_element(gamma_idx, row, col, metric.dimension()))
+}
+
+/// The element of generator `gamma_idx` among `n` real matrices that each square to the identity.
+fn gamma_element<T>(gamma_idx: usize, row: usize, col: usize, n: usize) -> T
+where
+    T: Field + core::ops::Neg<Output = T>,
+{
     let num_bits = n.div_ceil(2); // Number of tensor factors (M)
 
     // Check bounds
@@ -107,22 +130,7 @@ where
         value = -value;
     }
 
-    // Apply metric signature (simplified)
-    // Note: This construction guarantees squares are +I.
-    // If metric needs -I, we rely on standard representation or T supporting it.
-    // For now we just respect the sign passed by metric logic if needed,
-    // though for Real matrices we can't make X squ to -1 without changing X to XZ etc.
-    // But for the failing test (3,0,0), we want +1, so this is fine.
-    let sig = metric.sign_of_sq(gamma_idx);
-    if sig < 0 {
-        // Placeholder for "-1" square requirement logic
-        // For now, assume Euclidean or matching signature
-        value
-    } else if sig == 0 {
-        T::zero()
-    } else {
-        value
-    }
+    value
 }
 
 // =============================================================================
@@ -133,34 +141,55 @@ where
 ///
 /// Returns a tensor of shape [N, D, D] where N is the algebra dimension
 /// and D is the matrix dimension.
-pub fn get_gammas<T>(metric: &Metric) -> CausalTensor<T>
+///
+/// # Errors
+///
+/// Returns an error for a metric other than a Euclidean one of dimension 0 to 3.
+pub fn get_gammas<T>(metric: &Metric) -> Result<CausalTensor<T>, CausalMultiVectorError>
 where
     T: Field + Copy + Default + PartialOrd + core::ops::Neg<Output = T>,
 {
-    let n = metric.dimension();
+    check_metric(metric)?;
+    Ok(gammas(metric.dimension()))
+}
+
+/// The tensor of [`get_gammas`] for `n` generators that each square to the identity.
+pub(crate) fn gammas<T>(n: usize) -> CausalTensor<T>
+where
+    T: Field + Copy + Default + PartialOrd + core::ops::Neg<Output = T>,
+{
     let dim = matrix_dim(n);
     let shape = [n, dim, dim];
 
-    CausalTensor::from_shape_fn(&shape, |idx| {
-        compute_gamma_element::<T>(idx[0], idx[1], idx[2], metric)
-    })
+    CausalTensor::from_shape_fn(&shape, |idx| gamma_element::<T>(idx[0], idx[1], idx[2], n))
 }
 
 /// Gets basis blade matrices (gamma products for all blades).
 ///
 /// Returns a tensor of shape [2^N, D, D] containing the matrix for each blade.
-pub fn get_basis_gammas<T>(metric: &Metric) -> CausalTensor<T>
+///
+/// # Errors
+///
+/// Returns an error for a metric other than a Euclidean one of dimension 0 to 3.
+pub fn get_basis_gammas<T>(metric: &Metric) -> Result<CausalTensor<T>, CausalMultiVectorError>
 where
     T: Field + Copy + Default + PartialOrd + core::ops::Neg<Output = T>,
 {
-    let n = metric.dimension();
+    check_metric(metric)?;
+    Ok(basis_gammas(metric.dimension()))
+}
+
+/// The tensor of [`get_basis_gammas`] for `n` generators that each square to the identity.
+pub(crate) fn basis_gammas<T>(n: usize) -> CausalTensor<T>
+where
+    T: Field + Copy + Default + PartialOrd + core::ops::Neg<Output = T>,
+{
     let num_blades = num_blades(n);
     let dim = matrix_dim(n);
     let shape = [num_blades, dim, dim];
 
     // Get individual gamma matrices
-    let gammas = get_gammas::<T>(metric);
-    let gamma_data = gammas.to_vec();
+    let gamma_data = gammas::<T>(n).to_vec();
 
     let mut result_data = vec![T::zero(); num_blades * dim * dim];
 
@@ -211,16 +240,28 @@ where
 /// Gets dual basis gamma matrices (for trace projection).
 ///
 /// Returns a tensor of shape [2^N, D, D] containing the dual (inverse transpose) of each blade matrix.
-pub fn get_dual_basis_gammas<T>(metric: &Metric) -> CausalTensor<T>
+///
+/// # Errors
+///
+/// Returns an error for a metric other than a Euclidean one of dimension 0 to 3.
+pub fn get_dual_basis_gammas<T>(metric: &Metric) -> Result<CausalTensor<T>, CausalMultiVectorError>
 where
     T: Field + Copy + Default + PartialOrd + core::ops::Neg<Output = T>,
 {
-    let n = metric.dimension();
+    check_metric(metric)?;
+    Ok(dual_basis_gammas(metric.dimension()))
+}
+
+/// The tensor of [`get_dual_basis_gammas`] for `n` generators that each square to the identity.
+pub(crate) fn dual_basis_gammas<T>(n: usize) -> CausalTensor<T>
+where
+    T: Field + Copy + Default + PartialOrd + core::ops::Neg<Output = T>,
+{
     let num_blades = num_blades(n);
     let dim = matrix_dim(n);
     let shape = [num_blades, dim, dim];
 
-    let basis = get_basis_gammas::<T>(metric);
+    let basis = basis_gammas::<T>(n);
     let basis_data = basis.to_vec();
 
     let mut result_data = vec![T::zero(); num_blades * dim * dim];

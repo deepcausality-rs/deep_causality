@@ -33,7 +33,7 @@ fn random_mvs(seed: u64, count: usize, metric: Metric) -> Vec<CausalMultiVector<
 fn fields() -> [CausalMultiField<f64>; 2] {
     [(3, [2, 1, 3]), (0, [3, 2, 1])].map(|(n, shape)| {
         let mvs = random_mvs(41, 6, Metric::Euclidean(n));
-        CausalMultiField::from_coefficients(&mvs, shape, [0.5, 0.25, 2.0])
+        CausalMultiField::from_coefficients(&mvs, shape, [0.5, 0.25, 2.0]).unwrap()
     })
 }
 
@@ -151,7 +151,8 @@ fn test_comonad_extract_reads_the_first_coefficient() {
         [1, 1, 1],
         Metric::from_signature(2, 0, 0),
         [0.1f32, 0.2, 0.4],
-    );
+    )
+    .unwrap();
     assert_eq!(w.data().as_slice(), &[1.0f32, 0.0, 0.0, 1.0]);
     assert_eq!(CausalMultiFieldWitness::<f32>::extract(&w), 1.0f32);
 }
@@ -159,11 +160,7 @@ fn test_comonad_extract_reads_the_first_coefficient() {
 #[test]
 #[should_panic(expected = "no coefficients")]
 fn test_comonad_extract_of_an_empty_grid_panics() {
-    W::extract(&CausalMultiField::zeros(
-        [0, 1, 1],
-        Metric::Euclidean(2),
-        [1.0; 3],
-    ));
+    W::extract(&CausalMultiField::zeros([0, 1, 1], Metric::Euclidean(2), [1.0; 3]).unwrap());
 }
 
 #[test]

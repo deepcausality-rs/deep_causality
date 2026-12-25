@@ -108,7 +108,11 @@ fn test_operator_action_commutes_with_bridge_euclidean() {
     let lhs = HilbertState::<f64>::from_multivector(g.geometric_product(psi.mv()))
         .to_ket()
         .unwrap();
-    let rhs = g.to_matrix().matmul(&psi.to_ket().unwrap()).unwrap();
+    let rhs = g
+        .to_matrix()
+        .unwrap()
+        .matmul(&psi.to_ket().unwrap())
+        .unwrap();
     assert!(
         max_col_diff(&lhs, &rhs) < 1e-12,
         "bridge does not intertwine the operator action: {}",
@@ -116,27 +120,45 @@ fn test_operator_action_commutes_with_bridge_euclidean() {
     );
 }
 
+/// For a negative signature the bridge is a linear map that does not preserve products. A gate acts
+/// by the geometric product, and `to_matrix` returns an error.
 #[test]
-fn test_matrix_rep_is_linear_only_for_negative_signature() {
-    // Documented boundary (established numerically, add-quantum-crate 2.1):
-    // for a NEGATIVE-signature metric Cl(0,n), the gamma basis squares to +1
-    // while the multivector generators square to −1, so to_matrix is a LINEAR
-    // (trace-orthogonal) isomorphism but NOT an algebra homomorphism. A
-    // multivector gate on a Cl(0,n) ket must be applied as a geometric
-    // product (native) or built directly as a matrix — never converted via
-    // to_matrix and matmul'd.
+fn test_negative_signature_has_kets_but_no_operator_matrices() {
     let metric = Metric::NonEuclidean(2);
-    let mut e0_data: Vec<C> = vec![Complex::new(0.0, 0.0); 4];
-    e0_data[1] = Complex::new(1.0, 0.0); // the generator e0
+    let v = pseudo_random_ket(2);
+    let psi = HilbertState::<f64>::from_ket(&v, metric).unwrap();
+
+    let mut e0_data = vec![Complex::new(0.0, 0.0); 4];
+    e0_data[1] = Complex::new(1.0, 0.0);
     let e0 = CausalMultiVector::new(e0_data, metric).unwrap();
+    assert_eq!(
+        e0.to_matrix(),
+        Err(CausalMultiVectorError::unsupported_matrix_metric(metric))
+    );
 
-    // Multivector product: e0² = −1 (Cl(0,2)).
-    let mv_sq = e0.geometric_product(&e0);
-    assert!((mv_sq.data()[0].re + 1.0).abs() < 1e-12);
+    // The geometric product acts correctly: applying the generator twice negates the ket.
+    let twice = e0.geometric_product(&e0.geometric_product(psi.mv()));
+    let ket = HilbertState::<f64>::from_multivector(twice)
+        .to_ket()
+        .unwrap();
+    let negated = CausalTensor::from_slice(
+        &v.as_slice().iter().map(|c| -*c).collect::<Vec<_>>(),
+        &[2, 1],
+    );
+    assert!(max_col_diff(&ket, &negated) < 1e-14);
+}
 
-    // Matrix product: γ0² = +1 (the Euclidean gamma basis).
-    let mat_sq = e0.to_matrix().matmul(&e0.to_matrix()).unwrap();
-    assert!((mat_sq.as_slice()[0].re - 1.0).abs() < 1e-12);
+/// A null generator has no matrix, so the blades that contain it would be lost.
+#[test]
+fn test_null_generators_are_rejected() {
+    let metric = Metric::PGA(4);
+    let expected = CausalMultiVectorError::unsupported_matrix_metric(metric);
+    let psi = HilbertState::<f64>::new(vec![Complex::new(1.0, 0.0); 16], metric).unwrap();
+    assert_eq!(psi.to_ket().unwrap_err(), expected);
+    assert_eq!(
+        HilbertState::<f64>::from_ket(&unit_ket(4, 0), metric).unwrap_err(),
+        expected
+    );
 }
 
 #[test]

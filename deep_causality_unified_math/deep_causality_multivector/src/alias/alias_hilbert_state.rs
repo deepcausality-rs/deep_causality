@@ -72,26 +72,31 @@ impl<R: RealField> HilbertState<R> {
     }
 }
 
-// The ket ↔ matrix bridge rides the `to_matrix`/`from_matrix` isomorphism,
-// whose trace projection needs `Complex<R>: Default` (hence `R: Default`).
+// The ket ↔ matrix bridge rides the linear map behind `to_matrix`/`from_matrix`. It is a bijection
+// for every non-degenerate metric of even dimension, but preserves products only for `Cl(0)` and
+// `Cl(2,0)`: elsewhere a gate acts by the geometric product, before `to_ket`. Its trace projection needs `Complex<R>: Default` (hence `R: Default`).
 impl<R: RealField + Default> HilbertState<R> {
     /// The d-dimensional complex column of this ket in the matrix
-    /// representation: column [`KET_COLUMN`] of `to_matrix()`, scaled by
+    /// representation: column [`KET_COLUMN`] of its matrix, scaled by
     /// `1/√D` so that the raw column inner product `k(φ)ᴴ · k(ψ)` equals the
     /// metric-correct Dirac product `⟨φ|ψ⟩` on the minimal left ideal (and a
     /// Dirac-normalized ket yields a unit-trace `ρ = k·kᴴ`).
     ///
-    /// Defined only for **even-dimensional** metrics, where `to_matrix()` is
+    /// Defined only for **even-dimensional** metrics, where the map is
     /// a bijection (`D² = 2ⁿ`) — including `Cl(0,10)` (`D = 32`).
     ///
     /// # Errors
     /// Returns a `DimensionMismatch` for an odd-dimensional metric (the
-    /// `expected` field carries the next even dimension).
+    /// `expected` field carries the next even dimension), and an `UnsupportedMatrixMetric` for a
+    /// metric with a null generator, whose blades the map cannot recover.
     pub fn to_ket(&self) -> Result<CausalTensor<Complex<R>>, CausalMultiVectorError> {
         let metric = self.mv.metric();
         let n = metric.dimension();
         if !n.is_multiple_of(2) {
             return Err(CausalMultiVectorError::dimension_mismatch(n + 1, n));
+        }
+        if metric.signature().2 != 0 {
+            return Err(CausalMultiVectorError::unsupported_matrix_metric(metric));
         }
         // The D×D matrix bridge (D = 2^(n/2)) must be addressable: reject
         // dimensions where the shift or D² would overflow usize (a debug panic,
@@ -104,7 +109,7 @@ impl<R: RealField + Default> HilbertState<R> {
         if d.checked_mul(d).is_none() {
             return Err(CausalMultiVectorError::dimension_mismatch(n, n));
         }
-        let m = self.mv.to_matrix();
+        let m = self.mv.to_matrix_linear();
         let slice = m.as_slice();
 
         let mut d_r = R::zero();
@@ -124,15 +129,14 @@ impl<R: RealField + Default> HilbertState<R> {
 
     /// Embeds a d-dimensional complex column as a minimal-left-ideal ket:
     /// the column is placed (scaled by `√D`, the inverse of the [`Self::to_ket`]
-    /// gain) at column [`KET_COLUMN`] of a `D×D` matrix and mapped back via
-    /// `from_matrix`, so `to_ket(from_ket(v)) == v` exactly.
+    /// gain) at column [`KET_COLUMN`] of a `D×D` matrix and mapped back, so `to_ket(from_ket(v)) == v` exactly.
     ///
     /// Accepts a ket of shape `[D]` or `[D, 1]` with `D = 2^(n/2)`; defined
     /// only for even-dimensional metrics.
     ///
     /// # Errors
-    /// Returns a `DimensionMismatch` for an odd-dimensional metric, or a
-    /// `DataLengthMismatch` if the ket is not a `D`-vector / `D×1` column.
+    /// Returns a `DimensionMismatch` for an odd-dimensional metric, an `UnsupportedMatrixMetric`
+    /// for a metric with a null generator, or a `DataLengthMismatch` if the ket is not a `D`-vector / `D×1` column.
     pub fn from_ket(
         ket: &CausalTensor<Complex<R>>,
         metric: Metric,
@@ -140,6 +144,9 @@ impl<R: RealField + Default> HilbertState<R> {
         let n = metric.dimension();
         if !n.is_multiple_of(2) {
             return Err(CausalMultiVectorError::dimension_mismatch(n + 1, n));
+        }
+        if metric.signature().2 != 0 {
+            return Err(CausalMultiVectorError::unsupported_matrix_metric(metric));
         }
         // See `to_ket`: guard the D×D bridge against shift / D² overflow.
         let half = n / 2;
@@ -170,7 +177,7 @@ impl<R: RealField + Default> HilbertState<R> {
         }
         let matrix = CausalTensor::from_slice(&data, &[d, d]);
         Ok(Self {
-            mv: CausalMultiVector::from_matrix(matrix, metric),
+            mv: CausalMultiVector::from_matrix_linear(matrix, metric),
         })
     }
 }

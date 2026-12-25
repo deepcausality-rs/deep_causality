@@ -8,8 +8,8 @@
 //! Enables conversion between coefficient representation and matrix representation
 //! for Clifford algebra operations.
 
-use crate::CausalMultiVector;
 use crate::types::multifield::ops::gamma;
+use crate::{CausalMultiVector, CausalMultiVectorError};
 use core::ops::Neg;
 use deep_causality_algebra::Field;
 use deep_causality_metric::Metric;
@@ -21,9 +21,21 @@ where
 {
     /// Converts this multivector to matrix representation.
     ///
-    /// Matrix products agree with the geometric product for Euclidean metrics of dimension 0 to 3
-    /// only.
-    pub fn to_matrix(&self) -> CausalTensor<T> {
+    /// The matrix product of two results is the matrix of the geometric product.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a metric other than a Euclidean one of dimension 0 to 3.
+    pub fn to_matrix(&self) -> Result<CausalTensor<T>, CausalMultiVectorError> {
+        gamma::check_metric(&self.metric)?;
+        Ok(self.to_matrix_linear())
+    }
+
+    /// The linear map behind [`to_matrix`](Self::to_matrix), for any metric.
+    ///
+    /// It ignores the signs of the metric, and preserves products only where `to_matrix` is
+    /// defined. In even dimensions it is a bijection.
+    pub(crate) fn to_matrix_linear(&self) -> CausalTensor<T> {
         let n = self.metric.dimension();
         let num_blades = 1usize << n;
         let matrix_dim = 1usize << n.div_ceil(2);
@@ -32,7 +44,7 @@ where
         let coeffs_tensor = CausalTensor::from_slice(&self.data, &[num_blades, 1, 1]);
 
         // Get batch of basis gammas [num_blades, matrix_dim, matrix_dim]
-        let basis_gammas = gamma::get_basis_gammas::<T>(&self.metric);
+        let basis_gammas = gamma::basis_gammas::<T>(n);
 
         // Multiply: Coeffs * Basis (broadcasting handles [B,1,1] * [B,D,D])
         let scaled = &coeffs_tensor * &basis_gammas;
@@ -49,14 +61,30 @@ where
     ///
     /// Uses trace projection: aᵢ = Tr(M · Γᵢ†) / matrix_dim
     ///
-    /// Inverts [`to_matrix`](Self::to_matrix) for Euclidean metrics of dimension 0 to 3. A metric
-    /// with a null generator gives `NaN` coefficients.
-    pub fn from_matrix(matrix: CausalTensor<T>, metric: Metric) -> Self {
+    /// Inverts [`to_matrix`](Self::to_matrix).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a metric other than a Euclidean one of dimension 0 to 3.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `matrix` does not have `D²` elements, with `D = 2^⌈n/2⌉`.
+    pub fn from_matrix(
+        matrix: CausalTensor<T>,
+        metric: Metric,
+    ) -> Result<Self, CausalMultiVectorError> {
+        gamma::check_metric(&metric)?;
+        Ok(Self::from_matrix_linear(matrix, metric))
+    }
+
+    /// Inverts [`to_matrix_linear`](Self::to_matrix_linear), for any metric.
+    pub(crate) fn from_matrix_linear(matrix: CausalTensor<T>, metric: Metric) -> Self {
         let n = metric.dimension();
         let matrix_dim = 1usize << n.div_ceil(2);
 
         // Get dual basis gammas [num_blades, D, D]
-        let dual_basis = gamma::get_dual_basis_gammas::<T>(&metric);
+        let dual_basis = gamma::dual_basis_gammas::<T>(n);
 
         // Prepare matrix for batch contraction [1, D, D]
         let matrix_batch = matrix
@@ -87,18 +115,29 @@ where
     }
 
     /// Gets the gamma matrix for a specific blade index.
-    pub fn get_gamma_matrix(&self, blade_idx: usize) -> CausalTensor<T> {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a metric other than a Euclidean one of dimension 0 to 3.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `blade_idx` is not below `2^n`.
+    pub fn get_gamma_matrix(
+        &self,
+        blade_idx: usize,
+    ) -> Result<CausalTensor<T>, CausalMultiVectorError> {
         let n = self.metric.dimension();
         let matrix_dim = 1usize << n.div_ceil(2);
 
         // Get basis gammas
-        let basis_gammas = gamma::get_basis_gammas::<T>(&self.metric);
+        let basis_gammas = gamma::get_basis_gammas::<T>(&self.metric)?;
 
         // Use Tensor::slice(axis, index) to get blade at blade_idx
         let slice = basis_gammas.slice(0, blade_idx).expect("slice failed");
 
-        slice
+        Ok(slice
             .reshape(&[matrix_dim, matrix_dim])
-            .expect("reshape failed")
+            .expect("reshape failed"))
     }
 }
