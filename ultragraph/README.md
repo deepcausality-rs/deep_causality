@@ -175,9 +175,9 @@ transposed graph's backward (inbound) edges.
    strategy: a cache-friendly linear scan for low-degree nodes (fewer neighbors than a compile-time threshold, e.g.,
    64) and a binary search for high-degree nodes.
 
-3. **Formal Evolutionary Lifecycle:** A two-state model for graph evolution: a mutable `DynamicGraph` with `O(1)` node
-   additions and `O(out-degree)` edge additions, and the immutable `CsmGraph` for analysis. `.freeze()`, `O(V + E)` plus
-   a sort of each adjacency list, and `.unfreeze()`, `O(V + E)`, move between the states. Systems that evolve their
+3. **Formal Evolutionary Lifecycle:** A two-state model for graph evolution: a mutable `DynamicGraph` with amortized `O(1)`
+   node additions and `O(out-degree)` edge additions, and the immutable `CsmGraph` for analysis. `.freeze()`, `O(V + E)`
+   plus a sort of each adjacency list, and `.unfreeze()`, `O(V + E)`, move between the states. Systems that evolve their
    structure, such as models of emergent causality, use this to separate the mutation phase from the analysis phase.
 
 ## Install

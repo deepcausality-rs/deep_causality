@@ -5,8 +5,15 @@
 
 use ultragraph::*;
 
-/// The scored nodes are those expected, in ascending order, with the expected scores.
+/// The scores in ascending order of the nodes. The API returns them unsorted.
+fn by_node(mut scores: Vec<(usize, f64)>) -> Vec<(usize, f64)> {
+    scores.sort_by_key(|(node, _)| *node);
+    scores
+}
+
+/// The scored nodes are those expected, with the expected scores. `expected` is ascending.
 fn assert_scores(result: &[(usize, f64)], expected: &[(usize, f64)]) {
+    let result = &by_node(result.to_vec());
     let nodes = |scores: &[(usize, f64)]| scores.iter().map(|(n, _)| *n).collect::<Vec<_>>();
     assert_eq!(nodes(result), nodes(expected));
     for ((node, score), (_, expected_score)) in result.iter().zip(expected) {
@@ -250,7 +257,7 @@ fn test_centrality_invalid_pathway_nodes() {
     let pbc = g
         .pathway_betweenness_centrality(&pathways, true, true)
         .unwrap();
-    assert_eq!(pbc, vec![(0, 0.0), (1, 0.0)]);
+    assert_eq!(by_node(pbc), [(0, 0.0), (1, 0.0)]);
 }
 
 /// On the chain 0 -> 1 -> 2 only the pathway (0, 2) counts: nothing leads from 2 to 0, and 99
@@ -268,7 +275,7 @@ fn test_skipped_pathways_do_not_count_toward_the_normalisation() {
     let scores = g
         .pathway_betweenness_centrality(&[(0, 2), (2, 0), (0, 99), (99, 2)], true, true)
         .unwrap();
-    assert_eq!(scores, vec![(0, 0.0), (1, 1.0), (2, 0.0)]);
+    assert_eq!(by_node(scores), [(0, 0.0), (1, 1.0), (2, 0.0)]);
 }
 
 /// A pathway through a diamond: the two shortest paths from 0 to 3 pass one through 1 and one
@@ -346,6 +353,7 @@ fn test_an_overflowing_number_of_shortest_paths_is_an_error() {
     let scores = g
         .pathway_betweenness_centrality(&[(0, 3 * 1023)], true, false)
         .unwrap();
+    let scores = by_node(scores);
     // Every path crosses the joints; the two sides of a diamond share the paths equally.
     assert_eq!(scores[3], (3, 1.0));
     assert_eq!(scores[1], (1, 0.5));

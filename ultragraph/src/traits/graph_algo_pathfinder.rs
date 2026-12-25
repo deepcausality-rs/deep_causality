@@ -27,8 +27,9 @@ where
         stop_index: usize,
     ) -> Result<Option<Vec<usize>>, GraphError>;
 
-    /// Finds the shortest path in a weighted graph using Dijkstra's algorithm. Every edge
-    /// reachable from the start must weigh at least `W::default()`; a lighter one is an error.
+    /// Finds the shortest path in a weighted graph using Dijkstra's algorithm. If both
+    /// indices hold a node, every edge reachable from the start must weigh at least `W::default()`;
+    /// a lighter one is an error.
     fn shortest_weighted_path(
         &self,
         start_index: usize,

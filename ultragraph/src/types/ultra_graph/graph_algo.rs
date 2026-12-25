@@ -44,7 +44,8 @@ where
     /// * `directed`: If `true`, the calculation considers the graph's edge directions.
     ///   If `false`, all edges are treated as bidirectional.
     /// * `normalized`: If `true`, each score is divided by the number of pairs of other nodes:
-    ///   (n - 1)(n - 2) if `directed`, half of that otherwise, for n live nodes. This allows for
+    ///   (n - 1)(n - 2) if `directed`, half of that otherwise, for n live nodes. With fewer than
+    ///   three live nodes there is no such pair and every score is 0. This allows for
     ///   comparison between graphs of different sizes. If `false`, the score is the sum over
     ///   those pairs of the fraction of their shortest paths that pass through the node.
     ///
@@ -98,6 +99,7 @@ where
     /// * `normalized`: If `true`, divides each score by the number of pathways that count. A
     ///   pathway counts when both its ends hold a node and its end is reachable from its start;
     ///   every other pathway is skipped. A pathway from a node to itself counts and adds no score.
+    ///   If no pathway counts, every score is 0.
     ///
     /// # Returns
     /// An unsorted vector of `(node_index, centrality_score)` tuples, one per live node. A node
