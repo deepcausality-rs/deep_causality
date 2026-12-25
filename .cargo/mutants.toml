@@ -534,6 +534,37 @@ exclude_re = [
     "test_utils_csm\\.rs:\\d+:\\d+: replace get_test_action_with_tracker::action -> Result<\\(\\), ActionError> with Ok\\(\\(\\)\\)",
     # Not excluded: in `InferableReasoning::conjoint_delta`, `-` -> `+` on the line of `cum_conjoint` is
     # equal up to rounding, |1 - (T + N)/T| = |1 - (T - N)/T|, but its pattern also matches the next `-`.
+
+    # `deep_causality_algorithms`, clique picking. Each comparison is of two values that cannot be
+    # equal, or both branches store the same value on a tie.
+    'replace > with >= in mcs$',
+    'chordal\.rs:46:\d+: replace < with <= in mcs$',
+    'replace < with <= in CliqueTree::get_edge_id$',
+    'replace > with >= in CliqueTree::forbidden_sets$',
+    'dag_sampling/count\.rs:\d+:\d+: replace > with >= in count$',
+    'replace > with >= in ComponentSampler<T>::rec_count_init$',
+    'replace > with >= in ComponentSampler<T>::rec_sample_ordering$',
+    'replace < with (<=|>) in chain_components$',
+    'replace < with <= in sample_dag$',
+    'replace < with <= in representative_dag$',
+    # A shortcut of the subset test. The scan behind it gives the same answer.
+    'index_set\.rs:68:\d+: replace > with (==|>=) in IndexSet::is_subset$',
+    # BRCD. A check that a later one repeats, or a flag that only skips work.
+    'brcd_algo\.rs:112:\d+: replace \|\| with && in run_with_cpdag$',
+    'replace \|\| with && in combinations$',
+    'brcd_boss_search\.rs:149:\d+: replace && with \|\| in better_mutation$',
+    'replace > with >= in better_mutation$',
+    # The bits are disjoint.
+    "replace \\| with \\^ in Finder<'_, N, F>::valid_start$",
+    # A component is chordal, so the visited neighbours of a vertex form a clique: no unshielded
+    # collider arises, and no edge of the vertex is oriented before its visit.
+    'brcd_mec\.rs:27[34]:\d+: replace && with \|\| in mcs_enum$',
+    'replace creates_invalid_collider -> bool with false$',
+    'replace != with == in creates_invalid_collider$',
+    'brcd_mec\.rs:309:\d+: delete ! in creates_invalid_collider$',
+    # SURD. The threshold is a rounding level, which no exact value meets.
+    'replace > with >= in resolution$',
+    'replace > with >= in state_increments$',
 ]
 
 # ---------------------------------------------------------------------------------------------

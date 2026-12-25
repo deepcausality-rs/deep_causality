@@ -35,11 +35,37 @@ fn parent_configurations_are_independent_streams() {
 
 #[test]
 fn product_over_rows_is_the_marginal_likelihood() {
-    // The product of per-row predictives is the integrated marginal likelihood;
-    // each factor is in (0, 1], so every log is ≤ 0.
-    let node = vec![0, 1, 1, 0, 1];
-    let out = dirichlet_logdensity(&node, &[], 2, ALPHA_STAR_DEFAULT).unwrap();
-    assert!(out.iter().all(|&v| v <= 0.0));
+    // The Dirichlet-multinomial marginal of counts (2, 3) with α₀ = 5/2 and α* = 5 is
+    //   [(5/2)(7/2)] · [(5/2)(7/2)(9/2)] / (5·6·7·8·9),
+    // whatever the order of the rows.
+    let expect = (8.75_f64 * 39.375 / 15_120.0).ln();
+    for node in [[0, 1, 1, 0, 1], [1, 1, 1, 0, 0], [0, 0, 1, 1, 1]] {
+        let out = dirichlet_logdensity(&node, &[], 2, ALPHA_STAR_DEFAULT).unwrap();
+        let total: f64 = out.iter().sum();
+        assert!(
+            (total - expect).abs() < 1e-12,
+            "{node:?}: {total} vs {expect}"
+        );
+    }
+}
+
+/// The table of counts holds the states that occur, so its size does not follow the cardinality.
+#[test]
+fn a_huge_cardinality_is_scored() {
+    // α₀ = 5 / 2⁶² is negligible: the repeated state scores (1 + α₀) / (1 + 5) = 1/6.
+    let out = dirichlet_logdensity(&[3, 3], &[], 1 << 62, ALPHA_STAR_DEFAULT).unwrap();
+    assert!((out[0] + 62.0 * 2.0_f64.ln()).abs() < 1e-12, "{out:?}");
+    assert!((out[1] - (1.0_f64 / 6.0).ln()).abs() < 1e-12, "{out:?}");
+}
+
+#[test]
+fn rejects_a_non_finite_concentration() {
+    for alpha in [f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            dirichlet_logdensity(&[0, 1], &[], 2, alpha).err(),
+            Some(BrcdError(BrcdErrorEnum::NonPositiveConcentration))
+        );
+    }
 }
 
 #[test]

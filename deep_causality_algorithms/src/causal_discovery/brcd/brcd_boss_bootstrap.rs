@@ -35,7 +35,9 @@ use crate::brcd::brcd_boss_learn::boss_learn;
 use crate::brcd::brcd_config::{BrcdConfig, FamilyKind};
 use crate::brcd::brcd_dirichlet::dirichlet_logdensity;
 use crate::brcd::brcd_gaussian::{GaussianFamilyConfig, gaussian_family_logdensity};
-use crate::brcd::brcd_project::{transpose, transpose_int};
+use crate::brcd::brcd_project::{
+    build_discrete, cell, columns_of, shape_2d, transpose, transpose_int,
+};
 use crate::brcd::brcd_result::BrcdResult;
 use crate::brcd::{BrcdError, BrcdErrorEnum};
 use crate::dag_sampling::sample_dag;
@@ -236,11 +238,10 @@ fn resample_rows<T: RealField>(
     p: usize,
     rng: &mut Xoshiro256,
 ) -> Result<CausalTensor<T>, BrcdError> {
-    let data = normal.as_slice();
     let mut flat = Vec::with_capacity(n * p);
     for _ in 0..n {
         let r = rng.random_range(0..n);
-        flat.extend_from_slice(&data[r * p..r * p + p]);
+        flat.extend((0..p).map(|j| cell(normal, r, j)));
     }
     CausalTensor::new(flat, vec![n, p]).map_err(|_| BrcdError(BrcdErrorEnum::DimensionMismatch))
 }
@@ -257,49 +258,6 @@ fn cpdag_key(g: &MixedGraph<()>) -> CpdagKey {
     let mut undirected = g.undirected_edges();
     undirected.sort_unstable();
     (arcs, undirected)
-}
-
-/// Extracts the `p` columns of a row-major `n × p` tensor.
-fn columns_of<T: RealField>(t: &CausalTensor<T>, n: usize, p: usize) -> Vec<Vec<T>> {
-    let data = t.as_slice();
-    (0..p)
-        .map(|j| (0..n).map(|i| data[i * p + j]).collect())
-        .collect()
-}
-
-/// Rounds each column to non-negative integer states and infers its cardinality
-/// `K = max_state + 1` (mirrors the driver's discrete binning).
-fn build_discrete<T: RealField>(
-    columns: &[Vec<T>],
-) -> Result<(Vec<Vec<usize>>, Vec<usize>), BrcdError> {
-    let mut ints = Vec::with_capacity(columns.len());
-    let mut cards = Vec::with_capacity(columns.len());
-    for col in columns {
-        let mut ic = Vec::with_capacity(col.len());
-        let mut max_state = 0usize;
-        for &v in col {
-            let rounded = v.round();
-            if rounded < T::zero() {
-                return Err(BrcdError(BrcdErrorEnum::StateOutOfRange));
-            }
-            let s = rounded
-                .to_usize()
-                .ok_or(BrcdError(BrcdErrorEnum::StateOutOfRange))?;
-            max_state = max_state.max(s);
-            ic.push(s);
-        }
-        ints.push(ic);
-        cards.push(max_state + 1);
-    }
-    Ok((ints, cards))
-}
-
-/// Returns `(rows, cols)` for a 2-D tensor, else `DimensionMismatch`.
-fn shape_2d<T>(t: &CausalTensor<T>) -> Result<(usize, usize), BrcdError> {
-    match t.shape() {
-        [rows, cols] => Ok((*rows, *cols)),
-        _ => Err(BrcdError(BrcdErrorEnum::DimensionMismatch)),
-    }
 }
 
 /// Stable `log(Σ eˣ)` over a slice, delegated to `deep_causality_stats`.

@@ -159,6 +159,22 @@ where
         scores[p] = sv_end + accum;
     }
 
+    // Add to each position the scores of the variables that follow `v` there.
+    prefix.push(v);
+    let mut suffix = T::zero();
+    for (j, &w) in order.iter().enumerate().rev() {
+        if v != w {
+            prefix.retain(|&x| x != w);
+            let (_, sw) = gsts[w].trace(&prefix, scorer)?;
+            suffix = if sw.is_finite() && suffix.is_finite() {
+                suffix + sw
+            } else {
+                neg_inf::<T>()
+            };
+        }
+        scores[j] += suffix;
+    }
+
     let best = argmax(&scores);
     // Accept the move only on a strict improvement (NaN-safe via partial_cmp).
     if scores[best].partial_cmp(&(scores[i] + tol)) != Some(Ordering::Greater) {

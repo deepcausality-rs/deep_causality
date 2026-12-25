@@ -11,6 +11,12 @@ use deep_causality_num::FromPrimitive;
 use deep_causality_stats::{StatsErrorEnum, pearson_pairwise_complete};
 use deep_causality_tensor::CausalTensor;
 
+/// The smallest F-statistic reported for a perfect correlation.
+const PERFECT_RELEVANCE: f64 = 1e12;
+
+/// The value of `1 - r²` below which a correlation is perfect.
+const PERFECT_GAP: f64 = 1e-9;
+
 /// Calculates the Pearson correlation coefficient between two columns of a `CausalTensor`.
 ///
 /// This function is generic over any type `T` that implements `Into<Option<F>>`,
@@ -96,8 +102,9 @@ where
 /// # Returns
 ///
 /// A `Result` containing:
-/// * `Ok(f64)` - The calculated F-statistic.
-/// *  Ok(1e12) (a large number) if the correlation is perfect (1 or -1), to avoid division by zero and handle infinite relevance in mRMR scoring.
+/// * `Ok(f64)` - The F-statistic `(n - 2) r² / (1 - r²)`. A correlation is perfect where `1 - r²`
+///   is below `1e-9` or `|r|` is at least one minus two epsilons of `F`. It gives `1e12`, or
+///   `1e9` times the number of rows where that is larger, which no imperfect correlation reaches.
 /// * `Err(MrmrError)` - An error if the sample size is too small.
 ///
 pub(super) fn f_statistic<T, F>(
@@ -118,9 +125,15 @@ where
 
     let r2 = r * r;
 
-    if (1.0 - r2).abs() < 1e-9 {
-        // Correlation is 1 or -1, implying infinite relevance.
-        return Ok(1e12);
+    // Rounding in `F` leaves a perfectly correlated pair within two epsilons of one.
+    let epsilon = F::epsilon().to_f64().ok_or_else(|| {
+        MrmrError::CalculationError("Failed to convert epsilon to f64".to_string())
+    })?;
+    if 1.0 - r2 < PERFECT_GAP || 1.0 - r.abs() <= 2.0 * epsilon {
+        // Correlation is 1 or -1, implying infinite relevance. An imperfect one gives less than
+        // `n / PERFECT_GAP`, and `n` is at most the number of rows.
+        let rows = tensor.shape()[0] as f64;
+        return Ok(PERFECT_RELEVANCE.max(rows / PERFECT_GAP));
     }
 
     let f_stat = (n - 2.0) * r2 / (1.0 - r2);

@@ -131,3 +131,23 @@ fn zero_columns_is_a_dimension_mismatch() {
     let err = boss_learn(&data, &BossConfig::<f64>::default()).unwrap_err();
     assert_eq!(*err.kind(), BrcdErrorEnum::DimensionMismatch);
 }
+
+#[test]
+fn non_finite_data_is_an_error() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut flat = chain(50, 3).as_slice().to_vec();
+        flat[4] = bad;
+        let data = CausalTensor::from_slice(&flat, &[50, 3]);
+        let err = boss_learn(&data, &BossConfig::<f64>::default()).unwrap_err();
+        assert_eq!(*err.kind(), BrcdErrorEnum::NonFiniteInput);
+    }
+}
+
+/// The covariance of data near `1e200` leaves `f64`.
+#[test]
+fn an_overflowing_covariance_is_an_error() {
+    let flat: Vec<f64> = chain(50, 3).as_slice().iter().map(|v| v * 1e200).collect();
+    let data = CausalTensor::from_slice(&flat, &[50, 3]);
+    let err = boss_learn(&data, &BossConfig::<f64>::default()).unwrap_err();
+    assert_eq!(*err.kind(), BrcdErrorEnum::Overflow);
+}

@@ -43,23 +43,25 @@ fn f_in_parents_scores_each_row_in_its_regime() {
 }
 
 #[test]
-fn f_in_parents_with_a_continuous_parent_is_finite_and_separated() {
-    // Each regime has a linear node–parent relationship with a different offset.
-    // Three rows per regime (n_g > p_g = 2) so the per-regime ridge fit runs
-    // rather than the small-sample fallback; the near-perfect fit → sharp density.
-    let node = vec![0.0, 2.0, 4.0, 10.0, 12.0, 14.0];
-    let parents = vec![
-        vec![0.0],
-        vec![1.0],
-        vec![2.0],
-        vec![0.0],
-        vec![1.0],
-        vec![2.0],
-    ];
-    let f = [false, false, false, true, true, true];
-    let out = gaussian_family_logdensity(&node, &parents, Some(&f), true, &cfg()).unwrap();
-    assert!(out.iter().all(|v| v.is_finite()));
-    assert!(out.iter().all(|&v| v > 0.0), "sharp linear fit: {out:?}");
+fn f_in_parents_with_a_continuous_parent_fits_each_regime() {
+    // Regime 0: y = 2 + 3x + e, regime 1: y = 20 − x + 2e, with e = (1, −1, −1, 1) orthogonal to 1
+    // and to x: σ² = 4/2 = 2 and 16/2 = 8, and every squared residual is half its variance.
+    let node = [3.0, 4.0, 7.0, 12.0, 22.0, 17.0, 16.0, 19.0];
+    let parents: Vec<Vec<f64>> = [0.0, 1.0, 2.0, 3.0, 0.0, 1.0, 2.0, 3.0]
+        .iter()
+        .map(|&x| vec![x])
+        .collect();
+    let f = [false, false, false, false, true, true, true, true];
+    let config = GaussianFamilyConfig {
+        ridge: 0.0,
+        ..cfg()
+    };
+    let out = gaussian_family_logdensity(&node, &parents, Some(&f), true, &config).unwrap();
+    for (i, v) in out.iter().enumerate() {
+        let var: f64 = if f[i] { 8.0 } else { 2.0 };
+        let expect = -0.5 * ((2.0 * std::f64::consts::PI * var).ln() + 0.5);
+        assert!((v - expect).abs() < 1e-9, "row {i}: {v} vs {expect}");
+    }
 }
 
 #[test]
@@ -77,45 +79,34 @@ fn mixture_with_all_anomalous_collapses_to_the_present_expert() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)]
-fn mixture_is_finite_and_deterministic() {
-    let node = vec![0.0, 1.0, 2.0, 8.0, 9.0, 10.0];
-    let parents = vec![
-        vec![0.0],
-        vec![1.0],
-        vec![2.0],
-        vec![0.0],
-        vec![1.0],
-        vec![2.0],
-    ];
-    let f = [false, false, false, true, true, true];
-    let a = gaussian_family_logdensity(&node, &parents, Some(&f), false, &cfg()).unwrap();
-    let b = gaussian_family_logdensity(&node, &parents, Some(&f), false, &cfg()).unwrap();
-    assert!(a.iter().all(|v| v.is_finite()));
-    assert_eq!(a, b);
-}
+fn transform_parents_fits_the_line_on_the_transformed_scale() {
+    // ln y = 2 + 3 ln x + e with e = (1, −1, −1, 1) orthogonal to 1 and to ln x = (0, 1, 2, 3), so
+    // σ² = 2 and each density is that of a unit residual, less the Jacobian ln y.
+    let ln_y = [3.0_f64, 4.0, 7.0, 12.0];
+    let node: Vec<f64> = ln_y.iter().map(|z| z.exp()).collect();
+    let parents: Vec<Vec<f64>> = (0..4).map(|i| vec![f64::from(i).exp()]).collect();
+    let config = GaussianFamilyConfig {
+        transform: Transform::Log,
+        transform_parents: true,
+        ridge: 0.0,
+        ..cfg()
+    };
+    let out = gaussian_family_logdensity(&node, &parents, None, false, &config).unwrap();
+    for i in 0..4 {
+        let expect = -0.5 * (LN_4PI + 0.5) - ln_y[i];
+        assert!(
+            (out[i] - expect).abs() < 1e-9,
+            "row {i}: {} vs {expect}",
+            out[i]
+        );
+    }
 
-#[test]
-fn transform_parents_changes_the_fit_when_a_transform_is_active() {
-    // With node_transform=log and transform_parents, the parents are log-scaled
-    // before the fit, so the densities differ from the untransformed-parent fit.
-    let node = vec![1.0, 2.0, 4.0, 8.0];
-    let parents = vec![vec![1.0], vec![2.0], vec![4.0], vec![8.0]];
-
-    let mut with = cfg();
-    with.transform = Transform::Log;
-    with.transform_parents = true;
-    let mut without = cfg();
-    without.transform = Transform::Log;
-    without.transform_parents = false;
-
-    let a = gaussian_family_logdensity(&node, &parents, None, false, &with).unwrap();
-    let b = gaussian_family_logdensity(&node, &parents, None, false, &without).unwrap();
-    assert!(a.iter().all(|v| v.is_finite()));
-    assert!(
-        a.iter().zip(b.iter()).any(|(x, y)| (x - y).abs() > 1e-9),
-        "transform_parents should change the result"
-    );
+    let untransformed = GaussianFamilyConfig {
+        transform_parents: false,
+        ..config
+    };
+    let other = gaussian_family_logdensity(&node, &parents, None, false, &untransformed).unwrap();
+    assert!((out[0] - other[0]).abs() > 1e-3, "{out:?} vs {other:?}");
 }
 
 #[test]
@@ -158,13 +149,17 @@ fn family_rejects_ragged_parent_rows() {
 #[test]
 fn f_in_parents_skips_an_empty_regime() {
     // F is the only parent and every row is regime 1: the regime-0 index set is
-    // empty, so its per-regime fit is skipped (`continue`). The result is finite
-    // and every row is scored within regime 1.
+    // empty, so its per-regime fit is skipped (`continue`) and every row is
+    // scored within regime 1.
     let node = vec![10.0, 11.0, 12.0, 13.0];
     let f = [true, true, true, true];
     let out = gaussian_family_logdensity(&node, &[], Some(&f), true, &cfg()).unwrap();
-    assert_eq!(out.len(), 4);
-    assert!(out.iter().all(|v| v.is_finite()), "{out:?}");
+    // Mean 11.5, variance 5/3.
+    let var: f64 = 5.0 / 3.0;
+    for (y, v) in node.iter().zip(&out) {
+        let expect = -0.5 * ((2.0 * std::f64::consts::PI * var).ln() + (y - 11.5).powi(2) / var);
+        assert!((v - expect).abs() < 1e-9, "{v} vs {expect}");
+    }
 }
 
 #[test]
@@ -192,12 +187,8 @@ fn f_in_parents_constant_regime_hits_the_variance_floor() {
     let f = [false, false, true, true, true];
     let out = gaussian_family_logdensity(&node, &[], Some(&f), true, &cfg()).unwrap();
     assert!(out.iter().all(|v| v.is_finite()), "{out:?}");
-    // Floored-variance density at a zero residual is large and positive.
-    assert!(
-        out[2] > 10.0,
-        "constant regime should score sharply: {}",
-        out[2]
-    );
+    let expect = -0.5 * (2.0 * std::f64::consts::PI * 1e-12).ln();
+    assert!((out[2] - expect).abs() < 1e-9, "{} vs {expect}", out[2]);
 }
 
 #[test]
@@ -237,8 +228,11 @@ fn f_in_parents_too_few_finite_rows_uses_the_guarded_fallback() {
     ];
     let f = [false, false, false, false, true, true];
     let out = gaussian_family_logdensity(&node, &parents, Some(&f), true, &cfg()).unwrap();
-    assert_eq!(out.len(), 6);
-    assert!(out.iter().all(|v| v.is_finite()), "{out:?}");
+    // Regime 1 holds 20 and 21: mean 20.5, variance 1/2, squared standard score 1/2.
+    let expect = -0.5 * (std::f64::consts::PI.ln() + 0.5);
+    for v in &out[4..] {
+        assert!((v - expect).abs() < 1e-9, "{v} vs {expect}");
+    }
 }
 
 #[test]
@@ -257,11 +251,22 @@ fn mixture_with_nonfinite_parent_falls_back_to_the_prior_gate() {
         vec![2.0],
     ];
     let f = [false, false, false, true, true, true];
-    let out = gaussian_family_logdensity(&node, &parents, Some(&f), false, &cfg()).unwrap();
-    assert_eq!(out.len(), 6);
-    // The prior-gate fallback must keep the gate mixture defined (no panic); the
-    // NaN parent row may be non-finite, but the all-finite rows must score finite.
-    assert!(out[0].is_finite() && out[5].is_finite(), "{out:?}");
+    let config = GaussianFamilyConfig {
+        ridge: 0.0,
+        ..cfg()
+    };
+    let out = gaussian_family_logdensity(&node, &parents, Some(&f), false, &config).unwrap();
+    // Without a penalty both experts interpolate their finite rows, y = x and y = 8 + x, so their
+    // variance is the 1e-12 floor and the other expert contributes nothing. The gate is 3/6.
+    let expect = 0.5_f64.ln() - 0.5 * (2.0 * std::f64::consts::PI * 1e-12).ln();
+    for i in [0, 1, 3, 4, 5] {
+        assert!(
+            (out[i] - expect).abs() < 1e-3,
+            "row {i}: {} vs {expect}",
+            out[i]
+        );
+    }
+    assert!(!out[2].is_finite(), "{out:?}");
 }
 
 /// A fit beyond the range of the scalar is an error in every branch. One without a unique solution

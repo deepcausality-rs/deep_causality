@@ -4,6 +4,7 @@
  */
 
 use deep_causality_algorithms::brcd::brcd_error::{BrcdError, BrcdErrorEnum};
+use std::collections::BTreeSet;
 use std::error::Error;
 
 /// Every failure case, including both parameterized variants.
@@ -17,6 +18,7 @@ fn all_variants() -> Vec<BrcdErrorEnum> {
         ClassTooLarge { bound: 1024 },
         SingularSystem,
         Overflow,
+        NonFiniteInput,
         InvalidTransformDomain,
         YeojohnsonUnsupported,
         ZeroCardinality,
@@ -28,10 +30,10 @@ fn all_variants() -> Vec<BrcdErrorEnum> {
 }
 
 #[test]
-fn every_enum_variant_renders_a_nonempty_message() {
-    for v in all_variants() {
-        assert!(!format!("{v}").is_empty(), "empty display for {v:?}");
-    }
+fn every_enum_variant_renders_its_own_message() {
+    let messages: BTreeSet<String> = all_variants().iter().map(|v| v.to_string()).collect();
+    assert_eq!(messages.len(), all_variants().len(), "{messages:?}");
+    assert!(messages.iter().all(|m| !m.is_empty()));
 }
 
 #[test]

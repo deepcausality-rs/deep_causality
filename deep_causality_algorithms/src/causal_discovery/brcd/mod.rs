@@ -16,8 +16,7 @@
 //! * **Numeric estimator primitives**, generic over `T: RealField` — the
 //!   logistic-regression gate ([`brcd_gate`]), the ridge-Gaussian / mixture
 //!   continuous family ([`brcd_gaussian`]), the discrete Dirichlet family
-//!   ([`brcd_dirichlet`]), and the small dense SPD solver they share
-//!   (`brcd_linalg`).
+//!   ([`brcd_dirichlet`]).
 //!
 //! The **algorithm** itself — F-node augmentation ([`brcd_augment`]), the family
 //! key canonicalization ([`brcd_cache`]), and the driver that assembles the
@@ -29,15 +28,16 @@
 //! [`brcd_run`] runs in three phases, and every optimization below is
 //! **outcome-preserving**: each is either bit-identical arithmetic or an
 //! order-independent reorganization, and the verification examples
-//! (`examples/verification/brcd`) confirm the candidate ranking is reproduced
+//! (`verification/brcd`) confirm the candidate ranking is reproduced
 //! exactly against the reference.
 //!
-//! 1. **Structural enumeration (sequential).** Per candidate, enumerate valid cut
+//! 1. **Structural enumeration.** Per candidate, enumerate valid cut
 //!    configurations, F-node-augment each, size its Markov-equivalence class, and
-//!    sample one representative DAG. This threads the RNG, so it stays sequential
-//!    and deterministic. On well-oriented (mostly-directed) CPDAGs it is a small
-//!    fraction of the total; the cost is exponential only in the size of the
-//!    undirected components (the cut-configuration count).
+//!    sample one representative DAG. Each candidate has its own RNG seed, so the
+//!    result does not depend on the order; under the `parallel` feature the
+//!    candidates run across CPU cores. On well-oriented (mostly-directed) CPDAGs
+//!    it is a small fraction of the total; the cost is exponential only in the size
+//!    of the undirected components (the cut-configuration count).
 //! 2. **Family scoring (the dominant cost).** Each unique `(node, parents)` family
 //!    is scored **once** to its per-row log-likelihood. Two optimizations apply
 //!    here:

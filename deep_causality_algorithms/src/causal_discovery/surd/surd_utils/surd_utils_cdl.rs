@@ -5,7 +5,7 @@
 use alloc::{vec, vec::Vec};
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
-use deep_causality_stats::{EntropyConfig, Normalisation, ZeroPolicy, entropy};
+use deep_causality_stats::{EntropyConfig, Normalisation, entropy};
 use deep_causality_tensor::{CausalTensor, CausalTensorError};
 
 /// Helper function to unravel a flat index into multi-dimensional coordinates.
@@ -139,13 +139,11 @@ pub(crate) fn entropy_nvars_cdl<T: RealField + FromPrimitive + Default>(
     p: &CausalTensor<Option<T>>,
     axes: &[usize],
 ) -> Result<T, CausalTensorError> {
-    let all_axes: Vec<_> = (0..p.num_dim()).collect();
-    let axes_to_sum_out: Vec<_> = all_axes
-        .into_iter()
-        .filter(|ax| !axes.contains(ax))
-        .collect();
-
-    let marginal = sum_axes_option_f64(p, &axes_to_sum_out)?;
+    // One axis at a time, as in `surd_utils::marginal`, and last axis first.
+    let mut marginal = p.clone();
+    for axis in (0..p.num_dim()).rev().filter(|axis| !axes.contains(axis)) {
+        marginal = sum_axes_option_f64(&marginal, &[axis])?;
+    }
 
     let present: Vec<T> = marginal
         .as_slice()
@@ -170,9 +168,8 @@ pub(crate) fn entropy_nvars_cdl<T: RealField + FromPrimitive + Default>(
     if mass < T::epsilon() {
         return Ok(T::zero());
     }
-    let config = EntropyConfig::bits()
-        .with_normalisation(Normalisation::BySum { floor: T::zero() })
-        .with_zero_policy(ZeroPolicy::SkipBelow(T::epsilon()));
+    let config =
+        EntropyConfig::bits().with_normalisation(Normalisation::BySum { floor: T::zero() });
     entropy(&present, &config).map_err(super::stats_error)
 }
 

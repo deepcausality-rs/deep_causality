@@ -4,7 +4,7 @@
  */
 
 use deep_causality_algorithms::brcd::{
-    BicScorer, BossConfig, BrcdError, BrcdErrorEnum, FamilyScorer, best_order_search,
+    BicScorer, BossConfig, BrcdError, BrcdErrorEnum, FamilyScorer, Gst, best_order_search,
 };
 use deep_causality_rand::Xoshiro256;
 use deep_causality_stats::RandomExt;
@@ -174,4 +174,192 @@ fn non_finite_family_score_yields_a_non_finite_total() {
     assert_eq!(res.parents.len(), 3);
     // Vertex 0 can never improve any fit, so it takes no parents.
     assert!(res.parents[0].is_empty());
+}
+
+/// `n × 5` samples of a linear-Gaussian model over a random DAG, in units of `scale`.
+fn random_sem_data(n: usize, scale: f64, seed: u64) -> CausalTensor<f64> {
+    let mut rng = Xoshiro256::from_seed(seed);
+    let mut weights = [[0.0_f64; 5]; 5];
+    for (i, row) in weights.iter_mut().enumerate() {
+        for w in row.iter_mut().take(i) {
+            if rng.random::<f64>() < 0.5 {
+                *w = 0.5 + rng.random::<f64>();
+            }
+        }
+    }
+    let mut flat = Vec::with_capacity(n * 5);
+    for _ in 0..n {
+        let mut x = [0.0_f64; 5];
+        for i in 0..5 {
+            let mean: f64 = (0..i).map(|j| weights[i][j] * x[j]).sum();
+            x[i] = mean + next_normal(&mut rng);
+        }
+        flat.extend(x.iter().map(|v| v * scale));
+    }
+    CausalTensor::from_slice(&flat, &[n, 5])
+}
+
+/// The total score of `order`: each variable's best score given its predecessors.
+fn order_score(order: &[usize], scorer: &BicScorer<'_, f64>) -> f64 {
+    (0..order.len())
+        .map(|i| {
+            let mut tree = Gst::new(order[i], scorer).unwrap();
+            tree.trace(&order[..i], scorer).unwrap().1
+        })
+        .sum()
+}
+
+/// No move of a single variable to another position improves the total score of the result. The last
+/// three seeds need more than one sweep.
+#[test]
+fn the_final_order_is_optimal_under_single_moves() {
+    let cfg = BossConfig::<f64>::default();
+    for seed in (0..10).chain([113, 123, 186]) {
+        let n = 300;
+        let cov = random_sem_data(n, 10.0, seed).sample_covariance().unwrap();
+        let scorer = BicScorer::new(&cov, n, &cfg).unwrap();
+        let found = best_order_search(&scorer, seed).unwrap().order;
+        let best = order_score(&found, &scorer);
+        for from in 0..found.len() {
+            for to in 0..found.len() {
+                let mut moved = found.clone();
+                let v = moved.remove(from);
+                moved.insert(to, v);
+                let score = order_score(&moved, &scorer);
+                assert!(
+                    score <= best + 1e-6,
+                    "seed {seed}: {moved:?} scores {score}, the result {found:?} scores {best}"
+                );
+            }
+        }
+    }
+}
+
+/// A change of unit shifts every score by the same constant, so the skeleton stays.
+#[test]
+fn the_chain_skeleton_does_not_depend_on_the_unit() {
+    let cfg = BossConfig::<f64>::default();
+    let n = 600;
+    let data = chain_data(n, 11);
+    for scale in [1.0, 10.0, 1e3, 1e6] {
+        let flat: Vec<f64> = data.as_slice().iter().map(|v| v * scale).collect();
+        let cov = CausalTensor::from_slice(&flat, &[n, 3])
+            .sample_covariance()
+            .unwrap();
+        let scorer = BicScorer::new(&cov, n, &cfg).unwrap();
+        let res = best_order_search(&scorer, cfg.seed).unwrap();
+        assert_eq!(
+            skeleton(&res.parents),
+            BTreeSet::from([(0, 1), (1, 2)]),
+            "scale {scale}"
+        );
+    }
+}
+
+/// A family score of `+∞` counts as `−∞` wherever its variable stands, so it does not attract a move.
+/// Vertex 0 has that score exactly when vertex 1 precedes it.
+#[test]
+fn a_positive_infinite_score_does_not_win_a_position() {
+    struct Diverging;
+    impl FamilyScorer<f64> for Diverging {
+        fn score(&self, node: usize, parents: &[usize]) -> Result<f64, BrcdError> {
+            Ok(if node == 0 && parents.contains(&1) {
+                f64::INFINITY
+            } else {
+                1.0
+            })
+        }
+        fn num_vars(&self) -> usize {
+            3
+        }
+    }
+    for seed in 0..8 {
+        let found = best_order_search(&Diverging, seed).unwrap();
+        assert!(
+            found.parents[0].is_empty(),
+            "seed {seed}: {:?}",
+            found.order
+        );
+    }
+}
+
+/// Every position scores alike, so no variable moves: only a strict improvement moves one.
+#[test]
+fn a_tie_keeps_the_order() {
+    struct Constant;
+    impl FamilyScorer<f64> for Constant {
+        fn score(&self, _node: usize, _parents: &[usize]) -> Result<f64, BrcdError> {
+            Ok(1.0)
+        }
+        fn num_vars(&self) -> usize {
+            4
+        }
+    }
+    for seed in 0..4 {
+        let found = best_order_search(&Constant, seed).unwrap();
+        assert_eq!(found.order, vec![0, 1, 2, 3], "seed {seed}");
+    }
+}
+
+/// Scores a family of one of three vertices by a function of the node and its parents.
+struct Table(fn(usize, &[usize]) -> f64);
+
+impl FamilyScorer<f64> for Table {
+    fn score(&self, node: usize, parents: &[usize]) -> Result<f64, BrcdError> {
+        Ok((self.0)(node, parents))
+    }
+    fn num_vars(&self) -> usize {
+        3
+    }
+}
+
+/// The order `0, 1, 2` scores 4. Vertex 1 or 2 in front gives 3, and vertex 0 at the end gives 12, so
+/// the search has to try the later positions.
+#[test]
+fn a_variable_can_move_to_the_end() {
+    let scorer = Table(|node, parents| {
+        let has = |v: usize| parents.contains(&v);
+        match node {
+            0 if has(1) && has(2) => 10.0,
+            0 if has(1) || has(2) => 1.0,
+            1 if has(0) => 2.0,
+            2 if has(1) => 2.0,
+            _ => 0.0,
+        }
+    });
+    for seed in 0..8 {
+        let found = best_order_search(&scorer, seed).unwrap();
+        assert_eq!(found.order, vec![1, 2, 0], "seed {seed}");
+    }
+}
+
+/// Vertex 0 scores the same directly after vertex 1 and at the end. The first of the two is taken.
+#[test]
+fn the_first_of_equal_positions_is_taken() {
+    let scorer = Table(|node, parents| match node {
+        0 if parents.contains(&1) => 10.0,
+        _ => 0.0,
+    });
+    for seed in 0..8 {
+        let found = best_order_search(&scorer, seed).unwrap();
+        assert_eq!(found.order, vec![1, 0, 2], "seed {seed}");
+    }
+}
+
+/// Vertices 0 and 1 both gain from vertex 2, so `2, 0, 1` and `2, 1, 0` are equally good. The one
+/// found depends on which vertex the sweep visits first. Only a sweep that starts with vertex 0 finds
+/// the second, and a shuffle can leave it there.
+#[test]
+fn the_seed_selects_the_sweep_order() {
+    let scorer = Table(|node, parents| {
+        if node != 2 && parents.contains(&2) {
+            10.0
+        } else {
+            0.0
+        }
+    });
+    let found: BTreeSet<Vec<usize>> = (0..32)
+        .map(|seed| best_order_search(&scorer, seed).unwrap().order)
+        .collect();
+    assert_eq!(found, BTreeSet::from([vec![2, 0, 1], vec![2, 1, 0]]));
 }

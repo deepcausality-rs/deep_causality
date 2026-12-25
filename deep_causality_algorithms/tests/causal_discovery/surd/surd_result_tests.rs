@@ -203,86 +203,34 @@ fn test_debug_implementation() {
     assert!(debug_str.contains("data: [6.0]"));
 }
 
-#[test]
-fn test_display_error_propagation() {
-    use std::fmt::{self, Write};
+/// A writer that accepts `remaining` writes and then fails.
+struct FailingWriter {
+    remaining: usize,
+}
 
-    // A mock writer that is designed to fail on any write operation.
-    struct FailingWriter;
-
-    impl Write for FailingWriter {
-        fn write_str(&mut self, _s: &str) -> fmt::Result {
-            Err(fmt::Error)
-        }
+impl std::fmt::Write for FailingWriter {
+    fn write_str(&mut self, _s: &str) -> std::fmt::Result {
+        self.remaining = self.remaining.checked_sub(1).ok_or(std::fmt::Error)?;
+        Ok(())
     }
-
-    let surd_result = create_test_surd_result();
-    let mut failing_writer = FailingWriter;
-
-    // Attempt to write the SurdResult to the failing writer.
-    // The `?` operator in the Display impl should propagate the error.
-    let result = write!(&mut failing_writer, "{}", surd_result);
-
-    // Assert that the write operation failed.
-    assert!(result.is_err());
 }
 
 #[test]
-fn test_display_error_propagation_on_last_write() {
-    use std::cell::Cell;
-    use std::fmt::{self, Write};
+fn test_display_propagates_a_write_error_at_every_position() {
+    use std::fmt::Write;
 
-    // A writer that succeeds for the first `n` writes, then fails. This forces the
-    // `?` on the final `writeln!` (the Non-Causal Synergistic line) to take its
-    // error path, covering surd_result.rs line ~161.
-    struct LastFailingWriter {
-        remaining_ok: Cell<usize>,
-    }
-
-    impl Write for LastFailingWriter {
-        fn write_str(&mut self, _s: &str) -> fmt::Result {
-            let n = self.remaining_ok.get();
-            if n == 0 {
-                Err(fmt::Error)
-            } else {
-                self.remaining_ok.set(n - 1);
-                Ok(())
-            }
-        }
-    }
-
-    let surd_result = create_test_surd_result();
-
-    // Count how many successful writes a full Display performs.
-    let mut counter = String::new();
-    write!(&mut counter, "{}", surd_result).expect("format into String must succeed");
-
-    // The Display impl uses many `writeln!`/`write!` calls; `write_str` may be
-    // invoked more than once per macro. Discover the exact count by formatting
-    // into a writer that counts calls.
-    struct Counting {
-        count: Cell<usize>,
-    }
-    impl Write for Counting {
-        fn write_str(&mut self, _s: &str) -> fmt::Result {
-            self.count.set(self.count.get() + 1);
-            Ok(())
-        }
-    }
-    let counting = Counting {
-        count: Cell::new(0),
+    let result = create_test_surd_result();
+    let writes = {
+        let mut writer = FailingWriter { remaining: 10_000 };
+        write!(writer, "{result}").expect("every write is accepted");
+        10_000 - writer.remaining
     };
-    let mut counting = counting;
-    write!(&mut counting, "{}", surd_result).expect("counting format must succeed");
-    let total_writes = counting.count.get();
-    assert!(total_writes > 0);
+    assert!(writes >= 12, "one write per line at least, got {writes}");
 
-    // Allow all writes except the very last one to succeed.
-    let mut writer = LastFailingWriter {
-        remaining_ok: Cell::new(total_writes - 1),
-    };
-    let result = write!(&mut writer, "{}", surd_result);
-
-    // The final write fails, so the trailing `?` propagates the error.
-    assert!(result.is_err());
+    for accepted in 0..writes {
+        let mut writer = FailingWriter {
+            remaining: accepted,
+        };
+        assert!(write!(writer, "{result}").is_err(), "write {accepted}");
+    }
 }

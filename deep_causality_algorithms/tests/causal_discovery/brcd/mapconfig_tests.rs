@@ -16,9 +16,10 @@
 //!
 //! The unit-level `find_map_configs` budget check (O(du) ≪ 2^du) lives at the end.
 
-use deep_causality_algorithms::brcd::brcd_augment::augmented_graph;
+use deep_causality_algorithms::brcd::brcd_augment::{augmented_graph, get_configurations_multi};
 use deep_causality_algorithms::brcd::brcd_boss_cpdag::dag_to_cpdag;
 use deep_causality_algorithms::brcd::brcd_config::{BrcdConfig, ConfigStrategy};
+use deep_causality_algorithms::brcd::brcd_error::{BrcdError, BrcdErrorEnum};
 use deep_causality_algorithms::brcd::brcd_mapconfig::find_map_configs;
 use deep_causality_algorithms::brcd::brcd_mec::mec_size;
 use deep_causality_algorithms::brcd::brcd_run;
@@ -485,7 +486,6 @@ fn finder_budget_is_subexponential() {
 /// orientation-label width, not the `2^{du}` wall the full enumeration hits.
 #[test]
 fn mapprune_accepts_du_above_full_path_cap() {
-    use deep_causality_algorithms::brcd::brcd_augment::get_configurations_multi;
     use deep_causality_algorithms::dag_sampling::mec_size as poly_mec_size;
 
     // c = 19 clique -> du = 18 > MAX_CONFIG_EDGES (16).
@@ -499,9 +499,9 @@ fn mapprune_accepts_du_above_full_path_cap() {
     assert_eq!(cpdag.undirected_neighbors(0).len(), du);
 
     // The full path refuses: it would enumerate 2^{du} = 2^18 configs.
-    assert!(
-        get_configurations_multi(&cpdag, &[0]).is_err(),
-        "full path should refuse du={du} > MAX_CONFIG_EDGES"
+    assert_eq!(
+        get_configurations_multi(&cpdag, &[0]).err(),
+        Some(BrcdError(BrcdErrorEnum::ConfigSpaceTooLarge { edges: du }))
     );
 
     // The MapPrune finder accepts it, in O(du) evaluations, using the polynomial
@@ -603,10 +603,7 @@ fn finder_rejects_out_of_bounds_target() {
     let parents = vec![vec![], vec![], vec![0, 1]];
     let cpdag = dag_to_cpdag(&parents).expect("cpdag"); // 3 vertices
     let res = find_map_configs::<f64, (), _>(&cpdag, &[3], |_| Ok(0.0));
-    assert!(
-        res.is_err(),
-        "target 3 must be rejected on a 3-vertex graph"
-    );
+    assert_eq!(res.err(), Some(BrcdError(BrcdErrorEnum::NodeOutOfBounds)));
 }
 
 /// More than `MAX_MAPPRUNE_EDGES` incident undirected edges is refused before any
@@ -621,9 +618,9 @@ fn finder_rejects_too_many_incident_edges() {
         cpdag.add_undirected(0, leaf).unwrap();
     }
     let res = find_map_configs::<f64, (), _>(&cpdag, &[0], |_| Ok(0.0));
-    assert!(
-        res.is_err(),
-        "du = 63 exceeds MAX_MAPPRUNE_EDGES and must be refused"
+    assert_eq!(
+        res.err(),
+        Some(BrcdError(BrcdErrorEnum::ConfigSpaceTooLarge { edges: 63 }))
     );
 }
 
@@ -654,4 +651,91 @@ fn finder_valid_start_uses_single_bit_fallback() {
         !pruned.configs.is_empty(),
         "the single-bit fallback must yield at least one valid config"
     );
+}
+
+/// An undirected graph on `n` vertices.
+fn undirected(n: usize, edges: &[(usize, usize)]) -> MixedGraph<()> {
+    let data = CausalTensor::new(vec![(); n], vec![n]).unwrap();
+    let mut g = MixedGraph::new(n, data, 0).unwrap();
+    for &(a, b) in edges {
+        g.add_undirected(a, b).unwrap();
+    }
+    g
+}
+
+/// The finder's climb on the 4-clique around vertex 0, where every orientation is valid. The weight
+/// of a cut is read from `table` at the bit mask of the parents of 0 (bit `i` is vertex `i + 1`).
+/// Returns the parent mask of the best cut and the number of evaluations.
+fn climb(table: [f64; 8]) -> (usize, usize) {
+    let mask = |g: &MixedGraph<()>| g.parents(0).iter().map(|p| 1 << (p - 1)).sum::<usize>();
+    let clique = undirected(4, &[(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)]);
+    let found = find_map_configs::<f64, (), _>(&clique, &[0], |g| Ok(table[mask(g)])).unwrap();
+    (mask(&found.configs[0]), found.evals)
+}
+
+/// The way to the maximum at `011` is `000 → 100 → 101 → 111 → 011`: its last step takes back the
+/// first flip.
+#[test]
+fn the_climb_can_take_back_a_flip() {
+    assert_eq!(climb([0.0, 1.0, 2.0, 7.0, 3.0, 5.0, 4.0, 6.0]), (0b011, 8));
+}
+
+/// From `000` the best flip is the middle one, `010`, a local maximum. The larger weight at `101` is
+/// next to the two other flips only.
+#[test]
+fn the_climb_takes_the_best_flip_of_a_pass() {
+    assert_eq!(climb([0.0, 2.0, 3.0, 0.5, 1.0, 9.0, 0.5, 0.5]), (0b010, 6));
+}
+
+/// The flips to `001` and to `100` weigh the same. The first is taken, which is a local maximum, so the
+/// larger weight at `110` next to the other is not reached.
+#[test]
+fn the_climb_takes_the_first_of_equal_flips() {
+    assert_eq!(climb([0.0, 3.0, 1.0, 0.5, 3.0, 0.5, 9.0, 0.5]), (0b001, 6));
+}
+
+/// All four leaves of a star pointing at its centre is invalid, all pointing away is valid. The walk
+/// starts there and tries the four single flips.
+#[test]
+fn the_all_set_orientation_is_the_second_start() {
+    let star = undirected(5, &[(0, 4), (1, 4), (2, 4), (3, 4)]);
+    let found =
+        find_map_configs::<f64, (), _>(&star, &[4], |g| Ok(-(g.parents(4).len() as f64))).unwrap();
+    assert_eq!((found.evals, found.configs.len()), (6, 5));
+    assert!(found.configs[0].parents(4).is_empty());
+}
+
+/// Leaves 0 and 1 are adjacent, so the only valid single flip turns the edge to leaf 2, the third.
+#[test]
+fn a_later_single_flip_can_be_the_start() {
+    let g = undirected(6, &[(0, 1), (0, 3), (1, 3), (2, 3), (3, 4), (3, 5)]);
+    let found = find_map_configs::<f64, (), _>(&g, &[3], |g| {
+        Ok(if g.parents(3) == [0, 1] { 1.0 } else { 0.0 })
+    })
+    .unwrap();
+    assert_eq!(found.configs[0].parents(3), [0, 1]);
+}
+
+/// A star with three leaves on each side of its centre in the vertex order. With no bit, every bit or
+/// one bit set at least two leaves point at the centre, which is a new collider. The class has seven
+/// members, one per root, so the exact enumeration finds seven cuts, and the climb must find one.
+#[test]
+fn the_climb_starts_from_a_class_member_when_no_simple_start_is_valid() {
+    let star = undirected(7, &[(0, 3), (1, 3), (2, 3), (3, 4), (3, 5), (3, 6)]);
+    assert_eq!(get_configurations_multi(&star, &[3]).unwrap().len(), 7);
+    let found =
+        find_map_configs::<f64, (), _>(&star, &[3], |g| Ok(-(g.parents(3).len() as f64))).unwrap();
+    assert!(found.configs[0].parents(3).is_empty());
+}
+
+/// The largest number of edges the finder accepts is two less than the width of `usize`.
+#[test]
+fn the_finder_accepts_as_many_edges_as_the_label_holds() {
+    let du = usize::BITS as usize - 2;
+    let edges: Vec<(usize, usize)> = (1..=du).map(|leaf| (0, leaf)).collect();
+    let star = undirected(du + 1, &edges);
+    let found =
+        find_map_configs::<f64, (), _>(&star, &[0], |g| Ok(-(g.parents(0).len() as f64))).unwrap();
+    assert!(found.configs[0].parents(0).is_empty());
+    assert_eq!(found.configs.len(), du + 1);
 }

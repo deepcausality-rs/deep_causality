@@ -87,44 +87,42 @@ fn test_doc_comment_example_full_decomposition_cdl() {
     assert!((result.info_leak() - 0.6).abs() < TOLERANCE);
 }
 
+/// Two complementary cells of a uniform 2x2x2x2 table are missing: (T=0, S=101) and (T=1, S=011).
+/// The sources determine T in the two states whose partner is missing and nowhere else.
 #[test]
 fn test_partial_decomposition_cdl() {
-    // System with 3 source variables, with some None values
-    let data: Vec<Option<f64>> = vec![
-        Some(0.0625),
-        Some(0.0625),
-        Some(0.0625),
-        Some(0.0625),
-        Some(0.0625),
-        None,
-        Some(0.0625),
-        Some(0.0625),
-        Some(0.0625),
-        Some(0.0625),
-        Some(0.0625),
-        None,
-        Some(0.0625),
-        Some(0.0625),
-        Some(0.0625),
-        Some(0.0625),
-    ]; // Mostly uniform distribution with some None
+    let mut data = vec![Some(0.0625_f64); 16];
+    data[0b0101] = None;
+    data[0b1011] = None;
     let p_raw = CausalTensor::new(data, vec![2, 2, 2, 2]).unwrap();
 
-    // Run with k=2
     let result = surd_states_cdl(&p_raw, MaxOrder::Min).unwrap();
 
-    // With a distribution that is mostly uniform but with Nones,
-    // information terms should still be close to zero if Nones are handled as "no impact".
-    for val in result.synergistic_info().values() {
-        assert!(val.is_finite());
-    }
-    for val in result.redundant_info().values() {
-        assert!(val.is_finite());
+    // S3 is uninformative; S1 and S2 tell T apart with odds 4 : 3, so 1 - H(3/7) bits each. A pair
+    // is informative on 6 of the 14 cells, with odds 2 : 1 there: 3/7 (1 - H(1/3)) bits.
+    let single = 0.014_771_863_965_748_477;
+    let pair = 0.035_016_071_119_504_47;
+    let mi = result.mutual_info();
+    assert_eq!(mi.len(), 6);
+    for (key, expected) in [
+        (vec![1], single),
+        (vec![2], single),
+        (vec![3], 0.0),
+        (vec![1, 2], pair),
+        (vec![1, 3], pair),
+        (vec![2, 3], pair),
+    ] {
+        assert!((mi[&key] - expected).abs() < TOLERANCE, "{key:?}");
     }
 
-    // Crucially, check that no terms of order > 2 were computed.
-    let has_order_3_synergy = result.synergistic_info().keys().any(|k| k.len() > 2);
-    assert!(!has_order_3_synergy);
+    let parts: f64 = result
+        .redundant_info()
+        .values()
+        .chain(result.synergistic_info().values())
+        .sum();
+    assert!((parts - pair).abs() < TOLERANCE);
+    // The leak refers to all three sources: 12 of the 14 cells leave T undecided.
+    assert!((result.info_leak() - 6.0 / 7.0).abs() < TOLERANCE);
 }
 
 /// Test with a deterministic XOR-like distribution with None values to check synergistic states.
@@ -146,13 +144,8 @@ fn test_deterministic_synergy_case_cdl() {
     // Info leak should be 0
     assert!(result.info_leak().abs() < TOLERANCE);
 
-    // In a pure XOR, redundancy is 0. If the key is not found, it's implicitly zero.
-    let redundancy = result
-        .redundant_info()
-        .get(&vec![1, 2])
-        .copied()
-        .unwrap_or(0.0);
-    assert!(redundancy.abs() < TOLERANCE);
+    // Neither source alone says anything about T, so there is no single-variable increment.
+    assert!(result.redundant_info().is_empty());
 
     // All information is synergistic. I(T;S1,S2) = 1 bit.
     let synergy = result.synergistic_info().get(&vec![1, 2]).unwrap();
@@ -220,31 +213,16 @@ fn test_redundant_information_case_cdl() {
     let p_raw = CausalTensor::new(data, vec![2, 2, 2]).unwrap();
     let result = surd_states_cdl(&p_raw, MaxOrder::Max).unwrap();
 
-    // Check that the redundant states map is now populated.
-    assert!(!result.causal_redundant_states().is_empty());
-    // Also check that non-causal redundant states are populated, covering the final loop.
-    assert!(!result.non_causal_redundant_states().is_empty());
-}
-
-#[test]
-fn test_all_none_input_cdl() {
-    let p_raw: CausalTensor<Option<f64>> = CausalTensor::new(vec![None; 8], vec![2, 2, 2]).unwrap();
-    let result = surd_states_cdl(&p_raw, MaxOrder::Max);
-    assert!(matches!(result, Err(CausalTensorError::InvalidOperation)));
+    // S2 is wrong one time in ten: 1 - H(0.1) bits are shared, H(0.1) bits are unique to S1.
+    assert!((result.redundant_info()[&vec![1, 2]] - 0.531_004_406_410_718_8).abs() < TOLERANCE);
+    assert!((result.redundant_info()[&vec![1]] - 0.468_995_593_589_281_2).abs() < TOLERANCE);
+    assert!(result.synergistic_info().is_empty());
 }
 
 #[test]
 fn test_some_none_marginalization_cdl() {
-    // Test case where marginalization results in None
     let data: Vec<Option<f64>> = vec![Some(0.1), None, None, Some(0.1)]; // Shape [2,2]
     let p_raw = CausalTensor::new(data, vec![2, 2]).unwrap(); // T, S1
-
-    // This will cause p_s (marginal of S1) to have Some and None
-    // p_s = [Some(0.1), Some(0.1)]
-    // p_as = [Some(0.1), None, None, Some(0.1)]
-    // p_j = [Some(0.1), Some(0.1)]
-    // p_s_a = [Some(1.0), None, None, Some(1.0)]
-    // p_a_s = [Some(1.0), None, None, Some(1.0)]
 
     let result = surd_states_cdl(&p_raw, MaxOrder::Max).unwrap();
     assert!(result.info_leak().abs() < TOLERANCE); // T is fully determined by S1
@@ -252,47 +230,26 @@ fn test_some_none_marginalization_cdl() {
     assert!((mi_s1 - 1.0).abs() < TOLERANCE);
 }
 
+/// Five equally likely cells. The state S = 00 and the state S = 11 each occur with both targets,
+/// the state S = 10 with T = 1 only.
 #[test]
-fn test_analyze_single_target_state_none_handling_cdl() {
-    // A table with `None` cells still decomposes.
-    // Specifically, the sorting and info calculation.
+fn test_none_and_zero_cells_carry_no_mass_cdl() {
     let data: Vec<Option<f64>> = vec![
         Some(0.1),
-        Some(0.0), // T=0, S1=0, S2=0
+        Some(0.0), // T=0, S1=0
         None,
-        Some(0.1), // T=0, S1=1, S2=0
+        Some(0.1), // T=0, S1=1
         Some(0.1),
-        None, // T=1, S1=0, S2=0
+        None, // T=1, S1=0
         Some(0.1),
-        Some(0.1), // T=1, S1=1, S2=0
-    ]; // Shape [2,2,2]
+        Some(0.1), // T=1, S1=1
+    ];
     let p_raw = CausalTensor::new(data, vec![2, 2, 2]).expect("Failed to build Tensor");
-    let result = surd_states_cdl(&p_raw, MaxOrder::Max).expect("Failed to to run SURD");
+    let result = surd_states_cdl(&p_raw, MaxOrder::Max).expect("Failed to run SURD");
 
-    // Just ensure it runs without panic and produces some results
-    assert!(!result.mutual_info().is_empty());
-}
-
-#[test]
-fn test_calculate_state_slice_none_handling_cdl() {
-    // `None` cells in several positions of the table.
-    let data: Vec<Option<f64>> = vec![
-        Some(0.1),
-        Some(0.1), // T=0, S1=0, S2=0
-        None,
-        Some(0.1), // T=0, S1=1, S2=0
-        Some(0.1),
-        None, // T=1, S1=0, S2=0
-        Some(0.1),
-        Some(0.1), // T=1, S1=1, S2=0
-    ]; // Shape [2,2,1]
-    let p_raw = CausalTensor::new(data, vec![2, 2, 2]).expect("Failed to build tensor");
-
-    let res = surd_states_cdl(&p_raw, MaxOrder::Max);
-    let result = res.unwrap();
-
-    // Just ensure it runs without panic and produces some results
-    assert!(result.causal_unique_states().is_empty());
+    // H(T) = H(2/5) and H(T | S) = 4/5.
+    assert!((result.mutual_info()[&vec![1, 2]] - 0.170_950_594_454_668_54).abs() < TOLERANCE);
+    assert!((result.info_leak() - 0.823_934_816_631_239_2).abs() < TOLERANCE);
 }
 
 /// Deterministic target (all mass on T=0) gives H(T)=0, so the information leak is zero.
@@ -332,10 +289,17 @@ fn test_three_source_redundant_full_cdl() {
     let p_raw = CausalTensor::new(opt, vec![2, 2, 2, 2]).unwrap();
     let result = surd_states_cdl(&p_raw, MaxOrder::Max).unwrap();
 
-    assert!(!result.redundant_info().is_empty());
-    assert!(!result.causal_redundant_states().is_empty());
-    let has_order_3 = result.mutual_info().keys().any(|k| k.len() == 3);
-    assert!(has_order_3);
+    // The table is unchanged when T and all sources flip together, so both target states rank the
+    // sources alike, and the smallest single-source information is shared by all three.
+    let mi = result.mutual_info();
+    let weakest = mi[&vec![1]].min(mi[&vec![2]]).min(mi[&vec![3]]);
+    assert!((result.redundant_info()[&vec![1, 2, 3]] - weakest).abs() < TOLERANCE);
+    let parts: f64 = result
+        .redundant_info()
+        .values()
+        .chain(result.synergistic_info().values())
+        .sum();
+    assert!((parts - mi[&vec![1, 2, 3]]).abs() < TOLERANCE);
 }
 
 /// A target state whose cells are all `None` has zero probability and contributes no
@@ -355,7 +319,10 @@ fn test_target_state_all_none_marginal_info_zero_cdl() {
         None, // T=1, S1=1
     ];
     let p_raw = CausalTensor::new(data, vec![2, 2, 2]).unwrap();
-    // Must still succeed: the T=0 plane has mass.
     let result = surd_states_cdl(&p_raw, MaxOrder::Max).unwrap();
-    assert!(!result.mutual_info().is_empty());
+    assert_eq!(result.mutual_info().len(), 3);
+    assert!(result.mutual_info().values().all(|mi| mi.abs() < TOLERANCE));
+    assert!(result.redundant_info().is_empty());
+    assert!(result.synergistic_info().is_empty());
+    assert_eq!(result.info_leak(), 0.0);
 }

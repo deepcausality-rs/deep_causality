@@ -22,6 +22,10 @@ differs between skipping at exactly zero and skipping below an epsilon, which ar
 wherever a probability is small but real. Only the CDL variant normalises, and only physics
 validates.
 
+The table records the implementations that were replaced. On the shared entropy functions, both SURD
+variants count every probability above zero, so a table without `None` cells yields the same result
+in either.
+
 Making base and zero policy parameters lets one implementation serve all three callers with each
 keeping its own semantics, and makes the difference visible at the call site instead of buried three
 crates apart.

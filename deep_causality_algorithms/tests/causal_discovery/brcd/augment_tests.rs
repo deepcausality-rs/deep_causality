@@ -184,3 +184,32 @@ fn augmentation_rejects_out_of_bounds_root() {
         Some(BrcdError(BrcdErrorEnum::NodeOutOfBounds))
     );
 }
+
+/// The roots are a set: naming one twice gives the graph with it once.
+#[test]
+fn a_repeated_root_adds_one_arc() {
+    let data = CausalTensor::new(vec![(); 2], vec![2]).unwrap();
+    let mut g = MixedGraph::<()>::new(2, data, 0).unwrap();
+    g.add_undirected(0, 1).unwrap();
+    let once = augmented_graph(&g, &[1]).unwrap();
+    let twice = augmented_graph(&g, &[1, 1]).unwrap();
+    assert_eq!(once.edges(), twice.edges());
+    assert_eq!(once.arcs(), vec![(2, 1)]);
+}
+
+/// In a triangle each orientation of the two edges at a vertex is valid, so its parent sets are all
+/// subsets of its neighbours.
+#[test]
+fn every_orientation_of_the_incident_edges_is_enumerated() {
+    let mut g = graph(3);
+    g.add_undirected(0, 1).unwrap();
+    g.add_undirected(0, 2).unwrap();
+    g.add_undirected(1, 2).unwrap();
+    let mut parents: Vec<Vec<usize>> = get_configurations_multi(&g, &[0])
+        .unwrap()
+        .iter()
+        .map(|c| c.parents(0))
+        .collect();
+    parents.sort();
+    assert_eq!(parents, vec![vec![], vec![1], vec![1, 2], vec![2]]);
+}
