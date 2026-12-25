@@ -71,7 +71,8 @@ where
     /// ```text
     /// G_μν = R_μν - ½ R g_μν
     /// ```
-    /// Uses `einstein_tensor_kernel`.
+    /// Uses `einstein_tensor_kernel` with the metric of the field, and returns an error when that
+    /// metric is singular.
     fn einstein_tensor(&self) -> Result<CausalTensor<S>, PhysicsError>;
 
     /// Computes the Kretschmann scalar K in **geometric units**.

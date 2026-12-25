@@ -957,6 +957,65 @@ fn test_einstein_tensor_flat() {
     }
 }
 
+/// A space of constant curvature `k` has `R^ρ_σμν = k (δ^ρ_μ g_σν - δ^ρ_ν g_σμ)`, and so
+/// `R_μν = 3k g_μν`, `R = 12k` and `G_μν = -3k g_μν` in every coordinate basis.
+#[test]
+fn test_einstein_tensor_of_constant_curvature() {
+    let k = 0.25;
+    let diagonal = [
+        [-0.8, 0.0, 0.0, 0.0],
+        [0.0, 1.25, 0.0, 0.0],
+        [0.0, 0.0, 100.0, 0.0],
+        [0.0, 0.0, 0.0, 30.0],
+    ];
+    let skewed = [
+        [-0.5, 1.0, 0.0, 0.25],
+        [1.0, 2.0, 0.5, 0.0],
+        [0.0, 0.5, 3.0, -1.0],
+        [0.25, 0.0, -1.0, 4.0],
+    ];
+    let pairs = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
+
+    for g in [diagonal, skewed] {
+        let mut connection = vec![0.0; 24];
+        let mut riemann = vec![0.0; 96];
+        for rho in 0..4 {
+            connection[rho * 6..rho * 6 + 4].copy_from_slice(&g[rho]);
+            for sigma in 0..4 {
+                for (lie, &(mu, nu)) in pairs.iter().enumerate() {
+                    let mu_term = if rho == mu { g[sigma][nu] } else { 0.0 };
+                    let nu_term = if rho == nu { g[sigma][mu] } else { 0.0 };
+                    riemann[(rho * 4 + sigma) * 6 + lie] = k * (mu_term - nu_term);
+                }
+            }
+        }
+
+        let mut builder = SimplicialComplexBuilder::new(0);
+        builder.add_simplex(Simplex::new(vec![0])).unwrap();
+        let base = Manifold::new(builder.build().unwrap(), CausalTensor::zeros(&[1]), 0).unwrap();
+        let gravity: GR<f64> = GaugeField::new(
+            base,
+            EastCoastMetric::minkowski_4d().into_metric(),
+            CausalTensor::from_vec(connection, &[1, 4, 6]),
+            CausalTensor::from_vec(riemann, &[1, 4, 4, 6]),
+        )
+        .unwrap();
+
+        assert!((gravity.ricci_scalar().unwrap() - 12.0 * k).abs() < 1e-12);
+        let einstein = gravity.einstein_tensor().unwrap();
+        assert_eq!(einstein.shape(), &[4, 4]);
+        for (i, &got) in einstein.as_slice().iter().enumerate() {
+            let want = -3.0 * k * g[i / 4][i % 4];
+            assert!(
+                (got - want).abs() < 1e-11,
+                "G_{}{} = {got}, expected {want}",
+                i / 4,
+                i % 4
+            );
+        }
+    }
+}
+
 #[test]
 fn test_metric_tensor_accessor() {
     let gr = build_flat_gr();

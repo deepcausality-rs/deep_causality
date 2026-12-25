@@ -10,8 +10,8 @@
 use crate::theories::general_relativity::gr_lie_mapping::expand_lie_to_riemann;
 use crate::theories::general_relativity::gr_utils;
 use crate::{
-    GR, GeodesicState, GrOps, PhysicsError, geodesic_integrator_kernel, parallel_transport_kernel,
-    proper_time_kernel,
+    GR, GeodesicState, GrOps, PhysicsError, einstein_tensor_kernel, geodesic_integrator_kernel,
+    parallel_transport_kernel, proper_time_kernel,
 };
 use deep_causality_algebra::Field;
 use deep_causality_haft::RiemannMap;
@@ -71,19 +71,20 @@ where
     }
 
     fn einstein_tensor(&self) -> Result<CausalTensor<S>, PhysicsError> {
-        // Use CurvatureTensor from topology for the Einstein tensor calculation
-        let lie_fs = self.field_strength();
-        let dim = 4;
-        let metric_sig = EastCoastMetric::minkowski_4d().into_metric();
+        let ricci = self.ricci_tensor()?;
+        let scalar = self.ricci_scalar()?;
 
-        // Expand Lie-algebra storage [points, 4, 4, 6] to geometric [4, 4, 4, 4]
-        let riemann = expand_lie_to_riemann(lie_fs)?;
+        // The 4x4 metric block of the first point, without the padding of the connection.
+        let metric = self.metric_tensor();
+        let stride = metric.shape().last().copied().unwrap_or(4);
+        let g: Vec<S> = metric
+            .as_slice()
+            .chunks(stride)
+            .take(4)
+            .flat_map(|row| row.iter().take(4).copied())
+            .collect();
 
-        let ct = CurvatureTensor::<S>::new(riemann, metric_sig, CurvatureSymmetry::Riemann, dim);
-
-        // Use topology's einstein_tensor method
-        let einstein_data = ct.einstein_tensor();
-        Ok(CausalTensor::from_vec(einstein_data, &[dim, dim]))
+        einstein_tensor_kernel(&ricci, scalar, &CausalTensor::from_vec(g, &[4, 4]))
     }
 
     fn kretschmann_scalar(&self) -> Result<S, PhysicsError> {
