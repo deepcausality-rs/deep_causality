@@ -39,7 +39,7 @@ Neither gate is a published-reference comparison; the section below explains why
 
 | Quantity | Measured | Expected | Verdict |
 |---|---|---|---|
-| max divergence residual | 3.328e-15 | < 1e-6 | PASS (machine precision) |
+| max divergence residual | 3.334e-15 | < 1e-6 | PASS (machine precision) |
 | `EffectLog` entries | 80 | 80 = 2 × 40 dropouts | PASS (exact) |
 
 The probe settles to a steady `v ≈ 2.70e-2`, and the run reports **no clear shedding** in the

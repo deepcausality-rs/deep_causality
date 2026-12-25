@@ -4,4 +4,4 @@
 # EffectLog: 80 entries recorded (40 dropouts × (fallback + intervention))
 # Strouhal: no clear shedding detected in the developed signal
 # wrote 2000 wake-probe samples to cylinder_wake.csv
-verified: incompressibility held (max div 3.328e-15) and the dropout/intervention log accounting is exact
+verified: incompressibility held (max div 3.334e-15) and the dropout/intervention log accounting is exact
