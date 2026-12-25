@@ -413,6 +413,37 @@ fn successive_body_rates_compose_in_the_body_frame() {
 }
 
 #[test]
+fn the_nominal_and_the_filter_take_the_force_in_the_navigation_frame() {
+    // With a navigation-frame force f, the nominal gains f dt and the velocity error grows by
+    // -(f x psi) dt, whatever the attitude. Here f = (10, 0, 0), dt = 1 s and the body is turned 90
+    // degrees about z, so d(v_y)/d(psi_z) = +10 and d(v_z)/d(psi_y) = -10.
+    let (r0, v0) = state_3d();
+    let p0 = 1.0e-6;
+    let half = core::f64::consts::FRAC_1_SQRT_2;
+    let at = |force: [f64; 3]| {
+        let filter = NavFilter::new(InsErrorState::<f64>::zero(), [p0; 17]).unwrap();
+        let turned = Quaternion::new(half, 0.0, 0.0, half);
+        let mut eng = ReentryNavEngine::restore(r0, v0, EARTH_GM, filter, turned, 0.0, 0.0);
+        eng.predict(1.0, force, [0.0; 3], [0.0; 17]).unwrap();
+        eng
+    };
+    let (coast, pushed) = (at([0.0; 3]), at([10.0, 0.0, 0.0]));
+
+    let want_dv = [10.0, 0.0, 0.0];
+    let p = pushed.filter().covariance();
+    let want = [[0.0, 0.0, 0.0], [0.0, 0.0, 10.0], [0.0, -10.0, 0.0]];
+    for i in 0..3 {
+        // The gravity gradient turns the two half kicks by about 1e-6 of their size.
+        let dv = pushed.velocity()[i] - coast.velocity()[i];
+        assert!((dv - want_dv[i]).abs() < 1e-4, "dv[{i}] = {dv}");
+        for j in 0..3 {
+            let got = p[3 + i][6 + j] / p0;
+            assert!((got - want[i][j]).abs() < 1e-9, "[{i}][{j}]: {got}");
+        }
+    }
+}
+
+#[test]
 fn a_fix_injects_position_velocity_and_attitude() {
     // The three folds are repeated on a copy of the filter, and the estimate they give is applied by
     // hand: additively to position and velocity, and as a left-multiplied rotation to the attitude.

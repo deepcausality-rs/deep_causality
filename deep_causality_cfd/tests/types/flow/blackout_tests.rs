@@ -580,15 +580,48 @@ fn field_with(name: &str, cells: Vec<f64>) -> CoupledField<f64> {
 }
 
 #[test]
-fn recovery_temperature_reproduces_the_normal_shock_table() {
-    // NACA Report 1135, gamma = 1.4, M = 2: T2/T1 = 1.6875 (tabulated 1.688). The flow energy then
-    // removes u^2 / (2 c_p) = 100^2 / 2000 = 5 K.
-    let stage = RecoveryTemperatureStage::new(2.0, 1.4, 200.0, 1000.0);
-    let mut field = field_with("speed", vec![0.0, 100.0]);
-    stage.apply(&qtt_ctx(1.0e-6), &mut field).expect("applies");
-    let t = field.scalar("T_tr").expect("T_tr");
-    assert!((t[0] - 337.5).abs() < 1e-9, "{}", t[0]);
-    assert!((t[1] - 332.5).abs() < 1e-9, "{}", t[1]);
+fn recovery_temperature_holds_below_the_speed_of_sound() {
+    // T0 = T1 (1 + 0.2 M^2): 200 K at rest and 210 K at M = 0.5. At 100 m/s the flow energy removes
+    // 100^2 / 2000 = 5 K.
+    for (mach, t0) in [(0.0, 200.0), (0.5, 210.0)] {
+        let stage = RecoveryTemperatureStage::new(mach, 1.4, 200.0, 1_000.0);
+        let mut field = field_with("speed", vec![0.0, 100.0]);
+        stage.apply(&qtt_ctx(1.0e-6), &mut field).expect("applies");
+        let t = field.scalar("T_tr").expect("T_tr");
+        assert!((t[0] - t0).abs() < 1e-9, "M = {mach}: {}", t[0]);
+        assert!((t[1] - (t0 - 5.0)).abs() < 1e-9, "M = {mach}: {}", t[1]);
+    }
+}
+
+#[test]
+fn recovery_temperature_conserves_the_total_temperature_across_the_shock() {
+    // The total temperature is the same on both sides of a normal shock. At u = 0 the stage gives
+    // T0 = T1 (1 + (gamma - 1)/2 M1^2), and at the post-shock speed it gives the static T2 of the
+    // Rankine-Hugoniot relations, for c_p = gamma R / (gamma - 1), hence a1^2 = (gamma - 1) c_p T1.
+    let (gamma, t1, c_p) = (1.4_f64, 200.0_f64, 1_000.0_f64);
+    for mach in [1.0_f64, 2.0, 5.0, 25.0] {
+        let m2 = mach * mach;
+        let compression = (gamma + 1.0) * m2 / ((gamma - 1.0) * m2 + 2.0);
+        let pressure = 1.0 + 2.0 * gamma / (gamma + 1.0) * (m2 - 1.0);
+        let u2 = mach * ((gamma - 1.0) * c_p * t1).sqrt() / compression;
+
+        let stage = RecoveryTemperatureStage::new(mach, gamma, t1, c_p);
+        let mut field = field_with("speed", vec![0.0, u2]);
+        stage.apply(&qtt_ctx(1.0e-6), &mut field).expect("applies");
+        let t = field.scalar("T_tr").expect("T_tr");
+        let t0 = t1 * (1.0 + 0.5 * (gamma - 1.0) * m2);
+        let t2 = t1 * pressure / compression;
+        assert!(
+            (t[0] / t0 - 1.0).abs() < 1e-12,
+            "M = {mach}: {} vs {t0}",
+            t[0]
+        );
+        assert!(
+            (t[1] / t2 - 1.0).abs() < 1e-12,
+            "M = {mach}: {} vs {t2}",
+            t[1]
+        );
+    }
 }
 
 #[test]

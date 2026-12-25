@@ -7,10 +7,10 @@
 //! reacting-gas parameters, the blunt-body `QttMarchConfig`, and the LER coupling. `main.rs` runs the
 //! coupled QTT march and self-verifies; `print_utils.rs` gates the six LER criteria.
 //!
-//! A blunt forebody is immersed in a periodic free-stream (Brinkman penalization). The mandatory
-//! Rankine–Hugoniot normal-shock jump sets the post-shock temperature; the recovery-temperature
-//! reconstruction drives ionization through the closed-form LER stage; the electron density feeds the
-//! blackout trigger. Tier-A rides the **incompressible** rollout — `T_tr` is a recovery-temperature
+//! A blunt forebody is immersed in a periodic free-stream (Brinkman penalization). The total
+//! temperature of the flight condition, which a normal shock conserves, and the local speed give the
+//! recovery temperature; it drives ionization through the closed-form LER stage; the electron density
+//! feeds the blackout trigger. Tier-A rides the **incompressible** rollout — `T_tr` is a recovery-temperature
 //! reconstruction, not a true post-shock thermodynamic path.
 
 use crate::FloatType;
@@ -119,7 +119,8 @@ pub fn build_config(l: usize, cap: usize) -> Result<QttMarchConfig<FloatType>, P
         .build()
 }
 
-/// The Tier-A LER coupling: rebuild `T_tr` (RH jump + recovery), relax ionization, close the pressure.
+/// The Tier-A LER coupling: rebuild `T_tr` (total temperature less `½|u|²/c_p`), relax ionization,
+/// close the pressure.
 /// A statically-composed cons-tuple of stages (no `dyn`).
 pub fn coupling() -> impl PhysicsStage<2, FloatType> {
     Coupling::between_steps()

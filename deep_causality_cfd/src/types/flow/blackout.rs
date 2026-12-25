@@ -10,9 +10,9 @@
 //! coupling:
 //! * [`RecoveryTemperatureStage`] rebuilds the driving translational temperature
 //!   `T_tr` each step from the flow state — a recovery-temperature reconstruction
-//!   off the per-cell speed with a **mandatory Rankine–Hugoniot** post-shock jump
-//!   from the configured flight condition (isentropic recovery alone is too cold to
-//!   ionize). Tier-A stand-in, not a true post-shock thermodynamic path.
+//!   off the per-cell speed and the total temperature of the configured flight
+//!   condition, which a normal shock conserves. Tier-A stand-in, not a true
+//!   post-shock thermodynamic path.
 //! * [`IonizationStage`] relaxes a carried ionization fraction `α` toward the
 //!   Park-2T Saha surrogate `α_eq(T_tr)` with a timescale `τ_ion` grounded in the
 //!   dominant associative-ionization rate (N + O → NO⁺ + e⁻), via the closed-form
@@ -28,7 +28,7 @@ use deep_causality_physics::{
     AVOGADRO_CONSTANT, BOLTZMANN_CONSTANT, ElectronDensity, PARK_NO_IONIZATION_ACTIVATION_TEMP,
     PARK_NO_IONIZATION_EXPONENT, PARK_NO_IONIZATION_PREFACTOR, PhysicsError, Temperature,
     VibrationalTemperature, arrhenius_rate_kernel, park2t_ionization_surrogate_kernel,
-    plasma_frequency_kernel, rankine_hugoniot_temperature_kernel, recovery_temperature_kernel,
+    plasma_frequency_kernel, recovery_temperature_kernel, total_temperature_isentropic_kernel,
     vibrational_relaxation_kernel,
 };
 
@@ -93,8 +93,10 @@ pub fn ler_relax_scalar<R: CfdScalar>(
     Ok(())
 }
 
-/// Rebuilds `T_tr` each step from the flow state: `T_tr = T_post − ½|u|²/c_p`, with
-/// `T_post` from a Rankine–Hugoniot normal-shock jump on the configured flight Mach.
+/// Rebuilds `T_tr` each step from the flow state: `T_tr = T_0 − ½|u|²/c_p`, with
+/// the total temperature `T_0 = T_∞·(1 + (γ−1)/2·M²)` of the configured flight condition. A normal
+/// shock conserves `T_0`, so the relation holds in the post-shock layer.
+///
 /// Reads the per-cell `"speed"` field (the state-derived `|u|`) and writes `"T_tr"`.
 #[derive(Debug, Clone, Copy)]
 pub struct RecoveryTemperatureStage<R: CfdScalar> {
@@ -131,13 +133,12 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for RecoveryTemperatureSta
             return Ok(());
         };
         let speed = speed.to_vec();
-        // The static post-shock temperature (uniform from the flight condition) serves as the
-        // stagnation temperature of the recovery relation; the spatial structure of T_tr comes from the speed field.
+        // The total temperature is uniform; the spatial structure of T_tr comes from the speed field.
         let t_inf = Temperature::new(self.t_inf)?;
-        let t_post = rankine_hugoniot_temperature_kernel(t_inf, self.mach, self.gamma)?;
+        let t_total = total_temperature_isentropic_kernel(&t_inf, self.mach, self.gamma)?;
         let mut t_tr = Vec::with_capacity(speed.len());
         for &u in &speed {
-            t_tr.push(recovery_temperature_kernel(t_post, u, self.c_p)?.value());
+            t_tr.push(recovery_temperature_kernel(t_total, u, self.c_p)?.value());
         }
         field.set_scalar(self.t_tr_field, t_tr);
         Ok(())

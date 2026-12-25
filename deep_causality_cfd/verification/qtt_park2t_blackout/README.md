@@ -17,9 +17,9 @@ QTT march loop hosts the coupling (`QttMarchRun::run_coupled`, design D5/D8). Ea
 a per-cell `"speed"` projection from the dequantized tensor-train state, transports the carried
 ionization fraction as a tensor train (`advance_scalar`), and applies a statically composed LER coupling:
 
-1. **`RecoveryTemperatureStage`** rebuilds `T_tr = T_post − ½|u|²/c_p`, with `T_post` from a
-   **mandatory Rankine–Hugoniot normal-shock jump** on the configured flight Mach (isentropic recovery
-   alone is too cold to ionize).
+1. **`RecoveryTemperatureStage`** rebuilds `T_tr = T_0 − ½|u|²/c_p`, with the total
+   temperature `T_0 = T_∞·(1 + (γ−1)/2·M²)` of the configured flight condition, which a normal shock
+   conserves.
 2. **`IonizationStage`** relaxes the carried ionization fraction `α` toward the Park-2T Saha surrogate
    `α_eq(T_tr)` through the closed-form LER exponential, with `τ_ion` grounded in the dominant
    associative-ionization rate (N + O → NO⁺ + e⁻), then writes `n_e = α · n_tot`.
@@ -38,7 +38,7 @@ defines the convention):
 |---|---|---|
 | (i)   | `[tripwire]` | **Stability at stiffness** — at `τ = Δt/1000` the relaxation stays monotone inside `[x, x_eq]` over 50 steps and settles to within 1.0 of `x_eq`, where a single explicit Euler rate step overshoots past `100·x_eq` |
 | (ii)  | `[reference]` | **Relaxation kernel vs an independent reference** — `ler_step` agrees with a 10⁶-substep forward-Euler integration of `dx/dt = (x_eq − x)/τ` to `1e-6` relative |
-| (iii) | `[tripwire]` | **Rankine–Hugoniot band** — `T_post` at `M = 25` lands inside `(1e4, 1e5) K`, not the cold isentropic value |
+| (iii) | `[tripwire]` | **Recovery temperature** — `RecoveryTemperatureStage` gives `T_0` inside `(1e4, 1e5) K` at rest, and at the post-shock speed the static temperature of the Rankine–Hugoniot relations to `1e-9` relative |
 | (iv)  | `[tripwire]` | **Ionization lag real, rate grounded in `T`** — the associative-ionization Arrhenius rate is higher at 9000 K than at 6000 K, and a short step leaves `α` strictly below `α_eq` |
 | (v)   | `[tripwire]` | **Counterfactual path-dependence** — two temperature histories reaching the same target carry different ionization (the LER memory) |
 | (vi)  | `[tripwire]` | **Ionized species present** — the marched electron density is strictly positive |
@@ -53,8 +53,8 @@ or with its `τ → 0` early exit, checks that would hold for every input.
 ## Tier-A disclaimers (honest scope)
 
 - The case rides the **incompressible** QTT rollout. `T_tr` is a **recovery-temperature
-  reconstruction** (RH jump + `½|u|²/c_p`), **not** a true post-shock thermodynamic path.
-- Saha equilibrium at the *frozen* RH post-shock temperature drives near-full ionization
+  reconstruction** (total temperature − `½|u|²/c_p`), **not** a true post-shock thermodynamic path.
+- Saha equilibrium at the *frozen-gas* recovery temperature drives near-full ionization
   (`n_e ~ n_tot`) here; the two-temperature (`T_ve = T_e`) lumping over-predicts peak `n_e` by ~2×
   (Farbar–Boyd–Martin 2013), and real-gas dissociation caps the post-shock temperature lower, so the
   reported peak `n_e` over-predicts relative to the RAM-C II station-1 anchor (`9.93e18 m⁻³` at 71.93 km).

@@ -298,6 +298,58 @@ fn a_zero_step_leaves_a_frozen_cell_unchanged() {
     assert_eq!(f.scalar("atom_frac_n"), Some(&[0.25][..]));
 }
 
+/// A Table II rate `C T^n exp(-theta / T)`.
+fn rate(c: f64, power: f64, theta: f64, t: f64) -> f64 {
+    c * t.powf(power) * (-theta / t).exp()
+}
+
+// NASA RP-1232 (1990), Table II, reactions 1 and 2 (cm³, mol, s): dissociation and recombination.
+fn split_o2(t: f64) -> f64 {
+    rate(3.61e18, -1.0, 5.94e4, t)
+}
+fn join_o2(t: f64) -> f64 {
+    rate(3.01e15, -0.5, 0.0, t)
+}
+fn split_n2(t: f64) -> f64 {
+    rate(1.92e17, -0.5, 1.131e5, t)
+}
+fn join_n2(t: f64) -> f64 {
+    rate(1.09e16, -0.5, 0.0, t)
+}
+
+#[test]
+fn the_pool_settles_where_the_two_temperature_rates_balance() {
+    // NASA RP-1232 (1990): the forward dissociation rate runs at the controlling temperature
+    // (eq. 6b, here Park's T_tr^0.7 * T_ve^0.3) and the backward rate at T_tr (eq. 6c). The net rate
+    // is zero where [A]^2 / [A2] = k_f(T_d) / k_b(T_tr). Rates from Table II, reactions 1 and 2.
+    for (t_tr, t_ve) in [
+        (6_000.0_f64, 4_000.0_f64),
+        (3_500.0, 2_500.0),
+        (6_000.0, 6_000.0),
+    ] {
+        let mut f = field_at(t_tr, t_ve);
+        // A step of 1e12 s exceeds every pool clock, so each pool lands on its fixed point.
+        FiniteRateIonizationStage::new(N_PEAK)
+            .apply(&StepContext::<2, f64>::qtt(1.0e12, 1), &mut f)
+            .expect("applies");
+        let t_d = t_tr.powf(0.7) * t_ve.powf(0.3);
+        let conc = N_PEAK / 6.022_140_76e29;
+        let pools = [
+            ("atom_frac_n", 0.79, split_n2(t_d) / join_n2(t_tr)),
+            ("atom_frac_o", 0.21, split_o2(t_d) / join_o2(t_tr)),
+        ];
+        for (name, mole_fraction, want) in pools {
+            let x = f.scalar(name).expect("pool")[0];
+            let nuclei = 2.0 * mole_fraction * conc;
+            let got = (x * nuclei).powi(2) / (0.5 * (1.0 - x) * nuclei);
+            assert!(
+                (got / want - 1.0).abs() < 1e-6,
+                "{name} at ({t_tr}, {t_ve}): {got:e} vs {want:e}"
+            );
+        }
+    }
+}
+
 /// The renewed electron density of one hot cell in the scalar type `R`, as `f64`.
 fn renewed_density<R: CfdScalar + Into<f64>>() -> f64 {
     let lift = |x: f64| R::from_f64(x).expect("lifts");
@@ -325,7 +377,6 @@ fn every_scalar_type_agrees_on_the_renewed_density() {
 /// One cell of the network worked out from NASA RP-1232 Table II (cm³, mol, s) over the time `t`:
 /// `[alpha, N share, O share]`. `carried` holds the three at the start, `None` for fresh gas.
 fn table_two(t_tr: f64, t_ve: f64, n_tot: f64, t: f64, carried: Option<[f64; 3]>) -> [f64; 3] {
-    let rate = |c: f64, power: f64, theta: f64, t: f64| c * t.powf(power) * (-theta / t).exp();
     let relax = |x: f64, target: f64, clock: f64| target + (x - target) * (-t * clock).exp();
     // The atom share x of a diatomic pool: 2 n x² + K x - K = 0.
     let share = |k: f64, n: f64| 2.0 * k / (k + (k * k + 8.0 * n * k).sqrt());
@@ -334,14 +385,12 @@ fn table_two(t_tr: f64, t_ve: f64, n_tot: f64, t: f64, carried: Option<[f64; 3]>
     let m = n_tot / 6.022_140_76e29;
     let (nuclei_n, nuclei_o) = (1.58 * m, 0.42 * m);
     let t_q = t_tr.powf(0.7) * t_ve.powf(0.3);
-    let split_o2 = rate(3.61e18, -1.0, 5.94e4, t_q);
-    let split_n2 = rate(1.92e17, -0.5, 1.131e5, t_q);
-    let share_o = share(split_o2 / rate(3.01e15, -0.5, 0.0, t_q), nuclei_o);
-    let share_n = share(split_n2 / rate(1.09e16, -0.5, 0.0, t_q), nuclei_n);
-    let x_o = relax(x_o, share_o, split_o2 * m);
+    let share_o = share(split_o2(t_q) / join_o2(t_tr), nuclei_o);
+    let share_n = share(split_n2(t_q) / join_n2(t_tr), nuclei_n);
+    let x_o = relax(x_o, share_o, split_o2(t_q) * m);
     let o = x_o * nuclei_o;
     let exchange = rate(6.75e13, 0.0, 3.75e4, t_q);
-    let x_n = relax(x_n, share_n, split_n2 * m + exchange * o);
+    let x_n = relax(x_n, share_n, split_n2(t_q) * m + exchange * o);
     let n = x_n * nuclei_n;
 
     // Electrons: P + L e - B e² = 0, at most one per heavy particle.

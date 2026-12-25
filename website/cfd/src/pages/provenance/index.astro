@@ -32,7 +32,7 @@ leg re-seeded from step 106 in world 'fine_bank_07': coupled field carried, marc
 /** retropropulsion/output.txt:56-69, verbatim. */
 const retroLog = `regime -> continuum (GNSS-available), Kn=0.00015413843921263738, supersonic / thrust-unknown
 nav: aided (position fix folded)
-ignition corridor committed at step 2145: Mach 1.9987804348378688, q 2903.0349950149075 Pa, nav aided, sigma 0.3816520325841674 m
+ignition corridor committed at step 2145: Mach 1.9987804348378688, q 2903.0349950149075 Pa, nav aided, sigma 0.38171770233725755 m
 march paused at step 2146
 leg re-seeded from step 2146 in world 'measured_day': coupled field carried, marched fluid state re-seeded from the world seed
 regime -> continuum (GNSS-available), Kn=0.000014152129294753863, supersonic / burn
@@ -48,9 +48,9 @@ regime -> continuum (GNSS-available), Kn=0.00000018791887261341214, subsonic / b
 /** Read straight off the corridor's per-leg summary lines. */
 const legs = [
   { leg: 'Blackout starts, 76.8 km', link: 'GNSS denied', err: '0.3143 m', var: '2.739e-1 m²' },
-  { leg: 'Peak passage, 61.0 km', link: 'GNSS denied', err: '3.0698 m', var: '2.778e2 m²' },
+  { leg: 'Peak passage, 61.0 km', link: 'GNSS denied', err: '3.0697 m', var: '2.778e2 m²' },
   { leg: 'Blackout ends, 45.7 km', link: 'GNSS available', err: '1.5585 m', var: '3.000e0 m²' },
-  { leg: 'Reacquisition, 46.3 km', link: 'GNSS available', err: '0.2043 m', var: '3.226e-1 m²' },
+  { leg: 'Reacquisition, 46.3 km', link: 'GNSS available', err: '0.2041 m', var: '3.226e-1 m²' },
 ];
 
 const entries = [

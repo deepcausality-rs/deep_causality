@@ -69,13 +69,13 @@ export const validation: ValidationRecord[] = [
     target: 'qtt_ramc_stagline',
     family: 'QTT',
     status: 'anchored',
-    headline: 'Peak electron density 1.643e19 m⁻³ against the flight\'s 9.93e18 m⁻³ at 71.93 km: a factor of 1.65 high (0.22 decades; one decade is a factor of 10). The run accepts anything within a factor of 5.',
+    headline: 'Peak electron density 1.644e19 m⁻³ against the flight\'s 9.93e18 m⁻³ at 71.93 km: a factor of 1.65 high (0.22 decades; one decade is a factor of 10). The run accepts anything within a factor of 5.',
     shortfall: 'Order of magnitude only: the chemistry is uncalibrated, and the ±0.70-decade allowance is the chemistry-model spread, not the flight data\'s stated uncertainty.',
     problem: 'The plasma layer along the stagnation line (the streamline that ends at the nose) of the RAM-C II reentry vehicle at the cited 71 km flight condition (Mach 25.9, 217.9 K), with the cited 61 km condition as a lower-bound check. The shock is a fitted interface with the exact Rankine–Hugoniot jump across it.',
     reference:
       'Grantham, NASA TN D-6062 (1970): the RAM-C II station-1 Ka-band datum. Parent, Thoguluva Rajendran & Omprakas, arXiv:2111.09432: the RAM-C II freestream. Park, Nonequilibrium Hypersonic Aerothermodynamics (1990). Gupta–Yos–Thompson–Lee, NASA RP-1232 (1990).',
     measured: [
-      { quantity: 'Peak n_e (uncalibrated finite-rate network), 71 km', computed: '1.643e19 m⁻³', expected: '9.93e18 m⁻³ (71.93 km)', delta: '+0.22 dec (allowance ±0.70)' },
+      { quantity: 'Peak n_e (uncalibrated finite-rate network), 71 km', computed: '1.644e19 m⁻³', expected: '9.93e18 m⁻³ (71.93 km)', delta: '+0.22 dec (allowance ±0.70)' },
       { quantity: 'Peak n_e (closed-form Park-2T controller), 71 km', computed: '1.070e17 m⁻³', expected: '9.93e18 m⁻³', delta: '−1.97 dec (reported, not re-admitted)' },
       { quantity: 'Peak n_e (network), 61 km', computed: '1.811e20 m⁻³', expected: '≥ 9.93e18 m⁻³ (flight lower bound)', delta: '+1.26 dec, bound met' },
       { quantity: 'Post-shock temperature T₂, 71 km', computed: '7509 K', expected: '~10⁴ K band', delta: 'in band' },
