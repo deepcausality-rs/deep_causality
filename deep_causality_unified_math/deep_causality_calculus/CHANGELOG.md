@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_calculus-v0.2.0...deep_causality_calculus-v0.2.1) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality_calculus)* keep quadrature nodes inside the interval at low precision
+- *(deep_causality_calculus)* keep quadrature nodes evenly spaced at any panel count
+
 ## [0.2.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_calculus-v0.1.9...deep_causality_calculus-v0.2.0) - 2026-09-29
 
 ### Fixed

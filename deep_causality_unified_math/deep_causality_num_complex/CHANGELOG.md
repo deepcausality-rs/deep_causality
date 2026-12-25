@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.14](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_num_complex-v0.1.13...deep_causality_num_complex-v0.1.14) - 2026-12-25
+
+### Fixed
+
+- *(deep_causality_num_complex)* keep the finite components of extreme quotients
+- *(deep_causality_num_complex)* divide, invert and take roots at the range ends
+- *(deep_causality_num_complex)* correct functions at branch cuts and extremes
+
 ## [0.1.13](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_num_complex-v0.1.12...deep_causality_num_complex-v0.1.13) - 2026-09-29
 
 ### Other

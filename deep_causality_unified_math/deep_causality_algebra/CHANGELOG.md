@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.9](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_algebra-v0.4.8...deep_causality_algebra-v0.4.9) - 2026-12-25
+
+### Added
+
+- *(deep_causality_algebra)* make Prob generic over the real scalar
+
+### Other
+
+- *(deep_causality_algebra)* make the fixtures total and the marker test discriminate
+- *(deep_causality_algebra)* make the law and delegation tests discriminate
+
 ## [0.4.8](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_algebra-v0.4.7...deep_causality_algebra-v0.4.8) - 2026-10-09
 
 ### Fixed
