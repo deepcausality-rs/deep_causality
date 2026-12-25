@@ -17,27 +17,11 @@
 //! ones. No new graph constructor is required — use the existing
 //! [`crate::Causaloid::from_causal_graph_with_context`].
 
+use super::raise_from;
 use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 use ultragraph::{GraphTraversal, TopologicalGraphAlgorithms};
-
-/// Builds an errored process from borrowed channels (clone-and-raise helper).
-fn raise_from<V, S, C>(
-    err: CausalityError,
-    source: &PropagatingProcess<V, S, C>,
-) -> PropagatingProcess<V, S, C>
-where
-    S: Clone,
-    C: Clone,
-{
-    PropagatingProcess::new(
-        Err(err),
-        source.state().clone(),
-        source.context().clone(),
-        source.logs().clone(),
-    )
-}
 
 /// Stateful counterpart to [`crate::MonadicCausableGraphReasoning`].
 pub trait StatefulMonadicCausableGraphReasoning<V, S, C>:

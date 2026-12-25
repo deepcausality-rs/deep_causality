@@ -39,19 +39,37 @@ where
     /// # Errors
     ///
     /// Returns a `PropagatingEffect` containing a `CausalityError` if:
+    /// * The incoming effect carries an error, which is returned unchanged.
     /// * The collection is empty.
     /// * An item's `evaluate` method returns an error.
+    /// * The aggregation of the item values fails.
+    ///
+    /// Every error keeps the incoming log.
     fn evaluate_collection(
         &self,
         incoming_effect: &PropagatingEffect<I>,
         logic: &AggregateLogic,
         threshold_value: Option<NumericalValue>,
     ) -> PropagatingEffect<O> {
+        // Short-circuit if the incoming effect already carries an error.
+        if let Some(err) = incoming_effect.error() {
+            return PropagatingEffect::new(
+                Err(err.clone()),
+                (),
+                None,
+                incoming_effect.logs().clone(),
+            );
+        }
+
         let items = self.get_all_items();
 
         if items.is_empty() {
-            let err = CausalityError::EmptyCollection();
-            return PropagatingEffect::from_error(err);
+            return PropagatingEffect::new(
+                Err(CausalityError::EmptyCollection()),
+                (),
+                None,
+                incoming_effect.logs().clone(),
+            );
         }
         // 1. Monadic fold to collect all effects.
         // We start with a pure effect containing an empty vector of CausalEffect<O>.
@@ -91,19 +109,16 @@ where
         });
 
         // 2. Bind the final aggregation logic.
-        // Note: `bind` passes logs from `final_effect` to the returned effect automatically
-        // via log aggregation in `bind` implementation. We capture carried_logs explicitly
-        // to ensure they are preserved even when we create new effects.
-        let carried_logs = final_effect.logs().clone();
-
-        final_effect.bind(move |effect_values_effect_value, _, _| {
+        // `bind` prepends the logs of `final_effect` to the logs of the effect returned here, so
+        // the effects below carry none of their own.
+        final_effect.bind(|effect_values_effect_value, _, _| {
             // effect_values_effect_value is CausalEffect<Vec<CausalEffect<O>>>
             // We need to extract the Vec from it
             let effect_values = match effect_values_effect_value.into_value() {
                 Some(v) => v,
                 None => {
                     let err = CausalityError::InternalLogicError("No effect values collected");
-                    return PropagatingEffect::new(Err(err), (), None, carried_logs);
+                    return PropagatingEffect::from_error(err);
                 }
             };
             // 3. Delegate to the robust aggregation helper.
@@ -112,11 +127,8 @@ where
                 logic,
                 threshold_value,
             ) {
-                // Preserve previously accumulated logs on both arms.
-                Ok(aggregated_value) => {
-                    PropagatingEffect::new(Ok(aggregated_value), (), None, carried_logs)
-                }
-                Err(e) => PropagatingEffect::new(Err(e), (), None, carried_logs),
+                Ok(aggregated_value) => PropagatingEffect::from_effect(aggregated_value),
+                Err(e) => PropagatingEffect::from_error(e),
             }
         })
     }

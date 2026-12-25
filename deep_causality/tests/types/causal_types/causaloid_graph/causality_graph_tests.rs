@@ -25,6 +25,7 @@ fn test_new_with_capacity() {
 fn test_default() {
     let g = CausaloidGraph::default();
     assert_eq!(g.id(), 0);
+    assert_eq!(CausaloidGraph::new(42).id(), 42);
 }
 
 #[test]

@@ -23,6 +23,9 @@ where
     /// from the machine that names the state and its version, whether the state was active, and
     /// the action fired with its version.
     ///
+    /// The machine stays locked for reading until the action has returned. An action that adds,
+    /// updates or removes a state of the same machine deadlocks.
+    ///
     /// # Errors
     /// Returns `CsmError` if the state does not exist, evaluation fails,
     /// or the action fails to fire.
@@ -52,7 +55,8 @@ where
     /// fired.
     ///
     /// Returns each state's id with its evaluated effect, in evaluation order. Each log ends with
-    /// the machine's entry, as for [`eval_single_state`](Self::eval_single_state).
+    /// the machine's entry, as for [`eval_single_state`](Self::eval_single_state). The machine stays
+    /// locked for reading until the last action has returned, with the same consequence.
     ///
     /// # Errors
     /// Returns `CsmError` at the first state whose evaluation or action fails; later states are

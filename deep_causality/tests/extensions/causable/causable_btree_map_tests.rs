@@ -44,7 +44,7 @@ fn test_contains() {
     let mut map = get_test_causality_btree_map_deterministic();
     assert_eq!(3, map.len());
     assert!(map.contains_key(&1));
-    assert!(map.get_item_by_id(1).is_some());
+    assert_eq!(map.get_item_by_id(1).map(|c| c.id()), Some(1));
 
     let q = get_test_causaloid_deterministic(4);
     map.insert(4, q);

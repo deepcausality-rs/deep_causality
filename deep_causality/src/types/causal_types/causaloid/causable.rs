@@ -82,6 +82,16 @@ where
     /// A `PropagatingEffect` containing the result of the causal evaluation,
     /// any errors encountered, and a complete log of the operations performed.
     fn evaluate(&self, incoming_effect: &PropagatingEffect<I>) -> PropagatingEffect<O> {
+        // Short-circuit if the incoming effect already carries an error.
+        if let Some(err) = incoming_effect.error() {
+            return PropagatingEffect::new(
+                Err(err.clone()),
+                (),
+                None,
+                incoming_effect.logs().clone(),
+            );
+        }
+
         match self.causal_type {
             CausaloidType::Singleton => {
                 // A command input (`RelayTo`) cannot be consumed by a singleton: it carries no `I`

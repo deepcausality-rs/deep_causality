@@ -18,16 +18,14 @@ where
     pub fn add_single_state(&self, state_action: StateAction<I, O, C>) -> Result<(), UpdateError> {
         let state_id = state_action.0.id();
 
-        // Check if the key exists, if so return error
-        if self.state_actions.read().unwrap().contains_key(&state_id) {
+        // One write lock covers the check and the insertion, so no other writer comes in between.
+        let mut binding = self.state_actions.write().unwrap();
+
+        if binding.contains_key(&state_id) {
             return Err(UpdateError(format!("State {state_id} already exists.")));
         }
 
-        // Insert the new state/action using internal ID
-        self.state_actions
-            .write()
-            .unwrap()
-            .insert(state_id, state_action);
+        binding.insert(state_id, state_action);
 
         Ok(())
     }

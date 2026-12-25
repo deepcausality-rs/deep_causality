@@ -58,25 +58,37 @@ fn test_evaluate_subgraph_short_circuits_on_a_node_error() {
     assert!(res.error().unwrap().to_string().contains("Test error"));
 }
 
+/// Causaloid 0 relays `true` to causaloid 2, which inverts it. Causaloid 1 is a child of 0 and
+/// stays out of the evaluation. The log runs from the relaying causaloid to its target.
 #[test]
 fn test_evaluate_subgraph_follows_a_relay_to_a_valid_target() {
-    // 0 (relays to 2) -> 1 ; 2 stands alone. The relay jumps straight to node 2.
-    let mut g = CausaloidGraph::new(0);
+    fn invert(x: bool) -> PropagatingEffect<bool> {
+        PropagatingEffect::from_value(!x)
+    }
+    let mut g: BaseCausalGraph = CausaloidGraph::new(0);
     let i0 = g
         .add_root_causaloid(Causaloid::new(0, relay_to_2, "relayer"))
         .expect("root");
     let i1 = g
-        .add_causaloid(test_utils::get_test_causaloid_deterministic_input_output())
+        .add_causaloid(Causaloid::new(1, invert, "child"))
         .expect("n1");
     let i2 = g
-        .add_causaloid(test_utils::get_test_causaloid_deterministic_input_output())
+        .add_causaloid(Causaloid::new(2, invert, "target"))
         .expect("n2");
+    assert_eq!(i2, 2);
     g.add_edge(i0, i1).expect("edge");
     g.freeze();
 
     let res = g.evaluate_subgraph_from_cause(i0, &PropagatingEffect::from_value(true));
-    assert!(res.is_ok(), "got {:?}", res.error());
-    let _ = i2;
+    assert_eq!(res.value(), Some(&false), "got {:?}", res.error());
+    assert_eq!(
+        res.logs().messages().collect::<Vec<_>>(),
+        [
+            "Causaloid 0: Incoming effect: Value(true)",
+            "Causaloid 2: Incoming effect: Value(true)",
+            "Causaloid 2: Outgoing effect: Value(false)",
+        ]
+    );
 }
 
 fn relay_to_1(_obs: bool) -> PropagatingEffect<bool> {

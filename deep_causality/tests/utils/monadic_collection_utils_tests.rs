@@ -210,3 +210,90 @@ fn test_empty_collection_error() {
         deep_causality::CausalityError::EmptyCollection()
     );
 }
+
+fn f64_effects(values: &[f64]) -> Vec<CausalEffect<f64>> {
+    values.iter().copied().map(CausalEffect::value).collect()
+}
+
+/// Independent events with the probabilities 1/2, 1/4 and 1/8. All three occur with
+/// probability 1/64, none with 1/2 * 3/4 * 7/8 = 21/64, at least one with 43/64.
+#[test]
+fn test_aggregate_f64_distinct_probabilities() {
+    let effects = f64_effects(&[0.5, 0.25, 0.125]);
+    for (logic, expected) in [
+        (AggregateLogic::All, 1.0 / 64.0),
+        (AggregateLogic::Any, 43.0 / 64.0),
+        (AggregateLogic::None, 21.0 / 64.0),
+    ] {
+        let res = monadic_collection_utils::aggregate_effects(&effects, &logic, None);
+        assert_eq!(res, Ok(CausalEffect::value(expected)), "{logic:?}");
+    }
+}
+
+/// At least `k` of `n` for every `k` from 0 to one past `n`, on all three carriers.
+#[test]
+fn test_aggregate_some_k_at_the_boundaries() {
+    let bools: Vec<_> = [true, false, true].map(CausalEffect::value).into();
+    let probs = f64_effects(&[0.9, 0.1, 0.8]);
+    let uncertain: Vec<_> = [true, false, true]
+        .map(|b| CausalEffect::value(UncertainBool::point(b)))
+        .into();
+    for (k, expected) in [(0, true), (1, true), (2, true), (3, false), (4, false)] {
+        let logic = AggregateLogic::Some(k);
+        let res = monadic_collection_utils::aggregate_effects(&bools, &logic, None);
+        assert_eq!(res, Ok(CausalEffect::value(expected)), "{k}");
+
+        let res = monadic_collection_utils::aggregate_effects(&probs, &logic, None);
+        let number = if expected { 1.0 } else { 0.0 };
+        assert_eq!(res, Ok(CausalEffect::value(number)), "{k}");
+
+        let res = monadic_collection_utils::aggregate_effects(&uncertain, &logic, Some(0.5));
+        assert_eq!(sample(res), expected, "{k}");
+    }
+}
+
+fn sample(res: Result<CausalEffect<UncertainBool>, deep_causality::CausalityError>) -> bool {
+    res.expect("the effects aggregate")
+        .into_value()
+        .expect("the aggregate holds a value")
+        .sample_from_entropy()
+        .expect("a point mass samples")
+}
+
+/// The three modes over every pattern of two point masses.
+#[test]
+fn test_aggregate_uncertain_bool_truth_table() {
+    for a in [false, true] {
+        for b in [false, true] {
+            let effects = [a, b].map(|x| CausalEffect::value(UncertainBool::point(x)));
+            for (logic, expected) in [
+                (AggregateLogic::All, a && b),
+                (AggregateLogic::Any, a || b),
+                (AggregateLogic::None, !(a || b)),
+            ] {
+                let res = monadic_collection_utils::aggregate_effects(&effects, &logic, Some(0.5));
+                assert_eq!(sample(res), expected, "{logic:?} {a} {b}");
+            }
+        }
+    }
+}
+
+/// No mode has a value for an empty collection, `Some(0)` included.
+#[test]
+fn test_aggregate_empty_is_an_error_in_every_mode() {
+    let expected = deep_causality::CausalityError::EmptyCollection();
+    for logic in [
+        AggregateLogic::All,
+        AggregateLogic::Any,
+        AggregateLogic::None,
+        AggregateLogic::Some(0),
+    ] {
+        let res = monadic_collection_utils::aggregate_effects::<bool>(&[], &logic, None);
+        assert_eq!(res, Err(expected.clone()));
+        let res = monadic_collection_utils::aggregate_effects::<f64>(&[], &logic, None);
+        assert_eq!(res, Err(expected.clone()));
+        let res =
+            monadic_collection_utils::aggregate_effects::<UncertainBool>(&[], &logic, Some(0.5));
+        assert_eq!(res.err(), Some(expected.clone()));
+    }
+}

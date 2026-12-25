@@ -141,7 +141,7 @@ fn test_get_item_by_id() {
     assert!(map.contains_key(&2));
     assert!(map.contains_key(&3));
 
-    assert!(map.get_item_by_id(1).is_some());
+    assert_eq!(map.get_item_by_id(1).map(|c| c.id()), Some(1));
 }
 
 #[test]

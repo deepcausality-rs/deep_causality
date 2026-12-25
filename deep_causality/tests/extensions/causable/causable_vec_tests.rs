@@ -54,7 +54,7 @@ fn test_explain() {
 fn test_get_item_by_id() {
     let col: BaseCausaloidVec<NumericalValue, bool> =
         test_utils::get_deterministic_test_causality_vec();
-    assert!(col.get_item_by_id(1).is_some());
+    assert_eq!(col.get_item_by_id(1).map(|c| c.id()), Some(1));
 }
 
 #[test]

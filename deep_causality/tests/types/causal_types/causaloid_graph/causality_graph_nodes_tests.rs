@@ -84,8 +84,7 @@ fn test_get_last_index() {
     let r_index = g.get_root_index().unwrap();
     assert_eq!(root_index, r_index);
 
-    let res = g.get_last_index();
-    assert!(res.is_ok());
+    assert_eq!(g.get_last_index().ok(), Some(root_index));
 
     let res = g.remove_causaloid(root_index);
     assert!(res.is_ok());
@@ -272,4 +271,23 @@ fn test_index_bound_falls_with_a_removed_last_causaloid() {
     g.freeze();
     assert_eq!(g.index_bound(), 2);
     assert_eq!(g.number_nodes(), 2);
+}
+
+/// The root is known by its own index, which is not 0 when another causaloid came first.
+#[test]
+fn test_root_is_known_by_its_index() {
+    let mut g: CausaloidGraph<BaseCausaloid<NumericalValue, bool>> = CausaloidGraph::new(42);
+    assert_eq!(g.get_root_index(), None);
+
+    g.add_causaloid(test_utils::get_test_causaloid_deterministic(7))
+        .expect("the graph is dynamic");
+    assert!(!g.contains_root_causaloid());
+
+    let root = g
+        .add_root_causaloid(test_utils::get_test_causaloid_deterministic(8))
+        .expect("there is no root yet");
+    assert_eq!(root, 1);
+    assert!(g.contains_root_causaloid());
+    assert_eq!(g.get_root_index(), Some(1));
+    assert_eq!(g.get_root_causaloid().map(|c| c.id()), Some(8));
 }

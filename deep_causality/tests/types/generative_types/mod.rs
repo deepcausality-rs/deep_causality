@@ -8,6 +8,8 @@ mod effect_system_tests;
 #[cfg(test)]
 mod hkt_generative_tests;
 #[cfg(test)]
+mod interpreter_contract_tests;
+#[cfg(test)]
 mod interpreter_tests;
 #[cfg(test)]
 mod modification_log_tests;

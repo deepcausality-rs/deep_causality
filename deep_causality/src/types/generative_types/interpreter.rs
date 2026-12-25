@@ -273,13 +273,21 @@ impl Interpreter {
                                     logs,
                                 }
                             }
-                            Err(e) => GraphGeneratableEffect {
-                                value: Some(state),
-                                error: Some(ModelValidationError::AddContextoidError {
-                                    err: e.to_string(),
-                                }),
-                                logs,
-                            },
+                            Err(e) => {
+                                logs.add_entry(ModificationLogEntry::new(
+                                    "AddContextoidToContext",
+                                    context_id.to_string(),
+                                    OpStatus::Failure,
+                                    format!("Failed to add contextoid: {}", e),
+                                ));
+                                GraphGeneratableEffect {
+                                    value: Some(state),
+                                    error: Some(ModelValidationError::AddContextoidError {
+                                        err: e.to_string(),
+                                    }),
+                                    logs,
+                                }
+                            }
                         }
                     }
                 } else {

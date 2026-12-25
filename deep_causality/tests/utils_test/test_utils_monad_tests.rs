@@ -23,6 +23,10 @@ fn test_smoking_logic() {
     assert!(res_high.value_cloned().unwrap()); // Expect true
     assert!(!res_high.logs().is_empty());
 
+    // The threshold itself is not above the threshold.
+    let at_threshold = test_utils_monad::smoking_logic(CausalEffect::value(0.6), (), None);
+    assert_eq!(at_threshold.value_cloned(), Some(false));
+
     // Case 3: Error/None input defaults to 0.0 -> false
     let input_none = CausalEffect::none();
     let res_none = test_utils_monad::smoking_logic(input_none, (), None);

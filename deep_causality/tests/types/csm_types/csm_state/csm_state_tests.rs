@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality::{Causable, CausalState, Identifiable, PropagatingEffect};
+use deep_causality::{Causable, CausalState, Identifiable, PropagatingEffect, UncertainParameter};
 use deep_causality_context::BaseContext;
 
 use deep_causality::utils_test::test_utils;
@@ -124,10 +124,14 @@ fn test_context_getter() {
     let retrieved_context = retrieved_context_arc.read().unwrap();
     assert_eq!(retrieved_context.id(), context_arc.id());
     assert_eq!(retrieved_context.name(), context_arc.name());
+}
 
-    // Case 2: Causaloid has no context.
-    // Since context() panics if missing, we cannot easily test this case without crashing.
-    // The getter expects context to be present for CausalState.
+#[test]
+#[should_panic(expected = "Context is required for CausalState but was None")]
+fn test_context_getter_panics_without_a_context() {
+    let causaloid = test_utils::get_test_causaloid_deterministic(1);
+    let cs = CausalState::new(42, 1, PropagatingEffect::from_value(0.23), causaloid, None);
+    let _ = cs.context();
 }
 
 #[test]
@@ -172,11 +176,23 @@ fn test_data_getter() {
         None,
     );
 
-    let get_data = cs.data();
-    // Compare inner value because PropgatingEffect PartialEq might compare IDs/Logs?
-    // Actually PropagatingEffect derives PartialEq if contained type does.
-    // But data is cloned...
-    // Let's assume standard equality works.
-    // But failing that, we check value.
-    assert!(get_data.value_cloned().unwrap());
+    assert_eq!(cs.data(), &data);
+}
+
+#[test]
+fn test_uncertain_parameter_getter() {
+    let state = |parameter| {
+        let causaloid = test_utils::get_test_causaloid_deterministic(1);
+        CausalState::new(
+            1,
+            1,
+            PropagatingEffect::from_value(0.23),
+            causaloid,
+            parameter,
+        )
+    };
+    let parameter = Some(UncertainParameter::new(0.6, 0.9, 0.1, 64));
+
+    assert_eq!(state(parameter.clone()).uncertain_parameter(), &parameter);
+    assert_eq!(state(None).uncertain_parameter(), &None);
 }
