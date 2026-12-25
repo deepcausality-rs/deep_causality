@@ -54,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cells: Vec<_> = (0..L)
         .map(|i| multivector(&[(E1, lift_usize::<FloatType>(i) * h)], metric))
         .collect::<Result<_, _>>()?;
-    let linear = CausalMultiField::from_coefficients(&cells, [L, 1, 1], dx);
+    let linear = CausalMultiField::from_coefficients(&cells, [L, 1, 1], dx)?;
 
     print_linear(
         lower(h),
@@ -83,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cells.push(multivector(&[(E1, -y), (E2, x)], metric)?);
         }
     }
-    let rot = CausalMultiField::from_coefficients(&cells, [L, L, 1], dx);
+    let rot = CausalMultiField::from_coefficients(&cells, [L, L, 1], dx)?;
 
     let div = rot.divergence().to_coefficients();
     let curl = rot.curl().to_coefficients();

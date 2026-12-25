@@ -50,7 +50,7 @@
 
 use deep_causality_algebra::Real;
 use deep_causality_metric::Metric;
-use deep_causality_multivector::{CausalMultiField, MultiFieldCarrier};
+use deep_causality_multivector::{CausalMultiField, CausalMultiVectorError, MultiFieldCarrier};
 use deep_causality_num::{Lift, const_scalar_from_float, const_scalar_from_int, lift, lower};
 use deep_causality_tensor::CausalTensor;
 
@@ -70,7 +70,7 @@ const ONE: FloatType = const_scalar_from_int!(FloatType, 1);
 const TWO: FloatType = const_scalar_from_int!(FloatType, 2);
 const EIGHT: FloatType = const_scalar_from_int!(FloatType, 8);
 
-fn main() {
+fn main() -> Result<(), CausalMultiVectorError> {
     print_header();
 
     // Grid parameters: 2x2x2 spatial grid, Cl(2,0) metric (matrix_dim = 4),
@@ -87,7 +87,7 @@ fn main() {
     // new multifield from a precomputed tensor of that shape. This is the
     // shape any external loader would have to discover before reading a
     // file.
-    let probe = CausalMultiField::<FloatType>::zeros(grid_shape, metric, dx);
+    let probe = CausalMultiField::<FloatType>::zeros(grid_shape, metric, dx)?;
     let (probe_tensor, _, _, _): MultiFieldCarrier<FloatType> = probe.into();
     let underlying_shape: Vec<usize> = probe_tensor.shape().to_vec();
     print_shape(&underlying_shape, grid_shape);
@@ -178,6 +178,8 @@ fn main() {
     print_metadata_ok();
 
     print_why_it_matters();
+
+    Ok(())
 }
 
 // -----------------------------------------------------------------------------------------

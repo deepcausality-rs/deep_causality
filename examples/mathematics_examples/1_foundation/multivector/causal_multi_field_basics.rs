@@ -45,14 +45,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dx = [HALF; 3];
 
     // Construction, and the storage that construction commits to.
-    let ones = CausalMultiField::<FloatType>::ones(shape, metric, dx);
+    let ones = CausalMultiField::<FloatType>::ones(shape, metric, dx)?;
     print_storage(&ones);
 
     // A field built from individual multivectors: cell k holds k*e1 + e2.
     let cells: Vec<_> = (0..4)
         .map(|k| multivector(&[(E1, lift_usize(k)), (E2, ONE)], metric))
         .collect::<Result<_, _>>()?;
-    let field = CausalMultiField::from_coefficients(&cells, shape, dx);
+    let field = CausalMultiField::from_coefficients(&cells, shape, dx)?;
     let f = field.to_coefficients();
     print_cells(&f);
 
