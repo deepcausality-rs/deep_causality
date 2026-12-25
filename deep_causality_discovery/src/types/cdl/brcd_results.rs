@@ -23,6 +23,7 @@ impl<T: Precision> CDL<BrcdResults<T>> {
                     analysis,
                     outcome: CdlDiscoveryOutcome::Brcd(self.state.brcd_result),
                     feature_selection: None,
+                    variables: Vec::new(),
                     records_count: self.state.records_count,
                     dataset_path: self.state.dataset_path,
                 },

@@ -15,14 +15,31 @@ fn test_brcd_analyze_renders_top_k() {
     let cfg = BrcdAnalyzeConfig::new(2);
 
     let analysis = analyzer.analyze(&result, &cfg).unwrap();
-    let output = analysis.0.join("\n");
+    assert_eq!(
+        analysis.0,
+        [
+            "--- BRCD Root-Cause Analysis ---",
+            "\nTop 2 candidate root-cause set(s) by descending posterior:",
+            "  1. {V1}  posterior=0.8000",
+            "  2. {V0}  posterior=0.1500",
+        ]
+    );
+}
 
-    assert!(output.contains("BRCD Root-Cause Analysis"));
-    assert!(output.contains("Top 2"));
-    assert!(output.contains("{V1}"));
-    assert!(output.contains("{V0}"));
-    // Only top 2 rendered, not the third.
-    assert!(!output.contains("{V2}"));
+#[test]
+fn test_brcd_analyze_reports_no_more_than_the_available_candidates() {
+    let result: BrcdResult<f32> = BrcdResult::new(vec![vec![0, 2], vec![1, 2]], vec![1.0, 0.25]);
+    let analysis = BrcdResultAnalyzer
+        .analyze(&result, &BrcdAnalyzeConfig::default())
+        .unwrap();
+    assert_eq!(
+        analysis.0[1..],
+        [
+            "\nTop 2 candidate root-cause set(s) by descending posterior:",
+            "  1. {V0, V2}  posterior=1.0000",
+            "  2. {V1, V2}  posterior=0.2500",
+        ]
+    );
 }
 
 #[test]

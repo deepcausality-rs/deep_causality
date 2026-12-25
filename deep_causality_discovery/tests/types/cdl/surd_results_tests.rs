@@ -4,7 +4,7 @@
  */
 
 use deep_causality_discovery::{
-    CdlBuilder, CdlConfigBuilder, CdlDiscoveryOutcome, MaxOrder, OptionNoneDataCleaner,
+    CdlBuilder, CdlConfigBuilder, CdlDiscoveryOutcome, CdlError, MaxOrder, OptionNoneDataCleaner,
     SurdAnalyzeConfig,
 };
 use deep_causality_tempfile::NamedTempFile;
@@ -26,6 +26,7 @@ fn test_surd_analyze_converges_with_path_and_outcome() {
         .with_path(&path)
         .with_target_index(3)
         .with_num_features(3)
+        .with_num_bins(4)
         .with_max_order(MaxOrder::Max)
         .with_analyze(SurdAnalyzeConfig::new(0.01, 0.01, 0.01))
         .build()
@@ -45,4 +46,25 @@ fn test_surd_analyze_converges_with_path_and_outcome() {
     assert!(cdl.state.feature_selection.is_some());
     assert!(matches!(cdl.state.outcome, CdlDiscoveryOutcome::Surd(_)));
     assert!(!cdl.state.analysis.0.is_empty());
+}
+
+#[test]
+fn test_surd_analyze_surfaces_a_nan_threshold() {
+    let file = write_csv("a,b,t\n1,2,1.5\n2,4.1,3.6\n3,6.2,5.4\n4,8.1,7.6");
+    let cfg = CdlConfigBuilder::build_surd_config::<f64>()
+        .with_path(file.path().to_str().unwrap())
+        .with_target_index(2)
+        .with_num_features(2)
+        .with_num_bins(4)
+        .with_max_order(MaxOrder::Max)
+        .with_analyze(SurdAnalyzeConfig::new(0.01, f64::NAN, 0.01))
+        .build()
+        .expect("file exists");
+    let effect = CdlBuilder::build_surd(&cfg)
+        .surd_load_input()
+        .clean_data(OptionNoneDataCleaner)
+        .feature_select()
+        .surd_discover()
+        .surd_analyze();
+    assert!(matches!(effect.inner, Err(CdlError::AnalyzeError(_))));
 }

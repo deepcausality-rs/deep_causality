@@ -27,7 +27,7 @@ pub trait DataLoader {
     ///
     /// # Errors
     ///
-    /// Returns a `DataError` if loading fails, which can be due to the file not
+    /// Returns a `DataLoadingError` if loading fails, which can be due to the file not
     /// being found, permission issues, or parsing errors.
     fn load(
         &self,

@@ -9,7 +9,7 @@ use deep_causality_discovery::{
     SurdAnalyzeConfig, SurdData,
 };
 use deep_causality_tempfile::NamedTempFile;
-use deep_causality_tensor::{CausalTensor, CausalTensorError};
+use deep_causality_tensor::{CausalTensor, CausalTensorError, Tensor};
 use std::io::Write;
 
 /// A `DataCleaner` that always fails, to drive the `clean_data` error branch.
@@ -36,6 +36,7 @@ fn config(path: &str) -> deep_causality_discovery::SurdLoaderConfig<f64> {
         .with_path(path)
         .with_target_index(3)
         .with_num_features(3)
+        .with_num_bins(4)
         .with_max_order(MaxOrder::Max)
         .with_analyze(SurdAnalyzeConfig::new(0.01, 0.01, 0.01))
         .build()
@@ -68,6 +69,31 @@ fn test_filter_cohort_keeps_matching_rows() {
     assert!(effect.inner.is_ok());
     let cdl = effect.inner.unwrap();
     assert_eq!(cdl.state.records_count, 3);
+    assert_eq!(cdl.state.tensor.shape(), &[3, 4]);
+    assert_eq!(
+        cdl.state.tensor.as_slice(),
+        &[2.0, 4.1, 6.0, 3.6, 3.0, 6.2, 9.0, 5.4, 4.0, 8.1, 12.0, 7.6]
+    );
+}
+
+#[test]
+fn test_filter_cohort_reads_a_permuted_view_by_its_axes() {
+    let file = write_csv(DATA);
+    // Rows (1, 4), (2, 5), (3, 6) as a view on a `2 x 3` buffer.
+    let tensor = CausalTensor::new(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0], vec![2, 3])
+        .unwrap()
+        .permute_axes(&[1, 0])
+        .unwrap();
+    let cdl = CDL {
+        state: SurdData {
+            column_names: Vec::new(),
+            tensor,
+            records_count: 3,
+            config: config(file.path().to_str().unwrap()),
+        },
+    };
+    let kept = cdl.filter_cohort(|row| row[1] != 5.0).inner.unwrap();
+    assert_eq!(kept.state.tensor.as_slice(), &[1.0, 4.0, 3.0, 6.0]);
 }
 
 #[test]
@@ -81,6 +107,10 @@ fn test_preprocess_discretizes() {
     assert!(effect.inner.is_ok());
     let cdl = effect.inner.unwrap();
     assert_eq!(cdl.state.tensor.shape(), &[4, 4]);
+    // The midpoints are 2.5, 5.05, 7.5 and 4.55, so each column splits after its second row.
+    let bins: Vec<f64> = [0.0, 0.0, 1.0, 1.0].iter().flat_map(|&b| [b; 4]).collect();
+    assert_eq!(cdl.state.tensor.as_slice(), bins);
+    assert_eq!(cdl.state.records_count, 4);
 }
 
 #[test]
@@ -107,10 +137,12 @@ fn test_clean_data_surfaces_a_cleaner_error() {
     let effect = CdlBuilder::build_surd(&cfg)
         .surd_load_input()
         .clean_data(FailingCleaner);
-    assert!(
-        effect.inner.is_err(),
-        "a failing cleaner must surface its error"
-    );
+    assert!(matches!(
+        effect.inner,
+        Err(CdlError::CleanDataError(DataCleaningError::TensorError(
+            CausalTensorError::DimensionMismatch
+        )))
+    ));
 }
 
 #[test]
@@ -122,6 +154,7 @@ fn test_filter_cohort_rejects_a_non_2d_tensor() {
     let tensor = CausalTensor::new(vec![1.0_f64, 2.0, 3.0], vec![3]).unwrap(); // rank 1
     let cdl = CDL {
         state: SurdData {
+            column_names: Vec::new(),
             tensor,
             records_count: 3,
             config: cfg,
@@ -143,4 +176,19 @@ fn test_filter_cohort_keeping_no_rows_yields_an_empty_dataset() {
         .filter_cohort(|_row| false); // keep nothing
     assert!(effect.inner.is_ok());
     assert_eq!(effect.inner.unwrap().state.records_count, 0);
+}
+
+#[test]
+fn test_feature_select_numbers_columns_without_a_name() {
+    let file = write_csv(DATA);
+    let effect = CdlBuilder::build_surd(&config(file.path().to_str().unwrap()))
+        .surd_load_input()
+        .clean_data(OptionNoneDataCleaner);
+    let mut cdl = effect.inner.unwrap();
+    cdl.state.column_names.clear();
+    let mut variables = cdl.feature_select().inner.unwrap().state.variables;
+    assert_eq!(variables[0], "column 3");
+    // The order of the features is that of the selection.
+    variables.sort();
+    assert_eq!(variables, ["column 0", "column 1", "column 2", "column 3"]);
 }

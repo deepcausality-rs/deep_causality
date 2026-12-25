@@ -12,5 +12,7 @@ pub mod surd_cleaned_tests;
 pub mod surd_configured_tests;
 pub mod surd_data_tests;
 pub mod surd_features_tests;
+pub mod surd_joint_table_tests;
 pub mod surd_regression_tests;
-pub mod surd_results_tests;
+#[cfg(test)]
+mod surd_results_tests;

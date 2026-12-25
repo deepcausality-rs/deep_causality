@@ -10,7 +10,7 @@ use deep_causality_discovery::*;
 pub type FloatType = deep_causality_num::Float106;
 
 fn main() {
-    // 1. Get (random test) data.
+    // 1. Get the data: a pump station with the flow as target.
     let file_path = write_surd_test_csv();
 
     // 2. Build the SURD run config — the single source of truth. Every required
@@ -19,7 +19,8 @@ fn main() {
     let config = CdlConfigBuilder::build_surd_config::<FloatType>()
         .with_path(&file_path)
         .with_target_index(3)
-        .with_num_features(3)
+        .with_num_features(2)
+        .with_num_bins(4)
         .with_max_order(MaxOrder::Max)
         .with_analyze(SurdAnalyzeConfig::new(0.01, 0.01, 0.01))
         .build()

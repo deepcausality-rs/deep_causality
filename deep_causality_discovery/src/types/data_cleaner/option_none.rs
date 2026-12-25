@@ -4,7 +4,7 @@
  */
 
 use crate::{DataCleaner, DataCleaningError, Precision};
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 
 pub struct OptionNoneDataCleaner;
 
@@ -23,9 +23,10 @@ impl<T: Precision> DataCleaner<T> for OptionNoneDataCleaner {
     ) -> Result<CausalTensor<Option<T>>, DataCleaningError> {
         let shape = tensor.shape().to_vec();
         let data: Vec<Option<T>> = tensor
-            .as_slice()
-            .iter()
-            .map(|&val| if val.is_nan() { None } else { Some(val) })
+            .ravel()
+            .into_vec()
+            .into_iter()
+            .map(|val| if val.is_nan() { None } else { Some(val) })
             .collect();
 
         CausalTensor::new(data, shape).map_err(DataCleaningError::TensorError)

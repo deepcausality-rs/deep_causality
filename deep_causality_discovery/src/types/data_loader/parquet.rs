@@ -6,13 +6,14 @@
 use crate::errors::DataLoadingError;
 use crate::traits::data_loader::DataLoader;
 use crate::types::config::DataLoaderConfig;
+use crate::types::data_loader::{column_filter::kept_columns, open_data_file};
 use deep_causality_tensor::CausalTensor;
 use parquet::file::reader::{FileReader, SerializedFileReader};
 use parquet::record::Field;
-use std::fs::File;
-use std::path::Path;
 
-/// A concrete implementation of `ProcessDataLoader` for reading data from Parquet files.
+/// A concrete implementation of `DataLoader` for reading numeric data from Parquet files.
+///
+/// A null becomes `NaN`. A file without rows yields a tensor of shape `[0, 0]`.
 pub struct ParquetDataLoader;
 
 impl DataLoader for ParquetDataLoader {
@@ -22,23 +23,28 @@ impl DataLoader for ParquetDataLoader {
         config: &DataLoaderConfig,
     ) -> Result<CausalTensor<f64>, DataLoadingError> {
         if let DataLoaderConfig::Parquet(parquet_config) = config {
-            let file = File::open(Path::new(path))
-                .map_err(|e| DataLoadingError::OsError(e.to_string()))?;
+            let file = open_data_file(path)?;
             let reader = SerializedFileReader::new(file)?;
 
+            let schema = reader.metadata().file_metadata().schema();
+            let names: Vec<&str> = schema.get_fields().iter().map(|f| f.name()).collect();
+            let kept = kept_columns(
+                Some(&names),
+                names.len(),
+                parquet_config.columns().as_deref(),
+                parquet_config.exclude_indices(),
+            )
+            .map_err(DataLoadingError::ParquetError)?;
+            let mut is_kept = vec![false; names.len()];
+            for &i in &kept {
+                is_kept[i] = true;
+            }
+
             let mut data = Vec::new();
-            let mut width = 0;
-
-            let iter = reader.get_row_iter(None)?;
-
-            let exclude_indices = parquet_config.exclude_indices();
-
-            for record_result in iter {
+            for record_result in reader.get_row_iter(None)? {
                 let record = record_result?;
-                let mut row_values = Vec::new();
-
                 for (i, (name, field)) in record.get_column_iter().enumerate() {
-                    if exclude_indices.contains(&i) {
+                    if !is_kept[i] {
                         continue;
                     }
 
@@ -68,24 +74,16 @@ impl DataLoader for ParquetDataLoader {
                             )));
                         }
                     };
-                    row_values.push(val);
+                    data.push(val);
                 }
-
-                if width == 0 {
-                    width = row_values.len();
-                } else if width != row_values.len() {
-                    return Err(DataLoadingError::OsError(
-                        "Inconsistent number of columns in Parquet file".to_string(),
-                    ));
-                }
-                data.extend(row_values);
             }
 
-            if width == 0 {
-                return CausalTensor::new(Vec::new(), vec![0, 0])
+            if data.is_empty() {
+                return CausalTensor::new(data, vec![0, 0])
                     .map_err(|e| DataLoadingError::OsError(e.to_string()));
             }
 
+            let width = kept.len();
             let height = data.len() / width;
             CausalTensor::new(data, vec![height, width])
                 .map_err(|e| DataLoadingError::OsError(e.to_string()))

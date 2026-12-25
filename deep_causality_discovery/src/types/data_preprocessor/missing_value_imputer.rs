@@ -6,7 +6,7 @@
 use crate::Precision;
 use crate::errors::PreprocessError;
 use deep_causality_stats::MeanAccumulator;
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 
 /// A pre-processor for handling missing numerical data in a `CausalTensor`.
 ///
@@ -16,15 +16,20 @@ pub struct MissingValueImputer;
 
 impl MissingValueImputer {
     /// Imputes missing values (NaN) in a 2D tensor with the mean of their respective columns.
+    /// A column without any present value is filled with zero.
     ///
     /// # Arguments
     ///
-    /// * `tensor` - The input `CausalTensor<f64>` which may contain NaN values.
+    /// * `tensor` - The input `CausalTensor<T>` which may contain NaN values.
     ///
     /// # Returns
     ///
-    /// A `Result` containing a new `CausalTensor<f64>` with missing values imputed, or a `PreprocessError`.
+    /// A `Result` containing a new `CausalTensor<T>` with missing values imputed, or a `PreprocessError`.
     ///
+    /// # Errors
+    ///
+    /// `PreprocessError::ImputeError` if the tensor is not 2-dimensional, or if a column with a
+    /// missing value has no finite mean, as when it holds an infinity.
     pub fn impute_mean<T: Precision>(
         tensor: CausalTensor<T>,
     ) -> Result<CausalTensor<T>, PreprocessError> {
@@ -38,11 +43,7 @@ impl MissingValueImputer {
         let n_rows = shape[0];
         let n_cols = shape[1];
 
-        if n_rows == 0 || n_cols == 0 {
-            return Ok(tensor); // Nothing to impute
-        }
-
-        let mut data = tensor.as_slice().to_vec();
+        let mut data = tensor.ravel().into_vec();
 
         for c in 0..n_cols {
             // `MeanAccumulator` rather than `mean` over a slice: the present values are found in
@@ -63,9 +64,18 @@ impl MissingValueImputer {
 
             // If there are missing values in this column, impute them.
             if !missing_indices.is_empty() {
-                // A column that is entirely NaN has no mean to impute from; zero is this
-                // preprocessor's answer, where the statistics crate refuses with `EmptyInput`.
-                let mean = present.mean().unwrap_or_else(|_| T::zero());
+                let mean = if missing_indices.len() == n_rows {
+                    T::zero()
+                } else {
+                    present
+                        .mean()
+                        .map_err(|e| PreprocessError::ImputeError(e.to_string()))?
+                };
+                if !mean.is_finite() {
+                    return Err(PreprocessError::ImputeError(format!(
+                        "the present values of column {c} have no finite mean"
+                    )));
+                }
                 for index in missing_indices {
                     data[index] = mean;
                 }

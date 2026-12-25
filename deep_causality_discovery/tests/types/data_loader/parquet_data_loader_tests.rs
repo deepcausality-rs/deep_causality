@@ -11,7 +11,7 @@ use std::fs;
 use std::path::Path;
 
 use deep_causality_tensor::CausalTensor;
-use parquet::basic::Type as PhysicalType;
+use parquet::basic::{ConvertedType, Type as PhysicalType};
 use parquet::column::writer::ColumnWriter;
 use parquet::data_type::ByteArray;
 use parquet::file::properties::WriterProperties;
@@ -75,8 +75,10 @@ fn create_test_parquet_file(
             ColumnWriter::Int64ColumnWriter(typed_writer) => {
                 let mut long_data = Vec::new();
                 for row in &data {
-                    if let Field::Long(l) = row[col_idx] {
-                        long_data.push(l);
+                    match row[col_idx] {
+                        Field::Long(l) => long_data.push(l),
+                        Field::ULong(ul) => long_data.push(ul as i64),
+                        _ => return Err("Unexpected Field type for INT64 column".into()),
                     }
                 }
                 let def_levels = vec![1i16; long_data.len()];
@@ -99,7 +101,11 @@ fn create_test_parquet_file(
                         double_data.push(d);
                     }
                 }
-                let def_levels = vec![1i16; double_data.len()];
+                // A definition level of zero marks a null.
+                let def_levels: Vec<i16> = data
+                    .iter()
+                    .map(|row| i16::from(!matches!(row[col_idx], Field::Null)))
+                    .collect();
                 typed_writer.write_batch(&double_data, Some(&def_levels), None)?;
             }
             ColumnWriter::ByteArrayColumnWriter(typed_writer) => {
@@ -136,11 +142,10 @@ fn test_parquet_data_loader_load_error_file_not_found() {
 
     let result = loader.load("non_existent_file.parquet", &config);
     assert!(result.is_err());
-    if let Err(DataLoadingError::OsError(e)) = result {
-        assert!(e.contains("No such file or directory"));
-    } else {
-        panic!("Expected OsError, got {:?}", result);
-    }
+    assert_eq!(
+        result.unwrap_err(),
+        DataLoadingError::FileNotFound("non_existent_file.parquet".to_string())
+    );
 }
 
 #[test]
@@ -187,26 +192,31 @@ fn test_parquet_data_loader_load_success_various_types() {
                 ),
                 Arc::new(
                     SchemaType::primitive_type_builder("col_byte", PhysicalType::INT32)
+                        .with_converted_type(ConvertedType::INT_8)
                         .build()
                         .unwrap(),
                 ),
                 Arc::new(
                     SchemaType::primitive_type_builder("col_short", PhysicalType::INT32)
+                        .with_converted_type(ConvertedType::INT_16)
                         .build()
                         .unwrap(),
                 ),
                 Arc::new(
                     SchemaType::primitive_type_builder("col_ubyte", PhysicalType::INT32)
+                        .with_converted_type(ConvertedType::UINT_8)
                         .build()
                         .unwrap(),
                 ),
                 Arc::new(
                     SchemaType::primitive_type_builder("col_ushort", PhysicalType::INT32)
+                        .with_converted_type(ConvertedType::UINT_16)
                         .build()
                         .unwrap(),
                 ),
                 Arc::new(
                     SchemaType::primitive_type_builder("col_uint", PhysicalType::INT32)
+                        .with_converted_type(ConvertedType::UINT_32)
                         .build()
                         .unwrap(),
                 ),
@@ -230,11 +240,11 @@ fn test_parquet_data_loader_load_success_various_types() {
             Field::Bool(true),
             Field::Int(1),
             Field::Long(100),
-            Field::Byte(10),
-            Field::Short(20),
-            Field::UByte(30),
-            Field::UShort(40),
-            Field::UInt(50),
+            Field::Byte(-10),
+            Field::Short(-20_000),
+            Field::UByte(200),
+            Field::UShort(60_000),
+            Field::UInt(4_000_000_000),
             Field::Float(1.1),
             Field::Double(10.1),
         ],
@@ -276,11 +286,11 @@ fn test_parquet_data_loader_load_success_various_types() {
         1.0,
         1.0,
         100.0,
-        10.0,
-        20.0,
-        30.0,
-        40.0,
-        50.0,
+        -10.0,
+        -20_000.0,
+        200.0,
+        60_000.0,
+        4_000_000_000.0,
         1.1f32 as f64,
         10.1,
         0.0,
@@ -395,4 +405,96 @@ fn test_parquet_data_loader_load_error_unsupported_type() {
             result
         );
     }
+}
+
+/// A file with three `DOUBLE` columns `a`, `b`, `c`; `b` holds a null in the second row.
+fn three_columns() -> NamedTempFile {
+    let column = |name| {
+        Arc::new(
+            SchemaType::primitive_type_builder(name, PhysicalType::DOUBLE)
+                .build()
+                .unwrap(),
+        )
+    };
+    let schema = SchemaType::group_type_builder("schema")
+        .with_fields(vec![column("a"), column("b"), column("c")])
+        .build()
+        .unwrap();
+    let rows = vec![
+        vec![Field::Double(1.0), Field::Double(2.0), Field::Double(3.0)],
+        vec![Field::Double(4.0), Field::Null, Field::Double(6.0)],
+    ];
+    let file = NamedTempFile::new().unwrap();
+    create_test_parquet_file(file.path(), Arc::new(schema), rows).unwrap();
+    file
+}
+
+fn load_three_columns(
+    columns: Option<&[&str]>,
+    excluded: Vec<usize>,
+) -> Result<CausalTensor<f64>, DataLoadingError> {
+    let columns = columns.map(|c| c.iter().map(|n| n.to_string()).collect());
+    let config = ParquetConfig::new(columns, 1024, None, None, excluded);
+    let file = three_columns();
+    ParquetDataLoader.load(
+        file.path().to_str().unwrap(),
+        &DataLoaderConfig::Parquet(config),
+    )
+}
+
+#[test]
+fn test_parquet_null_becomes_nan() {
+    let loaded = load_three_columns(None, vec![]).unwrap();
+    assert_eq!(loaded.shape(), &[2, 3]);
+    let values = loaded.as_slice();
+    assert_eq!(values[..4], [1.0, 2.0, 3.0, 4.0]);
+    assert!(values[4].is_nan());
+    assert_eq!(values[5], 6.0);
+}
+
+#[test]
+fn test_parquet_column_selection_and_exclusion() {
+    let selected = load_three_columns(Some(&["c", "a"]), vec![]).unwrap();
+    assert_eq!(selected.shape(), &[2, 2]);
+    assert_eq!(selected.as_slice(), &[1.0, 3.0, 4.0, 6.0]);
+
+    let excluded = load_three_columns(None, vec![0, 1]).unwrap();
+    assert_eq!(excluded.shape(), &[2, 1]);
+    assert_eq!(excluded.as_slice(), &[3.0, 6.0]);
+}
+
+#[test]
+fn test_parquet_refuses_a_column_filter_the_file_cannot_satisfy() {
+    for (columns, excluded, part) in [
+        (None, vec![3], "index 3 is out of range for 3"),
+        (Some(&["a", "x"][..]), vec![], "named 'x'"),
+        (Some(&["a"][..]), vec![0], "no column remains"),
+    ] {
+        match load_three_columns(columns, excluded) {
+            Err(DataLoadingError::ParquetError(m)) => assert!(m.contains(part), "{m}"),
+            other => panic!("expected a ParquetError with '{part}', got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn test_parquet_unsigned_long_above_the_signed_range() {
+    let schema = SchemaType::group_type_builder("schema")
+        .with_fields(vec![Arc::new(
+            SchemaType::primitive_type_builder("u", PhysicalType::INT64)
+                .with_converted_type(ConvertedType::UINT_64)
+                .build()
+                .unwrap(),
+        )])
+        .build()
+        .unwrap();
+    let file = NamedTempFile::new().unwrap();
+    let rows = vec![vec![Field::ULong(1 << 63)], vec![Field::ULong(5)]];
+    create_test_parquet_file(file.path(), Arc::new(schema), rows).unwrap();
+    let config = DataLoaderConfig::Parquet(ParquetConfig::default());
+    let loaded = ParquetDataLoader
+        .load(file.path().to_str().unwrap(), &config)
+        .unwrap();
+    // 2^63 is exact in f64.
+    assert_eq!(loaded.as_slice(), &[9_223_372_036_854_775_808.0, 5.0]);
 }
