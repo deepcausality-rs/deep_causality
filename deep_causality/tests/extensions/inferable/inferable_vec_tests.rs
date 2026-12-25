@@ -37,51 +37,11 @@ fn test_all_non_inferable() {
     assert!(!col.all_non_inferable());
 }
 
-/// A mock `Inferable` whose `is_inferable` and `is_inverse_inferable` both
-/// return `true`. A real `Inference` can never be both (observation cannot be
-/// simultaneously above and below the threshold), so this mock is the only way
-/// to drive the "undecidable, hence non-inferable" `true` arm of
-/// `all_non_inferable`.
-#[derive(Debug)]
-struct UndecidableInferable {
-    id: u64,
-}
-
-impl Identifiable for UndecidableInferable {
-    fn id(&self) -> u64 {
-        self.id
-    }
-}
-
-impl Inferable for UndecidableInferable {
-    fn question(&self) -> DescriptionValue {
-        DescriptionValue::from("undecidable")
-    }
-    fn observation(&self) -> NumericalValue {
-        1.0
-    }
-    fn threshold(&self) -> NumericalValue {
-        0.5
-    }
-    fn effect(&self) -> NumericalValue {
-        1.0
-    }
-    fn target(&self) -> NumericalValue {
-        1.0
-    }
-    fn is_inferable(&self) -> bool {
-        true
-    }
-    fn is_inverse_inferable(&self) -> bool {
-        true
-    }
-}
-
+/// An observation at the threshold supports neither the inference nor the inverse inference.
 #[test]
-fn test_all_non_inferable_true_for_undecidable_item() {
-    let col: Vec<UndecidableInferable> = vec![UndecidableInferable { id: 1 }];
-    // The single item is both inferable and inverse-inferable, so
-    // `all_non_inferable` short-circuits and returns true.
+fn test_all_non_inferable_true_for_undecided_item() {
+    let at = Inference::new(1, String::new(), 0.55, 0.55, 1.0, 1.0);
+    let col: Vec<Inference> = vec![at];
     assert!(col.all_non_inferable());
 }
 

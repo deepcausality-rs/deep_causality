@@ -37,7 +37,8 @@ where
 
     /// Updates all causal state with a new state collection.
     /// Note, this operation erases all previous states in the CSM by generating a new collection.
-    /// Returns UpdateError if the update operation failed.
+    /// Returns UpdateError if two of the given states have the same ID. The CSM then keeps its
+    /// previous states.
     pub fn update_all_states(
         &self,
         state_actions: &[(&CausalState<I, O, C>, &CausalAction)],
@@ -45,7 +46,14 @@ where
         let mut state_map = CSMMap::with_capacity(state_actions.len());
 
         for (state, action) in state_actions {
-            state_map.insert(state.id(), ((*state).clone(), (*action).clone()));
+            let state_id = state.id();
+            let previous = state_map.insert(state_id, ((*state).clone(), (*action).clone()));
+
+            if previous.is_some() {
+                return Err(UpdateError(format!(
+                    "State {state_id} is given more than once."
+                )));
+            }
         }
 
         // Replace the existing map with the newly generated one.

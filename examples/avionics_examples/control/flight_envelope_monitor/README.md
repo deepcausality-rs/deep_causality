@@ -118,8 +118,9 @@ framework's `Aggregatable for f64` impl interprets as the **product** `∏ p_i`,
 the joint health probability under the independent-sensor assumption.
 
 > **Note:** The framework's `Aggregatable for f64` interprets f64
-> values as **probabilities of activation**, not as health-percent, and
-> ignores the `threshold_value` argument. The example uses the
+> values as **probabilities of activation**, not as health-percent. The
+> `All` mode ignores the `threshold_value` argument, which only
+> `AggregateLogic::Some(k)` reads. The example uses the
 > "health-probability + `All`" convention because it reads forward: the
 > variable name and the number tell the same story without a display flip.
 > The mathematically equivalent "anomaly + `Any` (noisy-OR)" convention

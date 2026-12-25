@@ -61,7 +61,7 @@ where
     O: CsmEvaluable + Default + Debug + Clone,
     C: Clone,
 {
-    /// Constructs a new CSM.
+    /// Constructs a new CSM. If several states have the same ID, the CSM holds the last of them.
     pub fn new(state_actions: &[(&CausalState<I, O, C>, &CausalAction)]) -> Self {
         let mut map = CSMMap::with_capacity(state_actions.len());
 
