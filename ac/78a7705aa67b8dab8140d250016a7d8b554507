@@ -1,0 +1,62 @@
+deep_causality_unified_math/deep_causality_topology/tests/types/regge_geometry/curvature_tests.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 526-527,529,544,546-551,712-777
+  s_98a5bd66dd13a5::t_c9e211953db7d0 778
+deep_causality_unified_math/deep_causality_topology/tests/types/regge_geometry/dihedral_angle_tests.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 13,578-827
+  s_98a5bd66dd13a5::t_03a78ccf847598 828
+deep_causality_unified_math/deep_causality_topology/tests/types/regge_geometry/coverage_tests.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 8,72
+deep_causality_unified_math/deep_causality_topology/src/types/point_cloud/ops/op_triangulate_delaunay.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 27,29,42-55,135-136,141,151,153,179-180,184,192,219-221,237-247,269-272,280-281,311,366
+deep_causality_unified_math/deep_causality_topology/src/utils/mod.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 11
+deep_causality_unified_math/deep_causality_topology/src/utils/unit_scale.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 1-81
+deep_causality_unified_math/deep_causality_topology/tests/types/simplicial_complex/lazy_hodge_star_tests.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 523-524,526,529-535,537,540-541,544-564,566,569-570,573-576,578-582
+deep_causality_unified_math/deep_causality_topology/src/types/point_cloud/ops/op_triangulate.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 5,24-25,27,47-66,68,115-122,158-159,161-186,194-198,231,233,297
+deep_causality_unified_math/deep_causality_topology/tests/types/cubical_regge_geometry/curvature_tests.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 456-475
+deep_causality_unified_math/deep_causality_topology/tests/types/regge_geometry/mod.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 16-17
+deep_causality_unified_math/deep_causality_topology/src/types/simplicial_complex/lazy_hodge_star.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 17,37-38,67-85,87,112-128,131-132,137-141,161-184,285-289,306-311,323,334-336,338,446-454
+deep_causality_unified_math/deep_causality_topology/src/types/regge_geometry/mod.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 10-11,14,17-18,27,33-37,39-42,61-64,66-67,87-89,92-100,103-104,107-117,119,124-129,131-133,135-141,143-148,150-152,155-163,166-170,174-175,178,180-190,193,195-207,209-222
+deep_causality_unified_math/deep_causality_topology/README.md
+  s_98a5bd66dd13a5::t_4b2b54507649b8 30
+deep_causality_unified_math/deep_causality_topology/tests/types/regge_geometry/scale_tests.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 1-188
+deep_causality_unified_math/deep_causality_topology/tests/types/point_cloud/scale_tests.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 1-234
+deep_causality_unified_math/deep_causality_topology/src/types/simplicial_complex/getters/mod.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 51,54-57,63-64
+deep_causality_unified_math/deep_causality_topology/tests/types/point_cloud/op_triangulate_laws_tests.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 234-312
+deep_causality_unified_math/deep_causality_topology/tests/types/point_cloud/mod.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 27-28
+deep_causality_unified_math/deep_causality_topology/src/types/point_cloud/ops/planar_predicates.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 15-18
+deep_causality_unified_math/deep_causality_topology/src/types/regge_geometry/gram.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 1-169
+deep_causality_unified_math/deep_causality_topology/src/types/regge_geometry/curvature.rs
+  s_98a5bd66dd13a5::t_4b2b54507649b8 13-14,19,24-26,29-34,141-149,187-193,195-197,209-220,222,254-334,337-338,354,392-433
+  s_98a5bd66dd13a5::t_e0f7d325fa78f4 434
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ac78a7705aa67b8dab8140d250016a7d8b554507",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
