@@ -44,7 +44,7 @@ fn get_effect_ethos() -> CsmEthos {
             &["temperature"],           // the context tags it reads
             |_context, _action| true,   // when the norm is active
             TeloidModal::Impermissible, // the verdict when active
-            1, 1, 1,                    // priority, version, author
+            1, 1, 1,                    // timestamp, specificity, priority
         )
         .unwrap();
     ethos.verify_graph().unwrap();
@@ -56,7 +56,7 @@ fn get_effect_ethos() -> CsmEthos {
 
 `TeloidModal` has three values: `Impermissible` (forbidden), `Obligatory` (required), and `Optional` (permitted).
 This norm always evaluates active and returns `Impermissible`, so the action `high_temp_alert`
-is forbidden whenever the Ethos is consulted. `verify_graph` checks the norm set for contradictions before the Ethos is used;
+is forbidden whenever the Ethos is consulted. `verify_graph` freezes the norm graph and checks it for cycles and repeated IDs before the Ethos is used.
 
 
 ## The verdict
@@ -105,7 +105,7 @@ the Ethos then returns `Impermissible` and the alert is suppressed, with the gov
 The example norm here Only serves for illustration. A real norm reads the context:
 forbid the evacuation alarm while the building is occupied, require a second sign-off outside
 the operator's approval window, permit the notification otherwise.
-Add norms with `add_deterministic_norm` and let `verify_graph` catch the conflicts.
+Add norms with `add_deterministic_norm`, connect conflicting ones with `link_defeasance`, and let `verify_graph` check the graph.
 Wire the verdict into a CSM so the action fires only when the Causaloid says it should and the Ethos says it may.
 
 ## Why governance is its own layer

@@ -89,7 +89,7 @@ fn test_explain_verdict_obligatory() {
 
     assert!(explanation.contains("The final verdict is Obligatory."));
     assert!(explanation.contains("Norm 1: 'drive' (Obligatory, Specificity: 1, Timestamp: 1"));
-    assert!(explanation.contains("no impermissible norms were found"));
+    assert!(explanation.contains("no impermissible norm was."));
 }
 
 #[test]
@@ -131,4 +131,45 @@ fn test_explain_verdict_teloid_not_found() {
         result.unwrap_err(),
         DeonticError::TeloidNotFound { id: 999 }
     ));
+}
+
+#[test]
+fn test_explain_verdict_lists_one_norm_per_line() {
+    let ethos = test_utils_effect_ethos::TestEthos::new()
+        .add_deterministic_norm(
+            1,
+            "drive",
+            &[],
+            test_utils_effect_ethos::always_true_predicate,
+            TeloidModal::Obligatory,
+            3,
+            5,
+            1,
+        )
+        .unwrap()
+        .add_deterministic_norm(
+            2,
+            "park",
+            &[],
+            test_utils_effect_ethos::always_true_predicate,
+            TeloidModal::Optional(-4),
+            7,
+            11,
+            1,
+        )
+        .unwrap();
+
+    let explanation = ethos
+        .explain_verdict(&Verdict::new(TeloidModal::Obligatory, vec![2, 1]))
+        .unwrap();
+    let expected = "\
+The final verdict is Obligatory.
+
+This was based on 2 active and undefeated norm(s):
+- Norm 2: 'park' (Optional(-4), Specificity: 11, Timestamp: 7)
+- Norm 1: 'drive' (Obligatory, Specificity: 5, Timestamp: 3)
+
+Reasoning Summary:
+The outcome is Obligatory because at least one obligatory norm was active and undefeated, and no impermissible norm was.";
+    assert_eq!(explanation, expected);
 }

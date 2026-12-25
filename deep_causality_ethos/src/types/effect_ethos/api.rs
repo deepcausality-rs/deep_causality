@@ -9,8 +9,6 @@ use deep_causality::{ProposedAction, UncertainActivationPredicate, UncertainPara
 use deep_causality_context::Context;
 use deep_causality_context::{Datable, SpaceTemporal, Spatial, Temporal};
 
-use ultragraph::GraphMut;
-
 #[allow(clippy::type_complexity)]
 impl<D, S, T, ST> EffectEthos<D, S, T, ST>
 where
@@ -36,8 +34,8 @@ where
     /// * `priority` - The priority level for `Lex Superior`.
     ///
     /// # Returns
-    /// A `Result` containing `self` for method chaining, or a `DeonticError` if the
-    /// `id` already exists.
+    /// A `Result` containing `self` for method chaining, or a `DeonticError`:
+    /// `FailedToAddTeloid` if the `id` already exists, `GraphIsFrozen` if the graph is frozen.
     #[allow(clippy::too_many_arguments)]
     pub fn add_deterministic_norm(
         mut self,
@@ -74,11 +72,7 @@ where
             self.tag_index.add(tag, id);
         }
 
-        let node_index = self
-            .teloid_graph
-            .graph
-            .add_node(id)
-            .expect("Failed to add node");
+        let node_index = self.teloid_graph.add_teloid(id)?;
 
         self.id_to_index_map.insert(id, node_index);
         self.is_verified = false; // A modification invalidates prior verification.
@@ -87,6 +81,14 @@ where
     }
 
     /// Adds a new uncertain norm to the ethos using a builder-style pattern.
+    ///
+    /// The norm is active when the probability of `predicate` exceeds the threshold in
+    /// `predicate_parameter`, and inactive if the predicate or the test returns an error. The other
+    /// arguments are those of `add_deterministic_norm`.
+    ///
+    /// # Returns
+    /// A `Result` containing `self` for method chaining, or a `DeonticError`:
+    /// `FailedToAddTeloid` if the `id` already exists, `GraphIsFrozen` if the graph is frozen.
     #[allow(clippy::too_many_arguments)]
     pub fn add_uncertain_norm(
         mut self,
@@ -125,11 +127,7 @@ where
             self.tag_index.add(tag, id);
         }
 
-        let node_index = self
-            .teloid_graph
-            .graph
-            .add_node(id)
-            .expect("Failed to add node");
+        let node_index = self.teloid_graph.add_teloid(id)?;
 
         self.id_to_index_map.insert(id, node_index);
         self.is_verified = false; // A modification invalidates prior verification.
@@ -158,8 +156,9 @@ where
     /// * `child_id` - The ID of the more specific norm that inherits from the parent.
     ///
     /// # Returns
-    /// A `Result` containing `self` for method chaining, or a `DeonticError` if either ID
-    /// is not found or the graph is frozen.
+    /// A `Result` containing `self` for method chaining, or a `DeonticError`: `GraphIsFrozen` if
+    /// the graph is frozen, `TeloidNotFound` if either ID is not found, `ConflictingRelation` if
+    /// the pair already carries the other relation.
     pub fn link_inheritance(
         mut self,
         parent_id: TeloidID,
@@ -195,8 +194,9 @@ where
     /// * `defeated_id` - The ID of the norm that can be defeated.
     ///
     /// # Returns
-    /// A `Result` containing `self` for method chaining, or a `DeonticError` if either ID
-    /// is not found or the graph is frozen.
+    /// A `Result` containing `self` for method chaining, or a `DeonticError`: `GraphIsFrozen` if
+    /// the graph is frozen, `TeloidNotFound` if either ID is not found, `ConflictingRelation` if
+    /// the pair already carries the other relation.
     pub fn link_defeasance(
         mut self,
         defeater_id: TeloidID,

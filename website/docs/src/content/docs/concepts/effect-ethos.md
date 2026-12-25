@@ -23,9 +23,9 @@ The Effect Ethos exists because dynamic, emergent causality is intrinsically non
 
 The realization was that every action the system is about to take needs an independent check, expressed in rules that do not change while the reasoning evolves. The check has to handle conflicting rules, audit trails, and overrides without losing determinism. That is a deontic problem, not a causal one, and it had already been studied.
 
-The answer came from Olson, Salas-Damian, and Forbus at Northwestern University in [*A Defeasible Deontic Calculus for Resolving Norm Conflicts*](https://github.com/deepcausality-rs/deep_causality/blob/main/docs/papers/ddic.pdf). The paper introduces the Defeasible Deontic Inheritance Calculus (DDIC): a formalism for resolving a continuous stream of possibly conflicting norms. It defines the three deontic modalities (Obligatory, Optional, Impermissible), characterizes the three conflict types (direct, indirect, intersecting), and proves that three resolution heuristics (Lex Specialis, Lex Posterior, Lex Superior) are sufficient to axiomatize conflict resolution under deontic inheritance. The paper goes further and shows that one widely used multi-agent strategy is a red herring once defeasance is modeled correctly.
+The answer came from Olson, Salas-Damian, and Forbus at Northwestern University in [*A Defeasible Deontic Calculus for Resolving Norm Conflicts*](https://github.com/deepcausality-rs/deep_causality/blob/main/deep_causality_ethos/papers/ddic.pdf). The paper introduces the Defeasible Deontic Inheritance Calculus (DDIC): a formalism for resolving a continuous stream of possibly conflicting norms. It defines the three deontic modalities (Obligatory, Optional, Impermissible), characterizes the three conflict types (direct, indirect, intersecting), and proves that it resolves them. Lex Posterior follows from the calculus. Lex Specialis turns out to be a red herring: where it appears to apply, inheritance already gives the result.
 
-The Effect Ethos is an implementation of DDIC inside DeepCausality. A `Teloid` is one norm tuple from the calculus. The `TeloidGraph` carries the inheritance and defeasance edges DDIC requires. `evaluate_action` runs the activation, conflict detection, and resolution steps from the paper, in the order DDIC prescribes, and returns a `Verdict` whose justification field is the audit trail the formalism implies. The mapping is intentional. DDIC gave a theoretically justified axiomatization of norm conflict detection and resolution; the Effect Ethos makes it runnable and embeds it in a typed context, so an application can pass every proposed action through the calculus before it executes.
+The Effect Ethos builds on DDIC inside DeepCausality. A `Teloid` is one norm tuple from the calculus. The `TeloidGraph` carries the inheritance and defeasance edges DDIC requires. `evaluate_action` selects the norms by tag, tests their activation, resolves their conflicts, and returns a `Verdict` whose justification field is the audit trail. DDIC gave a theoretically justified axiomatization of norm conflict detection and resolution; the Effect Ethos adds an explicit ranking by priority, specificity, and time, and embeds the result in a typed context, so an application can pass every proposed action through the calculus before it executes.
 
 
 ## The problem the Ethos solves
@@ -37,11 +37,11 @@ The Effect Ethos pulls scattered checks into one structured object that can answ
 The `EffectEthos` lives in the [`deep_causality_ethos`](https://github.com/deepcausality-rs/deep_causality/tree/main/deep_causality_ethos) crate. The shape:
 
 ```rust
-pub struct EffectEthos<D, S, T, ST, SYM, VS, VT>
+pub struct EffectEthos<D, S, T, ST>
 where
     /* … same context bounds as Context … */
 {
-    teloid_store: TeloidStore<D, S, T, ST, SYM, VS, VT>,
+    teloid_store: TeloidStore<D, S, T, ST>,
     tag_index: TagIndex,
     teloid_graph: TeloidGraph,
     id_to_index_map: HashMap<TeloidID, usize>,
@@ -54,7 +54,7 @@ Two parts to read. The `teloid_store` holds the active rules. The `teloid_graph`
 A `Teloid` is the atom inside the store. It is a computable unit of purpose, and it instantiates one norm tuple from the DDIC calculus described in the [origin section above](#the-origin-of-the-effect-ethos). Concretely a Teloid carries:
 
 - A **deontic modality**: `Obligatory`, `Impermissible`, or `Optional(cost)`.
-- A **condition** evaluated against the Context (either a deterministic Causaloid or an `Uncertain` predicate).
+- A **condition** evaluated against the Context (either a deterministic function or an `Uncertain` predicate).
 - A **scope tag** used by the CSM to filter which Teloids apply to a given proposed action.
 - An **id** that survives logging and shows up in every audit trail.
 
@@ -62,12 +62,12 @@ The [Teleology preprint](https://github.com/deepcausality-rs/deep_causality/blob
 
 ## Building an Ethos
 
-Norms are added through `add_deterministic_norm` (for deterministic Causaloid conditions) or `add_uncertain_norm` (for `Uncertain` predicates). Inheritance and defeasance edges between Teloids are wired up with `link_inheritance` and `link_defeasance`. Before the Ethos can be queried, it must be both frozen and verified. `freeze()` finalizes the Teloid graph the same way it finalizes a Causaloid graph, switching the underlying [`ultragraph`](https://github.com/deepcausality-rs/deep_causality/tree/main/ultragraph) backend to its query-optimized CSR form. `verify_graph()` then checks the frozen graph for cycles and sets the verified flag. `evaluate_action` rejects a graph that is not verified, and any later edit clears the flag, so a modified Ethos must be verified again.
+Norms are added through `add_deterministic_norm` (for deterministic conditions) or `add_uncertain_norm` (for `Uncertain` predicates). Inheritance and defeasance edges between Teloids are wired up with `link_inheritance` and `link_defeasance`. Before the Ethos can be queried, it must be both frozen and verified. `freeze()` finalizes the Teloid graph the same way it finalizes a Causaloid graph, switching the underlying [`ultragraph`](https://github.com/deepcausality-rs/deep_causality/tree/main/ultragraph) backend to its query-optimized CSR form. `verify_graph()` refuses a graph in which two nodes carry the same ID, freezes the graph, checks it for cycles, and sets the verified flag. `evaluate_action` rejects a graph that is not verified. A frozen Ethos refuses edits; `unfreeze()` allows them again and clears the flag, so a modified Ethos must be verified again.
 
 ```rust
 use deep_causality_ethos::EffectEthos;
 
-let mut ethos: EffectEthos<_, _, _, _, _, _, _> = EffectEthos::new();
+let mut ethos: EffectEthos<_, _, _, _> = EffectEthos::new();
 // ethos.add_deterministic_norm(...);
 // ethos.link_inheritance(general_id, specific_id);
 ethos.freeze();
@@ -102,7 +102,7 @@ Real rule sets contradict each other. Two requirements both apply, one says obli
 - **Lex Specialis**: the more specific rule wins over the more general one.
 - **Lex Superior**: the higher-priority rule wins over the lower-priority one.
 
-These run in a fixed order when the Ethos is asked to reconcile a conflict. The combination is enough to handle most rule-set evolution in practice without giving up determinism. The proof that these three heuristics are sufficient, and the analysis of which common resolution strategies they subsume, comes from the [DDIC paper](https://github.com/deepcausality-rs/deep_causality/blob/main/docs/papers/ddic.pdf) cited above.
+The Ethos compares two norms linked by a `Defeats` edge in a fixed order: priority first, then specificity, then the timestamp. Norms of equal rank do not defeat each other. This order belongs to the Effect Ethos; the [DDIC paper](https://github.com/deepcausality-rs/deep_causality/blob/main/deep_causality_ethos/papers/ddic.pdf) cited above derives Lex Posterior and does not rank the three.
 
 ## Why this is the right place to guardrail
 
@@ -118,5 +118,5 @@ This is what restores verifiability under emergent reasoning. The [Dynamic causa
 
 Two papers ground the design:
 
-- Olson, T., Salas-Damian, R., and Forbus, K. D. [*A Defeasible Deontic Calculus for Resolving Norm Conflicts*](https://github.com/deepcausality-rs/deep_causality/blob/main/docs/papers/ddic.pdf), Northwestern University. The DDIC formalism. This is where the Effect Ethos comes from.
+- Olson, T., Salas-Damian, R., and Forbus, K. D. [*A Defeasible Deontic Calculus for Resolving Norm Conflicts*](https://github.com/deepcausality-rs/deep_causality/blob/main/deep_causality_ethos/papers/ddic.pdf), Northwestern University. The DDIC formalism. This is where the Effect Ethos comes from.
 - The [Teleology preprint](https://github.com/deepcausality-rs/deep_causality/blob/main/papers/teleology_effect_propagation_process/epp_teleology.pdf) shows how DDIC is embedded into the Effect Propagation Process and the DeepCausality runtime.

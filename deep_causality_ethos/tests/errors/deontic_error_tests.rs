@@ -33,12 +33,6 @@ fn test_failed_to_add_edge() {
         format!("{}", error),
         "Edge from 1 to 2 could not be created; a node may not exist or the edge already exists."
     );
-    // Cannot clone error easily because GraphError might not implement clone?
-    // Wait, GraphError implements Debug, Display, Error. Does it implement Clone?
-    // Let's assume it does or construct fresh.
-    // The previous test did error.clone().
-    // Let's check if GraphError implements Clone.
-    // Spec says DeonticError derives Clone. So GraphError MUST implement Clone.
     let cloned_error = error.clone();
     assert_eq!(error, cloned_error);
     assert!(error.source().is_some());
@@ -207,4 +201,22 @@ fn test_from_graph_error() {
     let another_graph_error = GraphError::NodeNotFound(20);
     let deontic_error: DeonticError = another_graph_error.into();
     assert_eq!(deontic_error, DeonticError::GraphError(another_graph_error));
+}
+
+#[test]
+fn test_source_is_the_wrapped_graph_error() {
+    for inner in [
+        GraphError::GraphIsFrozen,
+        GraphError::GraphNotFrozen,
+        GraphError::GraphContainsCycle,
+        GraphError::EdgeCreationError {
+            source: 1,
+            target: 2,
+        },
+        GraphError::NodeNotFound(10),
+    ] {
+        let error = DeonticError::from(inner);
+        let source = error.source().and_then(|e| e.downcast_ref::<GraphError>());
+        assert_eq!(source, Some(&inner));
+    }
 }

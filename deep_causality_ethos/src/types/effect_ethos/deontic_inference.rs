@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use std::collections::{HashMap, HashSet};
+use std::collections::BTreeSet;
 
 use ultragraph::GraphView;
 
@@ -44,8 +44,10 @@ where
     /// # Returns
     /// A `Result` which is:
     /// * `Ok(Verdict)` if a verdict can be successfully derived.
-    /// * `Err(DeonticError)` if the graph is not frozen, is cyclic, no relevant norms are found,
-    ///   no teloids are active, or if conflict resolution fails.
+    /// * `Err(DeonticError)` if the graph is not frozen, is not verified, no relevant norms are found,
+    ///   a tagged or inherited norm is missing from the store, an active norm is missing from the
+    ///   graph, no teloids are active, conflict resolution fails, or the total cost of the optional
+    ///   norms does not fit into an `i64`.
     fn evaluate_action(
         &self,
         action: &ProposedAction,
@@ -61,14 +63,13 @@ where
 
         // Mitigation for Risk C3: Check if the graph has been verified for acyclicity.
         if !self.is_verified {
-            // Suggesting verification instead        if !self.is_verified {
             return Err(DeonticError::GraphIsCyclic(
                 ultragraph::GraphError::GraphContainsCycle,
             ));
         }
 
         // Step 1: Filtering - Get a candidate set of Teloids using the provided tags.
-        let candidate_ids: HashSet<TeloidID> = tags
+        let candidate_ids: BTreeSet<TeloidID> = tags
             .iter()
             .flat_map(|tag| self.tag_index.get(tag).into_iter().flatten())
             .copied()
@@ -79,17 +80,20 @@ where
             return Err(DeonticError::NoRelevantNormsFound);
         };
 
-        // Mitigation for Risk P1: Create a local cache for this evaluation.
-        let mut teloid_cache: HashMap<TeloidID, &Teloid<D, S, T, ST>> = HashMap::new();
-
         // Step 2: Activation - Filter candidates by their activation predicate.
-        let active_teloids: Vec<&Teloid<D, S, T, ST>> = candidate_ids
+        let candidates: Vec<&Teloid<D, S, T, ST>> = candidate_ids
             .iter()
-            .filter_map(|id| {
-                let teloid = self.teloid_store.get(id)?;
-                teloid_cache.insert(*id, teloid);
+            .map(|id| {
+                self.teloid_store
+                    .get(id)
+                    .ok_or(DeonticError::TeloidNotFound { id: *id })
+            })
+            .collect::<Result<_, _>>()?;
 
-                let is_active = if let Some(predicate) = teloid.activation_predicate() {
+        let active_teloids: Vec<&Teloid<D, S, T, ST>> = candidates
+            .into_iter()
+            .filter(|teloid| {
+                if let Some(predicate) = teloid.activation_predicate() {
                     // Handle deterministic predicate
                     predicate(context, action)
                 } else if let Some(uncertain_predicate) = teloid.uncertain_activation_predicate() {
@@ -117,9 +121,7 @@ where
                 } else {
                     // No predicate defined, treat as inactive
                     false
-                };
-
-                if is_active { Some(teloid) } else { None }
+                }
             })
             .collect();
 

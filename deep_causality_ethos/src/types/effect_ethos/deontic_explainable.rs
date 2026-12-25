@@ -28,7 +28,7 @@ where
                 .get_norm(*id)
                 .ok_or(DeonticError::TeloidNotFound { id: *id })?;
             explanation.push_str(&format!(
-                "- Norm {}: '{}' ({}, Specificity: {}, Timestamp: {}",
+                "- Norm {}: '{}' ({}, Specificity: {}, Timestamp: {})\n",
                 teloid.id(),
                 teloid.action_identifier(),
                 teloid.modality(),
@@ -47,7 +47,7 @@ where
                 "The outcome is Impermissible because at least one impermissible norm was active and undefeated, which has the highest precedence."
             }
             TeloidModal::Obligatory => {
-                "The outcome is Obligatory because at least one obligatory norm was active and no impermissible norms were found."
+                "The outcome is Obligatory because at least one obligatory norm was active and undefeated, and no impermissible norm was."
             }
             TeloidModal::Optional(_) => {
                 "The outcome is Optional because only optional norms were active and undefeated."

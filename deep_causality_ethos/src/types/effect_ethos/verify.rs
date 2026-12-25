@@ -5,7 +5,7 @@
 
 use crate::{DeonticError, EffectEthos};
 use deep_causality_context::{Datable, SpaceTemporal, Spatial, Temporal};
-use ultragraph::TopologicalGraphAlgorithms;
+use ultragraph::{GraphView, TopologicalGraphAlgorithms};
 #[allow(clippy::type_complexity)]
 impl<D, S, T, ST> EffectEthos<D, S, T, ST>
 where
@@ -18,9 +18,18 @@ where
         self.is_verified
     }
 
-    /// Verifies the integrity of the internal TeloidGraph, primarily checking for cycles.
+    /// Verifies the integrity of the internal TeloidGraph and freezes it.
     /// This is a required step before evaluation can proceed.
+    ///
+    /// # Errors
+    ///
+    /// `FailedToAddTeloid` when two graph nodes carry the same `TeloidID`, and `GraphIsCyclic`
+    /// when the graph has a cycle, in which case the graph is left unfrozen.
     pub fn verify_graph(&mut self) -> Result<(), DeonticError> {
+        // The map holds one index per ID, so a repeated ID leaves it smaller than the graph.
+        if self.id_to_index_map.len() != self.teloid_graph.graph.number_nodes() {
+            return Err(DeonticError::FailedToAddTeloid);
+        }
         self.teloid_graph.graph.freeze();
         if self.teloid_graph.graph.has_cycle()? {
             self.is_verified = false;

@@ -2,8 +2,11 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
+use deep_causality::{CausalityError, ProposedAction, UncertainBool, UncertainParameter};
+use deep_causality_context::BaseContext;
 use deep_causality_ethos::utils_test::test_utils_effect_ethos;
-use deep_causality_ethos::{DeonticError, DeonticInferable, TeloidModal};
+use deep_causality_ethos::utils_test::test_utils_effect_ethos::TestEthos;
+use deep_causality_ethos::{DeonticError, DeonticInferable, TeloidModal, TeloidTag, Verdict};
 
 #[test]
 fn test_evaluate_action_fails_if_not_verified() {
@@ -413,4 +416,204 @@ fn test_evaluate_action_no_relevant_norms_found() {
         result.unwrap_err(),
         DeonticError::NoRelevantNormsFound
     ));
+}
+
+/// Adds an always active norm of equal rank.
+fn add(ethos: TestEthos, id: u64, tags: &[TeloidTag], modality: TeloidModal) -> TestEthos {
+    ethos
+        .add_deterministic_norm(
+            id,
+            "drive",
+            tags,
+            test_utils_effect_ethos::always_true_predicate,
+            modality,
+            1,
+            1,
+            1,
+        )
+        .unwrap()
+}
+
+/// A verified ethos of active norms tagged "drive", with IDs from 1 in the order of `modalities`.
+fn active_norms(modalities: &[TeloidModal]) -> TestEthos {
+    let mut ethos = TestEthos::new();
+    for (id, &modality) in (1..).zip(modalities) {
+        ethos = add(ethos, id, &["drive"], modality);
+    }
+    ethos.verify_graph().unwrap();
+    ethos
+}
+
+fn evaluate(ethos: &TestEthos, tags: &[TeloidTag]) -> Result<Verdict, DeonticError> {
+    ethos.evaluate_action(
+        &test_utils_effect_ethos::get_dummy_action("drive", 40.0),
+        &test_utils_effect_ethos::get_dummy_context(),
+        tags,
+    )
+}
+
+fn outcome(modalities: &[TeloidModal]) -> Result<TeloidModal, DeonticError> {
+    evaluate(&active_norms(modalities), &["drive"]).map(|v| v.outcome())
+}
+
+#[test]
+fn test_impermissible_precedes_obligatory_precedes_optional() {
+    use TeloidModal::{Impermissible, Obligatory, Optional};
+    for (modalities, expected) in [
+        (vec![Optional(3), Obligatory, Impermissible], Impermissible),
+        (vec![Impermissible, Obligatory, Optional(3)], Impermissible),
+        (vec![Optional(3), Impermissible], Impermissible),
+        (vec![Optional(3), Obligatory], Obligatory),
+        (vec![Obligatory, Optional(3)], Obligatory),
+        (vec![Optional(3)], Optional(3)),
+    ] {
+        assert_eq!(outcome(&modalities), Ok(expected), "{modalities:?}");
+    }
+}
+
+#[test]
+fn test_optional_costs_add_up() {
+    use TeloidModal::Optional;
+    assert_eq!(
+        outcome(&[Optional(7), Optional(7), Optional(-4)]),
+        Ok(Optional(10))
+    );
+    assert_eq!(outcome(&[Optional(0), Optional(0)]), Ok(Optional(0)));
+}
+
+#[test]
+fn test_a_total_cost_outside_i64_is_an_error() {
+    use TeloidModal::Optional;
+    assert_eq!(
+        outcome(&[Optional(i64::MAX), Optional(1)]),
+        Err(DeonticError::InconclusiveVerdict)
+    );
+    assert_eq!(
+        outcome(&[Optional(i64::MIN), Optional(-1)]),
+        Err(DeonticError::InconclusiveVerdict)
+    );
+    // The total fits, although a partial sum does not.
+    assert_eq!(
+        outcome(&[Optional(i64::MAX), Optional(1), Optional(-1)]),
+        Ok(Optional(i64::MAX))
+    );
+}
+
+#[test]
+fn test_a_norm_under_several_requested_tags_counts_once() {
+    let mut ethos = add(
+        TestEthos::new(),
+        1,
+        &["road", "speed"],
+        TeloidModal::Optional(5),
+    );
+    ethos = add(ethos, 2, &["speed"], TeloidModal::Optional(20));
+    ethos = add(ethos, 3, &["air"], TeloidModal::Impermissible);
+    ethos.verify_graph().unwrap();
+
+    // Unknown tags select nothing, and norm 3 is not requested.
+    let verdict = evaluate(&ethos, &["road", "speed", "speed", "unknown"]).unwrap();
+    assert_eq!(verdict.outcome(), TeloidModal::Optional(25));
+    let mut ids = verdict.justification().clone();
+    ids.sort();
+    assert_eq!(ids, vec![1, 2]);
+}
+
+#[test]
+fn test_no_tags_select_no_norms() {
+    let ethos = active_norms(&[TeloidModal::Impermissible]);
+    assert_eq!(
+        evaluate(&ethos, &[]),
+        Err(DeonticError::NoRelevantNormsFound)
+    );
+}
+
+#[test]
+fn test_a_change_after_verification_needs_a_new_verification() {
+    let mut ethos = active_norms(&[TeloidModal::Optional(1)]);
+    assert_eq!(
+        evaluate(&ethos, &["drive"]).unwrap().outcome(),
+        TeloidModal::Optional(1)
+    );
+
+    ethos.unfreeze();
+    assert!(matches!(
+        evaluate(&ethos, &["drive"]),
+        Err(DeonticError::GraphNotFrozen(_))
+    ));
+
+    let mut ethos = add(ethos, 2, &["drive"], TeloidModal::Impermissible);
+    ethos.freeze();
+    assert!(!ethos.is_verified());
+    assert!(evaluate(&ethos, &["drive"]).is_err());
+
+    ethos.verify_graph().unwrap();
+    assert_eq!(
+        evaluate(&ethos, &["drive"]).unwrap().outcome(),
+        TeloidModal::Impermissible
+    );
+}
+
+type UncertainPredicate =
+    fn(&BaseContext, &ProposedAction) -> Result<UncertainBool, CausalityError>;
+
+/// Evaluates a single uncertain norm with modality `Impermissible`.
+fn uncertain_verdict(
+    predicate: UncertainPredicate,
+    parameter: UncertainParameter,
+) -> Result<Verdict, DeonticError> {
+    let mut ethos = TestEthos::new()
+        .add_uncertain_norm(
+            1,
+            "drive",
+            &["drive"],
+            predicate,
+            parameter,
+            TeloidModal::Impermissible,
+            1,
+            1,
+            1,
+        )
+        .unwrap();
+    ethos.verify_graph().unwrap();
+    evaluate(&ethos, &["drive"])
+}
+
+#[test]
+fn test_an_uncertain_norm_is_active_when_its_probability_exceeds_the_threshold() {
+    let active = Ok(Verdict::new(TeloidModal::Impermissible, vec![1]));
+    let inactive = Err(DeonticError::InconclusiveVerdict);
+    let certain: UncertainPredicate = |_, _| Ok(UncertainBool::point(true));
+    let never: UncertainPredicate = |_, _| Ok(UncertainBool::point(false));
+    let even: UncertainPredicate = |_, _| Ok(UncertainBool::bernoulli(0.5));
+
+    assert_eq!(
+        uncertain_verdict(certain, UncertainParameter::default()),
+        active
+    );
+    assert_eq!(
+        uncertain_verdict(never, UncertainParameter::default()),
+        inactive
+    );
+    // P(true) = 0.5 lies far outside the indifference region of both thresholds. A wrong decision
+    // needs at least 24 draws of one kind, and over four times as many as of the other kind.
+    let with_threshold = |threshold| UncertainParameter::new(threshold, 0.95, 0.05, 1000);
+    assert_eq!(uncertain_verdict(even, with_threshold(0.2)), active);
+    assert_eq!(uncertain_verdict(even, with_threshold(0.8)), inactive);
+}
+
+#[test]
+fn test_an_uncertain_norm_that_cannot_be_evaluated_is_not_active() {
+    let failing: UncertainPredicate = |_, _| Err(CausalityError::MissingContext());
+    let certain: UncertainPredicate = |_, _| Ok(UncertainBool::point(true));
+
+    assert_eq!(
+        uncertain_verdict(failing, UncertainParameter::default()),
+        Err(DeonticError::InconclusiveVerdict)
+    );
+    // The test needs a confidence above 0.5.
+    assert_eq!(
+        uncertain_verdict(certain, UncertainParameter::new(0.5, 0.4, 0.05, 100)),
+        Err(DeonticError::InconclusiveVerdict)
+    );
 }

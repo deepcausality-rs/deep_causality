@@ -2,6 +2,8 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
+use deep_causality::NumericalValue;
+use deep_causality_context::{Data, EuclideanSpace, NewtonianSpacetime, NewtonianTime};
 use deep_causality_ethos::utils_test::test_utils_effect_ethos;
 use deep_causality_ethos::*;
 
@@ -69,4 +71,65 @@ fn test_from_constructor() {
         result.unwrap_err(),
         DeonticError::TeloidNotFound { id: 42 }
     ));
+}
+
+/// A norm that is always active, tagged "drive", with modality `Optional(1)`.
+fn optional_norm(
+    id: TeloidID,
+) -> Teloid<
+    Data<NumericalValue>,
+    EuclideanSpace<FloatType>,
+    NewtonianTime<FloatType>,
+    NewtonianSpacetime<FloatType>,
+> {
+    Teloid::new_deterministic(
+        id,
+        "drive".to_string(),
+        test_utils_effect_ethos::always_true_predicate,
+        TeloidModal::Optional(1),
+        1,
+        1,
+        1,
+        vec!["drive"],
+        None,
+    )
+}
+
+#[test]
+fn test_a_tagged_norm_missing_from_the_store_is_reported() {
+    // Norm 1 is stored and active; the tag index also names norm 2, which the store lacks.
+    let mut store = TeloidStore::new();
+    store.insert(optional_norm(1));
+    let mut index = TagIndex::new();
+    index.add("drive", 1);
+    index.add("drive", 2);
+    let mut graph = TeloidGraph::new();
+    graph.add_teloid(1).unwrap();
+    graph.add_teloid(2).unwrap();
+
+    let mut ethos = test_utils_effect_ethos::TestEthos::from(store, index, graph);
+    ethos.verify_graph().unwrap();
+    let result = ethos.evaluate_action(
+        &test_utils_effect_ethos::get_dummy_action("drive", 40.0),
+        &test_utils_effect_ethos::get_dummy_context(),
+        &["drive"],
+    );
+    assert_eq!(result, Err(DeonticError::TeloidNotFound { id: 2 }));
+}
+
+#[test]
+fn test_verify_graph_refuses_two_nodes_with_one_id() {
+    // The edges of either node would be lost, because an ID maps to one node.
+    let mut store = TeloidStore::new();
+    store.insert(optional_norm(1));
+    let mut index = TagIndex::new();
+    index.add("drive", 1);
+    let mut graph = TeloidGraph::new();
+    graph.add_teloid(1).unwrap();
+    graph.add_teloid(1).unwrap();
+
+    let mut ethos = test_utils_effect_ethos::TestEthos::from(store, index, graph);
+    assert_eq!(ethos.verify_graph(), Err(DeonticError::FailedToAddTeloid));
+    assert!(!ethos.is_verified());
+    assert!(!ethos.is_frozen());
 }

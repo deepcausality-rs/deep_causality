@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 use deep_causality::Identifiable;
-use deep_causality::{ActionParameterValue, ProposedAction};
+use deep_causality::{ActionParameterValue, ProposedAction, UncertainBool, UncertainParameter};
 use deep_causality_context::BaseContext;
 use deep_causality_ethos::{Teloid, TeloidModal};
 use std::collections::HashMap;
@@ -237,4 +237,33 @@ fn test_teloid_identifiable_trait() {
     assert_eq!(identifiable.id(), 42);
     // Also check the direct method call for consistency
     assert_eq!(teloid.id(), 42);
+}
+
+#[test]
+fn test_teloid_new_uncertain() {
+    let parameter = UncertainParameter::new(0.6, 0.9, 0.1, 50);
+    let teloid = Teloid::new_uncertain(
+        8,
+        "action.uncertain".to_string(),
+        |_: &BaseContext, _: &ProposedAction| Ok(UncertainBool::point(true)),
+        parameter.clone(),
+        TeloidModal::Optional(-3),
+        800,
+        80,
+        40,
+        vec!["uncertain_tag"],
+        Some(HashMap::from([("k".to_string(), "v".to_string())])),
+    );
+
+    assert_eq!(teloid.id(), 8);
+    assert_eq!(teloid.action_identifier(), "action.uncertain");
+    assert!(teloid.activation_predicate().is_none());
+    assert!(teloid.uncertain_activation_predicate().is_some());
+    assert_eq!(teloid.uncertain_parameter(), Some(parameter));
+    assert_eq!(teloid.modality(), TeloidModal::Optional(-3));
+    assert_eq!(teloid.timestamp(), 800);
+    assert_eq!(teloid.specificity(), 80);
+    assert_eq!(teloid.priority(), 40);
+    assert_eq!(teloid.tags(), &vec!["uncertain_tag"]);
+    assert_eq!(teloid.metadata().as_ref().unwrap()["k"], "v");
 }

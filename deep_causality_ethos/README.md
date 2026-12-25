@@ -22,12 +22,12 @@ The unit of regulation is a `Teloid`: a single norm that names an action, an act
 The `EffectEthos` struct owns these components and exposes the reasoning API. Evaluation runs in five steps:
 
 1. Tag-based filtering selects candidate norms from the `TagIndex`.
-2. Each candidate's activation predicate runs against the `Context` and the `ProposedAction`. The teloid's `UncertainParameter` (threshold, confidence, epsilon, sample bound) tests uncertain predicates.
+2. Each candidate's activation predicate runs against the `Context` and the `ProposedAction`. The teloid's `UncertainParameter` (threshold, confidence, epsilon, sample bound) tests uncertain predicates. A norm whose uncertain predicate or test returns an error counts as inactive.
 3. Norms are settled in the graph's topological order. An active norm, or one a standing norm passes on along an `Inherits` edge, is held. A held norm falls when a standing norm defeats it along a `Defeats` edge and outranks it. Rank compares priority first (Lex Superior), then specificity (Lex Specialis), then timestamp (Lex Posterior); equal rank does not defeat. A norm that falls defeats nothing and passes nothing on.
-4. Of the norms that stand, any `Impermissible` one makes the verdict `Impermissible`; else any `Obligatory` one makes it `Obligatory`; else it is `Optional` with the sum of their costs.
+4. Of the norms that stand, any `Impermissible` one makes the verdict `Impermissible`; else any `Obligatory` one makes it `Obligatory`; else it is `Optional` with the sum of their costs. A sum outside `i64` is an `InconclusiveVerdict` error.
 5. The engine returns a `Verdict` carrying the final modality and the IDs of the norms that stand, in topological order.
 
-Evaluation requires a frozen, acyclic graph; `verify_graph()` freezes the graph and checks it for cycles.
+Evaluation requires a frozen, acyclic graph; `verify_graph()` freezes the graph, checks it for cycles, and refuses a graph in which two nodes carry the same ID.
 
 ## Features
 
@@ -52,9 +52,9 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-deep_causality_ethos = "0.3"
-deep_causality = "0.17"
-deep_causality_context = "0.1"
+deep_causality_ethos = "0.6"
+deep_causality = "0.20"
+deep_causality_context = "0.3"
 ```
 
 ### Building an EffectEthos
