@@ -58,7 +58,8 @@ impl<
     ///
     /// # Errors
     ///
-    /// Returns error if staple computation or link creation fails.
+    /// Returns error if `epsilon` is not positive, if `edge` is not an edge of the lattice, or if
+    /// link creation fails.
     pub fn try_metropolis_update<RngType>(
         &mut self,
         edge: &LatticeCell<D>,

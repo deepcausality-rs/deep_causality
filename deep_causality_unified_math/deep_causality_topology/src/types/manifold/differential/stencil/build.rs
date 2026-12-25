@@ -43,6 +43,22 @@ where
     diag
 }
 
+/// The mass at or below which a cell counts as massless: `1e-12` of the largest mass of the
+/// grade. The bound is relative, so rescaling all lengths leaves the set of massless cells
+/// unchanged.
+pub(in crate::types::manifold::differential) fn zero_mass_tolerance<R>(masses: &[R]) -> R
+where
+    R: RealField + FromPrimitive,
+{
+    let largest = masses.iter().fold(R::zero(), |acc, m| {
+        let m = m.abs();
+        if m > acc { m } else { acc }
+    });
+    let relative =
+        <R as FromPrimitive>::from_f64(1e-12).expect("1e-12 is representable in every RealField");
+    largest * relative
+}
+
 /// Compile the exterior derivative `d_k` from the cached coboundary CSR
 /// (rows = (k+1)-cells, cols = k-cells, entries ±1).
 pub(super) fn build_d<const D: usize, R>(complex: &LatticeComplex<D, R>, k: usize) -> StencilOp<R>
@@ -72,8 +88,9 @@ where
 }
 
 /// Compile the codifferential `δ_k = M_{k−1}^{-1} ∂_k M_k` with the
-/// generic path's zero-mass guard folded in (a sub-tolerance mass row
-/// compiles to an empty stencil row, matching the generic zero output).
+/// generic path's zero-mass guard folded in (a row at or below
+/// [`zero_mass_tolerance`] compiles to an empty stencil row, matching the
+/// generic zero output).
 pub(super) fn build_delta<const D: usize, R>(
     complex: &LatticeComplex<D, R>,
     star_k: &[R],
@@ -89,8 +106,7 @@ where
     let ptr = boundary.row_indices();
     let idx = boundary.col_indices();
     let vals = boundary.values();
-    let zero_tol =
-        <R as FromPrimitive>::from_f64(1e-12).expect("1e-12 is representable in every RealField");
+    let zero_tol = zero_mass_tolerance(star_km1);
 
     let mut entries: Vec<Vec<(usize, R)>> = Vec::with_capacity(rows);
     for r in 0..rows {

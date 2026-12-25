@@ -9,9 +9,10 @@
 //! around infinitesimal loops in a manifold.
 
 use deep_causality_algebra::Field;
+use deep_causality_haft::Functor;
 use deep_causality_metric::Metric;
 use deep_causality_num::{Float, FromPrimitive, lift};
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, CausalTensorWitness};
 
 /// Symmetry properties of curvature tensors.
 ///
@@ -111,7 +112,9 @@ where
         );
 
         Self {
-            components,
+            // `get` indexes the row-major buffer, which a tensor returned by `permute_axes` does
+            // not hold until it is copied out in the order of its shape.
+            components: CausalTensorWitness::fmap(components, |x| x),
             metric,
             symmetry,
             dim,
@@ -314,20 +317,26 @@ where
         scalar
     }
 
-    /// Computes the Kretschmann scalar K = R_abcd R^abcd.
+    /// Computes the Kretschmann scalar K = R_abcd R^abcd in an orthonormal frame.
+    ///
+    /// The metric signature lowers the first index and raises the other three, so
+    /// `K = Σ g_dd g^aa g^bb g^cc (R^d_abc)²`. In a Lorentzian signature a component with an odd
+    /// number of time indices contributes negatively. Use
+    /// [`kretschmann_scalar_with_metric`](Self::kretschmann_scalar_with_metric) for components in
+    /// a coordinate basis.
     ///
     /// This is a curvature invariant useful for detecting singularities.
     pub fn kretschmann_scalar(&self) -> T {
         let mut k = lift::<T>(0.0);
+        let sign = |i: usize| self.metric.sign_of_sq(i);
 
         for a in 0..self.dim {
             for b in 0..self.dim {
                 for c in 0..self.dim {
                     for d in 0..self.dim {
-                        // For simplicity, use R^d_abc directly
-                        // Full implementation would lower indices with metric
                         let r = self.get(d, a, b, c);
-                        k += r * r;
+                        let signature = lift::<T>((sign(d) * sign(a) * sign(b) * sign(c)) as f64);
+                        k += signature * r * r;
                     }
                 }
             }
@@ -338,11 +347,13 @@ where
 
     /// Computes the Kretschmann scalar K = R_abcd R^abcd with full metric index raising.
     ///
-    /// This method performs proper index raising using the inverse metric:
+    /// The upper index is lowered with the metric `g_de`, which is the matrix inverse of
+    /// `inverse_metric`, and the three lower indices are raised with `inverse_metric`:
     /// ```text
-    /// R^abcd = g^am g^bn g^cr g^ds R_mnrs
-    /// K = R_abcd × R^abcd
+    /// K = g_de R^e_abc g^am g^bn g^cp R^d_mnp
     /// ```
+    /// The metric signature stored in the tensor takes no part, so the components may refer to any
+    /// basis, coordinate bases included, and K does not depend on that choice.
     ///
     /// # Arguments
     ///
@@ -350,7 +361,8 @@ where
     ///
     /// # Returns
     ///
-    /// The Kretschmann scalar invariant.
+    /// The Kretschmann scalar invariant. Zero when `inverse_metric` does not hold `dim × dim`
+    /// entries, and NaN when it is singular, because no metric lowers the index then.
     ///
     /// # Note
     ///
@@ -364,6 +376,10 @@ where
             return zero;
         }
 
+        let Some(metric) = invert_square(inverse_metric, dim) else {
+            return <T as Float>::nan();
+        };
+
         // Helper to index flat 4D array: R[a,b,c,d]
         let idx4 = |a: usize, b: usize, c: usize, d: usize| -> usize {
             ((a * dim + b) * dim + c) * dim + d
@@ -372,30 +388,10 @@ where
         // Helper to get inverse metric component g^{ij}
         let g_inv = |i: usize, j: usize| -> T { inverse_metric[i * dim + j] };
 
-        // First, lower all indices of R^d_abc to get R_abcd
-        // R_abcd = g_de R^e_abc (lower the upper index)
-        // For our stored format R^d_abc, we need to contract with metric.
-        // However, since get(d, a, b, c) returns R^d_abc, we need to be careful.
-        //
-        // The Kretschmann scalar is K = R_abcd R^abcd
-        // R^abcd = g^am g^bn g^cp g^dq R_mnpq
-        //
-        // Our stored tensor is R^d_abc. To get R_abcd:
-        // R_abcd = g_de R^e_abc
-        //
-        // So: R^abcd = g^am g^bn g^cp g^dq g_qe R^e_mnp
-        //            = g^am g^bn g^cp δ^d_e R^e_mnp  (using g^dq g_qe = δ^d_e)
-        //            = g^am g^bn g^cp R^d_mnp
-        //
-        // Therefore: K = R_abcd R^abcd
-        //              = (g_ae R^e_bcd) × (g^am g^bn g^cp R^d_mnp)
-        //              = R^a_bcd × g^bn g^cp R^d_anp  (since g_ae g^am = δ^m_e)
-
-        // For efficiency, we compute R^abcd first (all indices up)
         let total = dim * dim * dim * dim;
         let mut r_up = vec![zero; total];
 
-        // Raise first 3 lower indices: R^abcd = g^am g^bn g^cp R^d_mnp
+        // Raise the three lower indices: R^abcd = g^am g^bn g^cp R^d_mnp
         for a in 0..dim {
             for b in 0..dim {
                 for c in 0..dim {
@@ -416,8 +412,7 @@ where
             }
         }
 
-        // Now compute R_abcd (all lower) for the contraction
-        // R_abcd = g_de R^e_abc
+        // Lower the upper index: R_abcd = g_de R^e_abc
         let mut r_down = vec![zero; total];
         for a in 0..dim {
             for b in 0..dim {
@@ -425,14 +420,7 @@ where
                     for d in 0..dim {
                         let mut sum = zero;
                         for e in 0..dim {
-                            // g_de from metric (diagonal assumption for Minkowski-like)
-                            let g_de = if d == e {
-                                lift::<T>(self.metric.sign_of_sq(d) as f64)
-                            } else {
-                                zero
-                            };
-                            let r_e_abc = self.get(e, a, b, c);
-                            sum += g_de * r_e_abc;
+                            sum += metric[d * dim + e] * self.get(e, a, b, c);
                         }
                         r_down[idx4(a, b, c, d)] = sum;
                     }
@@ -483,7 +471,8 @@ where
     ///
     /// where n is the dimension (must be >= 3).
     ///
-    /// Returns a rank-4 tensor [dim, dim, dim, dim] representing C^a_bcd.
+    /// Returns a rank-4 tensor [dim, dim, dim, dim] representing C^a_bcd: the first index of the
+    /// subtracted terms is raised with the metric signature, matching the stored R^a_bcd.
     pub fn weyl_tensor(&self) -> Vec<T> {
         let n = self.dim;
         if n < 3 {
@@ -536,14 +525,17 @@ where
                         let r_ad = ricci[a * n + d];
                         let r_bc = ricci[b * n + c];
 
-                        // Weyl formula
+                        // Weyl formula. The subtracted terms carry a lower first index, which
+                        // g^aa raises to match R^a_bcd.
+                        let g_inv_aa = lift::<T>(self.metric.sign_of_sq(a) as f64);
                         let term1 = r_abcd;
                         let term2 = factor1
                             * half
                             * (g_ac * r_bd - g_ad * r_bc - g_bc * r_ad + g_bd * r_ac);
                         let term3 = factor2 * half * r * (g_ac * g_bd - g_ad * g_bc);
 
-                        weyl[a * n * n * n + b * n * n + c * n + d] = term1 - term2 + term3;
+                        weyl[a * n * n * n + b * n * n + c * n + d] =
+                            term1 - g_inv_aa * (term2 - term3);
                     }
                 }
             }
@@ -578,4 +570,49 @@ where
 
         max_violation
     }
+}
+
+/// Inverts a row-major `dim × dim` matrix by Gauss-Jordan elimination with partial pivoting.
+///
+/// Returns `None` when a pivot column holds no entry other than zero.
+fn invert_square<T>(matrix: &[T], dim: usize) -> Option<Vec<T>>
+where
+    T: Field + Copy + PartialOrd + Float + FromPrimitive,
+{
+    let zero = lift::<T>(0.0);
+    let mut a = matrix.to_vec();
+    let mut inverse = vec![zero; dim * dim];
+    for i in 0..dim {
+        inverse[i * dim + i] = lift::<T>(1.0);
+    }
+
+    for col in 0..dim {
+        let pivot_row = (col..dim).fold(col, |best, row| {
+            if Float::abs(a[row * dim + col]) > Float::abs(a[best * dim + col]) {
+                row
+            } else {
+                best
+            }
+        });
+        let pivot = a[pivot_row * dim + col];
+        if pivot == zero {
+            return None;
+        }
+        for j in 0..dim {
+            a.swap(col * dim + j, pivot_row * dim + j);
+            inverse.swap(col * dim + j, pivot_row * dim + j);
+            a[col * dim + j] /= pivot;
+            inverse[col * dim + j] /= pivot;
+        }
+        for row in (0..dim).filter(|&row| row != col) {
+            let factor = a[row * dim + col];
+            for j in 0..dim {
+                let (x, y) = (a[col * dim + j], inverse[col * dim + j]);
+                a[row * dim + j] -= factor * x;
+                inverse[row * dim + j] -= factor * y;
+            }
+        }
+    }
+
+    Some(inverse)
 }

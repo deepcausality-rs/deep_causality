@@ -8,6 +8,8 @@ mod acyclicity_tests;
 #[cfg(test)]
 mod chordality_tests;
 #[cfg(test)]
+mod enumeration_tests;
+#[cfg(test)]
 mod meek_parity_tests;
 #[cfg(test)]
 mod meek_tests;

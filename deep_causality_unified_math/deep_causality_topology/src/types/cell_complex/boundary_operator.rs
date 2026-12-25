@@ -40,6 +40,9 @@ impl<C: Cell> BoundaryOperator<C> {
     }
 
     /// Apply ∂ to a k-chain.
+    ///
+    /// A cell listed more than once contributes the sum of its coefficients. A cell that is not
+    /// in the complex contributes nothing.
     pub fn apply(&self, chain: &[(C, i8)]) -> Vec<(C, i8)> {
         // Map input cells to vector indices
         let input_size = self.complex.num_cells(self.k);
@@ -53,7 +56,7 @@ impl<C: Cell> BoundaryOperator<C> {
 
         for (cell, coeff) in chain {
             if let Some(&idx) = idx_map.get(cell) {
-                input_vec[idx] = *coeff;
+                input_vec[idx] += *coeff;
             }
         }
 

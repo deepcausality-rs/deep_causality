@@ -9,7 +9,7 @@
 //! convolution, so the DFT diagonalizes it exactly with eigenvalues
 //!
 //! ```text
-//! λ_k = Σ_d (2 − 2·cos(2π·k_d / N_d)) / h_d²
+//! λ_k = Σ_d (2 − 2·cos(2π·k_d / N_d)) / h_d² = Σ_d (2·sin(π·k_d / N_d) / h_d)²
 //! ```
 //!
 //! The solve is a forward real FFT of the right-hand side, a pointwise
@@ -68,25 +68,24 @@ where
     plan.execute(rhs, &mut spectrum, &mut scratch)
         .map_err(to_topo)?;
 
-    // Per-FFT-axis weight tables w_a[j] = (2 − 2·cos(2π·j/N)) / h²,
+    // Per-FFT-axis weight tables w_a[j] = (2·sin(π·j/N) / h)², the form
+    // without the cancellation of `2 − 2·cos` at low modes,
     // where FFT axis `a` is lattice axis `D−1−a`. The half-spectrum axis
     // (the last) only carries j = 0..=N/2 bins.
     let spec_shape = plan.spectrum_shape().to_vec();
     let d = spec_shape.len();
-    let two_pi = R::pi() + R::pi();
     let two = R::one() + R::one();
     let mut weights: Vec<Vec<R>> = Vec::with_capacity(d);
     for (a, &bins) in spec_shape.iter().enumerate() {
         let lattice_axis = d - 1 - a;
         let n = fft_shape[a];
         let h = spacings[lattice_axis];
-        let h2 = h * h;
         let nr = <R as FromPrimitive>::from_usize(n).expect("axis length is representable");
         let table: Vec<R> = (0..bins)
             .map(|j| {
                 let jr = <R as FromPrimitive>::from_usize(j).expect("bin index is representable");
-                let theta = two_pi * jr / nr;
-                (two - two * theta.cos()) / h2
+                let w = two * (R::pi() * jr / nr).sin() / h;
+                w * w
             })
             .collect();
         weights.push(table);

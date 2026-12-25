@@ -173,6 +173,32 @@ fn test_compute_riemann_from_christoffel() {
     assert_eq!(riemann.shape()[3], 6);
 }
 
+/// On a single point `R_μν = A_ν - A_μ + [A_μ, A_ν]` with the Lorentz bracket. A rotation and a
+/// boost about different axes give a boost about the third: `[J₁, K₂] = K₃`.
+#[test]
+fn test_compute_riemann_from_christoffel_uses_the_lorentz_bracket() {
+    let mut builder = SimplicialComplexBuilder::new(0);
+    builder.add_simplex(Simplex::new(vec![0])).unwrap();
+    let complex = builder.build().unwrap();
+    let base = Manifold::new(complex, CausalTensor::zeros(&[1]), 0).unwrap();
+
+    let mut connection = vec![0.0; 4 * 6];
+    connection[0] = 2.0; // A_0 = 2 J₁
+    connection[6 + 4] = 3.0; // A_1 = 3 K₂
+    let gr: GR<f64> = GaugeField::new(
+        base,
+        EastCoastMetric::minkowski_4d().into_metric(),
+        CausalTensor::from_vec(connection, &[1, 4, 6]),
+        CausalTensor::zeros(&[1, 4, 4, 6]),
+    )
+    .unwrap();
+
+    let riemann = gr.compute_riemann_from_christoffel();
+    let component = |mu: usize, nu: usize| &riemann.as_slice()[(mu * 4 + nu) * 6..][..6];
+    assert_eq!(component(0, 1), [-2.0, 0.0, 0.0, 0.0, 3.0, 6.0]);
+    assert_eq!(component(1, 0), [2.0, 0.0, 0.0, 0.0, -3.0, -6.0]);
+}
+
 // ============================================================================
 // Momentum Constraint Field
 // ============================================================================
@@ -683,6 +709,58 @@ fn test_schwarzschild_radius() {
 // ============================================================================
 // Error Paths via Public API (tests gr_utils inversion internally)
 // ============================================================================
+
+/// The exterior Schwarzschild solution in its coordinate basis has `K = 48 M² / r⁶` at every
+/// latitude, although the metric and the Riemann components are far from their flat values.
+#[test]
+fn test_kretschmann_scalar_of_schwarzschild_in_coordinates() {
+    let (mass, r) = (1.0_f64, 10.0_f64);
+    let f = 1.0 - 2.0 * mass / r;
+    let tidal = mass / r.powi(3);
+    // Orthonormal R_abab for the pairs (t,r), (t,θ), (t,φ), (r,θ), (r,φ), (θ,φ), in
+    // the order of the Lorentz generators.
+    let pairs = [
+        (0, 1, -2.0 * tidal),
+        (0, 2, tidal),
+        (0, 3, tidal),
+        (1, 2, -tidal),
+        (1, 3, -tidal),
+        (2, 3, 2.0 * tidal),
+    ];
+    let expected = 48.0 * mass * mass / r.powi(6);
+
+    for theta in [0.4_f64, 1.0, core::f64::consts::FRAC_PI_2] {
+        let g = [-f, 1.0 / f, r * r, (r * theta.sin()).powi(2)];
+        let mut connection = vec![0.0; 24];
+        for (i, &g_ii) in g.iter().enumerate() {
+            connection[i * 6 + i] = g_ii;
+        }
+        let mut riemann = vec![0.0; 96];
+        for (lie, &(a, b, frame)) in pairs.iter().enumerate() {
+            let lowered = frame * (g[a] * g[b]).abs();
+            // R^a_bab = g^aa R_abab and R^b_aab = -g^bb R_abab.
+            riemann[(a * 4 + b) * 6 + lie] = lowered / g[a];
+            riemann[(b * 4 + a) * 6 + lie] = -lowered / g[b];
+        }
+
+        let mut builder = SimplicialComplexBuilder::new(0);
+        builder.add_simplex(Simplex::new(vec![0])).unwrap();
+        let base = Manifold::new(builder.build().unwrap(), CausalTensor::zeros(&[1]), 0).unwrap();
+        let gravity: GR<f64> = GaugeField::new(
+            base,
+            EastCoastMetric::minkowski_4d().into_metric(),
+            CausalTensor::from_vec(connection, &[1, 4, 6]),
+            CausalTensor::from_vec(riemann, &[1, 4, 4, 6]),
+        )
+        .unwrap();
+
+        let k = gravity.kretschmann_scalar().unwrap();
+        assert!(
+            (k / expected - 1.0).abs() < 1e-12,
+            "theta {theta}: K = {k:e}, expected {expected:e}"
+        );
+    }
+}
 
 #[test]
 fn test_kretschmann_with_singular_metric() {

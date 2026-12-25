@@ -9,6 +9,9 @@ use crate::SimplicialComplex;
 use crate::traits::chain_complex::ChainComplex;
 
 /// Checks if the simplicial complex is oriented.
+///
+/// Every codimension-1 face lies in at most two top simplices, and two top simplices sharing a
+/// face induce opposite orientations on it.
 pub(crate) fn is_oriented<T: deep_causality_algebra::RealField>(
     complex: &SimplicialComplex<T>,
 ) -> bool {
@@ -30,6 +33,9 @@ pub(crate) fn is_oriented<T: deep_causality_algebra::RealField>(
     for r in 0..rows {
         let start = row_indices[r];
         let end = row_indices[r + 1];
+        if end - start > 2 {
+            return false;
+        }
         let mut sum: i8 = 0;
         for &val in &values[start..end] {
             sum += val;
@@ -51,11 +57,11 @@ pub(crate) fn satisfies_link_condition<T: deep_causality_algebra::RealField>(
         return true; // 0-manifold (points) satisfies link condition trivially
     }
 
-    let num_vertices = complex
+    let vertices = complex
         .skeletons
         .first()
-        .map(|s| s.simplices.len())
-        .unwrap_or(0);
+        .map(|s| s.simplices.as_slice())
+        .unwrap_or_default();
     let sphere_chi = 1 + if (max_dim - 1).is_multiple_of(2) {
         1
     } else {
@@ -63,7 +69,8 @@ pub(crate) fn satisfies_link_condition<T: deep_causality_algebra::RealField>(
     };
     let disk_chi = 1;
 
-    for v_idx in 0..num_vertices {
+    // Vertices are named by their label, which need not equal their position in the skeleton.
+    for vertex in vertices.iter().flat_map(|s| &s.vertices) {
         let mut link_chi: isize = 0;
 
         for skeleton in &complex.skeletons {
@@ -73,7 +80,7 @@ pub(crate) fn satisfies_link_condition<T: deep_causality_algebra::RealField>(
             }
 
             for simplex in &skeleton.simplices {
-                if simplex.vertices.contains(&v_idx) {
+                if simplex.vertices.contains(vertex) {
                     let term = if (dim - 1) % 2 == 0 { 1 } else { -1 };
                     link_chi += term;
                 }

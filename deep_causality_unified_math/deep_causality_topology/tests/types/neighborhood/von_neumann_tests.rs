@@ -5,7 +5,7 @@
 
 //! Tests for `VonNeumann` — grid face-adjacency on `LatticeComplex<D>`.
 
-use deep_causality_topology::{LatticeComplex, Neighborhood, VonNeumann};
+use deep_causality_topology::{FaceAdjacent, LatticeComplex, Neighborhood, VonNeumann};
 
 #[test]
 fn test_von_neumann_open_2d_corner_has_two_neighbors() {
@@ -61,4 +61,26 @@ fn test_von_neumann_zero_shape_axis_yields_empty() {
     let c2 = LatticeComplex::<2, f64>::new([4, 0], [false, false]);
     let n2: Vec<_> = VonNeumann.neighbors(&c2, 0).collect();
     assert!(n2.is_empty());
+}
+
+#[test]
+fn test_von_neumann_coincides_with_face_adjacent_at_every_cell() {
+    // The grid coordinates and the boundary matrix describe the same adjacency, including on
+    // periodic axes of one and two cells, where both directions meet.
+    for (shape, periodic) in [
+        ([5, 4, 3], [false, false, false]),
+        ([4, 3, 5], [true, false, true]),
+        ([2, 3, 4], [true, true, false]),
+        ([1, 3, 2], [true, true, true]),
+    ] {
+        let c = LatticeComplex::<3, f64>::new(shape, periodic);
+        let count = c.iter_cells(3).count();
+        for cell in 0..count {
+            let mut grid: Vec<_> = VonNeumann.neighbors(&c, cell).collect();
+            grid.sort_unstable();
+            let boundary: Vec<_> = FaceAdjacent.neighbors(&c, cell).collect();
+            assert_eq!(grid, boundary, "shape {shape:?}, cell {cell}");
+        }
+        assert_eq!(VonNeumann.neighbors(&c, count).count(), 0);
+    }
 }

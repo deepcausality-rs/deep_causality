@@ -8,6 +8,7 @@
 //! The electroweak group combines weak isospin SU(2) and weak hypercharge U(1).
 //! It has four generators (three from SU(2) + one from U(1)).
 
+use super::SU2;
 use crate::traits::gauge_group::GaugeGroup;
 
 /// Electroweak SU(2)×U(1) gauge group marker.
@@ -47,5 +48,14 @@ impl GaugeGroup for SU2_U1 {
     fn matrix_dim() -> usize {
         // SU(2) is 2×2 and U(1) is 1×1 → total 3×3 block-diagonal
         3
+    }
+
+    /// Returns the structure constant f^{abc} of su(2) ⊕ u(1).
+    ///
+    /// Generators 0-2 are the SU(2) factor and 3 is the U(1) hypercharge, which commutes with
+    /// everything.
+    fn structure_constant(a: usize, b: usize, c: usize) -> f64 {
+        // SU(2) returns zero for any index outside 0-2.
+        SU2::structure_constant(a, b, c)
     }
 }

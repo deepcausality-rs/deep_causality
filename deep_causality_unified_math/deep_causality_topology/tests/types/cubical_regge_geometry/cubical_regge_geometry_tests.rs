@@ -74,12 +74,7 @@ fn uniform_length_is_none_for_per_edge() {
 #[test]
 #[should_panic(expected = "PerEdge edge_lengths.len()")]
 fn metric_tensor_at_panics_on_malformed_per_edge_lengths() {
-    // A 2x2 open lattice has 12 edges (4 horizontal interior + 4 horizontal boundary +
-    // 4 vertical) — well, the exact count is the lattice's, not the user's. The point
-    // is that passing a length-2 vector to `from_edge_lengths` is clearly malformed for
-    // any non-trivial lattice. Before the fix, this would silently fall back to
-    // `R::one()` for unindexed positions and produce wrong-but-plausible metric
-    // tensors; the fix turns it into a panic with a discriminating message.
+    // A 2x2 open lattice has four edges, so a vector of two lengths does not cover it.
     use deep_causality_topology::LatticeComplex;
     let lattice: LatticeComplex<2, f64> = LatticeComplex::square_open(2);
     let geom = CubicalReggeGeometry::<2, f64>::from_edge_lengths(vec![1.0, 2.0]); // intentionally malformed
@@ -319,4 +314,22 @@ fn clone_preserves_state_on_lorentzian_promotion() {
     assert_eq!(g, c);
     assert_eq!(c.axis_lengths(), Some([0.5, 1.0, 2.0]));
     assert!(c.is_lorentzian());
+}
+
+#[test]
+fn signature_beyond_the_capacity_of_the_mask_keeps_the_dimension() {
+    // `Metric::Custom` holds one bit for each of the first 64 axes.
+    let mut timelike = [false; 65];
+    timelike[64] = true;
+    let g = CubicalReggeGeometry::<65, f64>::uniform(1.0)
+        .with_timelike_axes(timelike)
+        .expect("one timelike axis is a Lorentzian pattern");
+    assert_eq!(
+        g.signature(),
+        Metric::Custom {
+            dim: 65,
+            neg_mask: 0,
+            zero_mask: 0
+        }
+    );
 }

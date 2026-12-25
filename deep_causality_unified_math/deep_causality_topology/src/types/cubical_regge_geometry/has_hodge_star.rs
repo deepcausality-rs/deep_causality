@@ -280,8 +280,11 @@ where
         // The spectral Poisson eigenvalues assume a positive-definite
         // diagonal Hodge ⋆; Lorentzian sign factors break that, so only
         // the Euclidean signature qualifies. Per-edge geometries have no
-        // per-axis spacing and stay on CG.
-        if S::is_lorentzian() {
+        // per-axis spacing and stay on CG. So do geometries with cut cells:
+        // the dry fractions vary from cell to cell, and the spacings alone
+        // do not describe the star.
+        let has_cut_cells = self.cut_registry.as_ref().is_some_and(|r| !r.is_empty());
+        if S::is_lorentzian() || has_cut_cells {
             return None;
         }
         self.axis_lengths().map(|lengths| lengths.to_vec())

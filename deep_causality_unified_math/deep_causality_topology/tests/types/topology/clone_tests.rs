@@ -10,9 +10,9 @@ use std::sync::Arc;
 #[test]
 fn test_topology_clone_shallow() {
     let complex = Arc::new(create_triangle_complex());
-    let grade = 0;
+    let grade = 1;
     let data = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
-    let topology = Topology::new(complex, grade, data, 0).unwrap();
+    let topology = Topology::new(complex, grade, data, 2).unwrap();
 
     let shallow_clone = topology.clone_shallow();
 

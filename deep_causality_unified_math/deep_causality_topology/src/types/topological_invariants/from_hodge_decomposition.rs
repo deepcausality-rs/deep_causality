@@ -9,6 +9,7 @@ use crate::types::hodge_decomposition::HodgeDecomposition;
 use crate::types::manifold::Manifold;
 use crate::types::topological_invariants::TopologicalInvariants;
 use deep_causality_algebra::RealField;
+use deep_causality_linear::vector_norm_l2;
 
 impl<R: RealField> HodgeDecomposition<R> {
     /// Extracts the pure-topology invariants of this decomposition on the given
@@ -42,19 +43,10 @@ impl<R: RealField> HodgeDecomposition<R> {
             *slot = complex.betti_number(k);
         }
 
-        let exact = l2_norm(self.exact().as_slice());
-        let co_exact = l2_norm(self.co_exact().as_slice());
-        let harmonic = l2_norm(self.harmonic().as_slice());
+        let exact = vector_norm_l2(self.exact().as_slice());
+        let co_exact = vector_norm_l2(self.co_exact().as_slice());
+        let harmonic = vector_norm_l2(self.harmonic().as_slice());
 
         Ok(TopologicalInvariants::new(betti, exact, co_exact, harmonic))
     }
-}
-
-#[inline]
-fn l2_norm<R: RealField>(v: &[R]) -> R {
-    v.iter()
-        .copied()
-        .map(|x| x * x)
-        .fold(R::zero(), |a, b| a + b)
-        .sqrt()
 }

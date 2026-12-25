@@ -51,12 +51,10 @@ fn test_manifold_neighbors_lattice_von_neumann() {
 
     let manifold: Manifold<LatticeComplex<2, f64>, f64> = Manifold::from_cubical(complex, data, 0);
 
-    // Von Neumann neighborhood on a torus must have neighbors for cell 0.
-    let neighbors: Vec<_> = manifold.neighbors(VonNeumann, 0).collect();
-    assert!(
-        !neighbors.is_empty(),
-        "Von Neumann neighborhood should not be empty on a 3x3 torus"
-    );
+    // The top cells are numbered row by row, so the centre cell 4 touches 1, 3, 5 and 7.
+    let mut neighbors: Vec<_> = manifold.neighbors(VonNeumann, 4).collect();
+    neighbors.sort_unstable();
+    assert_eq!(neighbors, [1, 3, 5, 7]);
 }
 
 #[test]

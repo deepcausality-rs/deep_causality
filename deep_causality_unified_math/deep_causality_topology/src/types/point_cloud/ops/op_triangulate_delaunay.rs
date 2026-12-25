@@ -25,85 +25,157 @@
 //! detection`.
 
 use super::op_triangulate::{ambient_dim, find_duplicate_points};
+use super::planar_predicates::{in_circumcircle, side_of_line};
 use crate::{PointCloud, Simplex, SimplicialComplex, Skeleton, TopologyError};
 use deep_causality_linear::CsrMatrix;
 use deep_causality_num::{Float, FromPrimitive, Zero, lift};
-use std::collections::{BTreeSet, HashSet};
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
 use std::iter::Sum;
 
-#[derive(Debug, PartialEq, Eq)]
-enum InCircle {
-    Inside,
-    Outside,
-    #[allow(dead_code)]
-    OnCircle,
+/// Twice the signed area of the triangle `(a, b, c)`.
+fn twice_area<T: Float>(a: [T; 2], b: [T; 2], c: [T; 2]) -> T {
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 }
 
-/// In-circumcircle predicate for a counter-clockwise oriented triangle.
+/// A planar triangulation under construction, closed by ghost triangles.
 ///
-/// Returns `Inside` when the test point `d` lies strictly inside the
-/// circumcircle of the triangle `(a, b, c)`, `Outside` when it lies strictly
-/// outside, and `OnCircle` when it falls within `T::epsilon() * 100` of the
-/// circle's boundary. The cocircular case is treated as `Outside` for the
-/// Bowyer-Watson "bad triangle" detection, producing a deterministic
-/// triangulation dependent on input-point insertion order (per
-/// `design.md` Decision 3).
-///
-/// Assumes `(a, b, c)` is counter-clockwise. The Bowyer-Watson loop in this
-/// module maintains that invariant: the super-triangle is constructed CCW,
-/// and cavity re-triangulation fans new triangles in CCW order.
-fn in_circumcircle<T>(a: [T; 2], b: [T; 2], c: [T; 2], d: [T; 2]) -> InCircle
+/// `apex[(u, v)] = w` for each directed edge of each counter-clockwise triangle `(u, v, w)`, so
+/// the triangle across the edge is found at `(v, u)`. A ghost triangle joins a hull edge to the
+/// vertex at infinity, `ghost`, and has the exterior on the left of its finite edge. Every edge
+/// therefore has a triangle on both sides.
+struct GhostTriangulation<'a, T> {
+    coords: &'a [T],
+    ghost: usize,
+    apex: BTreeMap<(usize, usize), usize>,
+}
+
+impl<T> GhostTriangulation<'_, T>
 where
     T: Float + FromPrimitive + Copy,
 {
-    let ax = a[0] - d[0];
-    let ay = a[1] - d[1];
-    let bx = b[0] - d[0];
-    let by = b[1] - d[1];
-    let cx = c[0] - d[0];
-    let cy = c[1] - d[1];
-    let a_sq = ax * ax + ay * ay;
-    let b_sq = bx * bx + by * by;
-    let c_sq = cx * cx + cy * cy;
-    // 3x3 determinant expansion along the first row.
-    let det =
-        ax * (by * c_sq - cy * b_sq) - ay * (bx * c_sq - cx * b_sq) + a_sq * (bx * cy - cx * by);
-    let tol = T::epsilon() * lift::<T>(100.0);
-    if det > tol {
-        InCircle::Inside
-    } else if det < -tol {
-        InCircle::Outside
-    } else {
-        InCircle::OnCircle
+    fn point(&self, i: usize) -> [T; 2] {
+        [self.coords[i * 2], self.coords[i * 2 + 1]]
+    }
+
+    fn add(&mut self, [u, v, w]: [usize; 3]) {
+        self.apex.insert((u, v), w);
+        self.apex.insert((v, w), u);
+        self.apex.insert((w, u), v);
+    }
+
+    fn remove(&mut self, [u, v, w]: [usize; 3]) {
+        self.apex.remove(&(u, v));
+        self.apex.remove(&(v, w));
+        self.apex.remove(&(w, u));
+    }
+
+    /// Whether the circumcircle of `t` strictly contains the point `i`.
+    ///
+    /// The circle of a ghost triangle is the open half-plane outside its hull edge.
+    fn circle_contains(&self, t: [usize; 3], i: usize) -> bool {
+        let p = self.point(i);
+        match t.iter().position(|&v| v == self.ghost) {
+            Some(g) => {
+                let (a, b) = (self.point(t[(g + 1) % 3]), self.point(t[(g + 2) % 3]));
+                side_of_line(a, b, p) == Ordering::Greater
+            }
+            None => in_circumcircle(self.point(t[0]), self.point(t[1]), self.point(t[2]), p),
+        }
+    }
+
+    /// Inserts the point `i` (Bowyer-Watson). Returns `false` when no circumcircle contains it,
+    /// which happens only for a point with a coordinate that is not a number.
+    ///
+    /// The triangles whose circumcircle strictly contains `i` form a connected cavity without a
+    /// vertex inside, and no edge of its rim has `i` on its outer side. The cavity is collected
+    /// outwards from one of its triangles and replaced by the fan from `i` to the rim. A point on a
+    /// hull edge leaves a triangle of area zero on that edge, which `peel_hull` removes.
+    fn insert(&mut self, i: usize) -> bool {
+        let first = self
+            .apex
+            .iter()
+            .map(|(&(u, v), &w)| [u, v, w])
+            .find(|&t| self.circle_contains(t, i));
+        let Some(t) = first else {
+            return false;
+        };
+        self.remove(t);
+        let mut open = vec![(t[0], t[1]), (t[1], t[2]), (t[2], t[0])];
+        let mut rim = Vec::new();
+        while let Some((u, v)) = open.pop() {
+            match self.apex.get(&(v, u)) {
+                Some(&x) if self.circle_contains([v, u, x], i) => {
+                    self.remove([v, u, x]);
+                    open.push((u, x));
+                    open.push((x, v));
+                }
+                _ => rim.push([u, v, i]),
+            }
+        }
+        rim.into_iter().for_each(|t| self.add(t));
+        true
+    }
+
+    /// Removes the triangles on the hull whose area is at most `tol`.
+    ///
+    /// Collinear points on the hull carry rounding errors, and the exact hull then spans slivers
+    /// between them. Removing one from its hull edge exposes its third vertex, which stays a
+    /// vertex of the triangles further in.
+    fn peel_hull(&mut self, tol: T) {
+        let ghost = self.ghost;
+        let mut hull: Vec<(usize, usize)> = self
+            .apex
+            .iter()
+            .filter(|&(_, &w)| w == ghost)
+            .map(|(&(v, u), _)| (u, v))
+            .collect();
+        while let Some((u, v)) = hull.pop() {
+            let w = self.apex[&(u, v)];
+            let (a, b, c) = (self.point(u), self.point(v), self.point(w));
+            let on_hull = self.apex.contains_key(&(w, ghost));
+            if !on_hull && twice_area(a, b, c).abs() <= tol + tol {
+                self.remove([u, v, w]);
+                self.remove([v, u, ghost]);
+                self.add([w, u, ghost]);
+                self.add([v, w, ghost]);
+                hull.push((u, w));
+                hull.push((w, v));
+            }
+        }
+    }
+
+    /// The finite triangles, each once with its vertices in ascending order, sorted.
+    fn finite_triangles(&self) -> Vec<[usize; 3]> {
+        self.apex
+            .iter()
+            .filter(|&(&(u, v), &w)| u < v.min(w) && v.max(w) < self.ghost)
+            .map(|(&(u, v), &w)| [u, v.min(w), v.max(w)])
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
     }
 }
 
-/// Returns `true` when every input point lies on a single line within
-/// tolerance. Uses the signed area of the triangle formed by the first two
-/// points and each subsequent point; if all such areas vanish within
-/// `T::epsilon() * 100`, the input is collinear.
+/// The first point off the line through points 0 and 1, with the side of `0 → 1` it lies on, or
+/// `None` when the input is collinear.
+///
+/// A point counts as on the line when twice the area it spans with points 0 and 1 is at most `tol`
+/// or exactly zero.
 ///
 /// Assumes `n >= 3` and that the first two points are distinct (the
 /// duplicate-point check at the top of `triangulate_delaunay` enforces this).
-fn all_collinear<T>(coords: &[T], n: usize) -> bool
+fn first_off_line<T>(coords: &[T], n: usize, tol: T) -> Option<(usize, Ordering)>
 where
     T: Float + FromPrimitive + Copy,
 {
-    if n < 3 {
-        return false;
-    }
-    let tol = T::epsilon() * lift::<T>(100.0);
-    let v1x = coords[2] - coords[0];
-    let v1y = coords[3] - coords[1];
-    for k in 2..n {
-        let vkx = coords[k * 2] - coords[0];
-        let vky = coords[k * 2 + 1] - coords[1];
-        let cross = v1x * vky - v1y * vkx;
-        if cross.abs() > tol {
-            return false;
-        }
-    }
-    true
+    let point = |k: usize| [coords[k * 2], coords[k * 2 + 1]];
+    let (a, b) = (point(0), point(1));
+    (2..n).find_map(|k| {
+        let side = side_of_line(a, b, point(k));
+        let off = twice_area(a, b, point(k)).abs() > tol && side != Ordering::Equal;
+        off.then_some((k, side))
+    })
 }
 
 impl<T, D> PointCloud<T, D>
@@ -143,11 +215,13 @@ where
     ///
     /// # Robustness
     ///
-    /// The first version uses naive `f64`/generic-`Float` predicates with a
-    /// documented tolerance of `T::epsilon() * 100`. Inputs at coordinates
-    /// `O(1)` in magnitude are sound; inputs at extreme scales may exhibit
-    /// floating-point edge behaviour. The adaptive-precision predicate
-    /// (Shewchuk's exact arithmetic) is a deferred follow-up.
+    /// The in-circle and orientation predicates return exact signs (Shewchuk
+    /// 1997), so nearly cocircular and nearly collinear points are resolved
+    /// consistently. Hull triangles of area at most `T::epsilon() * 100`, the
+    /// volume up to which [`crate::SimplicialComplex::hodge_star_operators`]
+    /// rejects a cell, are removed: they are the slivers that rounding leaves
+    /// between collinear hull points. Both tolerances are absolute and assume
+    /// coordinates `O(1)` in magnitude.
     pub fn triangulate_delaunay(&self) -> Result<SimplicialComplex<T>, TopologyError> {
         // 1. Degeneracy guards
         let n = self.len();
@@ -176,129 +250,47 @@ where
                 i, j
             )));
         }
-        if all_collinear(coords, n) {
+        let tol = T::epsilon() * lift::<T>(100.0);
+        let Some((third, side)) = first_off_line(coords, n, tol) else {
             return Err(TopologyError::PointCloudError(
                 "triangulate_delaunay requires non-collinear input".to_string(),
             ));
+        };
+
+        // 2. Seed with one triangle and the three ghost triangles outside it.
+        let (s0, s1) = match side {
+            Ordering::Less => (1, 0),
+            _ => (0, 1),
+        };
+        let mut triangulation = GhostTriangulation {
+            coords,
+            ghost: n,
+            apex: BTreeMap::new(),
+        };
+        for t in [[s0, s1, third], [s1, s0, n], [third, s1, n], [s0, third, n]] {
+            triangulation.add(t);
         }
 
-        // 2. Construct super-triangle covering the input bounding box with
-        //    100x expansion in each direction (per design.md Decision 2).
-        let mut min_x = coords[0];
-        let mut max_x = coords[0];
-        let mut min_y = coords[1];
-        let mut max_y = coords[1];
-        for i in 1..n {
-            let x = coords[i * 2];
-            let y = coords[i * 2 + 1];
-            if x < min_x {
-                min_x = x;
-            }
-            if x > max_x {
-                max_x = x;
-            }
-            if y < min_y {
-                min_y = y;
-            }
-            if y > max_y {
-                max_y = y;
-            }
-        }
-        let dx = max_x - min_x;
-        let dy = max_y - min_y;
-        let hundred = lift::<T>(100.0);
-        let two_hundred = lift::<T>(200.0);
-        let st0 = [min_x - hundred * dx, min_y - hundred * dy];
-        let st1 = [max_x + two_hundred * dx, min_y - hundred * dy];
-        let st2 = [min_x - hundred * dx, max_y + two_hundred * dy];
-
-        let st0_idx = n;
-        let st1_idx = n + 1;
-        let st2_idx = n + 2;
-
-        // Combined coordinate buffer (input + super-triangle vertices)
-        let mut all_coords: Vec<T> = Vec::with_capacity((n + 3) * 2);
-        all_coords.extend_from_slice(coords);
-        all_coords.push(st0[0]);
-        all_coords.push(st0[1]);
-        all_coords.push(st1[0]);
-        all_coords.push(st1[1]);
-        all_coords.push(st2[0]);
-        all_coords.push(st2[1]);
-
-        // Working triangle list. Each triangle is [i0, i1, i2] in CCW order.
-        let mut triangles: Vec<[usize; 3]> = vec![[st0_idx, st1_idx, st2_idx]];
-
-        // 3. Bowyer-Watson insertion loop
-        for i in 0..n {
-            let p = [coords[i * 2], coords[i * 2 + 1]];
-
-            // 3a. Identify "bad" triangles (those whose circumcircle
-            //     strictly contains p).
-            let mut bad: Vec<usize> = Vec::new();
-            for (t_idx, t) in triangles.iter().enumerate() {
-                let a = [all_coords[t[0] * 2], all_coords[t[0] * 2 + 1]];
-                let b = [all_coords[t[1] * 2], all_coords[t[1] * 2 + 1]];
-                let c = [all_coords[t[2] * 2], all_coords[t[2] * 2 + 1]];
-                if in_circumcircle(a, b, c, p) == InCircle::Inside {
-                    bad.push(t_idx);
-                }
-            }
-
-            // 3b. Extract cavity boundary as directed edges. An edge (u, v)
-            //     belongs to the boundary iff it appears in some bad
-            //     triangle's CCW boundary AND its reverse (v, u) does not
-            //     appear in any bad triangle. Interior edges of the cavity
-            //     are shared by two bad triangles in opposite directions
-            //     and cancel.
-            let mut directed_edges: HashSet<(usize, usize)> = HashSet::new();
-            for &t_idx in &bad {
-                let t = triangles[t_idx];
-                directed_edges.insert((t[0], t[1]));
-                directed_edges.insert((t[1], t[2]));
-                directed_edges.insert((t[2], t[0]));
-            }
-            let boundary: Vec<(usize, usize)> = directed_edges
-                .iter()
-                .filter(|&&(u, v)| !directed_edges.contains(&(v, u)))
-                .copied()
-                .collect();
-
-            // 3c. Remove bad triangles from the working list.
-            let mut bad_sorted = bad;
-            bad_sorted.sort_unstable();
-            for &idx in bad_sorted.iter().rev() {
-                triangles.swap_remove(idx);
-            }
-
-            // 3d. Re-triangulate the cavity by fanning new triangles from p
-            //     (vertex index i). Each boundary edge (u, v) becomes the
-            //     CCW triangle (u, v, i) — orientation preserved because p
-            //     lies on the LEFT of (u → v) by construction (inside the
-            //     cavity).
-            for (u, v) in boundary {
-                triangles.push([u, v, i]);
+        // 3. Insert the remaining points in input order.
+        for i in (2..n).filter(|&i| i != third) {
+            if !triangulation.insert(i) {
+                return Err(TopologyError::PointCloudError(format!(
+                    "triangulate_delaunay: point at index {i} has a coordinate that is not a number"
+                )));
             }
         }
 
-        // 4. Drop triangles that still reference super-triangle vertices.
-        triangles.retain(|t| t[0] < n && t[1] < n && t[2] < n);
-
-        debug_assert!(
-            triangles.iter().all(|t| t[0] < n && t[1] < n && t[2] < n),
-            "post-removal invariant: every surviving triangle's vertices are real input points"
-        );
+        // 4. Drop the ghost triangles and the slivers along the hull.
+        triangulation.peel_hull(tol);
+        let triangles = triangulation.finite_triangles();
 
         // 5. Build the 0-, 1-, and 2-skeletons.
         let zero_simplices: Vec<Simplex> = (0..n).map(|i| Simplex::new(vec![i])).collect();
         let zero_skeleton = Skeleton::new(0, zero_simplices);
 
         let mut edge_set: BTreeSet<(usize, usize)> = BTreeSet::new();
-        for t in &triangles {
-            for (u, v) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                let key = if u < v { (u, v) } else { (v, u) };
-                edge_set.insert(key);
-            }
+        for &[a, b, c] in &triangles {
+            edge_set.extend([(a, b), (a, c), (b, c)]);
         }
         let one_simplices: Vec<Simplex> = edge_set
             .iter()
@@ -306,16 +298,8 @@ where
             .collect();
         let one_skeleton = Skeleton::new(1, one_simplices);
 
-        let mut two_simplices: Vec<Simplex> = triangles
-            .iter()
-            .map(|t| {
-                let mut v = vec![t[0], t[1], t[2]];
-                v.sort_unstable();
-                Simplex::new(v)
-            })
-            .collect();
-        two_simplices.sort();
-        two_simplices.dedup();
+        let two_simplices: Vec<Simplex> =
+            triangles.iter().map(|t| Simplex::new(t.to_vec())).collect();
         let two_skeleton = Skeleton::new(2, two_simplices);
 
         let skeletons = vec![zero_skeleton, one_skeleton, two_skeleton];

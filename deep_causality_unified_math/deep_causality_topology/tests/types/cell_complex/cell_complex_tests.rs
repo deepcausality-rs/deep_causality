@@ -101,8 +101,6 @@ fn test_cells_vec_valid_dimensions() {
 #[test]
 fn test_dimension_empty_complex() {
     let complex = CellComplex::<TestCell>::from_cells(vec![]);
-    // Empty complex has dimension 0 (saturating_sub(1) on empty vec)
-    // Actually from_cells returns an empty cells vec, so dimension = 0-1 saturating = 0
     assert_eq!(complex.dimension(), 0);
 }
 
@@ -355,4 +353,121 @@ fn test_compute_boundary_matrix_skips_missing_face_cells() {
     assert_eq!((rows, cols), (1, 1));
     // Exactly one non-zero survives (the Vertex(0) term); Vertex(99) was skipped.
     assert_eq!(bdry.values().len(), 1);
+}
+
+// =============================================================================
+// Matrices and homology of complexes with known invariants
+// =============================================================================
+
+fn dense(matrix: &deep_causality_linear::CsrMatrix<i8>) -> Vec<Vec<i8>> {
+    let (rows, cols) = matrix.shape();
+    (0..rows)
+        .map(|r| (0..cols).map(|c| matrix.get_value_at(r, c)).collect())
+        .collect()
+}
+
+/// The outline of a square with one diagonal: 4 vertices and 5 edges.
+fn square_with_diagonal() -> CellComplex<TestCell> {
+    CellComplex::from_cells(vec![
+        TestCell::vertex(0),
+        TestCell::vertex(1),
+        TestCell::vertex(2),
+        TestCell::vertex(3),
+        TestCell::edge(0, 0, 1),
+        TestCell::edge(1, 1, 2),
+        TestCell::edge(2, 2, 3),
+        TestCell::edge(3, 0, 3),
+        TestCell::edge(4, 0, 2),
+    ])
+}
+
+#[test]
+fn test_boundary_matrix_entries_are_the_incidence_numbers() {
+    let complex = square_with_diagonal();
+    assert_eq!(
+        dense(&complex.boundary_matrix(1)),
+        [
+            [-1, 0, 0, -1, -1],
+            [1, -1, 0, 0, 0],
+            [0, 1, -1, 0, 1],
+            [0, 0, 1, 1, 0],
+        ]
+    );
+    // δ₀ is the transpose: each edge reads head minus tail.
+    assert_eq!(
+        dense(&complex.coboundary_matrix(0)),
+        [
+            [-1, 1, 0, 0],
+            [0, -1, 1, 0],
+            [0, 0, -1, 1],
+            [-1, 0, 0, 1],
+            [-1, 0, 1, 0],
+        ]
+    );
+    // Four vertices and five edges, connected: two independent cycles.
+    assert_eq!((complex.betti_number(0), complex.betti_number(1)), (1, 2));
+}
+
+/// The zero maps at both ends of the complex carry the shape that keeps `∂ₖ ∂ₖ₊₁` formable.
+#[test]
+fn test_boundary_matrices_compose_at_every_grade() {
+    let complex = square_with_diagonal();
+    let shapes: Vec<_> = (0..4).map(|k| complex.boundary_matrix(k).shape()).collect();
+    assert_eq!(shapes, [(0, 4), (4, 5), (5, 0), (0, 0)]);
+}
+
+/// A closed surface with one vertex, two edge loops and one face glued along `word`.
+/// The boundary of a loop lists its vertex twice with opposite signs.
+fn one_vertex_surface(word: Vec<(usize, i8)>) -> CellComplex<LoopCell> {
+    CellComplex::from_cells(vec![
+        LoopCell::Point,
+        LoopCell::Loop(0),
+        LoopCell::Loop(1),
+        LoopCell::Disk(word),
+    ])
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum LoopCell {
+    Point,
+    Loop(usize),
+    Disk(Vec<(usize, i8)>),
+}
+
+impl Cell for LoopCell {
+    fn dim(&self) -> usize {
+        match self {
+            LoopCell::Point => 0,
+            LoopCell::Loop(_) => 1,
+            LoopCell::Disk(_) => 2,
+        }
+    }
+
+    fn boundary(&self) -> Vec<(Self, i8)> {
+        match self {
+            LoopCell::Point => vec![],
+            LoopCell::Loop(_) => vec![(LoopCell::Point, 1), (LoopCell::Point, -1)],
+            LoopCell::Disk(word) => word
+                .iter()
+                .map(|&(edge, sign)| (LoopCell::Loop(edge), sign))
+                .collect(),
+        }
+    }
+}
+
+/// The torus `a b a⁻¹ b⁻¹` has Betti numbers `(1, 2, 1)` and the Klein bottle `a b a⁻¹ b` has
+/// `(1, 1, 0)` over the rationals (Hatcher, *Algebraic Topology*, §2.2, Examples 2.36–2.37).
+/// Repeated boundary cells add, so the Klein bottle's face has boundary `2b`.
+#[test]
+fn test_repeated_boundary_cells_add_up() {
+    let betti = |c: &CellComplex<LoopCell>| [0, 1, 2].map(|k| c.betti_number(k));
+
+    let torus = one_vertex_surface(vec![(0, 1), (1, 1), (0, -1), (1, -1)]);
+    assert_eq!(dense(&torus.boundary_matrix(1)), [[0, 0]]);
+    assert_eq!(dense(&torus.boundary_matrix(2)), [[0], [0]]);
+    assert_eq!(betti(&torus), [1, 2, 1]);
+
+    let klein = one_vertex_surface(vec![(0, 1), (1, 1), (0, -1), (1, 1)]);
+    assert_eq!(dense(&klein.boundary_matrix(2)), [[0], [2]]);
+    assert_eq!(betti(&klein), [1, 1, 0]);
 }

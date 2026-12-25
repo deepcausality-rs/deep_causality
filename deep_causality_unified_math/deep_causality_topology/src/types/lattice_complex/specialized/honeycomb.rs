@@ -11,6 +11,10 @@ use std::hash::Hash;
 /// A cell in a hexagonal honeycomb lattice.
 ///
 /// Vertices are sites. Edges are bonds. Faces are hexagons.
+///
+/// The unit cell `(r, c)` holds the sites `A(r, c)` and `B(r, c)`. Its bonds run from `A(r, c)` to
+/// `B(r, c)`, to `B(r, c-1)` and to `B(r-1, c)`; its hexagon is the one that contains the bond
+/// `A(r, c)–B(r, c)` and the unit cells `(r, c+1)`, `(r-1, c+1)` and `(r-1, c)`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct HoneycombCell {
     /// Dimension (0=vertex, 1=edge, 2=hexagon)
@@ -23,8 +27,28 @@ pub struct HoneycombCell {
     /// Dim 1: 0=Bond(A-B), 1=Bond(A-B_left), 2=Bond(A-B_top)
     /// Dim 2: 0=Hexagon
     coords: [usize; 3],
-    /// LatticeComplex width (cols) needed for consistent ID calculation
-    cols: usize,
+    /// Lattice extent [rows, cols], needed for consistent ID calculation and for wrapping.
+    size: [usize; 2],
+}
+
+impl HoneycombCell {
+    /// Number of cells of dimension `dim` that one unit cell labels.
+    const PER_UNIT: [usize; 3] = [2, 3, 1];
+
+    fn new(dim: usize, coords: [usize; 3], size: [usize; 2]) -> Self {
+        let [r, c, subtype] = coords;
+        Self {
+            dim,
+            id: Self::PER_UNIT[dim] * (r * size[1] + c) + subtype,
+            coords,
+            size,
+        }
+    }
+}
+
+/// The index one step before `i` on a ring of `extent` positions.
+fn step_back(i: usize, extent: usize) -> usize {
+    (i + extent - 1) % extent
 }
 
 impl Cell for HoneycombCell {
@@ -32,61 +56,37 @@ impl Cell for HoneycombCell {
         self.dim
     }
 
+    /// The oriented boundary chain.
+    ///
+    /// A bond is oriented from its `A` site to its `B` site, so its boundary is `B - A`. A hexagon
+    /// is traversed starting along the bond `A(r, c) → B(r, c)`, and the three bonds met against
+    /// their orientation carry `-1`.
     fn boundary(&self) -> Vec<(Self, i8)> {
-        // Return boundary cells with orientation +1/-1
-        let r = self.coords[0];
-        let c = self.coords[1];
-        let subtype = self.coords[2];
-        let cols = self.cols;
+        let [r, c, subtype] = self.coords;
+        let [rows, cols] = self.size;
+        let site = |r, c, t| Self::new(0, [r, c, t], self.size);
+        let bond = |r, c, t| Self::new(1, [r, c, t], self.size);
 
         match self.dim {
-            0 => vec![], // Vertices have no boundary
             1 => {
-                // Edges have 2 vertices as boundary: B - A
-                // Vertex A at (r, c) subtype 0
-                // Vertex B depends on edge type
-
-                // Helper to encode ID consistently
-                let vert_id = |r, c, t| 2 * (r * cols + c) + t;
-
-                let make_vert = |r, c, t| HoneycombCell {
-                    dim: 0,
-                    id: vert_id(r, c, t),
-                    coords: [r, c, t],
-                    cols,
+                let b = match subtype {
+                    0 => site(r, c, 1),
+                    1 => site(r, step_back(c, cols), 1),
+                    _ => site(step_back(r, rows), c, 1),
                 };
-
-                let vert_a = make_vert(r, c, 0);
-
-                let vert_b = match subtype {
-                    0 => Some(make_vert(r, c, 1)), // Same cell B
-                    1 => {
-                        if c > 0 {
-                            Some(make_vert(r, c - 1, 1))
-                        } else {
-                            None
-                        }
-                    } // Left cell B
-                    2 => {
-                        if r > 0 {
-                            Some(make_vert(r - 1, c, 1))
-                        } else {
-                            None
-                        }
-                    } // Top cell B
-                    _ => None,
-                };
-
-                if let Some(vb) = vert_b {
-                    vec![(vb, 1), (vert_a, -1)]
-                } else {
-                    vec![] // Boundary edge hanging? Or just omit.
-                }
+                vec![(b, 1), (site(r, c, 0), -1)]
             }
             2 => {
-                // Face boundary: 6 edges.
-                // Leaving empty for now as test only checks b0 (connectivity).
-                vec![]
+                let right = (c + 1) % cols;
+                let above = step_back(r, rows);
+                vec![
+                    (bond(r, c, 0), 1),
+                    (bond(r, right, 1), -1),
+                    (bond(r, right, 2), 1),
+                    (bond(above, right, 0), -1),
+                    (bond(above, right, 1), 1),
+                    (bond(r, c, 2), -1),
+                ]
             }
             _ => vec![],
         }
@@ -114,82 +114,40 @@ impl HoneycombLattice {
     }
 
     /// Convert to CellComplex for homology computations.
+    ///
+    /// Every unit cell contributes its two sites and the bond between them. The bond to the unit
+    /// cell on the left, the bond to the one above, and the hexagon exist where all their sites do:
+    /// everywhere along a periodic axis, and away from the first column, the first row, and the
+    /// first row and last column respectively along an open one.
+    ///
+    /// The open lattice is therefore a contractible patch and the fully periodic one a torus.
     pub fn as_cell_complex(&self) -> CellComplex<HoneycombCell> {
-        let rows = self.size[0];
-        let cols = self.size[1];
+        let [rows, cols] = self.size;
+        let [wrap_rows, wrap_cols] = self.periodic;
         let mut cells = Vec::new();
 
-        // Helper to encode ID (cols dependent)
-        // Ensure ID uniqueness: Dim 0: [0..2RC], Dim 1: [0..3RC], Dim 2: [0..RC]
-        let vert_id = |r, c, t| 2 * (r * cols + c) + t;
-        let edge_id = |r, c, t| 3 * (r * cols + c) + t;
-        let face_id = |r, c| r * cols + c;
-
-        // Generate Hexagons (Faces)
         for r in 0..rows {
             for c in 0..cols {
-                cells.push(HoneycombCell {
-                    dim: 2,
-                    id: face_id(r, c),
-                    coords: [r, c, 0],
-                    cols,
-                });
-            }
-        }
+                let mut push = |dim, subtype| {
+                    cells.push(HoneycombCell::new(dim, [r, c, subtype], self.size));
+                };
+                let has_left = wrap_cols || c > 0;
+                let has_right = wrap_cols || c + 1 < cols;
+                let has_above = wrap_rows || r > 0;
 
-        // Generate Vertices (Sites)
-        for r in 0..rows {
-            for c in 0..cols {
-                // Site A
-                cells.push(HoneycombCell {
-                    dim: 0,
-                    id: vert_id(r, c, 0),
-                    coords: [r, c, 0],
-                    cols,
-                });
-                // Site B
-                cells.push(HoneycombCell {
-                    dim: 0,
-                    id: vert_id(r, c, 1),
-                    coords: [r, c, 1],
-                    cols,
-                });
-            }
-        }
+                push(0, 0);
+                push(0, 1);
 
-        // Generate Edges (Bonds)
-        // 3 bonds per unit cell potential.
-        // Bond 0 (A-B internal): Always exists
-        // Bond 1 (A-B left): Exists if c > 0 (for non-periodic)
-        // Bond 2 (A-B top): Exists if r > 0
-        for r in 0..rows {
-            for c in 0..cols {
-                // Bond 0
-                cells.push(HoneycombCell {
-                    dim: 1,
-                    id: edge_id(r, c, 0),
-                    coords: [r, c, 0],
-                    cols,
-                });
-
-                // Bond 1
-                if c > 0 {
-                    cells.push(HoneycombCell {
-                        dim: 1,
-                        id: edge_id(r, c, 1),
-                        coords: [r, c, 1],
-                        cols,
-                    });
+                push(1, 0);
+                if has_left {
+                    push(1, 1);
+                }
+                if has_above {
+                    push(1, 2);
                 }
 
-                // Bond 2
-                if r > 0 {
-                    cells.push(HoneycombCell {
-                        dim: 1,
-                        id: edge_id(r, c, 2),
-                        coords: [r, c, 2],
-                        cols,
-                    });
+                if has_above && has_right {
+                    push(2, 0);
                 }
             }
         }

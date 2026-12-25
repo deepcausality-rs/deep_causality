@@ -3,7 +3,10 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_topology::{CellularComplex, ChainComplex, HoneycombLattice};
+use deep_causality_topology::{
+    Cell, CellComplex, CellularComplex, ChainComplex, HomologyField, HoneycombLattice,
+};
+use std::collections::{HashMap, HashSet};
 
 // ============================================================================
 // HoneycombLattice construction
@@ -36,104 +39,119 @@ fn test_honeycomb_lattice_size() {
 // HoneycombLattice as CellComplex
 // ============================================================================
 
-#[test]
-fn test_honeycomb_as_cell_complex_vertices() {
-    // Each unit cell has 2 sites (A and B)
-    let lattice = HoneycombLattice::new([2, 2], [false, false]);
-    let complex = lattice.as_cell_complex();
+const BOUNDARY_CONDITIONS: [[bool; 2]; 4] =
+    [[false, false], [true, false], [false, true], [true, true]];
+const SIZES: [[usize; 2]; 7] = [[1, 1], [1, 3], [3, 1], [2, 2], [2, 3], [3, 4], [4, 3]];
 
-    // 2x2 grid = 4 cells, each with 2 vertices = 8 vertices
-    assert_eq!(complex.num_cells(0), 8);
+fn complex(size: [usize; 2], periodic: [bool; 2]) -> CellComplex<impl Cell> {
+    HoneycombLattice::new(size, periodic).as_cell_complex()
 }
 
 #[test]
-fn test_honeycomb_as_cell_complex_faces() {
-    // Each unit cell has 1 hexagon face
-    let lattice = HoneycombLattice::new([3, 3], [false, false]);
-    let complex = lattice.as_cell_complex();
+fn test_honeycomb_open_cell_counts() {
+    // A 3x4 open patch: 2·12 sites; 12 internal bonds, 3·3 to the left and 2·4 upwards; and one
+    // hexagon for each of the 2·3 places where the six surrounding sites exist.
+    let patch = complex([3, 4], [false, false]);
+    assert_eq!(patch.num_cells(0), 24);
+    assert_eq!(patch.num_cells(1), 12 + 9 + 8);
+    assert_eq!(patch.num_cells(2), 6);
+    assert_eq!(ChainComplex::max_dim(&patch), 2);
 
-    // 3x3 grid = 9 hexagons
-    assert_eq!(complex.num_cells(2), 9);
+    // A single unit cell is one bond.
+    let bond = complex([1, 1], [false, false]);
+    assert_eq!(bond.num_cells(0), 2);
+    assert_eq!(bond.num_cells(1), 1);
+    assert_eq!(bond.num_cells(2), 0);
 }
 
 #[test]
-fn test_honeycomb_as_cell_complex_dimension() {
-    let lattice = HoneycombLattice::new([2, 2], [false, false]);
-    let complex = lattice.as_cell_complex();
-
-    assert_eq!(ChainComplex::max_dim(&complex), 2);
+fn test_honeycomb_periodic_cell_counts() {
+    // The honeycomb tiling has 2 sites, 3 bonds and 1 hexagon per unit cell.
+    for size in SIZES {
+        let torus = complex(size, [true, true]);
+        let units = size[0] * size[1];
+        assert_eq!(torus.num_cells(0), 2 * units, "{size:?}");
+        assert_eq!(torus.num_cells(1), 3 * units, "{size:?}");
+        assert_eq!(torus.num_cells(2), units, "{size:?}");
+    }
 }
 
 #[test]
-fn test_honeycomb_as_cell_complex_edges() {
-    // For a 2x2 honeycomb:
-    // Bond 0 (A-B internal): always exists, 4 edges
-    // Bond 1 (left): exists if c > 0, so 2 edges (c=1 for rows 0,1)
-    // Bond 2 (top): exists if r > 0, so 2 edges (r=1 for cols 0,1)
-    // Total: 4 + 2 + 2 = 8 edges for open boundary
-    let lattice = HoneycombLattice::new([2, 2], [false, false]);
-    let complex = lattice.as_cell_complex();
-
-    let num_edges = complex.num_cells(1);
-    assert!(num_edges > 0, "Should have some edges");
+fn test_honeycomb_homology_is_that_of_the_underlying_surface() {
+    // An open patch is contractible, one periodic axis gives a circle, two give a torus.
+    for size in SIZES {
+        for periodic in BOUNDARY_CONDITIONS {
+            let expected = match periodic {
+                [false, false] => [1, 0, 0],
+                [true, true] => [1, 2, 1],
+                _ => [1, 1, 0],
+            };
+            let lattice = complex(size, periodic);
+            for field in [HomologyField::Rational, HomologyField::Gf2] {
+                let betti: Vec<usize> = (0..3)
+                    .map(|k| {
+                        lattice
+                            .betti_number_over(k, field)
+                            .expect("the ranks of a small lattice are computable")
+                    })
+                    .collect();
+                assert_eq!(betti, expected, "{size:?} {periodic:?} over {field:?}");
+            }
+        }
+    }
 }
 
 #[test]
-fn test_honeycomb_boundary_matrix_dim_1() {
-    // boundary_matrix(1) iterates over edges and calls Cell::boundary()
-    // on each (subtype 0, 1, 2). This exercises the bond subtypes.
-    let lattice = HoneycombLattice::new([2, 2], [false, false]);
-    let complex = lattice.as_cell_complex();
-    let bm = complex.compute_boundary_matrix(1);
-    let shape = bm.shape();
-    // rows = num vertices (8), cols = num edges (>=4)
-    assert_eq!(shape.0, 8);
-    assert!(shape.1 > 0);
-    // For each edge with subtype 0 (always present), boundary should produce 2 nonzero entries
-    // overall there should be nonzero entries
-    assert!(!bm.values().is_empty());
+fn test_honeycomb_boundary_of_a_hexagon_is_a_closed_hexagon() {
+    // Every boundary term is a cell of the complex, a hexagon has six bonds, three met along and
+    // three against their orientation, and they close up: ∂∂ = 0.
+    for size in SIZES {
+        for periodic in BOUNDARY_CONDITIONS {
+            let lattice = complex(size, periodic);
+            let bonds: HashSet<_> = CellularComplex::cells(&lattice, 1).collect();
+            for hexagon in CellularComplex::cells(&lattice, 2) {
+                let boundary = hexagon.boundary();
+                assert_eq!(boundary.len(), 6);
+                assert_eq!(boundary.iter().map(|(_, c)| *c as i32).sum::<i32>(), 0);
+
+                let mut sites: HashMap<_, i32> = HashMap::new();
+                for (bond, a) in boundary {
+                    assert!(bonds.contains(&bond), "{size:?} {periodic:?}");
+                    for (site, b) in bond.boundary() {
+                        *sites.entry(site).or_default() += a as i32 * b as i32;
+                    }
+                }
+                assert!(sites.values().all(|&c| c == 0), "{size:?} {periodic:?}");
+            }
+        }
+    }
 }
 
 #[test]
-fn test_honeycomb_boundary_matrix_dim_2() {
-    // boundary_matrix(2) iterates faces (dim 2). Face boundary is empty placeholder.
-    let lattice = HoneycombLattice::new([2, 2], [false, false]);
-    let complex = lattice.as_cell_complex();
-    let bm = complex.compute_boundary_matrix(2);
-    // Should have rows=num edges, cols=num faces, but all empty
-    assert!(bm.values().is_empty());
-}
+fn test_honeycomb_is_a_simple_three_regular_graph_on_a_large_enough_torus() {
+    // Every site has three bonds to three different sites of the other sublattice, and every bond
+    // lies on two hexagons.
+    let torus = complex([3, 4], [true, true]);
 
-#[test]
-fn test_honeycomb_boundary_dim_0_empty() {
-    // Vertices boundary() returns vec![] — exercise via compute_boundary_matrix(0)
-    let lattice = HoneycombLattice::new([1, 1], [false, false]);
-    let complex = lattice.as_cell_complex();
-    let bm = complex.compute_boundary_matrix(0);
-    // boundary of 0-chains is empty
-    assert!(bm.values().is_empty());
-}
+    let mut neighbours: HashMap<_, HashSet<_>> = HashMap::new();
+    for bond in CellularComplex::cells(&torus, 1) {
+        let ends: Vec<_> = bond.boundary().into_iter().map(|(v, _)| v).collect();
+        assert_eq!(ends.len(), 2);
+        neighbours
+            .entry(ends[0].clone())
+            .or_default()
+            .insert(ends[1].clone());
+        neighbours
+            .entry(ends[1].clone())
+            .or_default()
+            .insert(ends[0].clone());
+    }
+    assert_eq!(neighbours.len(), 24);
+    assert!(neighbours.values().all(|n| n.len() == 3));
 
-#[test]
-fn test_honeycomb_boundary_subtype_1_and_2() {
-    // Use a 2x2 lattice so both bond subtype 1 (left) and 2 (top) exist
-    // and exercise their boundary branches with (r>0, c>0).
-    let lattice = HoneycombLattice::new([3, 3], [false, false]);
-    let complex = lattice.as_cell_complex();
-    let bm = complex.compute_boundary_matrix(1);
-    // Should have many non-zero entries
-    assert!(bm.values().len() >= 4);
-}
-
-#[test]
-fn test_honeycomb_lattice_small() {
-    // Minimal 1x1 honeycomb
-    let lattice = HoneycombLattice::new([1, 1], [false, false]);
-    let complex = lattice.as_cell_complex();
-
-    // 1 unit cell: 2 vertices, 1 internal edge, 1 hexagon
-    assert_eq!(complex.num_cells(0), 2);
-    assert_eq!(complex.num_cells(2), 1);
+    let incidence = torus.compute_boundary_matrix(2);
+    let rows = incidence.row_indices();
+    assert!(rows.windows(2).all(|w| w[1] - w[0] == 2));
 }
 
 // ============================================================================
@@ -142,42 +160,35 @@ fn test_honeycomb_lattice_small() {
 
 #[test]
 fn test_honeycomb_vertex_boundary_is_empty() {
-    // A 0-cell has no faces, so its boundary chain is empty. `compute_boundary_matrix(0)`
-    // short-circuits before consulting the cells, so the vertex arm of
+    // `compute_boundary_matrix(0)` returns before it consults the cells, so the vertex arm of
     // `HoneycombCell::boundary` is only observable by calling it directly.
-    use deep_causality_topology::Cell;
+    let patch = complex([2, 2], [false, false]);
 
-    let lattice = HoneycombLattice::new([2, 2], [false, false]);
-    let complex = lattice.as_cell_complex();
-
-    let vertices: Vec<_> = CellularComplex::cells(&complex, 0).collect();
+    let vertices: Vec<_> = CellularComplex::cells(&patch, 0).collect();
     assert_eq!(vertices.len(), 8);
-
     for vertex in &vertices {
         assert_eq!(vertex.dim(), 0);
-        assert!(
-            vertex.boundary().is_empty(),
-            "a honeycomb site has an empty boundary chain"
-        );
+        assert!(vertex.boundary().is_empty());
     }
 }
 
 #[test]
 fn test_honeycomb_edge_boundary_is_head_minus_tail() {
-    // ∂[A, B] = B - A: every bond returns exactly two terms whose coefficients
-    // sum to zero, which is what makes ∂∂ = 0 on the 1-skeleton.
-    use deep_causality_topology::Cell;
+    // Bonds run from sublattice A to sublattice B. The A sites are those at even matrix indices.
+    let patch = complex([2, 3], [false, false]);
+    let sites = patch.cells_vec(0);
 
-    let lattice = HoneycombLattice::new([2, 2], [false, false]);
-    let complex = lattice.as_cell_complex();
-
-    for edge in CellularComplex::cells(&complex, 1) {
-        let boundary = edge.boundary();
+    for bond in CellularComplex::cells(&patch, 1) {
+        assert_eq!(bond.dim(), 1);
+        let boundary = bond.boundary();
         assert_eq!(boundary.len(), 2, "a bond has two endpoints");
-        let sum: i32 = boundary.iter().map(|(_, c)| *c as i32).sum();
-        assert_eq!(sum, 0, "the two endpoints carry opposite orientation");
-        for (vertex, _) in &boundary {
-            assert_eq!(vertex.dim(), 0);
+        for (site, coefficient) in &boundary {
+            let index = sites
+                .iter()
+                .position(|s| s == site)
+                .expect("an endpoint is a site of the complex");
+            let expected = if index % 2 == 0 { -1 } else { 1 };
+            assert_eq!(*coefficient, expected);
         }
     }
 }

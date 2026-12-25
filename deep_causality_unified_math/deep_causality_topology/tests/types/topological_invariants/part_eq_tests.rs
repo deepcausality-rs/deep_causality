@@ -10,12 +10,6 @@ fn build(betti: [usize; 4], a: f64, b: f64, h: f64) -> TopologicalInvariants<f64
 }
 
 #[test]
-fn test_equality_reflexivity() {
-    let inv = build([1, 0, 0, 0], 1.0, 2.0, 0.5);
-    assert_eq!(inv, inv);
-}
-
-#[test]
 fn test_equality_symmetry_and_transitivity() {
     let a = build([1, 0, 0, 0], 1.0, 2.0, 0.5);
     let b = build([1, 0, 0, 0], 1.0, 2.0, 0.5);

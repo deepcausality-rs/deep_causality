@@ -69,6 +69,7 @@ impl GaugeGroup for SO3_1 {
     /// ```text
     /// [Jᵢ, Jⱼ] = εᵢⱼₖ Jₖ      (rotations form SO(3))
     /// [Jᵢ, Kⱼ] = εᵢⱼₖ Kₖ      (boosts transform as vectors)
+    /// [Kᵢ, Jⱼ] = εᵢⱼₖ Kₖ      (antisymmetry of the bracket)
     /// [Kᵢ, Kⱼ] = -εᵢⱼₖ Jₖ     (boosts don't close on themselves)
     /// ```
     fn structure_constant(a: usize, b: usize, c: usize) -> f64 {
@@ -92,7 +93,8 @@ impl GaugeGroup for SO3_1 {
 
             // [Jᵢ, Kⱼ] = εᵢⱼₖ Kₖ (rotation-boost → boost)
             (true, false, false) if c >= 3 => epsilon(a, b - 3, c - 3),
-            (false, true, false) if c >= 3 => -epsilon(a - 3, b, c - 3), // antisymmetry
+            // [Kᵢ, Jⱼ] = -[Jⱼ, Kᵢ] = -εⱼᵢₖ Kₖ = εᵢⱼₖ Kₖ
+            (false, true, false) if c >= 3 => epsilon(a - 3, b, c - 3),
 
             // [Kᵢ, Kⱼ] = -εᵢⱼₖ Jₖ (boost-boost → rotation with minus sign)
             (false, false, true) if a >= 3 && b >= 3 => -epsilon(a - 3, b - 3, c),

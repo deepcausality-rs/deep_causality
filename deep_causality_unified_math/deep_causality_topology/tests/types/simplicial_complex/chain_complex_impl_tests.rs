@@ -82,7 +82,7 @@ fn test_boundary_matrix_k_zero_returns_empty_owned() {
     let m = c.boundary_matrix(0);
     // Owned, because there is no stored operator at this grade to borrow. Its shape is
     // `(0, num_cells(0))` rather than `(0, 0)`: there are no (−1)-cells to be rows, but the 0-cells
-    // are real and are its columns. The `(0, 0)` this asserted made `cols(∂₀) == rows(∂₁)` false.
+    // are real and are its columns, so `cols(∂₀) == rows(∂₁)`.
     assert!(matches!(m, Cow::Owned(_)));
     assert_eq!(m.shape(), (0, c.num_cells(0)));
     assert_eq!(m.shape().1, c.boundary_matrix(1).shape().0);
@@ -125,13 +125,15 @@ fn test_coboundary_matrix_present_is_borrowed() {
 }
 
 #[test]
-fn test_coboundary_matrix_missing_is_owned_empty() {
-    // create_triangle_complex passes an empty coboundary_operators vec, so all
-    // grades hit the `None` arm.
+fn test_coboundary_matrix_missing_is_the_transposed_boundary() {
+    // create_triangle_complex passes an empty coboundary_operators vec.
     let c = create_triangle_complex();
-    let m = c.coboundary_matrix(0);
-    assert!(matches!(m, Cow::Owned(_)));
-    assert_eq!(m.shape(), (0, 0));
+    for (k, shape) in [(0, (3, 3)), (1, (1, 3)), (2, (0, 1))] {
+        let m = c.coboundary_matrix(k);
+        assert!(matches!(m, Cow::Owned(_)));
+        assert_eq!(m.shape(), shape, "grade {k}");
+        assert_eq!(*m, c.boundary_matrix(k + 1).transpose(), "grade {k}");
+    }
 
     let m_oor = c.coboundary_matrix(42);
     assert!(matches!(m_oor, Cow::Owned(_)));

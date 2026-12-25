@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
+use crate::traits::cellular_complex::CellularComplex;
 use crate::{GaugeGroup, LatticeCell, LatticeComplex, LatticeGaugeField, LinkVariable};
 use deep_causality_algebra::Field;
 use deep_causality_algebra::{ComplexField, DivisionAlgebra, RealField};
@@ -22,6 +23,34 @@ impl<
             .cloned()
             .unwrap_or_else(LinkVariable::identity)
     }
+
+    /// Every plaquette of the lattice once, as `(site, mu, nu)` with `mu < nu`.
+    ///
+    /// Sites come in the order of `lattice.cells(0)`. On a non-periodic axis the plaquettes that
+    /// would leave the lattice are omitted.
+    pub(crate) fn plaquettes(&self) -> impl Iterator<Item = ([usize; D], usize, usize)> + '_ {
+        self.lattice().cells(0).flat_map(move |cell| {
+            let site = *cell.position();
+            (0..D)
+                .flat_map(move |mu| ((mu + 1)..D).map(move |nu| (site, mu, nu)))
+                .filter(|(site, mu, nu)| rectangle_fits(self.lattice(), site, (*mu, 1), (*nu, 1)))
+        })
+    }
+}
+
+/// Whether the rectangle spanned from `site` by `(axis, length)` in two directions lies on the
+/// lattice. A periodic axis takes any length; an open axis `d` only up to its last site.
+#[inline]
+pub(crate) fn rectangle_fits<const D: usize, R: RealField>(
+    lattice: &LatticeComplex<D, R>,
+    site: &[usize; D],
+    (mu, len_mu): (usize, usize),
+    (nu, len_nu): (usize, usize),
+) -> bool {
+    let shape = lattice.shape();
+    let periodic = lattice.periodic();
+    let axis_fits = |d: usize, len: usize| periodic[d] || len < shape[d] - site[d];
+    (0..D).all(|d| site[d] < shape[d]) && axis_fits(mu, len_mu) && axis_fits(nu, len_nu)
 }
 
 // ============================================================================

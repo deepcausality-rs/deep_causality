@@ -83,7 +83,7 @@ pub(super) fn top_pos_to_cell_id<const D: usize, R: deep_causality_algebra::Real
     let mut stride = 1usize;
     for i in 0..D {
         let dim_max = top_axis_range(complex, i);
-        if dim_max == 0 || pos[i] >= dim_max {
+        if pos[i] >= dim_max {
             return None;
         }
         cell_id += pos[i] * stride;
@@ -106,12 +106,41 @@ pub(super) fn shift_coord<const D: usize, R: deep_causality_algebra::RealField>(
     }
     let raw = coord as i64 + delta;
     if complex.periodic()[axis] {
-        let m = dim_max as i64;
-        let wrapped = ((raw % m) + m) % m;
-        Some(wrapped as usize)
+        Some(raw.rem_euclid(dim_max as i64) as usize)
     } else if raw < 0 || raw >= dim_max as i64 {
         None
     } else {
         Some(raw as usize)
     }
+}
+
+/// The top cells at Chebyshev distance `1..=k` from `cell`, each listed once; empty when `cell`
+/// is out of range. Offsets ascend along each axis and `position[0]` varies fastest. On a periodic axis shorter than `2k + 1` cells
+/// several offsets reach the same coordinate, which counts once.
+pub(super) fn chebyshev_neighbors<const D: usize, R: deep_causality_algebra::RealField>(
+    complex: &LatticeComplex<D, R>,
+    cell: CellId,
+    k: usize,
+) -> Vec<CellId> {
+    let Some(pos) = cell_id_to_top_pos(complex, cell) else {
+        return Vec::new();
+    };
+    let k = k as i64;
+    let mut ids: Vec<CellId> = vec![0];
+    let mut stride = 1usize;
+    for (axis, &p) in pos.iter().enumerate() {
+        let mut coords: Vec<usize> = Vec::new();
+        for coord in (-k..=k).filter_map(|delta| shift_coord(complex, axis, p, delta)) {
+            if !coords.contains(&coord) {
+                coords.push(coord);
+            }
+        }
+        ids = coords
+            .iter()
+            .flat_map(|&coord| ids.iter().map(move |&id| id + coord * stride))
+            .collect();
+        stride *= top_axis_range(complex, axis);
+    }
+    ids.retain(|&id| id != cell);
+    ids
 }

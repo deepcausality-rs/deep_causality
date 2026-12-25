@@ -29,29 +29,21 @@ fn triangulated_complex() -> SimplicialComplex<f64> {
 }
 
 #[test]
-fn test_map_clones_populated_hodge_cache_and_geometry() {
+fn test_map_applies_to_a_populated_hodge_cache() {
     let complex = triangulated_complex();
-
-    // Force the lazy Hodge ⋆ build so the OnceLock cache is populated AND
-    // geometric_data is present. This drives the `if let Some(hodge_ops)` and
-    // `geometric_data.map(...)` branches inside `SimplicialComplex::map`.
-    let hodge_before = complex
+    let before = complex
         .hodge_star_operators()
-        .expect("non-degenerate triangle should build Hodge ⋆")
-        .len();
-    assert!(hodge_before > 0);
+        .expect("a non-degenerate triangle")
+        .clone();
 
-    // Map f64 -> f32. The populated cache and the coordinate slab must both be
-    // remapped through the closure.
-    let mapped: SimplicialComplex<f32> = complex.map(|x| x as f32);
-
-    // The mapped complex still exposes its Hodge ⋆ surface (cache carried over
-    // and remapped), and the count matches the original.
-    let hodge_after = mapped
-        .hodge_star_operators()
-        .expect("mapped complex retains Hodge ⋆ cache")
-        .len();
-    assert_eq!(hodge_before, hodge_after);
+    // Tripling the stored operators differs from rebuilding them on tripled coordinates, where
+    // the grades scale by 9, 1 and 1/9.
+    let mapped: SimplicialComplex<f64> = complex.map(|x| 3.0 * x);
+    let after = mapped.hodge_star_operators().expect("the mapped cache");
+    assert_eq!(after.len(), 3);
+    for (a, b) in after.iter().zip(&before) {
+        assert_eq!(a, &b.scale(3.0));
+    }
 }
 
 #[test]
@@ -67,17 +59,19 @@ fn test_new_prepopulates_hodge_cache_from_nonempty_vector() {
         CsrMatrix::from_triplets(2, 2, &[(0, 0, 0.5f64), (1, 1, 0.5)]).unwrap();
     let star1: CsrMatrix<f64> = CsrMatrix::from_triplets(1, 1, &[(0, 0, 1.0f64)]).unwrap();
 
-    let complex: SimplicialComplex<f64> =
-        SimplicialComplex::new(skeletons, vec![d1], Vec::new(), vec![star0, star1]);
+    let complex: SimplicialComplex<f64> = SimplicialComplex::new(
+        skeletons,
+        vec![d1],
+        Vec::new(),
+        vec![star0.clone(), star1.clone()],
+    );
 
     // Pre-supplied operators populate the cache directly (constructors_impl
     // `cell.set(...)` branch); the accessor returns them unchanged.
     let ops = complex
         .hodge_star_operators()
         .expect("pre-supplied Hodge ⋆ must be returned verbatim");
-    assert_eq!(ops.len(), 2);
-    assert_eq!(ops[0].shape(), (2, 2));
-    assert_eq!(ops[1].shape(), (1, 1));
+    assert_eq!(ops, &vec![star0, star1]);
 }
 
 #[test]

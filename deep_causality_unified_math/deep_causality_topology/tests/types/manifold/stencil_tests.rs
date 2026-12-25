@@ -178,6 +178,31 @@ fn stencils_match_generic_3d_open_unit() {
     assert_all_operators_match(&m, 53);
 }
 
+#[test]
+fn stencils_match_generic_3d_anisotropic_and_graded() {
+    let lattice = LatticeComplex::<3, f64>::new([3, 4, 5], [true, false, true]);
+    let lengths = (0..lattice.num_cells(1))
+        .map(|i| 0.75 + ((i * 37 + 11) % 101) as f64 / 202.0)
+        .collect();
+    for metric in [
+        CubicalReggeGeometry::per_axis([0.75, 1.5, 1.25]),
+        CubicalReggeGeometry::from_edge_lengths(lengths),
+    ] {
+        assert_all_operators_match(&manifold_with_metric(lattice.clone(), metric), 57);
+    }
+}
+
+/// Four axes are the fewest at which the vorticity's dual is itself a 2-form, so that both halves
+/// of an axis split hold two axes.
+#[test]
+fn stencils_match_generic_4d_anisotropic() {
+    let m = manifold_with_metric(
+        LatticeComplex::<4, f64>::new([3, 4, 3, 3], [true, false, true, false]),
+        CubicalReggeGeometry::per_axis([0.75, 1.5, 1.25, 1.0]),
+    );
+    assert_all_operators_match(&m, 59);
+}
+
 // ---------------------------------------------------------------------------
 // Float106 equivalence (precision-generic gate)
 // ---------------------------------------------------------------------------
@@ -243,46 +268,75 @@ fn compile_rejects_missing_metric() {
     assert!(format!("{err}").contains("requires a metric"), "{err}");
 }
 
+/// Every buffer of every operator is checked, and the error names the buffer and both lengths.
 #[test]
-fn apply_validates_lengths() {
+fn every_buffer_length_is_checked() {
+    // Cell counts 6, 10, 4 at grades 0, 1, 2.
     let m = manifold_with_metric(
-        LatticeComplex::<2, f64>::square_torus(4),
+        LatticeComplex::<2, f64>::new([3, 2], [false, true]),
         CubicalReggeGeometry::unit(),
     );
-    let tables = DecStencilTables::compile(&m).unwrap();
-    let n1 = m.complex().num_cells(1);
+    let t = DecStencilTables::compile(&m).expect("metric attached");
+    assert_eq!([0, 1, 2].map(|k| t.num_cells(k)), [6, 10, 4]);
+    // `⋆ω` is transported onto vertices and `⋆ω ∧ X♭` lives on edges.
+    assert_eq!(t.convective_scratch_lens(), (6, 10));
+    assert_eq!(t.convective_vector_adjoint_scratch_lens(), (10, 10));
 
-    let mut out = vec![0.0; n1];
-    let err = tables.apply_d1(&[0.0; 3], &mut out).unwrap_err();
-    assert!(format!("{err}").contains("expected"), "{err}");
-
-    let u = vec![0.0; n1];
-    let mut bad_out = vec![0.0; 3];
-    let err = tables.apply_delta1(&u, &mut bad_out).unwrap_err();
-    assert!(format!("{err}").contains("expected"), "{err}");
-
-    let (pre_len, wedge_len) = tables.convective_scratch_lens();
-    let n2 = m.complex().num_cells(2);
-    let w = vec![0.0; n2];
-    let mut pre = vec![0.0; pre_len];
-    let mut wb = vec![0.0; wedge_len.saturating_sub(1)];
-    let mut conv = vec![0.0; n1];
-    let err = tables
-        .apply_convective(&w, &u, &mut pre, &mut wb, &mut conv)
-        .unwrap_err();
-    assert!(format!("{err}").contains("expected"), "{err}");
-}
-
-#[test]
-fn tables_are_cloneable_and_debuggable() {
-    let m = manifold_with_metric(
-        LatticeComplex::<2, f64>::square_torus(4),
-        CubicalReggeGeometry::unit(),
+    let check = |what: &str, lens: &[usize], run: &dyn Fn(&mut [Vec<f64>]) -> String| {
+        for wrong in 0..lens.len() {
+            for delta in [-1isize, 1] {
+                let mut buffers: Vec<Vec<f64>> = lens.iter().map(|&n| vec![0.0; n]).collect();
+                let bad = lens[wrong]
+                    .checked_add_signed(delta)
+                    .expect("lengths exceed one");
+                buffers[wrong] = vec![0.0; bad];
+                let message = run(&mut buffers);
+                let names: Vec<&str> = what.split('|').collect();
+                let expected = format!(
+                    "DecStencilTables {}: expected {}, got {bad}",
+                    names[wrong], lens[wrong]
+                );
+                assert!(message.contains(&expected), "{message} lacks {expected}");
+            }
+        }
+    };
+    let message = |r: Result<(), deep_causality_topology::TopologyError>| {
+        r.expect_err("a buffer has the wrong length").to_string()
+    };
+    check("d0 input|d0 output", &[6, 10], &|b| {
+        let [i, o] = b else { unreachable!() };
+        message(t.apply_d0(i, o))
+    });
+    check("d1 input|d1 output", &[10, 4], &|b| {
+        let [i, o] = b else { unreachable!() };
+        message(t.apply_d1(i, o))
+    });
+    check("delta1 input|delta1 output", &[10, 6], &|b| {
+        let [i, o] = b else { unreachable!() };
+        message(t.apply_delta1(i, o))
+    });
+    check("delta2 input|delta2 output", &[4, 10], &|b| {
+        let [i, o] = b else { unreachable!() };
+        message(t.apply_delta2(i, o))
+    });
+    check(
+        "convective omega|convective x_flat|convective pre scratch|convective wedge scratch|\
+         convective output",
+        &[4, 10, 6, 10, 10],
+        &|b| {
+            let [w, x, p, s, o] = b else { unreachable!() };
+            message(t.apply_convective(w, x, p, s, o))
+        },
     );
-    let tables = DecStencilTables::compile(&m).unwrap();
-    let cloned = tables.clone();
-    assert_eq!(cloned.num_cells(1), m.complex().num_cells(1));
-    assert!(format!("{tables:?}").contains("DecStencilTables"));
+    check(
+        "vector-adjoint pre|vector-adjoint w|vector-adjoint n1 scratch|\
+         vector-adjoint wedge scratch|vector-adjoint output",
+        &[6, 10, 10, 10, 10],
+        &|b| {
+            let [p, w, n, s, o] = b else { unreachable!() };
+            message(t.apply_convective_vector_adjoint(p, w, n, s, o))
+        },
+    );
 }
 
 /// The vector-slot convective M-adjoint identity (dec-ns-stability):

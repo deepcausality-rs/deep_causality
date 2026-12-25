@@ -3,11 +3,9 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use std::collections::HashSet;
-use std::f64::consts::PI;
+use std::collections::BTreeSet;
 
 use deep_causality_algebra::RealField;
-use deep_causality_linear::{DenseMatrix, determinant};
 use deep_causality_num::FromPrimitive;
 use deep_causality_tensor::CausalTensor;
 
@@ -21,7 +19,16 @@ where
 {
     /// Calculates the Ricci Curvature (Deficit Angles) for all bones in the complex.
     ///
-    /// The resulting tensor contains the deficit angle `δ` for each `(n-2)`-simplex.
+    /// The resulting tensor contains the deficit angle `δ` for each `(n-2)`-simplex: `2π` minus
+    /// the dihedral angles meeting there, and zero on the boundary of the complex. Dihedral angles
+    /// are computed for triangles and tetrahedra; a top cell of dimension four or more contributes
+    /// none.
+    ///
+    /// # Errors
+    /// A `ManifoldError` when the edge lengths belong to no Euclidean triangle or tetrahedron, or
+    /// when a face at the bone is collinear and so has no direction to measure the angle from. A
+    /// flat tetrahedron is accepted; the lengths count as those of a tetrahedron as long as
+    /// changes the size of their rounding make them so.
     pub fn calculate_ricci_curvature(
         &self,
         complex: &SimplicialComplex<R>,
@@ -53,8 +60,7 @@ where
         let co_face_rows = co_face_matrix.row_indices();
         let co_face_cols = co_face_matrix.col_indices();
 
-        let two_pi = <R as FromPrimitive>::from_f64(2.0 * PI)
-            .expect("2π is representable in every RealField");
+        let two_pi = R::pi() + R::pi();
 
         for bone_idx in 0..num_bones {
             let mut is_boundary_bone = false;
@@ -63,7 +69,7 @@ where
             let end = co_bone_rows[bone_idx + 1];
             let incident_faces = &co_bone_cols[start..end];
 
-            let mut relevant_simplices = HashSet::new();
+            let mut relevant_simplices = BTreeSet::new();
 
             for &face_idx in incident_faces {
                 let f_start = co_face_rows[face_idx];
@@ -109,12 +115,11 @@ where
         bone: &Simplex,
     ) -> Result<R, TopologyError> {
         let n_dim = simplex_n.vertices.len() - 1;
-        let two = <R as FromPrimitive>::from_f64(2.0).expect("2.0 representable");
-        let one = R::one();
-        let neg_one = -one;
+        let zero = R::zero();
+        let two = R::one() + R::one();
 
         if n_dim == 2 {
-            // 2D: angle at a vertex in a triangle; Law of Cosines.
+            // 2D: angle at a vertex in a triangle.
             let p = bone.vertices[0];
             let other_verts: Vec<_> = simplex_n
                 .vertices
@@ -134,20 +139,25 @@ where
             let l_pr = self.get_edge_length(complex, p, r)?;
             let l_qr = self.get_edge_length(complex, q, r)?;
 
-            if l_pq + l_pr <= l_qr || l_pq + l_qr <= l_pr || l_pr + l_qr <= l_pq {
+            let closed = excess(l_pq, l_pr, l_qr);
+            let before_r = excess(l_pq, l_qr, l_pr);
+            let before_q = excess(l_pr, l_qr, l_pq);
+            if closed <= zero || before_r <= zero || before_q <= zero {
                 return Err(TopologyError::ManifoldError(format!(
                     "Triangle inequality violated in simplex {:?}",
                     simplex_n.vertices
                 )));
             }
 
-            let cos_theta = (l_pq * l_pq + l_pr * l_pr - l_qr * l_qr) / (two * l_pq * l_pr);
-            let cos_theta = clamp(cos_theta, neg_one, one);
-            return Ok(cos_theta.acos());
+            // Half-angle form: every factor is a difference of lengths, so the angle keeps its
+            // relative accuracy down to zero and up to π.
+            let half_sin = (before_r * before_q).sqrt();
+            let half_cos = ((l_pq + l_pr + l_qr) * closed).sqrt();
+            return Ok(two * half_sin.atan2(half_cos));
         }
 
         if n_dim == 3 {
-            // 3D: angle at an edge in a tetrahedron, using sin(θ) = 3 V l / (2 A1 A2).
+            // 3D: angle at an edge in a tetrahedron.
             let b_u = bone.vertices[0];
             let b_v = bone.vertices[1];
 
@@ -165,22 +175,27 @@ where
             let o1 = others[0];
             let o2 = others[1];
 
-            let area1 = self.simplex_area(complex, b_u, b_v, o1)?;
-            let area2 = self.simplex_area(complex, b_u, b_v, o2)?;
-            let vol = self.simplex_volume(complex, simplex_n)?;
-            let len_bone = self.get_edge_length(complex, b_u, b_v)?;
-
-            let tiny = <R as FromPrimitive>::from_f64(1e-9).expect("1e-9 representable");
-            if area1 < tiny || area2 < tiny {
-                return Err(TopologyError::ManifoldError(
-                    "Degenerate face in tetrahedron".to_string(),
-                ));
+            let bone_length = self.get_edge_length(complex, b_u, b_v)?;
+            let faces = [
+                [
+                    self.get_edge_length(complex, b_u, o1)?,
+                    self.get_edge_length(complex, b_v, o1)?,
+                ],
+                [
+                    self.get_edge_length(complex, b_u, o2)?,
+                    self.get_edge_length(complex, b_v, o2)?,
+                ],
+            ];
+            for [from_u, from_v] in faces {
+                check_face(bone_length, from_u, from_v)?;
             }
+            let opposite = self.get_edge_length(complex, o1, o2)?;
 
-            let three = <R as FromPrimitive>::from_f64(3.0).expect("3.0 representable");
-            let sin_theta: R = (three * vol * len_bone) / (two * area1 * area2);
-            let sin_theta = clamp(sin_theta, neg_one, one);
-            return Ok(sin_theta.asin());
+            return tetrahedron_angle(bone_length, faces, opposite).ok_or_else(|| {
+                TopologyError::ManifoldError(
+                    "Tetrahedron inequality violated (Vol^2 < 0)".to_string(),
+                )
+            });
         }
 
         // 4D not implemented
@@ -202,103 +217,103 @@ where
             Err(TopologyError::SimplexNotFound())
         }
     }
-
-    fn simplex_area(
-        &self,
-        complex: &SimplicialComplex<R>,
-        a: usize,
-        b: usize,
-        c: usize,
-    ) -> Result<R, TopologyError> {
-        let lab = self.get_edge_length(complex, a, b)?;
-        let lbc = self.get_edge_length(complex, b, c)?;
-        let lca = self.get_edge_length(complex, c, a)?;
-
-        let two = <R as FromPrimitive>::from_f64(2.0).expect("2.0 representable");
-        let s = (lab + lbc + lca) / two;
-        let area_sq = s * (s - lab) * (s - lbc) * (s - lca);
-        if area_sq < R::zero() {
-            return Err(TopologyError::ManifoldError(
-                "Triangle inequality failed for face".to_string(),
-            ));
-        }
-        Ok(area_sq.sqrt())
-    }
-
-    fn simplex_volume(
-        &self,
-        complex: &SimplicialComplex<R>,
-        s: &Simplex,
-    ) -> Result<R, TopologyError> {
-        let u = s.vertices[0];
-        let v = s.vertices[1];
-        let w = s.vertices[2];
-        let x = s.vertices[3];
-
-        let l_uv = self.get_edge_length(complex, u, v)?;
-        let l_uw = self.get_edge_length(complex, u, w)?;
-        let l_ux = self.get_edge_length(complex, u, x)?;
-        let l_vw = self.get_edge_length(complex, v, w)?;
-        let l_vx = self.get_edge_length(complex, v, x)?;
-        let l_wx = self.get_edge_length(complex, w, x)?;
-
-        let d_uv = l_uv * l_uv;
-        let d_uw = l_uw * l_uw;
-        let d_ux = l_ux * l_ux;
-        let d_vw = l_vw * l_vw;
-        let d_vx = l_vx * l_vx;
-        let d_wx = l_wx * l_wx;
-
-        let zero = R::zero();
-        let one = R::one();
-
-        // The Cayley-Menger matrix, row-major. Its `(0,0)` entry is zero by construction, so the
-        // determinant has to pivot by search, which `deep_causality_linear::determinant` does.
-        let mat = DenseMatrix::from_vec(
-            vec![
-                zero, one, one, one, one, //
-                one, zero, d_uv, d_uw, d_ux, //
-                one, d_uv, zero, d_vw, d_vx, //
-                one, d_uw, d_vw, zero, d_wx, //
-                one, d_ux, d_vx, d_wx, zero,
-            ],
-            5,
-            5,
-        )
-        .map_err(TopologyError::from)?;
-
-        let det = determinant(&mat).map_err(TopologyError::from)?;
-        let denom = <R as FromPrimitive>::from_f64(288.0).expect("288 representable");
-
-        // The determinant is homogeneous of degree three in the squared lengths, so its rounding
-        // error is a small multiple of `ε·d³` for the longest one. A flat tetrahedron lands within
-        // that of zero, on either side.
-        let longest = [d_uv, d_uw, d_ux, d_vw, d_vx, d_wx]
-            .into_iter()
-            .fold(zero, |a, b| if b > a { b } else { a });
-        let slack = <R as FromPrimitive>::from_f64(64.0).expect("64 representable");
-        let rounding = slack * R::epsilon() * longest * longest * longest;
-
-        if det < -rounding {
-            return Err(TopologyError::ManifoldError(
-                "Tetrahedron inequality violated (Vol^2 < 0)".to_string(),
-            ));
-        }
-
-        if det <= zero {
-            return Ok(zero);
-        }
-        Ok((det / denom).sqrt())
-    }
 }
 
-/// Generic clamp on `RealField` (avoids `f64`-specific `clamp`).
-fn clamp<R: RealField>(x: R, lo: R, hi: R) -> R {
-    if x < lo {
-        lo
-    } else if x > hi {
-        hi
-    } else {
-        x
+/// `a + b - c`, subtracting `c` from the longer of `a` and `b` first. That difference is exact
+/// whenever the result is small against the lengths, so no digits are lost to cancellation.
+fn excess<R: RealField>(a: R, b: R, c: R) -> R {
+    let (long, short) = if a > b { (a, b) } else { (b, a) };
+    short + (long - c)
+}
+
+/// Rejects a face whose sides break the triangle inequality, and one that is collinear to within
+/// the rounding of its sides.
+fn check_face<R: RealField>(a: R, b: R, c: R) -> Result<(), TopologyError> {
+    let smallest = [excess(a, c, b), excess(b, c, a)]
+        .into_iter()
+        .fold(excess(a, b, c), |x, y| if y < x { y } else { x });
+    // Three collinear points give sides that are each off by at most ε/2 of their length.
+    let rounding = R::epsilon() * (a + b + c) / (R::one() + R::one());
+    if smallest < -rounding {
+        return Err(TopologyError::ManifoldError(
+            "Triangle inequality failed for face".to_string(),
+        ));
     }
+    if smallest <= rounding {
+        return Err(TopologyError::ManifoldError(
+            "Degenerate face in tetrahedron".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Dihedral angle of a tetrahedron at the edge of length `bone`, or `None` when no tetrahedron has
+/// these edge lengths. `faces` holds, for each of the two faces at the bone, the distances of its
+/// third vertex from the two ends of the bone; `opposite` joins the two third vertices.
+///
+/// With `h1`, `h2` the heights of the faces over the bone and `x` the distance between their feet,
+/// `opposite² = x² + h1² + h2² - 2·h1·h2·cos θ`. Hence
+///
+/// ```text
+/// opposite² - x² - (h1 - h2)² = 4·h1·h2·sin²(θ/2)
+/// (h1 + h2)² + x² - opposite² = 4·h1·h2·cos²(θ/2)
+/// ```
+///
+/// which resolves the whole range `[0, π]`. A tetrahedron exists exactly when neither side is
+/// negative, and it is flat when one of them is zero.
+fn tetrahedron_angle<R: RealField>(bone: R, faces: [[R; 2]; 2], opposite: R) -> Option<R> {
+    let (zero, one) = (R::zero(), R::one());
+    let two = one + one;
+
+    // A power of two brings the longest edge into [1, 2), so fourth powers stay in range and the
+    // angle does not depend on the unit of length.
+    let longest = [faces[0][0], faces[0][1], faces[1][0], faces[1][1], opposite]
+        .into_iter()
+        .fold(bone, |x, y| if y > x { y } else { x });
+    let mut scale = one;
+    while longest * scale < one {
+        scale *= two;
+    }
+    while longest * scale >= two {
+        scale /= two;
+    }
+    let bone = bone * scale;
+    let opposite = opposite * scale;
+    let [[u1, v1], [u2, v2]] = faces.map(|face| face.map(|length| length * scale));
+
+    // Everything below carries the common factor `2·bone`: `h1`, `h2` and `x` are products of two
+    // lengths, and `across` is `4·bone²·(opposite² - x²)`.
+    let (h1, h1_change) = height(bone, u1, v1);
+    let (h2, h2_change) = height(bone, u2, v2);
+    let x = (u1 - u2) * (u1 + u2) - (v1 - v2) * (v1 + v2);
+    let reach = two * bone * opposite;
+    let across = (reach - x) * (reach + x);
+    let sin_part = across - (h1 - h2) * (h1 - h2);
+    let cos_part = (h1 + h2) * (h1 + h2) - across;
+
+    // Each part may fall below zero by a bound on what a rounding of ε/2 in every edge length does
+    // to it, to first order. The bound adds the changes of `across`, `h1` and `h2` without letting
+    // them cancel, and half as much again covers the higher orders and the arithmetic here.
+    let squares = u1 * u1 + v1 * v1 + u2 * u2 + v2 * v2;
+    let across_change = two * (reach * reach + x.abs() * squares);
+    let height_change = two * (h1_change + h2_change);
+    let margin = R::epsilon() * (one + one / two);
+    let sin_slack = margin * (across_change + (h1 - h2).abs() * height_change);
+    let cos_slack = margin * (across_change + (h1 + h2) * height_change);
+    if sin_part < -sin_slack || cos_part < -cos_slack {
+        return None;
+    }
+
+    let root = |part: R| if part > zero { part.sqrt() } else { zero };
+    Some(two * root(sin_part).atan2(root(cos_part)))
+}
+
+/// Four times the area of the triangle with sides `a`, `b`, `c`, which is `2·a` times its height
+/// over `a`, and the first-order change of that value, in units of ε, when each side changes by
+/// ε/2 of its length.
+fn height<R: RealField>(a: R, b: R, c: R) -> (R, R) {
+    let value = ((a + b + c) * excess(a, b, c)).sqrt() * (excess(a, c, b) * excess(b, c, a)).sqrt();
+    let (aa, bb, cc) = (a * a, b * b, c * c);
+    let change = aa * (bb + cc - aa).abs() + bb * (aa + cc - bb).abs() + cc * (aa + bb - cc).abs();
+    (value, change / value)
 }

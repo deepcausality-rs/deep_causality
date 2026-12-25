@@ -21,4 +21,5 @@ fn test_graph_clone_shallow() {
 
     // Verify structure preservation
     assert!(cloned.has_edge(0, 1).unwrap());
+    assert_eq!(cloned.data(), graph.data());
 }

@@ -209,7 +209,7 @@ fn test_manifold_error_triangle_inequality() {
 
     let err = res.err().unwrap();
     if let deep_causality_topology::TopologyErrorEnum::ManifoldError(msg) = err.0 {
-        assert!(msg.contains("Triangle inequality") || msg.contains("Degenerate"));
+        assert_eq!(msg, "Triangle inequality failed for face");
     } else {
         panic!("Expected ManifoldError, got {:?}", err);
     }
@@ -262,7 +262,6 @@ fn test_3d_degenerate_tetrahedron_face() {
     // Tet T1: 0, 1, 2, 3.
     // Edges of face (0,1,2): (0,1)=1 (Bone), (1,2)=1, (0,2)=2.
     // Area(0,1,2) = 0 because 1+1=2 (Triangle inequality satisfied but area zero/degenerate).
-    // Or actually 1+1=2 is degenerate triangle.
 
     // We need edge (0,1) to be internal to trigger calculation involving face (0,1,2).
     // So we need other tets around (0,1).
@@ -287,8 +286,6 @@ fn test_3d_degenerate_tetrahedron_face() {
     if let Some(idx) = complex.skeletons()[1].get_index(&edge_02) {
         lengths[idx] = 2.0;
     } else {
-        // If (0,2) is not explicitly an edge?
-        // Simplex(0,1,2,3) contains (0,2). It should be there.
         panic!("Edge (0,2) not found in complex");
     }
 
@@ -296,16 +293,11 @@ fn test_3d_degenerate_tetrahedron_face() {
     let geometry = ReggeGeometry::new(tensor);
 
     let res = geometry.calculate_ricci_curvature(&complex);
-    assert!(res.is_err());
-    let err = res.err().unwrap();
-    let err_msg = format!("{:?}", err);
-
-    // Check for specific error
-    if !err_msg.contains("Degenerate face")
-        && !err_msg.contains("Triangle inequality")
-        && !err_msg.contains("Tetrahedron inequality violated")
-    {
-        panic!("Test Failed. Unexpected error message: {}", err_msg);
+    match res.expect_err("a collinear face has no dihedral angle").0 {
+        deep_causality_topology::TopologyErrorEnum::ManifoldError(msg) => {
+            assert_eq!(msg, "Degenerate face in tetrahedron");
+        }
+        other => panic!("expected ManifoldError, got {other:?}"),
     }
 }
 
@@ -421,15 +413,14 @@ fn three_dimensional_bone_outside_its_tetrahedron_is_rejected() {
     }
 }
 
-/// The 3D dihedral angle divides by the areas of the two faces meeting at the
-/// bone. Edge lengths that make one of those faces degenerate (1, 1, 2 — the
-/// three points are collinear) give it zero area, and the calculation reports
-/// the degeneracy rather than dividing by it.
+/// The 3D dihedral angle is the angle between the two faces meeting at the bone.
+/// Edge lengths that make one of those faces degenerate (1, 1, 2 — the three
+/// points are collinear) leave it without a plane, and the calculation reports
+/// the degeneracy.
 ///
 /// The tetrahedron here is `[0,1,2,3]` with `|01| = |12| = |13| = 1`,
 /// `|02| = |03| = 2` and `|23| = 0`. Both faces at the bone `[0,1]` are the
-/// degenerate `(1, 1, 2)` triangle, and the Cayley-Menger matrix has two equal
-/// rows, so the volume is exactly zero and the area guard is what fires.
+/// degenerate `(1, 1, 2)` triangle.
 #[test]
 fn degenerate_face_at_the_bone_is_reported() {
     let edges = vec![
@@ -565,8 +556,8 @@ fn four_dimensional_top_cell_contributes_no_angle() {
 }
 
 /// Five points of a plane, triangulated as the boundary of the 4-simplex: every tetrahedron is flat,
-/// so its Cayley-Menger determinant is zero up to rounding and the sign of that rounding carries no
-/// meaning. Lengths no tetrahedron can have are still refused.
+/// so its squared volume is zero up to rounding and the sign of that rounding carries no meaning.
+/// Lengths no tetrahedron can have are still refused.
 #[test]
 fn flat_tetrahedra_are_accepted_whatever_the_sign_of_the_rounding() {
     let mut builder = SimplicialComplexBuilder::new(3);
@@ -608,4 +599,170 @@ fn flat_tetrahedra_are_accepted_whatever_the_sign_of_the_rounding() {
         .calculate_ricci_curvature(&complex)
         .unwrap_err();
     assert!(err.to_string().contains("Vol^2 < 0"), "{err}");
+}
+
+// ============================================================================
+// Closed surfaces and flat interiors
+// ============================================================================
+
+use deep_causality_algebra::RealField;
+use deep_causality_num::{BFloat16, Float106, FromPrimitive, lift};
+
+fn complex_of<R: RealField + FromPrimitive>(
+    dim: usize,
+    cells: &[Vec<usize>],
+) -> SimplicialComplex<R> {
+    let mut builder = SimplicialComplexBuilder::new(dim);
+    for cell in cells {
+        builder.add_simplex(Simplex::new(cell.clone())).unwrap();
+    }
+    builder.build::<R>().unwrap()
+}
+
+/// Edge lengths in skeleton order, from a function of the two end points.
+fn lengths_by<R: RealField + FromPrimitive>(
+    complex: &SimplicialComplex<R>,
+    length: impl FnMut(usize, usize) -> R,
+) -> ReggeGeometry<R> {
+    let mut length = length;
+    let lengths: Vec<R> = complex.skeletons()[1]
+        .simplices()
+        .iter()
+        .map(|e| length(e.vertices()[0], e.vertices()[1]))
+        .collect();
+    let n = lengths.len();
+    ReggeGeometry::new(CausalTensor::new(lengths, vec![n]).unwrap())
+}
+
+/// Numbers in `[0, 1)` from a fixed seed.
+fn uniform_from(seed: u64) -> impl FnMut() -> f64 {
+    let mut state = seed;
+    move || {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (state >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// Gauss-Bonnet: the deficits of a closed surface add up to `2π·χ` for every choice of edge
+/// lengths, while the single deficits vary.
+#[test]
+fn deficits_of_a_closed_surface_add_up_to_two_pi_times_the_euler_characteristic() {
+    fn check<R: RealField + FromPrimitive + std::fmt::Debug>() {
+        let sphere: Vec<Vec<usize>> =
+            vec![vec![0, 1, 2], vec![0, 1, 3], vec![0, 2, 3], vec![1, 2, 3]];
+        // Octahedron with poles 0, 5 over the square 1 2 3 4.
+        let octahedron: Vec<Vec<usize>> = [[1, 2], [2, 3], [3, 4], [1, 4]]
+            .iter()
+            .flat_map(|&[a, b]| [vec![0, a, b], vec![a, b, 5]])
+            .collect();
+        // Moebius' torus on seven vertices.
+        let torus: Vec<Vec<usize>> = (0..7)
+            .flat_map(|i| [[i, (i + 1) % 7, (i + 3) % 7], [i, (i + 2) % 7, (i + 3) % 7]])
+            .map(|mut cell| {
+                cell.sort_unstable();
+                cell.to_vec()
+            })
+            .collect();
+
+        for (cells, chi) in [(sphere, 2.0), (octahedron, 2.0), (torus, 0.0)] {
+            let complex = complex_of::<R>(2, &cells);
+            for seed in 0..10 {
+                // Lengths in [1, 1.9) always satisfy the triangle inequality.
+                let mut uniform = uniform_from(seed);
+                let geometry = lengths_by(&complex, |_, _| lift(1.0 + 0.9 * uniform()));
+                let deficits = geometry.calculate_ricci_curvature(&complex).unwrap();
+                let total = deficits
+                    .as_slice()
+                    .iter()
+                    .fold(R::zero(), |sum, &d| sum + d);
+                let want = R::pi() * lift(2.0 * chi);
+                assert!(
+                    (total - want).abs() <= R::epsilon() * lift(32.0),
+                    "chi {chi}, seed {seed}: {total:?}"
+                );
+                assert!(
+                    deficits.as_slice().iter().any(|d| d.abs() > lift(0.1)),
+                    "chi {chi}, seed {seed}: random lengths are not flat"
+                );
+            }
+        }
+    }
+    check::<f32>();
+    check::<f64>();
+    check::<Float106>();
+}
+
+/// The boundary of the 4-simplex is a 3-sphere with three regular tetrahedra around each edge, so
+/// the deficit is `2π − 3·arccos(1/3)` everywhere.
+#[test]
+fn the_smallest_three_sphere_has_positive_curvature_at_every_edge() {
+    let cells: Vec<Vec<usize>> = (0..5)
+        .map(|skip| (0..5).filter(|&v| v != skip).collect())
+        .collect();
+    let complex = complex_of::<f64>(3, &cells);
+    let deficits = lengths_by(&complex, |_, _| 1.75)
+        .calculate_ricci_curvature(&complex)
+        .unwrap();
+    assert_eq!(deficits.as_slice().len(), 10);
+    let want = 2.0 * PI - 3.0 * (1.0_f64 / 3.0).acos();
+    for &got in deficits.as_slice() {
+        assert!((got - want).abs() < 1e-14, "got {got}, expected {want}");
+    }
+}
+
+/// A tetrahedron cut into four by an interior point is flat inside. The three dihedral angles
+/// around an inner edge add up to a full turn, so at least one of them is obtuse.
+#[test]
+fn an_interior_point_of_a_tetrahedron_leaves_the_inner_edges_flat() {
+    fn check<R: RealField + FromPrimitive + std::fmt::Debug>() {
+        let cells = vec![
+            vec![0, 1, 2, 4],
+            vec![0, 1, 3, 4],
+            vec![0, 2, 3, 4],
+            vec![1, 2, 3, 4],
+        ];
+        let complex = complex_of::<R>(3, &cells);
+        let corners = [
+            [0.0, 0.0, 0.0],
+            [3.0, 0.5, 0.0],
+            [0.5, 2.5, 0.25],
+            [0.75, 1.0, 2.0],
+        ];
+        let mut uniform = uniform_from(5);
+        for _ in 0..50 {
+            let weights = [(); 4].map(|_| 0.2 + uniform());
+            let total: f64 = weights.iter().sum();
+            let inner =
+                [0, 1, 2].map(|a| (0..4).map(|v| weights[v] * corners[v][a]).sum::<f64>() / total);
+            let point = |v: usize| if v < 4 { corners[v] } else { inner };
+            let geometry = lengths_by(&complex, |i, j| {
+                let (p, q) = (point(i), point(j));
+                (0..3)
+                    .map(|a| lift::<R>(p[a]) - lift(q[a]))
+                    .fold(R::zero(), |sum, d| sum + d * d)
+                    .sqrt()
+            });
+            let deficits = geometry.calculate_ricci_curvature(&complex).unwrap();
+            for (edge, &deficit) in complex.skeletons()[1]
+                .simplices()
+                .iter()
+                .zip(deficits.as_slice())
+            {
+                if edge.vertices()[1] == 4 {
+                    assert!(
+                        deficit.abs() <= R::epsilon() * lift(64.0),
+                        "inner edge {edge:?} at {inner:?}: {deficit:?}"
+                    );
+                } else {
+                    assert_eq!(deficit, R::zero(), "outer edges are boundary");
+                }
+            }
+        }
+    }
+    check::<BFloat16>();
+    check::<f32>();
+    check::<f64>();
+    check::<Float106>();
 }

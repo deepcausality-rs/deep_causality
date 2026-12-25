@@ -35,21 +35,28 @@ impl<const D: usize, R: RealField> Primitive<D, R> {
     /// A half-space solid `{ normal · x ≤ offset }`, normalising `normal` to a unit vector.
     /// Returns the input unchanged (no normalisation) if `normal` is the zero vector.
     pub fn halfspace(normal: [R; D], offset: R) -> Self {
-        let mut norm2 = R::zero();
+        // Scaling by the largest component keeps the squares in range at every magnitude.
+        let mut scale = R::zero();
         for &c in &normal {
-            norm2 += c * c;
+            if c.abs() > scale {
+                scale = c.abs();
+            }
         }
-        if norm2 <= R::zero() {
+        if scale == R::zero() {
             return Self::Halfspace { normal, offset };
         }
-        let inv = R::one() / norm2.sqrt();
+        let mut norm2 = R::zero();
+        for &c in &normal {
+            norm2 += (c / scale) * (c / scale);
+        }
+        let norm = norm2.sqrt();
         let mut unit = normal;
         for c in &mut unit {
-            *c *= inv;
+            *c = *c / scale / norm;
         }
         Self::Halfspace {
             normal: unit,
-            offset: offset * inv,
+            offset: offset / scale / norm,
         }
     }
 

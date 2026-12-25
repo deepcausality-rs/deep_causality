@@ -160,22 +160,6 @@ fn quarter_cylinder_3d<R: RealField + FromPrimitive>() {
     assert_eq!(cell.fragments()[0].source(), SourceGeometry::Cylinder);
 }
 
-// -- Unsupported combinations error rather than silently mis-clip -----------------------
-
-#[test]
-fn ball_in_3d_is_rejected() {
-    let prim = Primitive::<3, f64>::ball([0.0, 0.0, 0.0], 1.0);
-    let res = CutCell::from_box(&prim, [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
-    assert!(res.is_err());
-}
-
-#[test]
-fn cylinder_in_2d_is_rejected() {
-    let prim = Primitive::<2, f64>::cylinder(0, [0.0, 0.0], 1.0);
-    let res = CutCell::from_box(&prim, [0.0, 0.0], [1.0, 1.0]);
-    assert!(res.is_err());
-}
-
 // -- f64 and Float106 instantiations ----------------------------------------------------
 
 #[test]

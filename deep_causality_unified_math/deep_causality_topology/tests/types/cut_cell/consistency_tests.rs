@@ -236,13 +236,17 @@ fn from_primitive_is_sparse() {
     let prim = Primitive::<2, f64>::ball([0.0, 0.0], 1.5);
     let reg = CutCellRegistry::from_primitive(&lattice, &geom, &prim).unwrap();
 
-    // Sized to the boundary, not the 36-cell volume.
-    assert!(!reg.is_empty());
-    assert!(
-        reg.len() < 36,
-        "registry should be sparse, got {}",
-        reg.len()
-    );
+    // Of the 36 cells only the four around the origin's quadrant are touched: the corner `(1, 1)`
+    // lies inside the disk and the next grid lines, at 2, outside it.
+    let mut bases: Vec<[usize; 2]> = lattice
+        .cells(2)
+        .enumerate()
+        .filter(|(id, _)| reg.get(*id).is_some())
+        .map(|(_, cell)| *cell.position())
+        .collect();
+    bases.sort_unstable();
+    assert_eq!(bases, [[0, 0], [0, 1], [1, 0], [1, 1]]);
+    assert_eq!(reg.len(), 4);
 }
 
 #[test]

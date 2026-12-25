@@ -270,7 +270,7 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
     ///
     /// Aperture weighting: a parallel edge sitting at a perpendicular face corner is weighted by
     /// the product of that corner's per-axis face apertures, normalised so the row's weights sum to
-    /// one; an edge bounded only by dry faces drops out. On a fully-wetted cut (every aperture `1`)
+    /// one; an edge on a dry face drops out. On a fully-wetted cut (every aperture `1`)
     /// the weights reduce to the uniform cell-centre average. Full `Fluid` and full `Solid` cells
     /// (no fragments / not `Cut`) contribute nothing here — a `Solid` cell's zero-interior pin is
     /// the staircase path's job (it has no wetted face). The `target` is `0` (static body); a
@@ -350,6 +350,8 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
         base: &[usize; D],
     ) -> [Vec<(usize, R)>; D] {
         let apertures = cut.apertures();
+        let shape = complex.shape();
+        let periodic = complex.periodic();
         core::array::from_fn(|i| {
             let perp: Vec<usize> = (0..D).filter(|&c| c != i).collect();
             let num_corners = 1usize << perp.len();
@@ -361,6 +363,9 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
                 for (bit, &c) in perp.iter().enumerate() {
                     let side = (corner >> bit) & 1;
                     q[c] = base[c] + side;
+                    if periodic[c] && q[c] == shape[c] {
+                        q[c] = 0;
+                    }
                     w *= apertures[c][side];
                 }
                 let edge = complex.edge_index(q, i);
@@ -371,7 +376,7 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
                 for (_, w) in weighted.iter_mut() {
                     *w /= weight_sum;
                 }
-                // An edge bounded only by dry faces carries zero weight; drop it from the row.
+                // An edge on a dry face carries zero weight; drop it from the row.
                 weighted.retain(|(_, w)| *w != R::zero());
             } else {
                 let mut count = R::zero();
@@ -521,44 +526,46 @@ fn constraint_row<const D: usize, R: RealField>(
 /// standard basis, skipping directions that collapse against the normal or earlier tangents. For
 /// `D = 2` this is the single in-plane perpendicular; for `D = 3`, two tangents spanning the wall.
 fn wall_tangents<const D: usize, R: RealField>(n_hat: &[R; D]) -> Vec<[R; D]> {
-    let mut tangents: Vec<[R; D]> = Vec::new();
+    let mut frame: Vec<[R; D]> = vec![*n_hat];
     for axis in 0..D {
-        if tangents.len() == D - 1 {
+        if frame.len() == D {
             break;
         }
         let mut v = [R::zero(); D];
         v[axis] = R::one();
-        // Remove the normal component.
-        let mut dot_n = R::zero();
-        for d in 0..D {
-            dot_n += v[d] * n_hat[d];
-        }
-        for d in 0..D {
-            v[d] -= dot_n * n_hat[d];
-        }
-        // Remove components along already-accepted tangents.
-        for t in tangents.iter() {
-            let mut dot_t = R::zero();
-            for d in 0..D {
-                dot_t += v[d] * t[d];
-            }
-            for d in 0..D {
-                v[d] -= dot_t * t[d];
-            }
-        }
-        let mut norm_sq = R::zero();
-        for &c in v.iter() {
-            norm_sq += c * c;
-        }
-        // Keep only well-conditioned tangents (cancellation leaves a near-zero residual for the
-        // basis axis most aligned with the normal / a prior tangent).
-        if norm_sq > R::epsilon() {
-            let inv = R::one() / norm_sq.sqrt();
-            for c in v.iter_mut() {
-                *c *= inv;
-            }
-            tangents.push(v);
+        // The first pass leaves an error of `ε / |residual|` along the frame; the second removes
+        // it.
+        if orthonormalize(&mut v, &frame) {
+            orthonormalize(&mut v, &frame);
+            frame.push(v);
         }
     }
-    tangents
+    frame.split_off(1)
+}
+
+/// Remove from `v` its components along the orthonormal `frame` and scale the residual to unit
+/// length. Returns `false`, leaving the residual unscaled, when cancellation leaves too little of
+/// it to carry a direction.
+fn orthonormalize<const D: usize, R: RealField>(v: &mut [R; D], frame: &[[R; D]]) -> bool {
+    for f in frame {
+        let mut dot = R::zero();
+        for d in 0..D {
+            dot += v[d] * f[d];
+        }
+        for d in 0..D {
+            v[d] -= dot * f[d];
+        }
+    }
+    let mut norm_sq = R::zero();
+    for &c in v.iter() {
+        norm_sq += c * c;
+    }
+    if norm_sq <= R::epsilon() {
+        return false;
+    }
+    let inv = R::one() / norm_sq.sqrt();
+    for c in v.iter_mut() {
+        *c *= inv;
+    }
+    true
 }

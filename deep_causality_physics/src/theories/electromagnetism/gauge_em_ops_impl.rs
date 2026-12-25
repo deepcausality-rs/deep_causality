@@ -68,14 +68,14 @@ where
             f_data[offset + 12] = -ez; // F_30
 
             // F_ij = -epsilon_ijk B_k
-            f_data[offset + 11] = bx;
-            f_data[offset + 14] = -bx; // F_32
+            f_data[offset + 11] = -bx; // F_23
+            f_data[offset + 14] = bx;
 
-            f_data[offset + 13] = by;
-            f_data[offset + 7] = -by; // F_13
+            f_data[offset + 13] = -by; // F_31
+            f_data[offset + 7] = by;
 
-            f_data[offset + 6] = bz;
-            f_data[offset + 9] = -bz; // F_21
+            f_data[offset + 6] = -bz; // F_12
+            f_data[offset + 9] = bz;
         }
 
         let field_strength =
@@ -164,9 +164,10 @@ where
         let data = f_tensor.data();
 
         let b_vec: Vec<S> = if data.len() >= 16 {
-            let bx = data[11];
-            let by = -data[7];
-            let bz = data[6];
+            // F_ij = -epsilon_ijk B_k
+            let bx = S::zero() - data[11];
+            let by = data[7];
+            let bz = S::zero() - data[6];
 
             let mut v: Vec<S> = vec![S::zero(); 16];
             v[2] = bx;

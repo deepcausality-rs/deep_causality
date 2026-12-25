@@ -4,6 +4,7 @@
  */
 
 use deep_causality_tensor::CausalTensor;
+use deep_causality_topology::utils_tests::tetrahedron;
 use deep_causality_topology::{BaseTopology, Manifold, PointCloud, SimplicialManifold};
 
 // Setup function to create a manifold from a point cloud
@@ -49,4 +50,24 @@ fn test_num_elements_at_grade() {
 
     // Grade 3: None (doesn't exist)
     assert_eq!(manifold.num_elements_at_grade(3), None);
+}
+
+/// A tetrahedron has a different cell count at each of the grades 0, 1 and 3, so a grade that
+/// reads its neighbour's skeleton shows up.
+fn setup_tetrahedron_manifold() -> SimplicialManifold<f64, f64> {
+    Manifold::new(
+        tetrahedron(),
+        CausalTensor::new((0..15).map(f64::from).collect(), vec![15]).unwrap(),
+        0,
+    )
+    .unwrap()
+}
+
+#[test]
+fn tetrahedron_counts_per_grade() {
+    let manifold = setup_tetrahedron_manifold();
+    assert_eq!(manifold.dimension(), 3);
+    assert_eq!(manifold.len(), 15);
+    let counts: Vec<_> = (0..5).map(|g| manifold.num_elements_at_grade(g)).collect();
+    assert_eq!(counts, [Some(4), Some(6), Some(4), Some(1), None]);
 }

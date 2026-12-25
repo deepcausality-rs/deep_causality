@@ -29,10 +29,31 @@ use deep_causality_topology::utils_tests::{
 };
 use deep_causality_topology::{
     CellularComplex, ChainComplex, Cochain, LatticeCell, LatticeComplex, Simplex, SplittableCell,
-    TopologyError, cup_product, cup_product_n,
+    TopologyError, TopologyErrorEnum, cup_product, cup_product_n,
 };
 
 const TOL: f64 = 1e-9;
+
+fn assert_length_error<T: std::fmt::Debug>(result: Result<T, TopologyError>, side: &str) {
+    match result.expect_err("a wrong length").0 {
+        TopologyErrorEnum::DimensionMismatch(msg) => assert!(msg.starts_with(side), "{msg}"),
+        other => panic!("expected DimensionMismatch, got {other:?}"),
+    }
+}
+
+fn assert_grade_error<T: std::fmt::Debug>(result: Result<T, TopologyError>) {
+    match result.expect_err("a degree the complex does not have").0 {
+        TopologyErrorEnum::InvalidGradeOperation(_) => {}
+        other => panic!("expected InvalidGradeOperation, got {other:?}"),
+    }
+}
+
+fn assert_input_error<T: std::fmt::Debug>(result: Result<T, TopologyError>) {
+    match result.expect_err("no factor to multiply").0 {
+        TopologyErrorEnum::InvalidInput(_) => {}
+        other => panic!("expected InvalidInput, got {other:?}"),
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Slice-shaped adapters over the `Cochain` API.
@@ -183,7 +204,7 @@ fn wrong_length_left_cochain_is_rejected() {
     let c = tetrahedron();
     let a = vec![0.0; c.num_cells(1) + 1];
     let b = pseudo_cochain(c.num_cells(1), 2);
-    assert!(cup(&c, &a, 1, &b, 1).is_err());
+    assert_length_error(cup(&c, &a, 1, &b, 1), "left");
 }
 
 #[test]
@@ -191,7 +212,7 @@ fn wrong_length_right_cochain_is_rejected() {
     let c = tetrahedron();
     let a = pseudo_cochain(c.num_cells(1), 1);
     let b = vec![0.0; c.num_cells(1) - 1];
-    assert!(cup(&c, &a, 1, &b, 1).is_err());
+    assert_length_error(cup(&c, &a, 1, &b, 1), "right");
 }
 
 #[test]
@@ -201,14 +222,14 @@ fn degree_sum_exceeding_the_complex_is_rejected() {
     let c = LatticeComplex::<2, f64>::square_torus(3);
     let a = pseudo_cochain(c.num_cells(1), 1);
     let b = pseudo_cochain(c.num_cells(2), 2);
-    assert!(cup(&c, &a, 1, &b, 2).is_err());
+    assert_grade_error(cup(&c, &a, 1, &b, 2));
 }
 
 #[test]
 fn n_fold_rejects_an_empty_factor_list() {
     let c = tetrahedron();
     let factors: [(&[f64], usize); 0] = [];
-    assert!(cup_n(&c, &factors).is_err());
+    assert_input_error(cup_n(&c, &factors));
 }
 
 // --------------------------------------------------------------------------
@@ -316,14 +337,11 @@ fn triple_product_on_a_two_dimensional_complex_is_rejected() {
         pseudo_cochain(n, 5),
         pseudo_cochain(n, 7),
     );
-    assert!(
-        cup_n(
-            &c,
-            &[(x.as_slice(), 1), (y.as_slice(), 1), (z.as_slice(), 1)]
-        )
-        .is_err(),
-        "degree 3 does not exist on a surface"
-    );
+    // Degree 3 does not exist on a surface.
+    assert_grade_error(cup_n(
+        &c,
+        &[(x.as_slice(), 1), (y.as_slice(), 1), (z.as_slice(), 1)],
+    ));
 }
 
 // --------------------------------------------------------------------------
@@ -548,14 +566,9 @@ fn n_fold_validates_every_factor_length() {
     let c = tetrahedron();
     let good = pseudo_cochain(c.num_cells(1), 3);
     let bad = vec![0.0; c.num_cells(1) + 1];
-    assert!(
-        cup_n(&c, &[(good.as_slice(), 1), (bad.as_slice(), 1)]).is_err(),
-        "a wrong-length factor must be rejected wherever it appears"
-    );
-    assert!(
-        cup_n(&c, &[(bad.as_slice(), 1), (good.as_slice(), 1)]).is_err(),
-        "including in first position"
-    );
+    let (good, bad) = (good.as_slice(), bad.as_slice());
+    assert_length_error(cup_n(&c, &[(good, 1), (bad, 1)]), "right");
+    assert_length_error(cup_n(&c, &[(bad, 1), (good, 1)]), "first");
 }
 
 #[test]
@@ -626,8 +639,8 @@ fn degree_sum_that_overflows_is_rejected() {
     let c = tetrahedron();
     let a = pseudo_cochain(c.num_cells(1), 1);
     let b = pseudo_cochain(c.num_cells(1), 2);
-    assert!(cup(&c, &a, usize::MAX, &b, 1).is_err());
-    assert!(cup(&c, &a, 1, &b, usize::MAX).is_err());
+    assert_grade_error(cup(&c, &a, usize::MAX, &b, 1));
+    assert_grade_error(cup(&c, &a, 1, &b, usize::MAX));
 }
 
 #[test]
@@ -639,10 +652,15 @@ fn n_fold_rejects_a_first_factor_above_the_maximum_dimension() {
     let c = LatticeComplex::<2, f64>::square_torus(3);
     let empty: Vec<f64> = Vec::new();
     assert_eq!(c.num_cells(99), 0, "the degree really does have no cells");
-    assert!(
-        cup_n(&c, &[(empty.as_slice(), 99)]).is_err(),
-        "single factor above max_dim must be rejected"
-    );
+    assert_grade_error(cup_n(&c, &[(empty.as_slice(), 99)]));
+}
+
+#[test]
+fn n_fold_accepts_a_single_factor_of_the_top_degree() {
+    let c = LatticeComplex::<2, f64>::square_torus(3);
+    let top = pseudo_cochain(c.num_cells(2), 9);
+    let out = cup_n(&c, &[(top.as_slice(), 2)]).expect("degree 2 exists on a surface");
+    assert_eq!(out, top);
 }
 
 #[test]
@@ -651,13 +669,8 @@ fn the_two_apis_agree_on_an_out_of_range_degree() {
     let c = LatticeComplex::<2, f64>::square_torus(3);
     let empty: Vec<f64> = Vec::new();
     let a = pseudo_cochain(c.num_cells(0), 5);
-    let binary = cup(&c, &empty, 99, &a, 0).is_err();
-    let nfold = cup_n(&c, &[(empty.as_slice(), 99), (a.as_slice(), 0)]).is_err();
-    assert_eq!(
-        binary, nfold,
-        "binary and n-fold disagree on the grade contract"
-    );
-    assert!(binary);
+    assert_grade_error(cup(&c, &empty, 99, &a, 0));
+    assert_grade_error(cup_n(&c, &[(empty.as_slice(), 99), (a.as_slice(), 0)]));
 }
 
 #[test]
@@ -729,24 +742,6 @@ fn test_the_n_fold_form_takes_one_type_rather_than_tuples() {
     let ab = cup_product(&c, &factors[0], &factors[1]).unwrap();
     let abc = cup_product(&c, &ab, &factors[2]).unwrap();
     assert_eq!(out.values(), abc.values());
-}
-
-#[test]
-fn test_a_wrong_length_is_caught_against_the_stated_degree() {
-    // The degree travels with the values, so the length check has something to
-    // check against without the caller passing the degree a second time.
-    let c = tetrahedron();
-    let short = Cochain::new(vec![1.0; c.num_cells(1) - 1], 1);
-    let ok = Cochain::new(pseudo_cochain(c.num_cells(1), 3), 1);
-    assert!(cup_product(&c, &short, &ok).is_err());
-    assert!(cup_product(&c, &ok, &short).is_err());
-}
-
-#[test]
-fn test_an_empty_factor_list_is_still_rejected() {
-    let c = tetrahedron();
-    let none: [Cochain<f64>; 0] = [];
-    assert!(cup_product_n(&c, &none).is_err());
 }
 
 #[test]

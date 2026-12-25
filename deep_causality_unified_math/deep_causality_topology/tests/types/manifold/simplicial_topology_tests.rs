@@ -4,8 +4,9 @@
  */
 
 use deep_causality_tensor::CausalTensor;
+use deep_causality_topology::utils_tests::tetrahedron;
 use deep_causality_topology::{
-    Manifold, PointCloud, Simplex, SimplicialManifold, SimplicialTopology,
+    Manifold, PointCloud, Simplex, SimplicialManifold, SimplicialTopology, TopologyErrorEnum,
 };
 
 // Setup function to create a manifold from a point cloud
@@ -42,48 +43,53 @@ fn test_num_simplices_at_grade() {
     assert_eq!(manifold.num_simplices_at_grade(2).unwrap(), 1);
 
     // Grade 3: Error
-    assert!(manifold.num_simplices_at_grade(3).is_err());
+    let err = manifold.num_simplices_at_grade(3).unwrap_err();
+    assert!(matches!(err.0, TopologyErrorEnum::DimensionMismatch(_)));
 }
 
 #[test]
 fn test_get_simplex() {
     let manifold = setup_triangle_manifold();
 
-    // Get a vertex (0-simplex)
-    let s0 = manifold.get_simplex(0, 0).unwrap();
-    assert_eq!(s0.vertices().len() - 1, 0);
+    assert_eq!(manifold.get_simplex(0, 2).unwrap().vertices(), &[2]);
+    assert_eq!(manifold.get_simplex(1, 1).unwrap().vertices(), &[0, 2]);
+    assert_eq!(manifold.get_simplex(2, 0).unwrap().vertices(), &[0, 1, 2]);
 
-    // Get an edge (1-simplex)
-    let s1 = manifold.get_simplex(1, 0).unwrap();
-    assert_eq!(s1.vertices().len() - 1, 1);
-
-    // Get a face (2-simplex)
-    let s2 = manifold.get_simplex(2, 0).unwrap();
-    assert_eq!(s2.vertices().len() - 1, 2);
-
-    // Out of bounds
-    assert!(manifold.get_simplex(0, 99).is_err());
-
-    // Invalid grade
-    assert!(manifold.get_simplex(5, 0).is_err());
+    let err = manifold.get_simplex(0, 3).unwrap_err();
+    assert!(matches!(err.0, TopologyErrorEnum::IndexOutOfBounds(_)));
+    let err = manifold.get_simplex(3, 0).unwrap_err();
+    assert!(matches!(err.0, TopologyErrorEnum::DimensionMismatch(_)));
 }
 
 #[test]
 fn test_contains_simplex() {
     let manifold = setup_triangle_manifold();
 
-    // Reconstruct a known simplex
-    // The triangulation determines exact indices, but usually vertices are 0, 1, 2.
-    // Let's get one from the manifold to be sure.
-    let real_simplex = manifold.get_simplex(0, 0).unwrap();
-    assert!(manifold.contains_simplex(real_simplex));
+    for present in [vec![0], vec![1, 2], vec![0, 1, 2]] {
+        assert!(manifold.contains_simplex(&Simplex::new(present)));
+    }
+    for absent in [vec![3], vec![1, 3], vec![0, 1, 3]] {
+        assert!(!manifold.contains_simplex(&Simplex::new(absent)));
+    }
+}
 
-    // Construct a simplex that definitely exists (a vertex)
-    // Vertices are labeled 0, 1, 2 probably.
-    let v0 = Simplex::new(vec![0]);
-    assert!(manifold.contains_simplex(&v0));
+/// A tetrahedron has a different cell count at each of the grades 0, 1 and 3, so a grade that
+/// reads its neighbour's skeleton shows up.
+fn setup_tetrahedron_manifold() -> SimplicialManifold<f64, f64> {
+    Manifold::new(
+        tetrahedron(),
+        CausalTensor::new((0..15).map(f64::from).collect(), vec![15]).unwrap(),
+        0,
+    )
+    .unwrap()
+}
 
-    // Construct a simplex that doesn't exist (invalid vertex)
-    let v_bad = Simplex::new(vec![999]);
-    assert!(!manifold.contains_simplex(&v_bad));
+#[test]
+fn tetrahedron_counts_per_grade() {
+    let manifold = setup_tetrahedron_manifold();
+    assert_eq!(manifold.max_simplex_dimension(), 3);
+    let counts: Vec<_> = (0..4)
+        .map(|g| manifold.num_simplices_at_grade(g).unwrap())
+        .collect();
+    assert_eq!(counts, [4, 6, 4, 1]);
 }

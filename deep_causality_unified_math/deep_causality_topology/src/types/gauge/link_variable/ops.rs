@@ -172,9 +172,11 @@ impl<
     /// which is the closest unitary matrix to M in Frobenius norm. The zero matrix projects to
     /// the identity.
     ///
-    /// The Newton–Schulz iteration maps each singular value σ of the normalised input to
-    /// σ(3 − σ²)/2, so a zero singular value stays zero and a rank-deficient input has no unitary
-    /// limit. The projection is accepted only when `‖X†X − I‖²_F` ends at or below `√ε` of `R`.
+    /// The input is divided by its largest component and then by its Frobenius norm, so the result
+    /// does not depend on the scale of the input. The Newton–Schulz iteration maps each singular
+    /// value σ to σ(3 − σ²)/2, so a zero singular value stays zero and a rank-deficient input has
+    /// no unitary limit. Convergence is quadratic: the step taken from a residual
+    /// `‖X†X − I‖_F < √ε` leaves one of order `ε`, the working precision of `R`, and is the last.
     ///
     /// # Returns
     ///
@@ -196,27 +198,33 @@ impl<
         // X_{k+1} = 0.5 * X_k (3I - X_k^T X_k)
         // Converges to U where M = UP, P positive semi-definite
 
-        let mut x = self.clone();
-        let epsilon = R::from_f64(1e-24).ok_or_else(|| {
-            LinkVariableError::NumericalError("Failed to convert 1e-24 to T".to_string())
-        })?;
+        // The largest component in modulus. A NaN component wins, so it reaches the iteration and
+        // fails the convergence test instead of being skipped.
+        let magnitude = self
+            .data
+            .iter()
+            .flat_map(|z| [z.real().abs(), z.imag().abs()])
+            .fold(R::zero(), |m, c| if c.is_nan() || c > m { c } else { m });
 
-        // Normalize by Frobenius norm for numerical stability
-        // norm_sq is R
-        let norm_sq = self.frobenius_norm_sq();
-        let zero = R::zero();
-
-        // Zero matrix - return identity. A NaN norm is not zero: it flows through the iteration
-        // and fails the convergence gate below.
-        if norm_sq == zero {
+        // Zero matrix - return identity
+        if magnitude == R::zero() {
             return Self::try_identity();
         }
 
-        // inv_norm is R
-        let inv_norm = R::one() / norm_sq.sqrt();
-        // Convert R to M for scaling
-        let inv_norm_m = M::from_re_im(inv_norm, R::zero());
-        x = x.scale(&inv_norm_m);
+        // Dividing by the largest component keeps the squares in the Frobenius norm in range.
+        let mut x = Self {
+            data: self
+                .data
+                .iter()
+                .map(|z| M::from_re_im(z.real() / magnitude, z.imag() / magnitude))
+                .collect(),
+            _gauge: PhantomData,
+            _scalar: PhantomData,
+        };
+
+        // Normalize by Frobenius norm for numerical stability: every singular value is at most 1.
+        let inv_norm = R::one() / x.frobenius_norm_sq().sqrt();
+        x = x.scale(&M::from_re_im(inv_norm, R::zero()));
 
         // Newton-Schulz iteration (typically converges in 10-20 iterations)
         let max_iter = 50;
@@ -237,12 +245,8 @@ impl<
             let x_dag = x.dagger();
             let xdx = x_dag.mul(&x);
 
-            // Check convergence before next iteration (compute_identity_deviation returns ||X-I||_F^2)
-            let residual_sq = compute_identity_deviation::<G, M, R>(&xdx);
-            if residual_sq < epsilon {
-                converged = true;
-                break;
-            }
+            // compute_identity_deviation returns ||X†X - I||_F^2
+            let last_step = compute_identity_deviation::<G, M, R>(&xdx) < R::epsilon();
 
             // 3I - X†X
             let identity = Self::try_identity()?;
@@ -254,21 +258,22 @@ impl<
             // X_{k+1} = 0.5 * X * diff
             // order: X * diff * 0.5
             x = x.mul(&diff).scale(&half_m);
+
+            if last_step {
+                converged = true;
+                break;
+            }
         }
 
-        // Out of iterations: accept only a result that is unitary to working precision. A
-        // rank-deficient input keeps a residual of at least one per missing direction, and a
-        // non-finite one a NaN residual; both fail here, before det^{1/N} is taken of a
-        // determinant near zero.
+        // A rank-deficient input keeps a residual of at least one per missing direction, and a
+        // non-finite one a NaN residual; both end here, before det^{1/N} is taken of a determinant
+        // near zero.
         if !converged {
-            let residual_sq = compute_identity_deviation::<G, M, R>(&x.dagger().mul(&x));
-            if residual_sq.is_nan() || residual_sq > R::epsilon().sqrt() {
-                return Err(LinkVariableError::NumericalError(
-                    "SU(N) projection did not converge: the input is singular, too \
-                     ill-conditioned, or not finite"
-                        .to_string(),
-                ));
-            }
+            return Err(LinkVariableError::NumericalError(
+                "SU(N) projection did not converge: the input is singular, too \
+                 ill-conditioned, or not finite"
+                    .to_string(),
+            ));
         }
 
         // Ensure determinant = 1 for SU(N) by dividing by det^{1/N}

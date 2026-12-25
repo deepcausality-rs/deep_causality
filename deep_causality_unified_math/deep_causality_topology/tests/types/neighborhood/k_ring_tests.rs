@@ -49,3 +49,66 @@ fn test_k_ring_invalid_cell_id_is_empty() {
     let n: Vec<_> = KRing::<2>.neighbors(&c, 9999).collect();
     assert!(n.is_empty());
 }
+
+/// The cells at Chebyshev distance `1..=k`, by scanning every cell of the grid.
+fn brute_force<const D: usize>(
+    cells: [usize; D],
+    periodic: [bool; D],
+    k: usize,
+    target: usize,
+) -> Vec<usize> {
+    let position = |mut id: usize| -> [usize; D] {
+        core::array::from_fn(|a| {
+            let p = id % cells[a];
+            id /= cells[a];
+            p
+        })
+    };
+    let t = position(target);
+    (0..cells.iter().product())
+        .filter(|&id| {
+            let p = position(id);
+            let distance = (0..D)
+                .map(|a| {
+                    let d = p[a].abs_diff(t[a]);
+                    if periodic[a] { d.min(cells[a] - d) } else { d }
+                })
+                .max()
+                .expect("a grid has at least one axis");
+            distance >= 1 && distance <= k
+        })
+        .collect()
+}
+
+/// Checks `KRing<K>` at every cell of a grid with `cells` top cells per axis.
+fn check_every_cell<const K: usize, const D: usize>(cells: [usize; D], periodic: [bool; D]) {
+    let shape = core::array::from_fn(|a| cells[a] + usize::from(!periodic[a]));
+    let c = LatticeComplex::<D, f64>::new(shape, periodic);
+    for target in 0..cells.iter().product() {
+        let mut got: Vec<_> = KRing::<K>.neighbors(&c, target).collect();
+        got.sort_unstable();
+        assert_eq!(
+            got,
+            brute_force(cells, periodic, K, target),
+            "K = {K}, cells {cells:?}, periodic {periodic:?}, target {target}"
+        );
+    }
+}
+
+#[test]
+fn test_k_ring_lists_each_cell_within_the_distance_once() {
+    check_every_cell::<1, 2>([4, 3], [false, true]);
+    check_every_cell::<2, 2>([6, 5], [false, false]);
+    check_every_cell::<2, 2>([7, 4], [true, false]);
+    check_every_cell::<1, 3>([3, 4, 5], [false, true, false]);
+    check_every_cell::<2, 3>([5, 6, 3], [true, false, false]);
+}
+
+#[test]
+fn test_k_ring_on_an_axis_the_ring_wraps_around() {
+    // Several offsets reach the same cell, and some reach the target itself.
+    check_every_cell::<1, 2>([2, 5], [true, true]);
+    check_every_cell::<1, 2>([1, 4], [true, false]);
+    check_every_cell::<2, 2>([3, 4], [true, true]);
+    check_every_cell::<3, 1>([5], [true]);
+}

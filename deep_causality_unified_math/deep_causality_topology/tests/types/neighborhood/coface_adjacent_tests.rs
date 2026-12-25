@@ -6,7 +6,8 @@
 //! Tests for `CofaceAdjacent` — chain-complex-generic coface adjacency.
 
 use deep_causality_topology::{
-    CofaceAdjacent, Neighborhood, Simplex, SimplicialComplex, SimplicialComplexBuilder,
+    CofaceAdjacent, LatticeComplex, Neighborhood, Simplex, SimplicialComplex,
+    SimplicialComplexBuilder,
 };
 
 fn triangle_complex() -> SimplicialComplex<f64> {
@@ -75,12 +76,25 @@ fn test_coface_adjacent_zero_max_dim_is_empty() {
 }
 
 #[test]
-fn test_coface_adjacent_iterator_drains() {
-    // Smoke-check `CofaceAdjacentIter::next` end-condition: after collecting all
-    // items the iterator yields `None`.
-    let c = triangle_complex();
-    let mut it = CofaceAdjacent.neighbors(&c, 0);
-    let _first = it.next();
-    while it.next().is_some() {}
-    assert!(it.next().is_none());
+fn test_coface_adjacent_matches_the_positions_of_the_incident_cubes() {
+    // On an open 2D grid of 3 x 2 cubes with id = p0 + 3 * p1, an edge along axis 1 at position
+    // `p` bounds the cubes to its left and right, an edge along axis 0 those below and above.
+    let c = LatticeComplex::<2, f64>::new([4, 3], [false, false]);
+    for (id, edge) in c.iter_cells(1).enumerate() {
+        let [x, y] = *edge.position();
+        let along = edge.orientation().trailing_zeros() as usize;
+        let across = 1 - along;
+        let expected: Vec<usize> = [1usize, 0]
+            .into_iter()
+            .filter_map(|back| {
+                let mut p = [x, y];
+                p[across] = p[across].checked_sub(back)?;
+                (p[0] < 3 && p[1] < 2).then_some(p[0] + 3 * p[1])
+            })
+            .collect();
+        let got: Vec<_> = CofaceAdjacent.neighbors(&c, id).collect();
+        assert_eq!(got, expected, "edge {id} along {along} at {:?}", [x, y]);
+    }
+    let edges = c.iter_cells(1).count();
+    assert_eq!(CofaceAdjacent.neighbors(&c, edges).count(), 0);
 }

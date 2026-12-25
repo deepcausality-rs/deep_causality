@@ -178,3 +178,47 @@ fn top_cell_volume_panics_on_wrong_grade() {
     let edge = LatticeCell::edge([0, 0], 0); // grade 1, not D=2
     let _ = geom.top_cell_volume(&lattice, &edge);
 }
+
+// -- Per-edge path with a different length on every edge ----------------------------
+
+#[test]
+fn per_edge_volume_is_the_product_of_the_edges_at_the_base_vertex() {
+    let lattice = LatticeComplex::<3, f64>::new([3, 2, 4], [true, false, false]);
+    let edges: Vec<LatticeCell<3>> = lattice.iter_cells(1).collect();
+    // Square roots of distinct primes have no accidental product relations.
+    let lengths: Vec<f64> = (2u32..)
+        .filter(|n| (2..*n).all(|d| n % d != 0))
+        .take(edges.len())
+        .map(|p| f64::from(p).sqrt())
+        .collect();
+    let geom = CubicalReggeGeometry::<3, f64>::from_edge_lengths(lengths.clone());
+
+    for grade in 0..=3 {
+        for cell in lattice.iter_cells(grade) {
+            let want: f64 = (0..3)
+                .filter(|axis| cell.orientation() & (1 << axis) != 0)
+                .map(|axis| {
+                    let edge = LatticeCell::edge(*cell.position(), axis);
+                    let index = edges.iter().position(|e| *e == edge);
+                    lengths[index.expect("a cell contains the edges at its base vertex")]
+                })
+                .product();
+            let got = geom.cell_volume(&lattice, &cell);
+            assert!(
+                (got - want).abs() <= 1e-13 * want,
+                "{cell:?}: {got} vs {want}"
+            );
+        }
+    }
+}
+
+#[test]
+fn uniform_volume_is_the_length_to_the_power_of_the_grade() {
+    let lattice = open_cube_3();
+    let geom: CubicalReggeGeometry<3, f64> = CubicalReggeGeometry::uniform(3.0);
+    for (grade, want) in [1.0, 3.0, 9.0, 27.0].into_iter().enumerate() {
+        for cell in lattice.iter_cells(grade) {
+            assert_eq!(geom.cell_volume(&lattice, &cell), want);
+        }
+    }
+}

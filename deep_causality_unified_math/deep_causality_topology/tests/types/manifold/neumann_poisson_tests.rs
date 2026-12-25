@@ -233,7 +233,11 @@ fn direct_path_ignores_iteration_budget() {
         tolerance: Some(1e-12),
         max_iterations: Some(1),
     };
-    assert!(m.leray_project_opts(&omega, &opts).is_ok());
+    let projection = m
+        .leray_project_opts(&omega, &opts)
+        .expect("the solve converges");
+    let div = m.codifferential_of(projection.projected().as_slice(), 1);
+    assert!(sup(div.into_vec()) < 1e-12);
 }
 
 /// Extent-1 wall axes cannot carry the DCT-I basis: the solve falls back
@@ -246,7 +250,9 @@ fn degenerate_wall_extent_falls_back_to_cg() {
     );
     let n1 = m.complex().num_cells(1);
     let omega = CausalTensor::new(random_cochain(n1, 139), vec![n1]).unwrap();
-    assert!(m.leray_project(&omega).is_ok());
+    let projection = m.leray_project(&omega).expect("the solve converges");
+    let div = m.codifferential_of(projection.projected().as_slice(), 1);
+    assert!(sup(div.into_vec()) < 1e-8);
 }
 
 #[test]

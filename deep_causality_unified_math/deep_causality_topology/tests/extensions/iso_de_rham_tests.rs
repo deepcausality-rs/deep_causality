@@ -9,10 +9,11 @@
 //! smooth fields live with the operator tests in
 //! `tests/types/manifold/de_rham_tests.rs`.
 
+use deep_causality_algebra::iso::witness::Iso;
 use deep_causality_algebra::iso::witness::test_support::assert_witness_iso_round_trip;
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
-    ChainComplex, CubicalReggeGeometry, DeRhamSharpIso, LatticeComplex, Manifold,
+    CellularComplex, ChainComplex, CubicalReggeGeometry, DeRhamSharpIso, LatticeComplex, Manifold,
 };
 
 fn unit_manifold(lattice: LatticeComplex<2, f64>) -> Manifold<LatticeComplex<2, f64>, f64> {
@@ -38,4 +39,31 @@ fn iso_witness_round_trip_law_on_constants() {
         (manifold.clone(), vertex_side),
         (manifold, edge_side),
     );
+}
+
+/// The two directions are the flat and sharp maps, which differ once the spacing is not one: a
+/// constant field `(3, −5)` integrates to `3 · 1/2` along the x-edges and `−5 · 2` along the y-edges.
+#[test]
+fn iso_witness_maps_vectors_to_line_integrals_and_back() {
+    let lattice = LatticeComplex::<2, f64>::new([3, 4], [true, true]);
+    let vertex_side = CausalTensor::new([3.0, -5.0].repeat(12), vec![24]).unwrap();
+    let integrals: Vec<f64> = lattice
+        .cells(1)
+        .map(|edge| if edge.orientation() == 1 { 1.5 } else { -10.0 })
+        .collect();
+    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+    let manifold = Manifold::from_cubical_with_metric(
+        lattice,
+        CausalTensor::new(vec![0.0; total], vec![total]).unwrap(),
+        CubicalReggeGeometry::<2, f64>::per_axis([0.5, 2.0]),
+        0,
+    );
+
+    let (carrier, edge_side) = DeRhamSharpIso::to_target((manifold.clone(), vertex_side.clone()));
+    assert_eq!(edge_side.as_slice(), integrals);
+    assert_eq!(carrier, manifold);
+
+    let (carrier, back) = DeRhamSharpIso::to_source((carrier, edge_side));
+    assert_eq!(back, vertex_side);
+    assert_eq!(carrier, manifold);
 }

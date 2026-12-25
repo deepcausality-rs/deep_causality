@@ -10,7 +10,8 @@
 //! exists. The degenerate grades are returned owned, carrying the shape their dimension
 //! implies rather than a shapeless empty matrix: `∂₀` is `0 × num_cells(0)`, and a grade
 //! above the top is `num_cells(k - 1) × num_cells(k)`. That keeps
-//! `cols(∂ₖ) == rows(∂ₖ₊₁)` at both ends.
+//! `cols(∂ₖ) == rows(∂ₖ₊₁)` at both ends. A `δₖ` the complex
+//! was built without is the transpose of `∂ₖ₊₁`, at every grade.
 
 use crate::traits::cell::Cell;
 use crate::traits::cellular_complex::CellularComplex;
@@ -91,7 +92,9 @@ impl<T: deep_causality_algebra::RealField> ChainComplex for SimplicialComplex<T>
     fn coboundary_matrix(&self, k: usize) -> Cow<'_, CsrMatrix<i8>> {
         match self.coboundary_operators.get(k) {
             Some(m) => Cow::Borrowed(m),
-            None => Cow::Owned(CsrMatrix::new()),
+            // At the top grade and above, `∂ₖ₊₁` has no columns, so `δₖ` has no rows and its
+            // kernel is all of `Cᵏ`.
+            None => Cow::Owned(self.boundary_matrix(k.saturating_add(1)).transpose()),
         }
     }
 }

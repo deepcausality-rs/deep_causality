@@ -20,6 +20,7 @@ use deep_causality_haft::{Adjunction, HKT};
 use deep_causality_linear::CsrMatrix;
 use deep_causality_linear::CsrMatrixWitness; // Added Witness
 use deep_causality_num::{Float, FromPrimitive};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -271,12 +272,15 @@ impl StokesAdjunction {
         }
 
         // Get coboundary operator C_k = B_{k+1}^T
-        let coboundary_ops = &ctx.complex().coboundary_operators;
-        if k >= coboundary_ops.len() {
-            return DifferentialForm::zero(k + 1, form.dim());
-        }
-
-        let coboundary = &coboundary_ops[k];
+        let complex = ctx.complex();
+        let coboundary = match complex.coboundary_operators.get(k) {
+            Some(stored) => Cow::Borrowed(stored),
+            // `boundary_operators[k]` holds B_{k+1}.
+            None => match complex.boundary_operators.get(k) {
+                Some(boundary) => Cow::Owned(boundary.transpose()),
+                None => return DifferentialForm::zero(k + 1, form.dim()),
+            },
+        };
         let coeffs = form.coefficients().as_slice();
 
         // Get size from shape

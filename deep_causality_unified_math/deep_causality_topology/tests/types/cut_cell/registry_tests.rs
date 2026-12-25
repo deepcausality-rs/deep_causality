@@ -117,3 +117,150 @@ fn dual_fluid_fraction_of_an_interior_edge_on_an_empty_registry_is_one() {
 
     assert_eq!(reg.dual_fluid_fraction(&lattice, &edge), 1.0);
 }
+
+/// A registry over every top cell whose fluid fraction `(id + 1) / (count + 1)` differs from cell
+/// to cell; every third cell is solid instead.
+fn distinct_fractions<const D: usize>(lattice: &LatticeComplex<D, f64>) -> CutCellRegistry<D, f64> {
+    let count = lattice.iter_cells(D).count();
+    let mut reg = CutCellRegistry::new();
+    for id in 0..count {
+        let fraction = (id + 1) as f64 / (count + 1) as f64;
+        let cut = if id % 3 == 0 {
+            CutCell::solid(2.0)
+        } else {
+            CutCell::cut(2.0, 2.0 * fraction, [[0.5; 2]; D], Vec::new())
+        };
+        reg.insert(id, cut);
+    }
+    reg
+}
+
+/// The top cells that have `cell` on their boundary, found by scanning all of them: the cube at
+/// `base` spans `base[a]..=base[a] + 1` along every axis.
+fn incident_cubes<const D: usize>(
+    lattice: &LatticeComplex<D, f64>,
+    cell: &LatticeCell<D>,
+) -> Vec<usize> {
+    lattice
+        .iter_cells(D)
+        .enumerate()
+        .filter(|(_, cube)| {
+            (0..D).all(|a| {
+                let (p, b) = (cell.position()[a], cube.position()[a]);
+                let upper = if lattice.periodic()[a] {
+                    (b + 1) % lattice.shape()[a]
+                } else {
+                    b + 1
+                };
+                let spans = cell.orientation() & (1 << a) != 0;
+                p == b || (!spans && p == upper)
+            })
+        })
+        .map(|(id, _)| id)
+        .collect()
+}
+
+fn check_incidence_accessors<const D: usize>(shape: [usize; D], periodic: [bool; D]) {
+    let lattice = LatticeComplex::<D, f64>::new(shape, periodic);
+    let reg = distinct_fractions(&lattice);
+    for k in 0..=D {
+        for cell in lattice.iter_cells(k) {
+            let sum: f64 = incident_cubes(&lattice, &cell)
+                .into_iter()
+                .map(|id| {
+                    reg.get(id)
+                        .expect("every cell is recorded")
+                        .volume_fraction()
+                })
+                .sum();
+            let want = sum / (1u32 << (D - k)) as f64;
+            let got = reg.dual_fluid_fraction(&lattice, &cell);
+            assert!(
+                (got - want).abs() < TOL,
+                "{periodic:?}, {cell:?}: got {got}, want {want}"
+            );
+        }
+    }
+    let pinned: Vec<usize> = lattice
+        .iter_cells(1)
+        .enumerate()
+        .filter(|(_, edge)| {
+            incident_cubes(&lattice, edge)
+                .into_iter()
+                .any(|id| id % 3 == 0)
+        })
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(reg.solid_incident_edges(&lattice), pinned, "{periodic:?}");
+    assert!(pinned.len() < lattice.iter_cells(1).count());
+}
+
+#[test]
+fn dual_fractions_and_pinned_edges_follow_from_the_incident_cubes() {
+    for periodic in [[false, false], [true, false], [false, true], [true, true]] {
+        check_incidence_accessors([5, 4], periodic);
+    }
+    check_incidence_accessors([4, 5, 3], [false, false, false]);
+    check_incidence_accessors([4, 5, 3], [true, false, true]);
+    check_incidence_accessors([7], [false]);
+}
+
+#[test]
+fn a_dual_fraction_wraps_a_position_given_past_a_periodic_axis() {
+    let lattice = LatticeComplex::<2, f64>::new([5, 4], [true, false]);
+    let reg = distinct_fractions(&lattice);
+    let at = |x| reg.dual_fluid_fraction(&lattice, &LatticeCell::<2>::vertex([x, 1]));
+    assert_eq!(at(5), at(0));
+}
+
+#[test]
+fn cell_merging_raises_only_free_measures_below_the_floor() {
+    let lattice = LatticeComplex::<2, f64>::square_torus(4);
+    let geom = CubicalReggeGeometry::<2, f64>::per_axis([2.0, 3.0]);
+    let base = [1, 2];
+    let top = LatticeCell::<2>::new(base, 0b11);
+    for (fraction, floor, want) in [
+        (0.1, 0.3, 0.3),
+        (0.3, 0.3, 0.3),
+        (0.7, 0.3, 0.7),
+        (0.0, 0.3, 0.0),
+        (0.4, 0.9, 0.9),
+    ] {
+        let mut reg = CutCellRegistry::<2, f64>::new();
+        reg.insert(
+            top_index(&lattice, base),
+            CutCell::cut(6.0, 6.0 * fraction, [[0.5; 2]; 2], Vec::new()),
+        );
+        let reg = reg.with_cell_merging(floor);
+        let volume = reg.clipped_cell_volume(&geom, &lattice, &top);
+        assert!((volume - 6.0 * want).abs() < TOL, "{fraction}: {volume}");
+        // The dual of the top cell itself is the cell's own fraction.
+        let dual = reg.dual_fluid_fraction(&lattice, &top);
+        assert!((dual - want).abs() < TOL, "{fraction}: {dual}");
+        // A vertex of the cell averages it with three fluid cells.
+        let vertex = reg.dual_fluid_fraction(&lattice, &LatticeCell::vertex(base));
+        let mean = ((3.0 + fraction) / 4.0).max(floor);
+        assert!((vertex - mean).abs() < TOL, "{fraction}: {vertex}");
+    }
+}
+
+#[test]
+fn a_registry_built_from_a_map_holds_its_cells() {
+    let cells = std::collections::HashMap::from([
+        (3, CutCell::<2, f64>::solid(1.0)),
+        (5, CutCell::cut(1.0, 0.25, [[0.5; 2]; 2], Vec::new())),
+    ]);
+    let reg = CutCellRegistry::from_map(cells.clone());
+    assert_eq!(reg.len(), 2);
+    assert_eq!(reg.get(3), cells.get(&3));
+    assert_eq!(reg.get(5), cells.get(&5));
+    assert_eq!(reg.cell_merging_floor(), None);
+}
+
+#[test]
+fn the_volume_fraction_of_a_zero_volume_cell_is_zero() {
+    let cut = CutCell::<2, f64>::cut(0.0, 0.0, [[0.5; 2]; 2], Vec::new());
+    assert_eq!(cut.volume_fraction(), 0.0);
+    let cut = CutCell::<2, f64>::cut(8.0, 2.0, [[0.5; 2]; 2], Vec::new());
+    assert_eq!(cut.volume_fraction(), 0.25);
+}

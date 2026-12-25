@@ -9,7 +9,6 @@
 //! - **Hodge orthogonality.** `exact_l2² + co_exact_l2² + harmonic_l2² = ‖α + β + h‖²`.
 //! - **Betti number consistency.** Reports the manifold's Betti numbers verbatim
 //!   in the `[β_0, β_1, β_2, β_3]` slots, zero-padded beyond `max_dim`.
-//! - **Reproducibility.** Same input produces bit-identical output.
 //! - **Sign-flip invariance.** Flipping the sign of the input scalar 0-form
 //!   produces a decomposition whose L2 norms are unchanged (and whose Betti
 //!   numbers depend only on the complex, not the field).
@@ -33,7 +32,8 @@
 
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
-    ChainComplex, CubicalReggeGeometry, LatticeComplex, Manifold, TopologicalInvariants,
+    ChainComplex, CubicalReggeGeometry, HodgeDecomposition, LatticeComplex, Manifold,
+    TopologicalInvariants,
 };
 
 fn unit_manifold_2d_open(side_cells: usize) -> Manifold<LatticeComplex<2, f64>, f64> {
@@ -134,45 +134,37 @@ fn orthogonality_identity_holds_on_3d_open_lattice() {
     assert!(rel < 1e-6, "rel = {rel}");
 }
 
+/// The norms of components with known lengths: `‖(3,4)‖ = 5`, `‖(5,−12)‖ = 13`, `‖(8,15)‖ = 17`.
+/// Each scale is representable while its square is not.
 #[test]
-fn extracted_l2_norms_match_direct_component_norms() {
-    let m = unit_manifold_2d_open(3);
-    let omega = m.exterior_derivative(0);
-    let decomposition = m.hodge_decompose(&omega, 1).unwrap();
-    let inv = decomposition.topological_invariants(&m).unwrap();
-
-    let direct_exact = norm_sq(decomposition.exact().as_slice()).sqrt();
-    let direct_co = norm_sq(decomposition.co_exact().as_slice()).sqrt();
-    let direct_h = norm_sq(decomposition.harmonic().as_slice()).sqrt();
-
-    assert!((inv.exact_l2_norm() - direct_exact).abs() < 1e-15);
-    assert!((inv.co_exact_l2_norm() - direct_co).abs() < 1e-15);
-    assert!((inv.harmonic_l2_norm() - direct_h).abs() < 1e-15);
+fn component_norms_are_euclidean_at_every_scale() {
+    let m = unit_manifold_2d_open(2);
+    let pair = |x: f64, y: f64| CausalTensor::new(vec![x, y], vec![2]).unwrap();
+    for scale in [1.0, 2.0_f64.powi(700), 2.0_f64.powi(-700)] {
+        let decomposition = HodgeDecomposition::new(
+            pair(3.0 * scale, 4.0 * scale),
+            pair(5.0 * scale, -12.0 * scale),
+            pair(8.0 * scale, 15.0 * scale),
+            1,
+        );
+        let inv = decomposition.topological_invariants(&m).unwrap();
+        for (got, want) in [
+            (inv.exact_l2_norm(), 5.0),
+            (inv.co_exact_l2_norm(), 13.0),
+            (inv.harmonic_l2_norm(), 17.0),
+        ] {
+            assert!(
+                (got / scale - want).abs() < 1e-14 * want,
+                "scale {scale:e}: got {}, want {want}",
+                got / scale
+            );
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Betti number consistency
 // ---------------------------------------------------------------------------
-
-#[test]
-fn betti_numbers_match_manifold_for_2d_open_lattice() {
-    let m = unit_manifold_2d_open(3);
-    let inv = extract(&m);
-    assert_eq!(inv.betti_numbers()[0], m.complex().betti_number(0));
-    assert_eq!(inv.betti_numbers()[1], m.complex().betti_number(1));
-    assert_eq!(inv.betti_numbers()[2], m.complex().betti_number(2));
-    // 2D complex has max_dim = 2; the [3] slot is zero-padded.
-    assert_eq!(inv.betti_numbers()[3], 0);
-}
-
-#[test]
-fn betti_numbers_match_manifold_for_3d_open_lattice() {
-    let m = unit_manifold_3d_open(2);
-    let inv = extract(&m);
-    for k in 0..=3 {
-        assert_eq!(inv.betti_numbers()[k], m.complex().betti_number(k));
-    }
-}
 
 #[test]
 fn betti_numbers_for_2d_open_lattice_are_contractible_topology() {
@@ -189,44 +181,25 @@ fn betti_numbers_for_3d_open_lattice_are_contractible_topology() {
     assert_eq!(inv.betti_numbers(), [1, 0, 0, 0]);
 }
 
+/// The tori have the binomial Betti numbers `(1, 2, 1)` and `(1, 3, 3, 1)`; slots above the
+/// dimension of the complex hold zero.
 #[test]
-fn betti_numbers_array_is_zero_padded_beyond_max_dim() {
-    let m = unit_manifold_2d_open(3);
-    let inv = extract(&m);
-    assert_eq!(inv.betti_numbers()[3], 0);
-}
-
-// ---------------------------------------------------------------------------
-// Reproducibility
-// ---------------------------------------------------------------------------
-
-#[test]
-fn extraction_is_reproducible_across_calls() {
-    let m = unit_manifold_2d_open(3);
-    let omega = m.exterior_derivative(0);
-    let decomposition = m.hodge_decompose(&omega, 1).unwrap();
-    let inv_1 = decomposition.topological_invariants(&m).unwrap();
-    let inv_2 = decomposition.topological_invariants(&m).unwrap();
-    assert_eq!(inv_1, inv_2);
-}
-
-#[test]
-fn extraction_at_grade_zero_succeeds() {
-    let m = unit_manifold_2d_open(3);
-    let n0 = m.complex().num_cells(0);
-    let field = CausalTensor::new(vec![0.0; n0], vec![n0]).unwrap();
-    let decomposition = m.hodge_decompose(&field, 0).unwrap();
-    let inv = decomposition.topological_invariants(&m).unwrap();
-    assert_eq!(inv.betti_numbers()[0], 1);
-}
-
-#[test]
-fn l2_norms_are_non_negative_for_arbitrary_input() {
-    let m = unit_manifold_2d_open(3);
-    let inv = extract(&m);
-    assert!(inv.exact_l2_norm() >= 0.0);
-    assert!(inv.co_exact_l2_norm() >= 0.0);
-    assert!(inv.harmonic_l2_norm() >= 0.0);
+fn betti_numbers_of_the_tori_are_binomial() {
+    fn betti<const D: usize>(lattice: LatticeComplex<D, f64>) -> [usize; 4] {
+        let one = CausalTensor::new(vec![1.0], vec![1]).unwrap();
+        HodgeDecomposition::new(one.clone(), one.clone(), one, 0)
+            .topological_invariants(&manifold_with_scalar_field(lattice))
+            .unwrap()
+            .betti_numbers()
+    }
+    assert_eq!(
+        betti(LatticeComplex::<2, f64>::square_torus(3)),
+        [1, 2, 1, 0]
+    );
+    assert_eq!(
+        betti(LatticeComplex::<3, f64>::cubic_torus(2)),
+        [1, 3, 3, 1]
+    );
 }
 
 // ---------------------------------------------------------------------------

@@ -9,8 +9,8 @@
 use super::carrier::CutCell;
 use super::cut_face_fragment::CutFaceFragment;
 use super::geometry::{
-    box_halfspace_cross_area, box_halfspace_solid_volume, circle_in_rect_arc_len,
-    rect_disk_solid_area, rmax, rmin,
+    circle_in_rect_arc, cube_section, cube_solid_fraction, half_chord, rect_disk_solid_area, rmax,
+    rmin,
 };
 use super::primitive::Primitive;
 use super::registry::CutCellRegistry;
@@ -21,7 +21,7 @@ use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
 
 /// Length of `[seg_lo, seg_hi]` covered by the disk's chord at a fixed perpendicular
-/// coordinate: the disk spans `[perp_center − h, perp_center + h]` along the segment axis,
+/// coordinate: the disk spans `[seg_center − h, seg_center + h]` along the segment axis,
 /// where `h = sqrt(r² − (face_coord − fixed_center)²)`.
 fn disk_chord_overlap<R: RealField>(
     face_coord: R,
@@ -31,15 +31,20 @@ fn disk_chord_overlap<R: RealField>(
     seg_center: R,
     r: R,
 ) -> R {
-    let d = face_coord - fixed_center;
-    let h2 = r * r - d * d;
-    if h2 <= R::zero() {
-        return R::zero();
-    }
-    let h = h2.sqrt();
+    let h = half_chord(face_coord - fixed_center, r);
     let lo = rmax(seg_center - h, seg_lo);
     let hi = rmin(seg_center + h, seg_hi);
     rmax(hi - lo, R::zero())
+}
+
+/// The surface anchor and unit outward normal of the arc a disk leaves in a cell, both in the
+/// disk's plane. `direction` is the arc's mean outward normal; without one (a full circle) the
+/// normal is zero and the anchor is the disk centre.
+fn arc_frame<R: RealField>(center: [R; 2], r: R, direction: Option<[R; 2]>) -> ([R; 2], [R; 2]) {
+    match direction {
+        Some(n) => ([center[0] + r * n[0], center[1] + r * n[1]], n),
+        None => (center, [R::zero(); 2]),
+    }
 }
 
 /// The two tolerances a cut-cell measure is gated against, one per dimensionality.
@@ -148,14 +153,25 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCell<D, R> {
         full: R,
         tol: Tolerances<R>,
     ) -> Self {
-        // Local-coordinate offset: solid is { n·x ≤ offset } ⇒ { n·(lo + u) ≤ offset }.
-        let mut n_dot_lo = R::zero();
+        // The unit-cube form `Σ bⱼ uⱼ ≤ c` of `{ n·x ≤ offset }` with every `bⱼ ≥ 0`: `uⱼ` runs
+        // from the cell's lower bound to its upper bound where `nⱼ ≥ 0`, and the other way where
+        // `nⱼ < 0`. An axis the normal has no component along does not constrain the solid.
+        let mut b = [R::zero(); D];
+        let mut c = offset;
+        let mut axes = 0u32;
         for a in 0..D {
-            n_dot_lo += normal[a] * lo[a];
+            b[a] = normal[a].abs() * l[a];
+            if normal[a] < R::zero() {
+                c -= normal[a] * (lo[a] + l[a]);
+            } else {
+                c -= normal[a] * lo[a];
+            }
+            if b[a] > R::zero() {
+                axes |= 1 << a;
+            }
         }
-        let c_local = offset - n_dot_lo;
 
-        let solid = box_halfspace_solid_volume(l.as_slice(), normal.as_slice(), c_local);
+        let solid = full * cube_solid_fraction(&b, axes, c);
         let fluid = full - solid;
         if solid <= tol.volume {
             return Self::fluid(full);
@@ -167,44 +183,32 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCell<D, R> {
         // Per-face apertures: fluid fraction of each (D−1)-face.
         let mut apertures = [[R::zero(); 2]; D];
         for a in 0..D {
-            let mut l_sub: Vec<R> = Vec::with_capacity(D - 1);
-            let mut n_sub: Vec<R> = Vec::with_capacity(D - 1);
-            let mut face_area = R::one();
-            for b in 0..D {
-                if b != a {
-                    l_sub.push(l[b]);
-                    n_sub.push(normal[b]);
-                    face_area *= l[b];
-                }
-            }
-            for (side, &face_coord) in [R::zero(), l[a]].iter().enumerate() {
-                let c_sub = c_local - normal[a] * face_coord;
-                let solid_face = box_halfspace_solid_volume(&l_sub, &n_sub, c_sub);
-                apertures[a][side] = clamp01((face_area - solid_face) / face_area);
-            }
+            let rest = axes & !(1 << a);
+            let at_zero = R::one() - cube_solid_fraction(&b, rest, c);
+            let at_one = R::one() - cube_solid_fraction(&b, rest, c - b[a]);
+            apertures[a] = if normal[a] < R::zero() {
+                [at_one, at_zero]
+            } else {
+                [at_zero, at_one]
+            };
         }
 
-        // Cut-face fragment: the planar cross-section. Outward normal = +normal (points to the
-        // n·x ≥ offset fluid side).
-        let area = box_halfspace_cross_area(l.as_slice(), normal.as_slice(), c_local);
+        // Cut-face fragment: the planar cross-section and its centroid. Outward normal = +normal
+        // (points to the n·x ≥ offset fluid side).
+        let (density, moment) = cube_section(&b, axes, c);
+        let area = full * density;
         let mut fragments = Vec::new();
         if area > tol.surface {
-            // Centroid: the cell centre projected onto the cut plane `n·x = offset`, so it lies on
-            // the wetted surface (the anchor for the wall-normal friction diagnostic).
-            let mut nn = R::zero();
-            let mut n_dot_xc = R::zero();
             let mut centroid = [R::zero(); D];
             for a in 0..D {
-                let xc = lo[a] + l[a] / (R::one() + R::one());
-                centroid[a] = xc;
-                nn += normal[a] * normal[a];
-                n_dot_xc += normal[a] * xc;
-            }
-            if nn > R::zero() {
-                let t = (n_dot_xc - offset) / nn;
-                for a in 0..D {
-                    centroid[a] -= t * normal[a];
-                }
+                let u = if axes & (1 << a) == 0 {
+                    R::one() / (R::one() + R::one())
+                } else if normal[a] < R::zero() {
+                    R::one() - moment[a] / density
+                } else {
+                    moment[a] / density
+                };
+                centroid[a] = lo[a] + l[a] * u;
             }
             fragments.push(CutFaceFragment::new(
                 area,
@@ -246,7 +250,7 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCell<D, R> {
         let rect_area = l[p] * l[q];
         // Faces perpendicular to the cylinder axis: the full disk cross-section, identical on
         // both sides (the cylinder is uniform along its axis).
-        let ax_fluid_frac = clamp01((rect_area - solid_cross) / rect_area);
+        let ax_fluid_frac = wetted_fraction(rect_area, solid_cross);
         apertures[axis][0] = ax_fluid_frac;
         apertures[axis][1] = ax_fluid_frac;
         // Faces perpendicular to a cross-section axis: a chord of the disk extruded along the
@@ -266,35 +270,24 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCell<D, R> {
                     radius,
                 );
                 let solid_face = chord * l[axis];
-                apertures[face_axis][side] = clamp01((face_area - solid_face) / face_area);
+                apertures[face_axis][side] = wetted_fraction(face_area, solid_face);
             }
         }
 
-        // Fragment: the curved cylinder surface inside the cell.
-        let arc = circle_in_rect_arc_len(lo2, hi2, c2, radius);
+        // Fragment: the curved cylinder surface inside the cell, anchored at the cell centre
+        // along the cylinder axis.
+        let (arc, direction) = circle_in_rect_arc(lo2, hi2, c2, radius);
         let mut fragments = Vec::new();
         let area = arc * l[axis];
         if area > tol.surface {
+            let (anchor, n) = arc_frame(c2, radius, direction);
             let mut normal = [R::zero(); D];
-            // Representative radial outward normal at the cell-centre projection.
-            let cell_cx = lo[p] + l[p] / (R::one() + R::one());
-            let cell_cy = lo[q] + l[q] / (R::one() + R::one());
-            let rx = cell_cx - center[p];
-            let ry = cell_cy - center[q];
-            let rn = (rx * rx + ry * ry).sqrt();
-            // Centroid: the cell-centre projection pushed out to the cylinder surface (radius from
-            // the axis), at the cell centre along the cylinder axis.
+            normal[p] = n[0];
+            normal[q] = n[1];
             let mut centroid = [R::zero(); D];
+            centroid[p] = anchor[0];
+            centroid[q] = anchor[1];
             centroid[axis] = lo[axis] + l[axis] / (R::one() + R::one());
-            if rn > R::zero() {
-                normal[p] = rx / rn;
-                normal[q] = ry / rn;
-                centroid[p] = center[p] + radius * rx / rn;
-                centroid[q] = center[q] + radius * ry / rn;
-            } else {
-                centroid[p] = center[p];
-                centroid[q] = center[q];
-            }
             fragments.push(CutFaceFragment::new(
                 area,
                 normal,
@@ -342,29 +335,18 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCell<D, R> {
                     center[other_axis],
                     radius,
                 );
-                apertures[face_axis][side] = clamp01((face_len - chord) / face_len);
+                apertures[face_axis][side] = wetted_fraction(face_len, chord);
             }
         }
 
-        let arc = circle_in_rect_arc_len(lo2, hi2, c2, radius);
+        let (arc, direction) = circle_in_rect_arc(lo2, hi2, c2, radius);
         let mut fragments = Vec::new();
         if arc > tol.surface {
+            let (anchor, n) = arc_frame(c2, radius, direction);
             let mut normal = [R::zero(); D];
-            let cell_cx = lo[0] + l[0] / (R::one() + R::one());
-            let cell_cy = lo[1] + l[1] / (R::one() + R::one());
-            let rx = cell_cx - center[0];
-            let ry = cell_cy - center[1];
-            let rn = (rx * rx + ry * ry).sqrt();
-            // Centroid: the cell-centre projection pushed out to the disk circumference.
             let mut centroid = [R::zero(); D];
-            centroid[0] = center[0];
-            centroid[1] = center[1];
-            if rn > R::zero() {
-                normal[0] = rx / rn;
-                normal[1] = ry / rn;
-                centroid[0] = center[0] + radius * rx / rn;
-                centroid[1] = center[1] + radius * ry / rn;
-            }
+            normal[..2].copy_from_slice(&n);
+            centroid[..2].copy_from_slice(&anchor);
             fragments.push(CutFaceFragment::new(
                 arc,
                 normal,
@@ -376,15 +358,10 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCell<D, R> {
     }
 }
 
-/// Clamp a fraction to `[0, 1]`.
-fn clamp01<R: RealField>(x: R) -> R {
-    if x < R::zero() {
-        R::zero()
-    } else if x > R::one() {
-        R::one()
-    } else {
-        x
-    }
+/// The wetted fraction of a face of measure `full` of which `solid` is dry. `solid` can exceed
+/// `full` by rounding, never by more.
+fn wetted_fraction<R: RealField>(full: R, solid: R) -> R {
+    rmax((full - solid) / full, R::zero())
 }
 
 impl<const D: usize, R: RealField + FromPrimitive> CutCellRegistry<D, R> {

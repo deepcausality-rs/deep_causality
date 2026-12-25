@@ -118,21 +118,16 @@ fn test_exterior_derivative_beyond_coboundary() {
 }
 
 #[test]
-fn test_boundary_placeholder() {
-    // Current boundary implementation returns empty/zero chain placeholder
+fn test_boundary_of_an_empty_chain_is_empty() {
     let complex = simple_complex();
     let ctx = StokesContext::new(complex.clone());
 
-    // Create dummy chain
     let weights: CsrMatrix<f64> = CsrMatrix::new();
-    let chain = Chain::new(Arc::new(complex), 1, weights);
+    let chain = Chain::new(Arc::new(complex), 2, weights);
 
     let boundary = StokesAdjunction::boundary(&ctx, &chain);
-    assert_eq!(boundary.grade(), 0);
-    assert!(
-        boundary.weights().values().is_empty(),
-        "an empty 1-chain has an empty boundary"
-    );
+    assert_eq!(boundary.grade(), 1);
+    assert!(boundary.weights().values().is_empty());
 }
 
 #[test]
@@ -155,48 +150,43 @@ fn test_boundary_0_chain() {
 
 #[test]
 fn test_boundary_k_exceeds_operators() {
+    // The triangle has the operators ∂₁ and ∂₂; grade 3 is the first without one.
     let complex = simple_complex();
     let ctx = StokesContext::new(complex.clone());
+    let complex = Arc::new(complex);
 
-    // k > boundary_ops.len()
-    let weights: CsrMatrix<f64> = CsrMatrix::new();
-    let chain = Chain::new(Arc::new(complex), 10, weights);
+    for k in [3, 10] {
+        let weights = CsrMatrix::from_triplets(1, 1, &[(0, 0, 5.0f64)]).unwrap();
+        let chain = Chain::new(Arc::clone(&complex), k, weights);
 
-    let boundary = StokesAdjunction::boundary(&ctx, &chain);
-    assert_eq!(boundary.grade(), 9);
+        let boundary = StokesAdjunction::boundary(&ctx, &chain);
+        assert_eq!(boundary.grade(), k - 1);
+        assert!(boundary.weights().values().is_empty());
+    }
 }
 
 #[test]
 fn test_integrate_grade_mismatch() {
-    let complex = simple_complex();
-
-    // 0-form
+    // Both sides carry weight on the same indices, so only the grade check gives zero.
     let form = DifferentialForm::from_coefficients(0, 2, vec![1.0, 2.0, 3.0]);
+    let weights = CsrMatrix::from_triplets(1, 3, &[(0, 0, 1.0), (0, 2, 1.0)]).unwrap();
+    let chain = Chain::new(Arc::new(simple_complex()), 1, weights);
 
-    // 1-chain (grade mismatch)
-    let weights: CsrMatrix<f64> = CsrMatrix::new();
-    let chain = Chain::new(Arc::new(complex), 1, weights);
-
-    // Should return zero due to grade mismatch
-    let result = StokesAdjunction::integrate(&form, &chain);
-    assert_eq!(result, 0.0);
+    assert_eq!(StokesAdjunction::integrate(&form, &chain), 0.0);
 }
 
 #[test]
 fn test_integrate_matching_grade() {
-    let complex = simple_complex();
-
-    // 0-form on vertices
     let form = DifferentialForm::from_coefficients(0, 2, vec![1.0, 2.0, 3.0]);
+    let weights = CsrMatrix::from_triplets(1, 3, &[(0, 0, 10.0), (0, 2, -4.0)]).unwrap();
+    let chain = Chain::new(Arc::new(simple_complex()), 0, weights);
 
-    // 0-chain matching grade
-    let triplets = vec![(0, 0, 1.0), (0, 1, 1.0), (0, 2, 1.0)];
-    let weights = CsrMatrix::from_triplets(1, 3, &triplets).unwrap();
-    let chain = Chain::new(Arc::new(complex), 0, weights);
+    // 10·1 - 4·3
+    assert_eq!(StokesAdjunction::integrate(&form, &chain), -2.0);
 
-    // Integrate: sum of form values weighted by chain
-    let result = StokesAdjunction::integrate(&form, &chain);
-    assert_eq!(result, 6.0); // 1*1 + 1*2 + 1*3 = 6
+    // A chain entry past the last coefficient of the form contributes nothing.
+    let short = DifferentialForm::from_coefficients(0, 2, vec![1.0, 2.0]);
+    assert_eq!(StokesAdjunction::integrate(&short, &chain), 10.0);
 }
 
 // =============================================================================
@@ -375,12 +365,32 @@ fn test_adjunction_counit_returns_first_chain_value() {
 }
 
 #[test]
-fn test_exterior_derivative_k_beyond_coboundary_ops_len() {
-    // Reach the `k >= coboundary_ops.len()` early-return *without* tripping the
-    // earlier `k >= dim` guard. We build a dim-2 complex (three skeletons) but pass an
-    // EMPTY coboundary-operator list, so `coboundary_ops.len() == 0`. A degree-0 form
-    // then satisfies `0 < dim(=2)` yet `0 >= len(=0)`.
-    // Covers src/extensions/hkt_gauge/hkt_adjunction_stokes.rs line 258.
+fn test_exterior_derivative_without_coboundary_operators_follows_the_boundary() {
+    let full = simple_complex();
+    let bare = SimplicialComplex::new(
+        full.skeletons().clone(),
+        full.boundary_operators().clone(),
+        vec![],
+        vec![],
+    );
+    let ctx = StokesContext::new(bare);
+
+    // Differences along the edges (0,1), (0,2), (1,2).
+    let form = DifferentialForm::from_coefficients(0, 2, vec![1.0, 3.0, 7.0]);
+    let dform = StokesAdjunction::exterior_derivative(&ctx, &form);
+    assert_eq!(dform.degree(), 1);
+    assert_eq!(dform.coefficients().as_slice(), &[2.0, 6.0, 4.0]);
+
+    // The circulation around the face: f01 - f02 + f12.
+    let form = DifferentialForm::from_coefficients(1, 2, vec![1.0, 10.0, 100.0]);
+    let dform = StokesAdjunction::exterior_derivative(&ctx, &form);
+    assert_eq!(dform.degree(), 2);
+    assert_eq!(dform.coefficients().as_slice(), &[91.0]);
+}
+
+#[test]
+fn test_exterior_derivative_without_any_operator_is_zero() {
+    // A complex of dimension 2 that stores neither boundary nor coboundary operators.
     let v = vec![Simplex::new(vec![0]), Simplex::new(vec![1])];
     let e = vec![Simplex::new(vec![0, 1])];
     let f = vec![Simplex::new(vec![0, 1, 2])];
@@ -391,7 +401,7 @@ fn test_exterior_derivative_k_beyond_coboundary_ops_len() {
             deep_causality_topology::Skeleton::new(2, f),
         ],
         vec![],
-        vec![], // empty coboundary operators -> len 0
+        vec![],
         vec![],
     );
     let ctx = StokesContext::new(complex);
@@ -400,8 +410,9 @@ fn test_exterior_derivative_k_beyond_coboundary_ops_len() {
     let form = DifferentialForm::from_coefficients(0, 2, vec![1.0, 2.0]);
     let dform = StokesAdjunction::exterior_derivative(&ctx, &form);
 
-    // Returns a zero (k+1)-form because the coboundary operator is absent.
+    // Returns a zero (k+1)-form because there is no operator to apply.
     assert_eq!(dform.degree(), 1);
+    assert_eq!(dform.coefficients().as_slice(), &[0.0, 0.0]);
 }
 
 #[test]
@@ -523,4 +534,161 @@ fn test_boundary_of_a_chain_weighted_on_a_single_named_edge() {
     // An empty result here would mean a lookup that misses when it should hit.
     assert_eq!(bd.weights().col_indices(), &vec![1usize, 2]);
     assert_eq!(bd.weights().values(), &vec![-5.0f64, 5.0]);
+}
+
+// =============================================================================
+// Stokes' theorem
+// =============================================================================
+
+/// Two tetrahedra that share a face, with a triangle attached along an edge: 6 vertices, 11 edges,
+/// 8 triangles and 2 tetrahedra.
+fn tetrahedra_with_a_fin() -> SimplicialComplex<f64> {
+    let mut builder = SimplicialComplexBuilder::new(3);
+    for simplex in [vec![0, 1, 2, 3], vec![1, 2, 3, 4], vec![0, 1, 5]] {
+        builder
+            .add_simplex(Simplex::new(simplex))
+            .expect("Failed to add simplex");
+    }
+    builder.build::<f64>().expect("Failed to build complex")
+}
+
+/// Integers of both signs, so that every sum below is exact.
+fn integers(n: usize, seed: usize) -> Vec<f64> {
+    (0..n)
+        .map(|i| ((i * i * 5 + i * 3 + seed * 7) % 19) as f64 - 9.0)
+        .collect()
+}
+
+fn chain_from(ctx: &StokesContext<f64>, k: usize, weights: &[f64]) -> Chain<f64, f64> {
+    let triplets: Vec<_> = weights
+        .iter()
+        .enumerate()
+        .map(|(i, &w)| (0, i, w))
+        .collect();
+    let weights = CsrMatrix::from_triplets(1, weights.len(), &triplets).expect("a row vector");
+    Chain::new(ctx.complex_arc(), k, weights)
+}
+
+/// `⟨dω, C⟩ = ⟨ω, ∂C⟩` for every pair of grades.
+#[test]
+fn test_stokes_theorem() {
+    let ctx = StokesContext::new(tetrahedra_with_a_fin());
+    let counts: Vec<usize> = (0..=3).map(|k| ctx.num_simplices(k)).collect();
+    assert_eq!(counts, [6, 11, 8, 2]);
+
+    for k in 0..3 {
+        for seed in 0..4 {
+            let omega = DifferentialForm::from_coefficients(k, 3, integers(counts[k], seed));
+            let c = chain_from(&ctx, k + 1, &integers(counts[k + 1], seed + 5));
+
+            let d_omega = StokesAdjunction::exterior_derivative(&ctx, &omega);
+            let dc = StokesAdjunction::boundary(&ctx, &c);
+            assert_eq!(d_omega.degree(), k + 1);
+            assert_eq!(d_omega.dim(), 3);
+            assert_eq!(d_omega.coefficients().len(), counts[k + 1]);
+            assert_eq!(dc.grade(), k);
+            assert_eq!(dc.weights().shape(), (1, counts[k]));
+
+            let over_the_chain = StokesAdjunction::integrate(&d_omega, &c);
+            let over_its_boundary = StokesAdjunction::integrate(&omega, &dc);
+            assert_eq!(over_the_chain, over_its_boundary, "k = {k}, seed {seed}");
+            assert_ne!(over_the_chain, 0.0, "k = {k}, seed {seed} pins nothing");
+        }
+    }
+}
+
+/// `d ∘ d = 0` and `∂ ∘ ∂ = 0`.
+#[test]
+fn test_derivative_and_boundary_square_to_zero() {
+    let ctx = StokesContext::new(tetrahedra_with_a_fin());
+
+    for k in 0..2 {
+        let omega = DifferentialForm::from_coefficients(k, 3, integers(ctx.num_simplices(k), 1));
+        let d = StokesAdjunction::exterior_derivative(&ctx, &omega);
+        let dd = StokesAdjunction::exterior_derivative(&ctx, &d);
+        assert!(d.coefficients().as_slice().iter().any(|&x| x != 0.0));
+        assert_eq!(dd.degree(), k + 2);
+        assert!(dd.coefficients().as_slice().iter().all(|&x| x == 0.0));
+
+        let c = chain_from(&ctx, k + 2, &integers(ctx.num_simplices(k + 2), 2));
+        let b = StokesAdjunction::boundary(&ctx, &c);
+        let bb = StokesAdjunction::boundary(&ctx, &b);
+        assert!(!b.weights().values().is_empty());
+        assert_eq!(bb.grade(), k);
+        assert!(bb.weights().values().is_empty());
+    }
+}
+
+// =============================================================================
+// Adjunction laws, on forms with one coefficient and chains with one weight
+// =============================================================================
+
+type A = (i32, &'static str);
+
+fn unit_of(ctx: &StokesContext<f64>, a: A) -> Chain<f64, DifferentialForm<A>> {
+    <StokesAdjunction as Adjunction<_, _, StokesContext<f64>>>::unit(ctx, a)
+}
+
+fn single(ctx: &StokesContext<f64>, a: A) -> DifferentialForm<A> {
+    DifferentialForm::from_coefficients(0, ctx.dim(), vec![a])
+}
+
+/// `right_adjunct(left_adjunct(f)) = f` and `left_adjunct(right_adjunct(g)) = g`.
+#[test]
+fn test_the_two_adjuncts_are_inverse() {
+    let ctx = StokesContext::new(simple_complex());
+    let a: A = (7, "seven");
+
+    // `f` reads the whole form, so a wrong degree or dimension shows as well.
+    let f = |form: DifferentialForm<A>| {
+        let (n, name) = form.coefficients().as_slice()[0];
+        format!("{n} {name} {} {}", form.degree(), form.dim())
+    };
+    let round_trip: String =
+        <StokesAdjunction as Adjunction<_, _, StokesContext<f64>>>::right_adjunct(
+            &ctx,
+            single(&ctx, a),
+            |x| {
+                <StokesAdjunction as Adjunction<_, _, StokesContext<f64>>>::left_adjunct(&ctx, x, f)
+            },
+        )
+        .expect("the chain stores the value of f");
+    assert_eq!(round_trip, "7 seven 0 2");
+    assert_eq!(round_trip, f(single(&ctx, a)));
+
+    let g = |(n, name): A| {
+        let weights = CsrMatrix::from_triplets(1, 1, &[(0, 0, f64::from(n) + name.len() as f64)])
+            .expect("a 1x1 matrix");
+        Chain::new(ctx.complex_arc(), 0, weights)
+    };
+    let round_trip =
+        <StokesAdjunction as Adjunction<_, _, StokesContext<f64>>>::left_adjunct(&ctx, a, |form| {
+            <StokesAdjunction as Adjunction<_, _, StokesContext<f64>>>::right_adjunct(&ctx, form, g)
+                .expect("the form stores a coefficient")
+        });
+    assert_eq!(round_trip, g(a));
+    assert_eq!(round_trip.weights().values(), &vec![12.0]);
+}
+
+/// The unit is the left adjunct of the identity, the counit the right adjunct of the identity.
+#[test]
+fn test_unit_and_counit_are_the_adjuncts_of_the_identity() {
+    let ctx = StokesContext::new(simple_complex());
+    let a: A = (7, "seven");
+
+    let unit = unit_of(&ctx, a);
+    assert_eq!(
+        unit,
+        <StokesAdjunction as Adjunction<_, _, StokesContext<f64>>>::left_adjunct(&ctx, a, |form| {
+            form
+        })
+    );
+    assert!(Arc::ptr_eq(unit.complex(), &ctx.complex_arc()));
+    assert_eq!(unit.weights().values(), &vec![single(&ctx, a)]);
+
+    // The triangle identity ε ∘ L(η) = id at the single coefficient of the form.
+    let l_eta = DifferentialForm::from_coefficients(0, ctx.dim(), vec![unit]);
+    let back = <StokesAdjunction as Adjunction<_, _, StokesContext<f64>>>::counit(&ctx, l_eta)
+        .expect("the chain stores a form");
+    assert_eq!(back, single(&ctx, a));
 }

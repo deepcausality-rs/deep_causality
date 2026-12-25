@@ -8,8 +8,9 @@
 //! A differential k-form is an antisymmetric tensor field that can be integrated
 //! over k-dimensional submanifolds.
 
+use deep_causality_haft::Functor;
 use deep_causality_num::{FromPrimitive, lift};
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, CausalTensorWitness};
 use std::marker::PhantomData;
 
 /// A differential k-form on a manifold.
@@ -59,11 +60,14 @@ impl<T> DifferentialForm<T> {
     ///
     /// This is the minimal constructor for use in generic contexts where
     /// T may not implement Default.
+    ///
+    /// The coefficients are held in the row-major order of the tensor's shape, also when the
+    /// tensor comes from `permute_axes`.
     pub fn from_tensor(degree: usize, dim: usize, coefficients: CausalTensor<T>) -> Self {
         Self {
             degree,
             dim,
-            coefficients,
+            coefficients: CausalTensorWitness::fmap(coefficients, |x| x),
             _phantom: PhantomData,
         }
     }
@@ -76,7 +80,7 @@ impl<T> DifferentialForm<T> {
     /// * `dim` - The manifold dimension
     /// * `coeffs` - The coefficient values
     pub fn from_coefficients(degree: usize, dim: usize, coeffs: Vec<T>) -> Self {
-        let num_components = coeffs.len().max(1);
+        let num_components = coeffs.len();
         let coefficients = CausalTensor::from_vec(coeffs, &[num_components]);
 
         Self {
@@ -260,10 +264,15 @@ impl<T: Clone + Default + std::ops::Add<Output = T>> DifferentialForm<T> {
     ///
     /// # Panics
     ///
-    /// Panics if forms have different degrees or dimensions.
+    /// Panics if forms have different degrees, dimensions or coefficient shapes.
     pub fn add(&self, other: &Self) -> Self {
         assert_eq!(self.degree, other.degree, "Form degrees must match");
         assert_eq!(self.dim, other.dim, "Form dimensions must match");
+        assert_eq!(
+            self.coefficients.shape(),
+            other.coefficients.shape(),
+            "Form coefficient shapes must match"
+        );
 
         let a = self.coefficients.as_slice();
         let b = other.coefficients.as_slice();
@@ -273,7 +282,8 @@ impl<T: Clone + Default + std::ops::Add<Output = T>> DifferentialForm<T> {
             .map(|(x, y)| x.clone() + y.clone())
             .collect();
 
-        Self::from_coefficients(self.degree, self.dim, new_coeffs)
+        let coefficients = CausalTensor::from_vec(new_coeffs, self.coefficients.shape());
+        Self::from_tensor(self.degree, self.dim, coefficients)
     }
 }
 
@@ -287,7 +297,8 @@ impl<T: Clone + Default + std::ops::Mul<f64, Output = T>> DifferentialForm<T> {
             .map(|x| x.clone() * scalar)
             .collect();
 
-        Self::from_coefficients(self.degree, self.dim, new_coeffs)
+        let coefficients = CausalTensor::from_vec(new_coeffs, self.coefficients.shape());
+        Self::from_tensor(self.degree, self.dim, coefficients)
     }
 }
 

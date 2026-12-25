@@ -6,3 +6,5 @@
 mod link_variable_coverage_tests;
 #[cfg(test)]
 mod link_variable_tests;
+#[cfg(test)]
+mod projection_laws_tests;

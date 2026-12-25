@@ -115,3 +115,32 @@ impl<T> MixedGraph<T> {
             .all(|&(a, b)| a < b && b < self.num_vertices)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{Edge, Mark, MixedGraph};
+    use deep_causality_tensor::CausalTensor;
+
+    /// Every public operation stores a canonical key, so a malformed one is only reachable by
+    /// writing to the private edge map.
+    #[test]
+    fn invariant_holds_rejects_each_malformed_key() {
+        let undirected = Edge {
+            lo: Mark::Tail,
+            hi: Mark::Tail,
+        };
+        for (key, expected) in [
+            ((0, 1), true),
+            ((1, 2), true),
+            ((1, 1), false),
+            ((2, 1), false),
+            ((1, 3), false),
+            ((3, 4), false),
+        ] {
+            let data = CausalTensor::new(vec![(); 3], vec![3]).expect("one unit per vertex");
+            let mut graph = MixedGraph::new(3, data, 0).expect("three vertices");
+            graph.edges.insert(key, undirected);
+            assert_eq!(graph.invariant_holds(), expected, "key {key:?}");
+        }
+    }
+}

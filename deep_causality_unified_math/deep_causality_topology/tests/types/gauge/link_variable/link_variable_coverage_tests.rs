@@ -42,14 +42,6 @@ fn test_try_from_phase_general_arm_dim_four() {
     }
 }
 
-#[test]
-fn test_try_from_phase_general_arm_se3() {
-    // SE3::matrix_dim() == 4 as well: independent confirmation of the general arm.
-    let link: LinkVariable<SE3, Complex<f64>, f64> =
-        LinkVariable::try_from_phase(0.25).expect("phase link for SE3");
-    assert_eq!(link.as_slice().len(), 16);
-}
-
 // ============================================================================
 // determinant: closed forms for N <= 3, pivoted LU above.
 // ============================================================================

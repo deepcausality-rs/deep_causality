@@ -111,12 +111,15 @@ fn test_boundary_operator_apply_face_to_edges() {
     let chain = vec![(SimpleCell::Face(0, 1, 2), 1i8)];
     let result = op.apply(&chain);
 
-    // Boundary should produce a non-empty result of edges.
-    assert!(!result.is_empty());
-
-    // Sum of absolute coefficients matches non-zero entries in ∂_2 column.
-    let total: i8 = result.iter().map(|(_, c)| c.abs()).sum();
-    assert!(total >= 1);
+    // ∂[0,1,2] = [1,2] − [0,2] + [0,1], listed in the order of the edges in the complex.
+    assert_eq!(
+        result,
+        [
+            (SimpleCell::Edge(0, 1), 1),
+            (SimpleCell::Edge(0, 2), -1),
+            (SimpleCell::Edge(1, 2), 1),
+        ]
+    );
 }
 
 #[test]
@@ -158,4 +161,56 @@ fn test_boundary_operator_apply_squared_is_zero() {
     // The composed boundary should be zero, which is represented as an empty chain
     // (the implementation skips zero coefficients).
     assert!(vertices.is_empty(), "∂² should be zero, got {:?}", vertices);
+}
+
+/// ∂ is linear: coefficients scale, terms add, and a shared vertex cancels.
+#[test]
+fn test_boundary_operator_apply_is_linear() {
+    let op = BoundaryOperator::new(triangle_complex(), 1);
+
+    // ∂(3 [0,1] + 3 [1,2]) = 3 [2] − 3 [0].
+    let path = [(SimpleCell::Edge(0, 1), 3), (SimpleCell::Edge(1, 2), 3)];
+    assert_eq!(
+        op.apply(&path),
+        [(SimpleCell::Vertex(0), -3), (SimpleCell::Vertex(2), 3)]
+    );
+
+    // ∂(3 [0,1] − 2 [0,2]) = −[0] + 3 [1] − 2 [2].
+    let fork = [(SimpleCell::Edge(0, 1), 3), (SimpleCell::Edge(0, 2), -2)];
+    assert_eq!(
+        op.apply(&fork),
+        [
+            (SimpleCell::Vertex(0), -1),
+            (SimpleCell::Vertex(1), 3),
+            (SimpleCell::Vertex(2), -2),
+        ]
+    );
+}
+
+/// A chain is a formal sum, so a cell listed twice carries the sum of its coefficients.
+#[test]
+fn test_boundary_operator_apply_sums_repeated_cells() {
+    let op = BoundaryOperator::new(triangle_complex(), 1);
+    let edge = || SimpleCell::Edge(0, 1);
+
+    assert_eq!(
+        op.apply(&[(edge(), 1), (edge(), 2)]),
+        op.apply(&[(edge(), 3)])
+    );
+    assert!(op.apply(&[(edge(), 1), (edge(), -1)]).is_empty());
+}
+
+/// The 0-cells have no boundary.
+#[test]
+fn test_boundary_operator_apply_at_grade_zero_is_empty() {
+    let op = BoundaryOperator::new(triangle_complex(), 0);
+    assert!(op.apply(&[(SimpleCell::Vertex(1), 1)]).is_empty());
+}
+
+#[test]
+fn test_boundary_operator_dims_above_one() {
+    let op = BoundaryOperator::new(triangle_complex(), 2);
+    assert_eq!(op.source_dim(), 2);
+    assert_eq!(op.target_dim(), 1);
+    assert_eq!(op.matrix().shape(), (3, 1));
 }

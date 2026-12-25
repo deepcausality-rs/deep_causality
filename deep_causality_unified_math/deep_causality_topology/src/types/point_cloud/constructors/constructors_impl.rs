@@ -25,12 +25,13 @@ impl<C, D> PointCloud<C, D> {
                 "PointCloud `points` cannot be empty or have invalid shape".to_string(),
             ));
         }
-        if points.shape()[0] != metadata.shape()[0] {
+        let num_points = points.shape()[0];
+        if num_points != metadata.len() {
             return Err(TopologyError::InvalidInput(
                 "Number of points and metadata items must match".to_string(),
             ));
         }
-        if cursor >= points.len() {
+        if cursor >= num_points {
             return Err(TopologyError::IndexOutOfBounds(
                 "Initial cursor out of bounds for PointCloud".to_string(),
             ));

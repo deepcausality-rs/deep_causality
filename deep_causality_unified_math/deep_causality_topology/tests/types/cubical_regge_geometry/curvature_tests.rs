@@ -243,6 +243,43 @@ fn open_2d_deficit_matches_4_minus_n_times_pi_over_2_everywhere() {
     }
 }
 
+/// The deficit does not depend on the extent of a periodic axis: each edge of an open square
+/// extruded around a circle has the deficit of its place in the square, whatever the circle's
+/// extent.
+#[test]
+fn deficits_do_not_depend_on_the_extent_of_a_periodic_axis() {
+    for extent in [1usize, 2, 3] {
+        let lattice = LatticeComplex::<3, f64>::new([extent, 4, 4], [true, false, false]);
+        let geom = unit_geometry::<3>();
+        for (hid, hinge) in lattice.cells(1).enumerate() {
+            let at_end = |axis: usize| matches!(hinge.position()[axis], 0 | 3);
+            let ends = (1..3)
+                .filter(|&axis| hinge.orientation() != 1 << axis && at_end(axis))
+                .count();
+            // Along the circle: face 0, side π, corner 3π/2. Across it: side π, else 0.
+            let want = match (hinge.orientation(), ends) {
+                (_, 0) => 0.0,
+                (1, 2) => 3.0 * FRAC_PI_2,
+                _ => PI,
+            };
+            let got = geom.deficit_angle(&lattice, hid);
+            assert!(
+                (got - want).abs() <= f64::EPSILON * 4.0,
+                "extent {extent}, {hinge:?}: got {got}, want {want}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_out_of_range_hinge_has_no_deficit() {
+    let lattice = open_cube_3();
+    let geom = unit_geometry::<3>();
+    let n = lattice.num_cells(1);
+    assert_ne!(geom.deficit_angle(&lattice, n - 1), 0.0);
+    assert_eq!(geom.deficit_angle(&lattice, n), 0.0);
+}
+
 // -- Task 4.7: periodic unit-edge → every deficit 0, action 0 ----------------------
 
 #[test]
@@ -328,13 +365,10 @@ fn open_2d_minus_periodic_2d_equals_boundary_contribution() {
     assert!((diff - want).abs() <= f64::EPSILON * 32.0);
 }
 
-// -- R5.6: Lorentzian variant has its own action, real part agrees with Euclidean --
+// -- R5.6: the Lorentzian action is i times the Euclidean one ----------------------
 
 #[test]
-fn lorentzian_regge_action_real_part_equals_euclidean_action() {
-    // Design.md Decision 3 reduction check: on identical edge-length data, the
-    // Lorentzian regge action's real part equals the Euclidean action's value.
-    // Wick rotation lives in the imaginary part: `S_R^Lorentzian = i · S_R^Euclidean`.
+fn lorentzian_regge_action_is_i_times_the_euclidean_action() {
     let lattice = open_square_3();
     let euclidean: CubicalReggeGeometry<2, f64> = CubicalReggeGeometry::unit();
     let lorentzian = euclidean.clone().with_timelike_axes([true, false]).unwrap();
@@ -369,17 +403,24 @@ fn timelike_axes_does_not_affect_deficit_angle() {
 // -- Task 4.11: 3D PerAxis — volume factor flows through ----------------------------
 
 #[test]
-fn open_3d_per_axis_action_scales_with_edge_volumes() {
-    // 3D hinges are edges (1-cells); their volume IS the per-axis edge length.
-    // Differing per-axis lengths give a different (and larger) total action than
-    // the unit case.
-    let lattice = open_cube_3();
-    let unit = unit_geometry::<3>();
-    let scaled = per_axis_geometry::<3>([2.0, 3.0, 5.0]);
-    let action_unit = unit.regge_action(&lattice);
-    let action_scaled = scaled.regge_action(&lattice);
-    assert!(action_unit > 0.0);
-    assert!(action_scaled > action_unit);
+fn open_3d_per_axis_action_matches_the_closed_form() {
+    // An m × n open cross-section has 4 corners with deficit 3π/2 and
+    // 2(m − 2) + 2(n − 2) side points with deficit π. Every axis a contributes that
+    // sum for each of its (shape_a − 1) layers of edges, times its length.
+    let shape = [2usize, 3, 5];
+    let lengths = [2.0, 3.0, 5.0];
+    let lattice = LatticeComplex::<3, f64>::open(shape);
+    let geom = per_axis_geometry::<3>(lengths);
+
+    let want: f64 = (0..3)
+        .map(|a| {
+            let (m, n) = (shape[(a + 1) % 3], shape[(a + 2) % 3]);
+            let sides = 2 * (m - 2) + 2 * (n - 2);
+            lengths[a] * (shape[a] - 1) as f64 * (6.0 * PI + sides as f64 * PI)
+        })
+        .sum();
+    let got = geom.regge_action(&lattice);
+    assert!((got - want).abs() < 1e-11, "got {got}, want {want}");
 }
 
 #[test]

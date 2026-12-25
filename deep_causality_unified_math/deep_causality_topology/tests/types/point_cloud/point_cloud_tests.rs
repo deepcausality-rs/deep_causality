@@ -53,16 +53,43 @@ fn test_point_cloud_new_metadata_mismatch() {
 }
 
 #[test]
-fn test_point_cloud_new_cursor_out_of_bounds() {
-    let points = CausalTensor::new(vec![0.0, 0.0, 1.0, 1.0], vec![2, 2]).unwrap();
-    let metadata = CausalTensor::new(vec![10.0, 20.0], vec![2]).unwrap();
-    let result = PointCloud::new(points, metadata, 5); // Cursor out of bounds for 2 points
-    assert!(result.is_err());
-    match result {
-        Err(TopologyError(TopologyErrorEnum::IndexOutOfBounds(msg))) => {
-            assert!(msg.contains("cursor out of bounds"));
+fn test_point_cloud_new_counts_every_metadata_item() {
+    // Two points need two items. A 2 x 3 tensor has two rows and six items.
+    let cloud = |shape: &[usize]| {
+        let points = CausalTensor::new(vec![0.0, 0.0, 1.0, 1.0], vec![2, 2]).unwrap();
+        let size = shape.iter().product();
+        let metadata = CausalTensor::new(vec![1.0; size], shape.to_vec()).unwrap();
+        PointCloud::new(points, metadata, 0)
+    };
+    for shape in [&[2, 3][..], &[1, 2, 4], &[]] {
+        match cloud(shape) {
+            Err(TopologyError(TopologyErrorEnum::InvalidInput(msg))) => {
+                assert!(msg.contains("metadata items must match"), "{msg}");
+            }
+            other => panic!("metadata of shape {shape:?} gave {other:?}"),
         }
-        _ => panic!("Expected IndexOutOfBounds error"),
+    }
+    assert!(cloud(&[2]).is_ok());
+    assert!(cloud(&[2, 1]).is_ok());
+}
+
+#[test]
+fn test_point_cloud_new_accepts_a_cursor_on_a_point_only() {
+    // Two points with two coordinates each: the last valid cursor is 1, not 3.
+    let cloud = |cursor: usize| {
+        let points = CausalTensor::new(vec![0.0, 0.0, 1.0, 1.0], vec![2, 2]).unwrap();
+        let metadata = CausalTensor::new(vec![10.0, 20.0], vec![2]).unwrap();
+        PointCloud::new(points, metadata, cursor)
+    };
+    assert_eq!(cloud(0).expect("the first point").cursor(), 0);
+    assert_eq!(cloud(1).expect("the last point").cursor(), 1);
+    for cursor in [2, 3, 4, usize::MAX] {
+        match cloud(cursor) {
+            Err(TopologyError(TopologyErrorEnum::IndexOutOfBounds(msg))) => {
+                assert!(msg.contains("cursor out of bounds"), "{msg}");
+            }
+            other => panic!("cursor {cursor} gave {other:?}"),
+        }
     }
 }
 
@@ -110,46 +137,4 @@ fn test_point_cloud_is_empty_false() {
 fn test_point_cloud_cursor() {
     let pc = create_point_cloud();
     assert_eq!(pc.cursor(), 0);
-}
-
-// =============================================================================
-// Display coverage
-// =============================================================================
-
-#[test]
-fn test_point_cloud_display() {
-    let pc = create_point_cloud();
-    let display_str = format!("{}", pc);
-
-    assert!(display_str.contains("PointCloud"));
-    assert!(display_str.contains("3")); // number of points
-}
-
-// =============================================================================
-// Triangulation edge cases
-// =============================================================================
-
-#[test]
-fn test_triangulate_varying_radius() {
-    let pc = create_point_cloud();
-
-    // Small radius - may produce fewer simplices
-    let complex_small = pc.triangulate(0.5);
-    assert!(complex_small.is_ok());
-
-    // Large radius - should connect all points
-    let complex_large = pc.triangulate(10.0);
-    assert!(complex_large.is_ok());
-}
-
-#[test]
-fn test_triangulate_zero_radius() {
-    let pc = create_point_cloud();
-
-    // Zero radius should produce only vertices
-    let result = pc.triangulate(0.0);
-    assert!(result.is_ok());
-    let complex = result.unwrap();
-    // Should at least have vertices
-    assert!(!complex.skeletons().is_empty());
 }

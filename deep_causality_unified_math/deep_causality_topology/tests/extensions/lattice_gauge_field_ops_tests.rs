@@ -3,29 +3,26 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-// `LatticeGaugeField<G, D, M, R>` requires `R: RealField` at the struct level (because
-// its `lattice: Arc<LatticeComplex<D, R>>` field requires it). The `deep_causality_haft`
-// `HKT`/`Functor`/`Pure`/`Monad`/`Applicative` traits cannot be implemented on
-// `LatticeGaugeFieldOps` on stable Rust without modifying haft. See the note in
-// `src/extensions/hkt_gauge/lattice_gauge_field_ops.rs` for what actually blocks it. Tests for
-// the dropped trait impls are removed; tests for the inherent `map_field` /
-// `scale_field` / `zip_with` surface remain below.
+//! The inherent operations of `LatticeGaugeFieldOps` on fields whose links differ from each other
+//! and are not multiples of the identity.
+
+use deep_causality_num_complex::Complex;
 use deep_causality_topology::{
     ChainComplex, GaugeGroup, LatticeComplex, LatticeGaugeField, LatticeGaugeFieldOps,
-    TopologyError, TopologyErrorEnum,
+    LinkVariable, TopologyError, TopologyErrorEnum,
 };
+use std::collections::HashMap;
 use std::sync::Arc;
 
-// Define a test gauge group
-use deep_causality_num_complex::Complex;
+/// A group with 2x2 matrices, so that a link has off-diagonal elements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct TestGroup;
 impl GaugeGroup for TestGroup {
-    const LIE_ALGEBRA_DIM: usize = 1;
-    const IS_ABELIAN: bool = true;
+    const LIE_ALGEBRA_DIM: usize = 3;
+    const IS_ABELIAN: bool = false;
 
     fn matrix_dim() -> usize {
-        1
+        2
     }
     fn name() -> &'static str {
         "TestGroup"
@@ -34,127 +31,152 @@ impl GaugeGroup for TestGroup {
 
 const D: usize = 2;
 
-#[test]
-fn test_witness_new_and_display() {
-    let witness = LatticeGaugeFieldOps::<TestGroup, D, f64>::new();
-    let display_str = format!("{}", witness);
-    assert_eq!(display_str, "LatticeGaugeFieldOps<TestGroup, 2D>");
+type C = Complex<f64>;
+type Field = LatticeGaugeField<TestGroup, D, C, f64>;
+type Ops = LatticeGaugeFieldOps<TestGroup, D, f64>;
+
+/// Matrix element `slot` of link number `link`. All of them are different.
+fn element(link: usize, slot: usize, scale: f64) -> C {
+    Complex::new((4 * link + slot) as f64 * scale, slot as f64 - scale)
 }
 
-// Tests for `Pure`, `Functor`, `Applicative`, `Monad` on `LatticeGaugeFieldOps`
-// removed in the Option-2C pivot — those impls were dropped (see the module-level
-// comment above). The inherent functional surface (`map_field`, `scale_field`,
-// `zip_with`) is exercised by the tests below.
+fn field(shape: [usize; D], periodic: [bool; D], beta: f64, scale: f64) -> Field {
+    let lattice = Arc::new(LatticeComplex::new(shape, periodic));
+    let links = lattice
+        .iter_cells(1)
+        .enumerate()
+        .map(|(i, edge)| {
+            let data = (0..4).map(|slot| element(i, slot, scale)).collect();
+            (edge, LinkVariable::from_matrix_unchecked(data))
+        })
+        .collect();
+    LatticeGaugeField::from_links_unchecked(lattice, links, beta, ())
+}
+
+/// Asserts that `field` holds `expected(link, slot)` on every link of its lattice.
+fn assert_links(field: &Field, expected: impl Fn(usize, usize) -> C) {
+    assert_eq!(field.num_links(), field.lattice().num_cells(1));
+    for (i, edge) in field.lattice().iter_cells(1).enumerate() {
+        let link = field.link(&edge).expect("every edge carries a link");
+        let want: Vec<C> = (0..4).map(|slot| expected(i, slot)).collect();
+        assert_eq!(link.as_slice(), want, "link {i}");
+    }
+}
 
 #[test]
-fn test_map_field_full() {
-    // This tests the type-safe map_field that preserves links
-    let shape = [2, 2];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field = LatticeGaugeField::<TestGroup, D, Complex<f64>, f64>::identity(lattice, 1.0);
+fn test_new_and_display() {
+    let ops = LatticeGaugeFieldOps::<TestGroup, D, f64>::new();
+    assert_eq!(format!("{ops}"), "LatticeGaugeFieldOps<TestGroup, 2D>");
+}
 
-    // Scale all link matrices by 2.0 and beta by 2.0
-    // Note: LinkVariable maps element-wise. Identity * 2.0 = 2*Identity
-    let scaled = LatticeGaugeFieldOps::map_field(field, |x| x * 2.0);
+#[test]
+fn test_map_field_maps_every_element_of_every_link() {
+    let source = field([2, 3], [true, false], 1.5, 1.0);
+    let mapped = Ops::map_field(source, |x: C| x * x + Complex::new(0.0, 1.0));
 
-    assert_eq!(*scaled.beta(), 1.0);
+    assert_eq!(*mapped.beta(), 1.5, "the coupling is not a matrix element");
+    assert_eq!(mapped.lattice().shape(), &[2, 3]);
+    assert_eq!(mapped.lattice().periodic(), &[true, false]);
+    assert_links(&mapped, |i, slot| {
+        let x = element(i, slot, 1.0);
+        x * x + Complex::new(0.0, 1.0)
+    });
+}
 
-    // Verify a link
-    let edge = scaled.link_cells().remove(0);
-    let link = scaled.link(&edge).unwrap();
-    // Element (0,0) of 2*Identity should be 2.0
-    // But map_field reconstructs tensor, so let's check values
-    let val = link.as_slice()[0]; // Re(0,0)
-    assert!((val - Complex::new(2.0, 0.0)).norm() < 1e-10);
+/// `map(id) = id` and `map(g) ∘ map(f) = map(g ∘ f)`.
+#[test]
+fn test_map_field_satisfies_the_functor_laws() {
+    let source = || field([2, 3], [true, true], 1.5, 1.0);
+    let f = |x: C| x * x;
+    let g = |x: C| x - Complex::new(1.0, 2.0);
+
+    assert_links(&Ops::map_field(source(), |x: C| x), |i, slot| {
+        element(i, slot, 1.0)
+    });
+    let composed = Ops::map_field(source(), |x| g(f(x)));
+    let stepwise = Ops::map_field(Ops::map_field(source(), f), g);
+    for edge in composed.lattice().iter_cells(1) {
+        let (a, b) = (composed.link(&edge), stepwise.link(&edge));
+        assert_eq!(
+            a.expect("a link").as_slice(),
+            b.expect("a link").as_slice(),
+            "{edge:?}"
+        );
+    }
 }
 
 #[test]
 fn test_scale_field() {
-    let shape = [2, 2];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field = LatticeGaugeField::<TestGroup, D, Complex<f64>, f64>::identity(lattice, 1.0);
+    // A factor with an imaginary part, so that the product is a complex one.
+    let factor = Complex::new(0.5, -2.0);
+    let scaled = Ops::scale_field(field([2, 3], [true, false], 1.5, 1.0), factor);
 
-    let scaled = LatticeGaugeFieldOps::scale_field(field, Complex::new(0.5, 0.0));
-
-    // Beta is NOT scaled by scale_field?
-    // Wait, scale_field implementation:
-    // Self::map_field(field, move |x| x * factor_clone)
-    // Yes, map_field applies to beta too: let beta = f(*field.beta());
-    // So beta becomes 0.5.
-    assert_eq!(*scaled.beta(), 1.0);
-
-    let edge = scaled.link_cells().remove(0);
-    let val = scaled.link(&edge).unwrap().as_slice()[0];
-    assert!((val - Complex::new(0.5, 0.0)).norm() < 1e-10);
+    assert_eq!(*scaled.beta(), 1.5);
+    assert_links(&scaled, |i, slot| element(i, slot, 1.0) * factor);
 }
 
 #[test]
-fn test_zip_with_success() {
-    let shape = [2, 2];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field_a =
-        LatticeGaugeField::<TestGroup, D, Complex<f64>, f64>::identity(lattice.clone(), 1.0);
-    let field_b = LatticeGaugeField::<TestGroup, D, Complex<f64>, f64>::identity(lattice, 2.0);
+fn test_zip_with_pairs_links_and_elements_in_order() {
+    // Subtraction is not symmetric, so exchanging the two fields shows.
+    let a = field([2, 3], [true, false], 1.5, 1.0);
+    let b = field([2, 3], [true, false], 2.5, 3.0);
 
-    // Add fields: A + B
-    // 1.0 + 1.0 = 2.0 (for identity links)
-    // beta: 1.0 + 2.0 = 3.0
-    let result = LatticeGaugeFieldOps::zip_with(&field_a, &field_b, |a, b| *a + *b).unwrap();
+    let difference = Ops::zip_with(&a, &b, |x, y| *x - *y).expect("equal lattices");
 
-    assert_eq!(*result.beta(), 1.0);
-    let edge = result.link_cells().remove(0);
-    let val = result.link(&edge).unwrap().as_slice()[0];
-    assert!((val - Complex::new(2.0, 0.0)).norm() < 1e-10);
+    assert_eq!(*difference.beta(), 1.5, "the coupling of the first field");
+    assert_links(&difference, |i, slot| {
+        element(i, slot, 1.0) - element(i, slot, 3.0)
+    });
 }
 
 #[test]
 fn test_zip_with_lattice_mismatch() {
-    let shape1 = [2, 2];
-    let shape2 = [3, 3];
-    let lattice1 = Arc::new(LatticeComplex::new(shape1, [true, true]));
-    let lattice2 = Arc::new(LatticeComplex::new(shape2, [true, true]));
+    // An open lattice and a periodic one of the same shape have different link sets, one
+    // contained in the other, so the order of the arguments matters to a check that misses this.
+    let torus = field([2, 3], [true, true], 1.0, 1.0);
+    let open = field([2, 3], [false, false], 1.0, 1.0);
+    let turned = field([3, 2], [true, true], 1.0, 1.0);
 
-    let field_a = LatticeGaugeField::<TestGroup, D, Complex<f64>, f64>::identity(lattice1, 1.0);
-    let field_b = LatticeGaugeField::<TestGroup, D, Complex<f64>, f64>::identity(lattice2, 1.0);
-
-    let err = LatticeGaugeFieldOps::zip_with(&field_a, &field_b, |a, b| *a + *b);
-    assert!(matches!(
-        err,
-        Err(TopologyError(TopologyErrorEnum::LatticeGaugeError(_)))
-    ));
+    for (a, b) in [
+        (&torus, &open),
+        (&open, &torus),
+        (&torus, &turned),
+        (&turned, &torus),
+    ] {
+        let zipped = Ops::zip_with(a, b, |x, y| *x + *y);
+        assert!(matches!(
+            zipped,
+            Err(TopologyError(TopologyErrorEnum::LatticeGaugeError(msg)))
+                if msg.contains("LatticeComplex mismatch")
+        ));
+    }
 }
 
 #[test]
 fn test_zip_with_missing_link() {
-    let shape = [2, 2];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field_a =
-        LatticeGaugeField::<TestGroup, D, Complex<f64>, f64, ()>::identity(lattice.clone(), 1.0);
-
-    // Create field B with a missing link
-    // We can use from_links_unchecked with an empty map (which is invalid but good for this test)
-    use std::collections::HashMap;
-    let field_b = LatticeGaugeField::<TestGroup, D, Complex<f64>, f64, ()>::from_links_unchecked(
-        lattice,
-        HashMap::new(), // Empty links
+    let complete = field([2, 3], [true, true], 1.0, 1.0);
+    let without_links: Field = LatticeGaugeField::from_links_unchecked(
+        complete.lattice_arc().clone(),
+        HashMap::new(),
         1.0,
         (),
     );
 
-    let err = LatticeGaugeFieldOps::zip_with(&field_a, &field_b, |a, b| *a + *b);
-    // Expect error because field_a has links but field_b doesn't
-    assert!(
-        matches!(err, Err(TopologyError(TopologyErrorEnum::LatticeGaugeError(msg))) if msg.contains("Missing link"))
-    );
+    let zipped = Ops::zip_with(&complete, &without_links, |x, y| *x + *y);
+    assert!(matches!(
+        zipped,
+        Err(TopologyError(TopologyErrorEnum::LatticeGaugeError(msg)))
+            if msg.contains("Missing link")
+    ));
 }
 
 #[test]
-fn test_identity_field_wrapper() {
-    // Just verify the convenience wrapper works
-    let shape = [2, 2];
-    let lattice = Arc::new(LatticeComplex::new(shape, [true, true]));
-    let field =
-        LatticeGaugeFieldOps::<TestGroup, D, f64>::identity_field::<Complex<f64>>(lattice, 1.0)
-            .unwrap();
-    assert_eq!(field.lattice().num_cells(1), field.num_links());
+fn test_identity_field_puts_the_unit_matrix_on_every_link() {
+    let lattice = Arc::new(LatticeComplex::new([2, 3], [true, false]));
+    let identity: Field = Ops::identity_field(lattice, 2.5).expect("a matrix group of dimension 2");
+
+    assert_eq!(*identity.beta(), 2.5);
+    assert_links(&identity, |_, slot| {
+        Complex::new(if slot == 0 || slot == 3 { 1.0 } else { 0.0 }, 0.0)
+    });
 }

@@ -17,8 +17,6 @@ fn create_simple_complex() -> Arc<SimplicialComplex<f64>> {
     ];
     let skeleton_0 = Skeleton::new(0, vertices);
 
-    // We only need 0-skeleton for the current HKT implementation of unit/left_adjunct
-    // as it defaults to 0-skeleton in the code I read.
     Arc::new(SimplicialComplex::new(
         vec![skeleton_0],
         vec![],
@@ -59,8 +57,7 @@ fn test_chain_functor_fmap_type_change() {
     let chain: Chain<f64, f64> = Chain::new(complex, 0, weights);
 
     // Apply fmap to convert to i32 (truncating)
-    // The complex stays `f64`; only the coefficients become `i32`. Before the parameter
-    // split this had to be `Chain<i32, i32>`, which is why the geometry could not survive.
+    // The complex stays `f64`; only the coefficients become `i32`.
     let ints: Chain<f64, i32> = ChainWitness::<f64>::fmap(chain, |x| x as i32);
 
     // Verify converted values
@@ -118,4 +115,23 @@ fn test_chain_foldable_fold_to_string() {
     });
 
     assert_eq!(result, "10, 20");
+}
+
+#[test]
+fn test_chain_functor_laws_and_shared_complex() {
+    let complex = create_simple_complex();
+    let weights = CsrMatrix::from_triplets(1, 3, &[(0, 0, 1.0), (0, 2, 4.0)]).expect("one row");
+    let chain: Chain<f64, f64> = Chain::new(Arc::clone(&complex), 0, weights);
+
+    let identity: Chain<f64, f64> = ChainWitness::<f64>::fmap(chain.clone(), |x| x);
+    assert_eq!(identity, chain);
+    assert!(Arc::ptr_eq(identity.complex(), &complex));
+
+    let (f, g) = (|x: f64| x + 1.0, |x: f64| x * 3.0);
+    let composed: Chain<f64, f64> = ChainWitness::<f64>::fmap(chain.clone(), |x| g(f(x)));
+    let chained: Chain<f64, f64> =
+        ChainWitness::<f64>::fmap(ChainWitness::<f64>::fmap(chain, f), g);
+    assert_eq!(composed, chained);
+    assert_eq!(composed.weights().values(), &[6.0, 15.0]);
+    assert_eq!(composed.weights().col_indices(), &[0, 2]);
 }

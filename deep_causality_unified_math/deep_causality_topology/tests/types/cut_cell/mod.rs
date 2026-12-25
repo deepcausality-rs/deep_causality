@@ -25,4 +25,7 @@ mod geometry_tests;
 mod intersection_tests;
 
 #[cfg(test)]
+mod measure_law_tests;
+
+#[cfg(test)]
 mod registry_tests;

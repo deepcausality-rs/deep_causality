@@ -5,6 +5,7 @@
 use crate::traits::cellular_complex::CellularComplex;
 use crate::traits::has_hodge_star::HasHodgeStar;
 use crate::types::manifold::Manifold;
+use crate::types::manifold::differential::stencil::build::zero_mass_tolerance;
 use crate::types::manifold::differential::utils_differential;
 use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
@@ -26,7 +27,8 @@ where
     ///
     /// * `M_k`: Mass matrix for k-forms (diagonal, vended by the metric).
     /// * `B_k`: Boundary operator mapping k → k-1.
-    /// * `M_{k-1}^{-1}`: Inverse mass matrix for (k-1)-forms.
+    /// * `M_{k-1}^{-1}`: Inverse mass matrix for (k-1)-forms. A cell whose mass is at most
+    ///   `1e-12` of the largest mass of its grade counts as massless, and its value is zero.
     ///
     /// # Arguments
     /// * `k` - The degree of the form (must be > 0).
@@ -79,8 +81,7 @@ where
         let prev_dim_size = self.complex.num_cells(k - 1);
         let mut result_data = Vec::with_capacity(prev_dim_size);
 
-        let zero_tol = <R as FromPrimitive>::from_f64(1e-12)
-            .expect("1e-12 is representable in every RealField");
+        let zero_tol = zero_mass_tolerance(mass_k_minus_1.values());
 
         for i in 0..prev_dim_size {
             let numerator = integrated_form.get(i).copied().unwrap_or(R::zero());

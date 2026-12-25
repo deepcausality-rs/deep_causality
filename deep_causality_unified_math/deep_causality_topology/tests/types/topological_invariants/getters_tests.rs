@@ -33,10 +33,3 @@ fn test_harmonic_l2_norm_returns_stored_value() {
     let inv = sample();
     assert_eq!(inv.harmonic_l2_norm(), 0.5);
 }
-
-#[test]
-fn test_getters_are_idempotent_across_multiple_calls() {
-    let inv = sample();
-    assert_eq!(inv.betti_numbers(), inv.betti_numbers());
-    assert_eq!(inv.exact_l2_norm(), inv.exact_l2_norm());
-}

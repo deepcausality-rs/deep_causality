@@ -81,7 +81,7 @@ where
     where
         Func: FnMut(B, A) -> B,
     {
-        fa.data.into_vec().into_iter().fold(init, f)
+        CausalTensorWitness::fold(fa.data, init, f)
     }
 }
 
@@ -190,8 +190,8 @@ where
     ///
     /// `Manifold::new` requires the data length to equal the number of simplices in the complex
     /// and the cursor to be in bounds. `sequence` is one-in-one-out, so the length cannot change
-    /// and the complex, the metric and the cursor are carried across rather than rebuilt — which
-    /// is why the result is assembled from the input's own fields.
+    /// and the complex, the metric, the data shape and the cursor are carried across rather than
+    /// rebuilt — which is why the result is assembled from the input's own fields.
     ///
     /// # Why there is no `DiagonalTraversable` beside this
     ///
@@ -218,28 +218,13 @@ where
         let metric = fa.metric.clone();
         let cursor = fa.cursor;
 
-        let mut acc: M::Type<Vec<A>> = M::pure(Vec::new());
-        for m_a in fa.data.into_vec() {
-            acc = M::apply(
-                M::fmap(acc, |v: Vec<A>| {
-                    move |a: A| {
-                        let mut v = v.clone();
-                        v.push(a);
-                        v
-                    }
-                }),
-                m_a,
-            );
-        }
-
-        M::fmap(acc, move |values| {
-            let len = values.len();
-            Manifold {
-                complex: complex.clone(),
-                data: CausalTensor::from_vec(values, &[len]),
-                metric: metric.clone(),
-                cursor,
-            }
+        let sequenced =
+            <CausalTensorWitness as Traversable<CausalTensorWitness>>::sequence::<A, M>(fa.data);
+        M::fmap(sequenced, move |data| Manifold {
+            complex: complex.clone(),
+            data,
+            metric: metric.clone(),
+            cursor,
         })
     }
 }

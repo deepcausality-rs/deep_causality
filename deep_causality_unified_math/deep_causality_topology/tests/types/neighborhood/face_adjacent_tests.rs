@@ -38,8 +38,10 @@ fn test_face_adjacent_single_triangle_has_no_neighbors() {
 #[test]
 fn test_face_adjacent_out_of_range_is_empty() {
     let c = two_triangles();
-    let n: Vec<_> = FaceAdjacent.neighbors(&c, 999).collect();
-    assert!(n.is_empty());
+    // Two triangles: 2 is the first id out of range.
+    for cell in [2, 999] {
+        assert_eq!(FaceAdjacent.neighbors(&c, cell).count(), 0);
+    }
 }
 
 #[test]

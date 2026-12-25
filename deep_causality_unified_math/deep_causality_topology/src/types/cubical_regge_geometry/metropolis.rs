@@ -21,11 +21,8 @@
 //! ΔS = (L_new − L_old) · gradient_at[e]
 //! ```
 //!
-//! No approximation. The single-edge gradient component costs `O(2^D)` to
-//! evaluate via the standard `regge_gradient` summation restricted to hinges
-//! incident to edge `e`. For implementation simplicity, this R6.4 version
-//! computes the full gradient and takes entry `[e]`; a future perf change
-//! could maintain an edge-to-hinges inverse map.
+//! No approximation. `regge_gradient_at_edge` evaluates the one component that
+//! is needed from the hinges at the base vertex of edge `e`.
 //!
 //! # Detailed balance
 //!
@@ -150,10 +147,6 @@ where
         }
 
         // ΔS = (L_new − L_old) · gradient[e]. Exact for axis-aligned cubical.
-        // Hot path: use the single-edge gradient component (O(D · 2^D))
-        // instead of the full per-edge gradient (O(num_hinges · 2^D)) — the
-        // speedup factor scales with `num_edges`, and is what makes long
-        // Metropolis runs (R6.5 detailed-balance test, downstream HMC) viable.
         let grad_e = self.regge_gradient_at_edge(complex, edge_id);
         let delta_action = (proposed - current_length) * grad_e;
 

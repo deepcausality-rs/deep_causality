@@ -2,11 +2,11 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
-use crate::{GaugeField, GaugeGroup, TopologyError};
+use crate::{BaseTopology, GaugeField, GaugeGroup, TopologyError};
 use deep_causality_algebra::Field;
 use deep_causality_algebra::RealField;
 use deep_causality_num::{FromPrimitive, lift};
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 use std::marker::PhantomData;
 
 /// Typed gauge-field operations, as a zero-sized namespace.
@@ -17,6 +17,17 @@ use std::marker::PhantomData;
 ///
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GaugeFieldOps<T>(PhantomData<T>);
+
+/// The elements in the row-major order of the tensor's shape.
+///
+/// `CausalTensor::as_slice` returns the storage order, which differs from this one for a tensor
+/// returned by `permute_axes`.
+fn row_major<M: Clone>(tensor: &CausalTensor<M>) -> Vec<M> {
+    tensor
+        .reshape(tensor.shape())
+        .expect("a tensor reshapes to its own shape")
+        .into_vec()
+}
 
 // ============================================================================
 //  Operations (Type-Safe)
@@ -56,34 +67,44 @@ where
         let base = potential.base().clone();
         let metric = potential.metric();
 
-        // Apply coupling function to create new connection
-        let current_conn = current.connection();
-        let potential_conn = potential.connection();
-
-        // Combine connections element-wise
-        let conn_data: Vec<F2> = current_conn
-            .as_slice()
-            .iter()
-            .zip(potential_conn.as_slice().iter())
-            .map(|(a, b)| coupling(a, b))
-            .collect();
-
-        let connection = CausalTensor::from_vec(conn_data, current_conn.shape());
-
-        // Combine field strengths
-        let current_fs = current.field_strength();
-        let potential_fs = potential.field_strength();
-
-        let fs_data: Vec<F2> = current_fs
-            .as_slice()
-            .iter()
-            .zip(potential_fs.as_slice().iter())
-            .map(|(a, b)| coupling(a, b))
-            .collect();
-
-        let field_strength = CausalTensor::from_vec(fs_data, current_fs.shape());
+        // Combine the connections and the field strengths element-wise
+        let connection = Self::couple(current.connection(), potential.connection(), &coupling)?;
+        let field_strength = Self::couple(
+            current.field_strength(),
+            potential.field_strength(),
+            &coupling,
+        )?;
 
         GaugeField::new(base, metric, connection, field_strength)
+    }
+
+    /// Combines two tensors with the same number of elements, in row-major order. The result has
+    /// the shape of `current`.
+    fn couple<A, B, F2, Func>(
+        current: &CausalTensor<A>,
+        potential: &CausalTensor<B>,
+        coupling: &Func,
+    ) -> Result<CausalTensor<F2>, TopologyError>
+    where
+        A: Clone,
+        B: Clone,
+        Func: Fn(&A, &B) -> F2,
+    {
+        if current.len() != potential.len() {
+            return Err(TopologyError::GaugeFieldError(format!(
+                "Cannot merge fields of different sizes: {:?} vs {:?}",
+                current.shape(),
+                potential.shape()
+            )));
+        }
+
+        let data = row_major(current)
+            .iter()
+            .zip(row_major(potential).iter())
+            .map(|(a, b)| coupling(a, b))
+            .collect();
+
+        Ok(CausalTensor::from_vec(data, current.shape()))
     }
 
     /// Applies a gauge transformation to a field.
@@ -112,18 +133,14 @@ where
         let metric = field.metric();
 
         // Transform connection
-        let conn_data: Vec<F2> = field
-            .connection()
-            .as_slice()
+        let conn_data: Vec<F2> = row_major(field.connection())
             .iter()
             .map(&transform)
             .collect();
         let connection = CausalTensor::from_vec(conn_data, field.connection().shape());
 
         // Transform field strength
-        let fs_data: Vec<F2> = field
-            .field_strength()
-            .as_slice()
+        let fs_data: Vec<F2> = row_major(field.field_strength())
             .iter()
             .map(&transform)
             .collect();
@@ -170,19 +187,15 @@ where
         let dim = G::SPACETIME_DIM;
         let lie_dim = G::LIE_ALGEBRA_DIM;
 
-        // Get connection shape [num_points, spacetime_dim, lie_dim]
-        let conn_shape = connection.shape();
-        let num_points = if conn_shape.is_empty() {
-            1
-        } else {
-            conn_shape[0]
-        };
+        // `GaugeField::new` guarantees num_points * spacetime_dim * lie_dim connection elements,
+        // whatever shape the tensor states them in.
+        let num_points = field.base().len().max(1);
 
         // F has shape [num_points, dim, dim, lie_dim]
         let total = num_points * dim * dim * lie_dim;
         let mut fs_data = vec![T::zero(); total];
 
-        let conn_data = connection.as_slice();
+        let conn_data = row_major(connection);
 
         // Compute antisymmetric field strength F_μν = ∂_μA_ν - ∂_νA_μ
         // For each point, each Lie algebra index
@@ -200,22 +213,22 @@ where
                         let a_mu_idx = p * (dim * lie_dim) + mu * lie_dim + a;
                         let a_nu_idx = p * (dim * lie_dim) + nu * lie_dim + a;
 
-                        let a_mu = conn_data.get(a_mu_idx).copied().unwrap_or(T::zero());
-                        let a_nu = conn_data.get(a_nu_idx).copied().unwrap_or(T::zero());
+                        let a_mu = conn_data[a_mu_idx];
+                        let a_nu = conn_data[a_nu_idx];
 
                         // For a single-point field, we construct the antisymmetric
                         // part from the connection components.
-                        // F_μν = A_μ - A_ν (simplified for uniform grid with unit spacing)
+                        // F_μν = A_ν - A_μ (simplified for uniform grid with unit spacing)
                         // This gives F_μν = -F_νμ automatically.
 
                         // More accurate: use finite difference if multiple points exist
-                        let f_mu_nu = if num_points > 1 && p < num_points - 1 {
+                        let f_mu_nu = if p + 1 < num_points {
                             // Forward difference approximation
                             let next_a_nu_idx = (p + 1) * (dim * lie_dim) + nu * lie_dim + a;
                             let next_a_mu_idx = (p + 1) * (dim * lie_dim) + mu * lie_dim + a;
 
-                            let next_a_nu = conn_data.get(next_a_nu_idx).copied().unwrap_or(a_nu);
-                            let next_a_mu = conn_data.get(next_a_mu_idx).copied().unwrap_or(a_mu);
+                            let next_a_nu = conn_data[next_a_nu_idx];
+                            let next_a_mu = conn_data[next_a_mu_idx];
 
                             // ∂_μ A_ν ≈ (A_ν(x+Δx_μ) - A_ν(x)) / Δx
                             // Assuming unit spacing Δx = 1
@@ -225,7 +238,7 @@ where
                             d_mu_a_nu - d_nu_a_mu
                         } else {
                             // For single point: antisymmetrize the connection components
-                            // This gives 0 on diagonal and ±(A_μ - A_ν) off-diagonal
+                            // This gives 0 on diagonal and A_ν - A_μ off-diagonal
                             a_nu - a_mu
                         };
 
@@ -235,9 +248,7 @@ where
                         let fs_idx =
                             p * (dim * dim * lie_dim) + mu * (dim * lie_dim) + nu * lie_dim + a;
 
-                        if fs_idx < total {
-                            fs_data[fs_idx] = f_mu_nu;
-                        }
+                        fs_data[fs_idx] = f_mu_nu;
                     }
                 }
             }
@@ -254,13 +265,14 @@ where
     /// # Mathematical Definition
     ///
     /// ```text
-    /// F_μν^a = ∂_μ A_ν^a - ∂_ν A_μ^a + g f^{abc} A_μ^b A_ν^c
+    /// F_μν^a = ∂_μ A_ν^a - ∂_ν A_μ^a + g f^{bca} A_μ^b A_ν^c
     /// ```
     ///
     /// - First two terms: Abelian derivative part
     /// - Third term: Non-abelian self-interaction (commutator)
     /// - g: Coupling constant
-    /// - f^{abc}: Structure constants of the Lie algebra
+    /// - f^{bca}: Structure constants of the Lie algebra, the component of `[T^b, T^c]` along `T^a`.
+    ///   For a compact group in an orthonormal basis it equals f^{abc}; for SO(3,1) it does not.
     ///
     /// # Arguments
     ///
@@ -283,16 +295,11 @@ where
         let dim = G::SPACETIME_DIM;
         let lie_dim = G::LIE_ALGEBRA_DIM;
 
-        let conn_shape = connection.shape();
-        let num_points = if conn_shape.is_empty() {
-            1
-        } else {
-            conn_shape[0]
-        };
+        let num_points = field.base().len().max(1);
 
         let total = num_points * dim * dim * lie_dim;
         let mut fs_data = vec![T::zero(); total];
-        let conn_data = connection.as_slice();
+        let conn_data = row_major(connection);
 
         for p in 0..num_points {
             for a in 0..lie_dim {
@@ -303,20 +310,14 @@ where
                         let a_mu_idx = p * (dim * lie_dim) + mu * lie_dim + a;
                         let a_nu_idx = p * (dim * lie_dim) + nu * lie_dim + a;
 
-                        let a_mu_val = conn_data.get(a_mu_idx).copied().unwrap_or(T::zero());
-                        let a_nu_val = conn_data.get(a_nu_idx).copied().unwrap_or(T::zero());
+                        let a_mu_val = conn_data[a_mu_idx];
+                        let a_nu_val = conn_data[a_nu_idx];
 
-                        let abelian_term = if num_points > 1 && p < num_points - 1 {
+                        let abelian_term = if p + 1 < num_points {
                             // Forward difference approximation
                             let next_pt_offset = dim * lie_dim;
-                            let a_nu_next = conn_data
-                                .get(a_nu_idx + next_pt_offset)
-                                .copied()
-                                .unwrap_or(a_mu_val);
-                            let a_mu_next = conn_data
-                                .get(a_mu_idx + next_pt_offset)
-                                .copied()
-                                .unwrap_or(a_nu_val);
+                            let a_nu_next = conn_data[a_nu_idx + next_pt_offset];
+                            let a_mu_next = conn_data[a_mu_idx + next_pt_offset];
 
                             let d_mu_a_nu = a_nu_next - a_nu_val;
                             let d_nu_a_mu = a_mu_next - a_mu_val;
@@ -326,25 +327,22 @@ where
                             a_nu_val - a_mu_val
                         };
 
-                        // 2. Non-Abelian part: g f^{abc} A_μ^b A_ν^c
+                        // 2. Non-Abelian part: g f^{bca} A_μ^b A_ν^c
                         // ------------------------------------------
                         let mut non_abelian_term = T::zero();
                         if coupling != T::zero() {
                             for b in 0..lie_dim {
                                 for c in 0..lie_dim {
                                     // `GaugeGroup::structure_constant` returns `f64`, so this
-                                    // is a real crossing into the working type.
-                                    let f_abc: T = lift(G::structure_constant(a, b, c));
+                                    // is a real crossing into the working type. Its last
+                                    // index names the generator the bracket produces.
+                                    let f_abc: T = lift(G::structure_constant(b, c, a));
 
                                     if f_abc != T::zero() {
-                                        let a_mu_b = conn_data
-                                            .get(p * (dim * lie_dim) + mu * lie_dim + b)
-                                            .copied()
-                                            .unwrap_or(T::zero());
-                                        let a_nu_c = conn_data
-                                            .get(p * (dim * lie_dim) + nu * lie_dim + c)
-                                            .copied()
-                                            .unwrap_or(T::zero());
+                                        let a_mu_b =
+                                            conn_data[p * (dim * lie_dim) + mu * lie_dim + b];
+                                        let a_nu_c =
+                                            conn_data[p * (dim * lie_dim) + nu * lie_dim + c];
 
                                         non_abelian_term =
                                             non_abelian_term + (coupling * f_abc * a_mu_b * a_nu_c);
@@ -356,9 +354,7 @@ where
                         let f_val = abelian_term + non_abelian_term;
                         let idx =
                             p * (dim * dim * lie_dim) + mu * (dim * lie_dim) + nu * lie_dim + a;
-                        if idx < total {
-                            fs_data[idx] = f_val;
-                        }
+                        fs_data[idx] = f_val;
                     }
                 }
             }
@@ -426,18 +422,18 @@ where
             fs_data[offset + 3] = ez;
             fs_data[offset + 12] = T::zero() - ez;
 
-            // F_ij = -epsilon_ijk B_k (matching physics convention)
-            // F_23 = B_x, F_32 = -B_x (index 23 = 2*4+3 = 11, index 32 = 3*4+2 = 14)
-            fs_data[offset + 11] = bx;
-            fs_data[offset + 14] = T::zero() - bx;
+            // F_ij = -epsilon_ijk B_k
+            // F_23 = -B_x, F_32 = B_x (index 23 = 2*4+3 = 11, index 32 = 3*4+2 = 14)
+            fs_data[offset + 11] = T::zero() - bx;
+            fs_data[offset + 14] = bx;
 
-            // F_31 = B_y, F_13 = -B_y (index 31 = 3*4+1 = 13, index 13 = 1*4+3 = 7)
-            fs_data[offset + 13] = by;
-            fs_data[offset + 7] = T::zero() - by;
+            // F_31 = -B_y, F_13 = B_y (index 31 = 3*4+1 = 13, index 13 = 1*4+3 = 7)
+            fs_data[offset + 13] = T::zero() - by;
+            fs_data[offset + 7] = by;
 
-            // F_12 = B_z, F_21 = -B_z (index 12 = 1*4+2 = 6, index 21 = 2*4+1 = 9)
-            fs_data[offset + 6] = bz;
-            fs_data[offset + 9] = T::zero() - bz;
+            // F_12 = -B_z, F_21 = B_z (index 12 = 1*4+2 = 6, index 21 = 2*4+1 = 9)
+            fs_data[offset + 6] = T::zero() - bz;
+            fs_data[offset + 9] = bz;
         }
 
         CausalTensor::from_vec(fs_data, &[n, dim, dim, lie_dim])
@@ -469,7 +465,11 @@ where
     ///
     /// # Returns
     ///
-    /// Tuple of (rotated_connection, rotated_field_strength) for the first mixed component.
+    /// Tuple of (rotated_connection, rotated_field_strength) for the mixed component
+    /// `X^a sin(θ) + X^b cos(θ)`, where `a` is `index_a` and `b` is `index_b`.
+    ///
+    /// Both tensors are empty, of shape `[0]`, when the two shapes do not match each other or an
+    /// index is not below `lie_dim`.
     ///
     /// # Example
     ///
@@ -494,8 +494,12 @@ where
         let conn_shape = connection.shape();
         let fs_shape = field_strength.shape();
 
-        // Validate shapes
-        if conn_shape.len() < 3 || fs_shape.len() < 4 {
+        // Validate shapes: [num_points, dim, lie_dim] against [num_points, dim, dim, lie_dim]
+        let consistent = match (conn_shape, fs_shape) {
+            (&[n, d, l], fs) => fs == [n, d, d, l],
+            _ => false,
+        };
+        if !consistent {
             // Return empty tensors on invalid input
             return (
                 CausalTensor::from_vec(vec![], &[0]),
@@ -519,16 +523,16 @@ where
         let new_conn_total = num_points * dim;
         let mut new_conn_data = vec![T::zero(); new_conn_total];
 
-        let conn_data = connection.as_slice();
+        let conn_data = row_major(connection);
 
-        // A'_μ = A_μ^a cos(θ) + A_μ^b sin(θ)
+        // A'_μ = A_μ^a sin(θ) + A_μ^b cos(θ)
         for p in 0..num_points {
             for mu in 0..dim {
                 let conn_a_idx = p * (dim * lie_dim) + mu * lie_dim + index_a;
                 let conn_b_idx = p * (dim * lie_dim) + mu * lie_dim + index_b;
 
-                let a_mu_a = conn_data.get(conn_a_idx).copied().unwrap_or(T::zero());
-                let a_mu_b = conn_data.get(conn_b_idx).copied().unwrap_or(T::zero());
+                let a_mu_a = conn_data[conn_a_idx];
+                let a_mu_b = conn_data[conn_b_idx];
 
                 // Mixed component: A' = A^a sin(θ) + A^b cos(θ)
                 // For photon: A = W³ sin(θ_W) + B cos(θ_W)
@@ -543,9 +547,9 @@ where
         let new_fs_total = num_points * dim * dim;
         let mut new_fs_data = vec![T::zero(); new_fs_total];
 
-        let fs_data = field_strength.as_slice();
+        let fs_data = row_major(field_strength);
 
-        // F'_μν = F_μν^a cos(θ) + F_μν^b sin(θ)
+        // F'_μν = F_μν^a sin(θ) + F_μν^b cos(θ)
         for p in 0..num_points {
             for mu in 0..dim {
                 for nu in 0..dim {
@@ -554,8 +558,8 @@ where
                     let fs_b_idx =
                         p * (dim * dim * lie_dim) + mu * (dim * lie_dim) + nu * lie_dim + index_b;
 
-                    let f_a = fs_data.get(fs_a_idx).copied().unwrap_or(T::zero());
-                    let f_b = fs_data.get(fs_b_idx).copied().unwrap_or(T::zero());
+                    let f_a = fs_data[fs_a_idx];
+                    let f_b = fs_data[fs_b_idx];
 
                     // Mixed component
                     let mixed = f_a * sin_angle + f_b * cos_angle;

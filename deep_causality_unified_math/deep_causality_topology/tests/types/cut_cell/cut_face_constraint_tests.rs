@@ -15,8 +15,8 @@
 use deep_causality_algebra::RealField;
 use deep_causality_num::{Float106, FromPrimitive};
 use deep_causality_topology::{
-    CellularComplex, CutCell, CutCellRegistry, CutConstraintKind, CutFaceFragment, LatticeCell,
-    LatticeComplex, SourceGeometry,
+    CellularComplex, CutCell, CutCellRegistry, CutConstraintKind, CutFaceConstraint,
+    CutFaceFragment, LatticeCell, LatticeComplex, SourceGeometry,
 };
 
 fn tol<R: RealField + FromPrimitive>() -> R {
@@ -222,4 +222,198 @@ fn three_d_axis_aligned_cut_emits_one_normal_two_tangential() {
     for (_, w) in no_pen.entries() {
         assert!((w.abs() - 0.25).abs() < 1e-12, "uniform ¼ per z-edge");
     }
+}
+
+// -- laws over many wall orientations ------------------------------------------------------------
+
+/// The registry holding one cut cell with the given fragments `(area, normal)`.
+fn one_cut_cell<const D: usize>(
+    lattice: &LatticeComplex<D, f64>,
+    base: [usize; D],
+    apertures: [[f64; 2]; D],
+    walls: &[(f64, [f64; D])],
+) -> CutCellRegistry<D, f64> {
+    let id = lattice
+        .cells(D)
+        .position(|c| *c.position() == base)
+        .expect("the cell is on the lattice");
+    let fragments = walls
+        .iter()
+        .map(|&(area, n)| CutFaceFragment::new(area, n, [0.0; D], SourceGeometry::Plane))
+        .collect();
+    let mut reg = CutCellRegistry::new();
+    reg.insert(id, CutCell::cut(1.0, 0.5, apertures, fragments));
+    reg
+}
+
+/// The direction a row contracts the velocity with: the weights of the edges along one axis sum
+/// to that axis' component, because each axis' reconstruction is an average.
+fn row_direction<const D: usize>(
+    lattice: &LatticeComplex<D, f64>,
+    row: &CutFaceConstraint<f64>,
+) -> [f64; D] {
+    let edges: Vec<LatticeCell<D>> = lattice.cells(1).collect();
+    let mut dir = [0.0; D];
+    for &(e, w) in row.entries() {
+        dir[edges[e].orientation().trailing_zeros() as usize] += w;
+    }
+    dir
+}
+
+fn dot<const D: usize>(a: &[f64; D], b: &[f64; D]) -> f64 {
+    (0..D).map(|i| a[i] * b[i]).sum()
+}
+
+fn check_wall_frame<const D: usize>(lattice: &LatticeComplex<D, f64>, raw: [f64; D]) {
+    let n = raw.map(|c| c / dot(&raw, &raw).sqrt());
+    let reg = one_cut_cell(lattice, [1; D], [[0.25, 0.75]; D], &[(2.5, n)]);
+    let rows = reg.cut_face_constraints(lattice);
+    assert_eq!(rows.len(), D);
+    assert_eq!(rows[0].kind(), CutConstraintKind::NoPenetration);
+    let frame: Vec<[f64; D]> = rows.iter().map(|r| row_direction(lattice, r)).collect();
+    for i in 0..D {
+        assert_eq!(rows[i].row_weight(), 2.5);
+        assert_eq!(rows[i].target(), 0.0);
+        assert!((frame[0][i] - n[i]).abs() < 1e-14, "normal {n:?}");
+        for j in 0..D {
+            let want = if i == j { 1.0 } else { 0.0 };
+            let got = dot(&frame[i], &frame[j]);
+            assert!(
+                (got - want).abs() < 1e-14,
+                "normal {n:?}: rows {i}, {j} have product {got}"
+            );
+        }
+    }
+    assert!(
+        rows[1..]
+            .iter()
+            .all(|r| r.kind() == CutConstraintKind::Tangential)
+    );
+}
+
+#[test]
+fn the_rows_of_a_wall_contract_with_an_orthonormal_frame() {
+    let plane = LatticeComplex::<2, f64>::square_open(4);
+    let space = LatticeComplex::<3, f64>::open([4, 5, 4]);
+    // `1e-7` puts the normal just off an axis, where Gram-Schmidt cancels most of that axis.
+    for c in [0.0, 1e-9, 1e-7, 1e-4, 0.3, 1.0, -2.0] {
+        check_wall_frame(&plane, [1.0, c]);
+        check_wall_frame(&plane, [c, -1.0]);
+        for d in [0.0, 1e-7, -0.6] {
+            check_wall_frame(&space, [1.0, c, d]);
+            check_wall_frame(&space, [c, -1.0, d]);
+            check_wall_frame(&space, [d, c, 1.0]);
+        }
+    }
+}
+
+#[test]
+fn edge_weights_are_the_normalised_products_of_the_adjacent_apertures() {
+    let lattice = LatticeComplex::<3, f64>::open([4, 5, 4]);
+    let apertures = [[0.2, 0.9], [0.5, 0.7], [0.0, 0.3]];
+    let base = [1, 2, 1];
+    for i in 0..3 {
+        let mut n = [0.0; 3];
+        n[i] = -1.0;
+        let reg = one_cut_cell(&lattice, base, apertures, &[(1.0, n)]);
+        let rows = reg.cut_face_constraints(&lattice);
+        let (p, q) = ((i + 1) % 3, (i + 2) % 3);
+        let total = (apertures[p][0] + apertures[p][1]) * (apertures[q][0] + apertures[q][1]);
+        let mut expected: Vec<(usize, f64)> = Vec::new();
+        for sp in 0..2 {
+            for sq in 0..2 {
+                let mut pos = base;
+                pos[p] += sp;
+                pos[q] += sq;
+                let w = apertures[p][sp] * apertures[q][sq] / total;
+                if w > 0.0 {
+                    expected.push((edge_index(&lattice, i, pos), -w));
+                }
+            }
+        }
+        expected.sort_by_key(|(e, _)| *e);
+        let mut got = rows[0].entries().to_vec();
+        got.sort_by_key(|(e, _)| *e);
+        assert_eq!(got.len(), expected.len(), "axis {i}");
+        for ((e, w), (ee, ew)) in got.iter().zip(&expected) {
+            assert_eq!(e, ee, "axis {i}");
+            assert!(
+                (w - ew).abs() < 1e-15,
+                "axis {i}, edge {e}: {w} against {ew}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cell_with_only_dry_faces_weights_its_edges_equally() {
+    let lattice = LatticeComplex::<3, f64>::open([4, 5, 4]);
+    let reg = one_cut_cell(&lattice, [1; 3], [[0.0; 2]; 3], &[(1.0, [0.0, 1.0, 0.0])]);
+    let rows = reg.cut_face_constraints(&lattice);
+    assert_eq!(rows[0].entries().len(), 4);
+    assert!(rows[0].entries().iter().all(|&(_, w)| w == 0.25));
+}
+
+#[test]
+fn a_cut_cell_on_the_periodic_seam_constrains_its_own_edges() {
+    // The upper corner of the last cell along a periodic axis is the first vertex.
+    let lattice = LatticeComplex::<2, f64>::new([4, 5], [true, true]);
+    let base = [3, 4];
+    let reg = one_cut_cell(&lattice, base, [[1.0; 2]; 2], &[(1.0, [0.6, 0.8])]);
+    let rows = reg.cut_face_constraints(&lattice);
+    let mut edges: Vec<usize> = rows[0].entries().iter().map(|(e, _)| *e).collect();
+    edges.sort_unstable();
+    let mut expected = vec![
+        edge_index(&lattice, 0, [3, 4]),
+        edge_index(&lattice, 0, [3, 0]),
+        edge_index(&lattice, 1, [3, 4]),
+        edge_index(&lattice, 1, [0, 4]),
+    ];
+    expected.sort_unstable();
+    assert_eq!(edges, expected);
+}
+
+#[test]
+fn several_walls_in_a_cell_combine_by_area() {
+    // `2·(1, 0) + 1.5·(0, 1)` has direction `(0.8, 0.6)`; the measure is the total area.
+    let lattice = LatticeComplex::<2, f64>::square_open(4);
+    let walls = [(2.0, [1.0, 0.0]), (1.5, [0.0, 1.0])];
+    let reg = one_cut_cell(&lattice, [1, 1], [[1.0; 2]; 2], &walls);
+    let rows = reg.cut_face_constraints(&lattice);
+    let n = row_direction(&lattice, &rows[0]);
+    assert!((n[0] - 0.8).abs() < 1e-15 && (n[1] - 0.6).abs() < 1e-15);
+    assert_eq!(rows[0].row_weight(), 3.5);
+}
+
+#[test]
+fn a_cut_cell_without_a_wall_direction_emits_no_rows() {
+    let lattice = LatticeComplex::<2, f64>::square_open(4);
+    let rows = |walls: &[(f64, [f64; 2])]| {
+        one_cut_cell(&lattice, [1, 1], [[1.0; 2]; 2], walls)
+            .cut_face_constraints(&lattice)
+            .len()
+    };
+    assert_eq!(rows(&[]), 0, "no wall");
+    assert_eq!(rows(&[(0.0, [1.0, 0.0])]), 0, "a wall of zero area");
+    assert_eq!(rows(&[(1.0, [1.0, 0.0]), (1.0, [-1.0, 0.0])]), 0, "opposed");
+    assert_eq!(rows(&[(1.0, [1.0, 0.0])]), 2, "a wall");
+}
+
+#[test]
+fn constraint_rows_follow_the_cell_order_when_it_is_deterministic() {
+    let lattice = LatticeComplex::<2, f64>::square_open(6);
+    let mut reg = CutCellRegistry::<2, f64>::new();
+    for id in [17, 3, 24, 8, 11, 0, 20] {
+        let wall =
+            CutFaceFragment::new(1.0 + id as f64, [1.0, 0.0], [0.0; 2], SourceGeometry::Plane);
+        reg.insert(id, CutCell::cut(1.0, 0.5, [[1.0; 2]; 2], vec![wall]));
+    }
+    let weights: Vec<f64> = reg
+        .with_deterministic_order()
+        .cut_face_constraints(&lattice)
+        .iter()
+        .step_by(2)
+        .map(|r| r.row_weight() - 1.0)
+        .collect();
+    assert_eq!(weights, [0.0, 3.0, 8.0, 11.0, 17.0, 20.0, 24.0]);
 }

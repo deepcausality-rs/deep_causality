@@ -38,26 +38,25 @@ fn to_topo(e: deep_causality_fft::FftError) -> TopologyError {
 }
 
 /// Per-axis eigenvalue table: DFT modes on periodic axes, DCT-I modes on
-/// wall axes.
+/// wall axes. The weights `2 − 2·cos θ` are evaluated as `4·sin²(θ/2)`,
+/// which does not cancel at low modes.
 fn axis_weights<R>(n: usize, h: R, is_periodic: bool) -> Vec<R>
 where
     R: RealField + FromPrimitive,
 {
     let two = R::one() + R::one();
-    let two_pi = R::pi() + R::pi();
-    let pi = R::pi();
-    let h2 = h * h;
     (0..n)
         .map(|j| {
             let jr = <R as FromPrimitive>::from_usize(j).expect("index is representable");
-            let theta = if is_periodic {
+            let half_theta = if is_periodic {
                 let nr = <R as FromPrimitive>::from_usize(n).expect("length is representable");
-                two_pi * jr / nr
+                R::pi() * jr / nr
             } else {
                 let mr = <R as FromPrimitive>::from_usize(n - 1).expect("length is representable");
-                pi * jr / mr
+                R::pi() * jr / (two * mr)
             };
-            (two - two * theta.cos()) / h2
+            let w = two * half_theta.sin() / h;
+            w * w
         })
         .collect()
 }

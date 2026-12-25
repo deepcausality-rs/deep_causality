@@ -132,18 +132,16 @@ fn unit_edge_is_stationary_on_periodic_3d() {
 
 #[test]
 fn unit_edge_open_3d_is_not_stationary_at_boundary() {
-    // Open 3D: boundary hinges have non-zero deficit, so the unit-edge
-    // configuration is NOT stationary even though all entries equal +1.
-    // This confirms the gradient genuinely depends on the lattice topology,
-    // not just on the metric values.
+    // A 3×3×3 open cube has 54 edges. Along each axis the 2 layers of edges sit on
+    // a 3×3 cross-section: 4 corners with one incident cube (3π/2), 4 sides with
+    // two (π) and one interior edge (0).
     let lattice = open_cube_3();
-    let geom = unit_geometry::<3>();
-    let g = geom.regge_gradient(&lattice);
-    let any_nonzero = g.iter().any(|v| v.abs() > TOL);
-    assert!(
-        any_nonzero,
-        "open 3D unit-edge should have non-zero gradient at boundary edges"
-    );
+    let g = unit_geometry::<3>().regge_gradient(&lattice);
+    let half_pi = std::f64::consts::FRAC_PI_2;
+    let count = |want: f64| g.iter().filter(|v| (**v - want).abs() < TOL).count();
+    assert_eq!(count(3.0 * half_pi), 24);
+    assert_eq!(count(2.0 * half_pi), 24);
+    assert_eq!(count(0.0), 6);
 }
 
 // -- Lorentzian gradient is i · Euclidean gradient ---------------------------------
@@ -281,37 +279,91 @@ fn d3_gradient_entry_changes_only_when_local_edge_changes() {
     }
 }
 
-// -- Degenerate zero-length metric ------------------------------------------------
+// -- Zero-length edges --------------------------------------------------------------
 
 #[test]
-fn zero_length_uniform_metric_yields_a_finite_zero_gradient_3d() {
-    // ∂S/∂L_i = Σ_h (vol(h) / L_i) · deficit(h) is undefined at L_i = 0. The
-    // per-edge division is skipped there, so the gradient stays a finite zero
-    // vector instead of producing NaN or infinity.
+fn zero_length_edges_keep_the_deficit_as_their_gradient_3d() {
+    // S = Σ L_h · deficit(h) is linear in every length, so its derivative is the
+    // deficit whatever the length is, zero included.
     let lattice = open_cube_3();
     let geom: CubicalReggeGeometry<3, f64> = CubicalReggeGeometry::uniform(0.0);
 
     let g = geom.regge_gradient(&lattice);
 
     assert_eq!(g.len(), lattice.num_cells(1));
-    for (i, v) in g.iter().enumerate() {
-        assert!(v.is_finite(), "entry {i} must stay finite, got {v}");
-        assert_eq!(*v, 0.0, "entry {i}");
+    for (i, &v) in g.iter().enumerate() {
+        assert_eq!(v, geom.deficit_angle(&lattice, i), "entry {i}");
+        assert_eq!(v, geom.regge_gradient_at_edge(&lattice, i), "edge {i}");
     }
 }
 
 #[test]
-fn zero_length_uniform_metric_yields_zero_single_edge_gradient_3d() {
-    // Same guard on the single-edge hot path: a zero-length edge has no
-    // well-defined derivative, and the reported component is zero.
-    let lattice = open_cube_3();
-    let geom: CubicalReggeGeometry<3, f64> = CubicalReggeGeometry::uniform(0.0);
+fn a_zero_length_edge_has_the_gradient_of_the_action_4d() {
+    let lattice = LatticeComplex::<4, f64>::open([2, 2, 2, 2]);
+    let num_edges = lattice.num_cells(1);
+    let mut lengths: Vec<f64> = (0..num_edges).map(|i| 1.0 + 0.1 * i as f64).collect();
+    lengths[0] = 0.0;
+    let action = |l: &[f64]| {
+        CubicalReggeGeometry::<4, f64>::from_edge_lengths(l.to_vec()).regge_action(&lattice)
+    };
+    let at_zero = action(&lengths);
+    let geom = CubicalReggeGeometry::<4, f64>::from_edge_lengths(lengths.clone());
+    lengths[0] = 1.0;
+    // The action is affine in one length, so a unit step gives the exact slope.
+    let slope = action(&lengths) - at_zero;
+    assert!(slope > 1.0, "the edge carries boundary hinges, got {slope}");
+    assert!((geom.regge_gradient(&lattice)[0] - slope).abs() < 1e-10);
+    assert!((geom.regge_gradient_at_edge(&lattice, 0) - slope).abs() < 1e-10);
+}
 
-    for edge_id in 0..lattice.num_cells(1) {
-        let v = geom.regge_gradient_at_edge(&lattice, edge_id);
-        assert!(v.is_finite(), "edge {edge_id} must stay finite, got {v}");
-        assert_eq!(v, 0.0, "edge {edge_id}");
+// -- D ≥ 4: the gradient is the slope of the action -------------------------------
+
+/// Compares both gradient paths with the slope of the action at every edge. The action is affine
+/// in each single length, so the difference over a unit step is the derivative up to rounding.
+fn assert_gradient_is_the_slope_of_the_action<const D: usize>(lattice: LatticeComplex<D, f64>) {
+    let num_edges = lattice.num_cells(1);
+    let lengths: Vec<f64> = (0..num_edges)
+        .map(|i| 1.0 + 0.37 * ((i * 7) % 11) as f64)
+        .collect();
+    let geom = CubicalReggeGeometry::<D, f64>::from_edge_lengths(lengths.clone());
+    let base = geom.regge_action(&lattice);
+    let full = geom.regge_gradient(&lattice);
+    assert_eq!(full.len(), num_edges);
+    assert!(full.iter().any(|g| g.abs() > 1.0), "the lattice is curved");
+    for edge in 0..num_edges {
+        let mut moved = lengths.clone();
+        moved[edge] += 1.0;
+        let slope =
+            CubicalReggeGeometry::<D, f64>::from_edge_lengths(moved).regge_action(&lattice) - base;
+        assert!(
+            (full[edge] - slope).abs() < 1e-9,
+            "edge {edge}: gradient {}, slope {slope}",
+            full[edge]
+        );
+        let single = geom.regge_gradient_at_edge(&lattice, edge);
+        assert!(
+            (single - slope).abs() < 1e-9,
+            "edge {edge}: single-edge gradient {single}, slope {slope}"
+        );
     }
+}
+
+#[test]
+fn d4_gradient_is_the_slope_of_the_action_on_an_open_lattice() {
+    assert_gradient_is_the_slope_of_the_action(LatticeComplex::<4, f64>::open([2, 3, 2, 3]));
+}
+
+#[test]
+fn d4_gradient_is_the_slope_of_the_action_on_a_partly_periodic_lattice() {
+    assert_gradient_is_the_slope_of_the_action(LatticeComplex::<4, f64>::new(
+        [3, 2, 2, 3],
+        [true, false, false, false],
+    ));
+}
+
+#[test]
+fn d5_gradient_is_the_slope_of_the_action() {
+    assert_gradient_is_the_slope_of_the_action(LatticeComplex::<5, f64>::open([2; 5]));
 }
 
 // -- 4D periodic wraparound in the single-edge hinge enumeration ------------------

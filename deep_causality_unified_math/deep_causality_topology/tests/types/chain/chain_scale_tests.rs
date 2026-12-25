@@ -72,10 +72,10 @@ fn test_chain_scale_by_zero() {
 
     let scaled = chain.scale(0.0);
 
-    // All values become 0, sparse matrix should be empty
-    assert!(
-        scaled.weights().values().is_empty() || scaled.weights().values().iter().all(|&v| v == 0.0)
-    );
+    assert_eq!(scaled.weights().shape(), (1, 3));
+    for i in 0..3 {
+        assert_eq!(scaled.weights().get_value_at(0, i), 0.0);
+    }
 }
 
 #[test]

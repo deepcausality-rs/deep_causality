@@ -9,6 +9,7 @@
 //! `tests/extensions` measures against, so a comparator that accepts too much or a sweep that
 //! covers less than its doc claims weakens those suites without failing anything itself.
 
+use deep_causality_topology::ChainComplex;
 use deep_causality_topology::utils_tests::{
     LawRng, approx_eq, approx_eq_slice, chain_cases, graph_cases, manifold_cases, path_complex,
     path_complex_len,
@@ -85,12 +86,42 @@ fn a_seed_reproduces_its_own_sequence() {
     );
 }
 
+// x' = 6364136223846793005 x + 1442695040888963407 (mod 2^64) from x = seed ^ 0x9E3779B97F4A7C15,
+// reported without its low 11 bits, evaluated in exact integer arithmetic outside this crate. A
+// recorded seed replays its counterexample only while this sequence holds.
+#[test]
+fn the_sequence_is_the_one_its_seed_has_always_named() {
+    let mut rng = LawRng::new(0);
+    let drawn: Vec<u64> = (0..4).map(|_| rng.next_u64()).collect();
+    assert_eq!(
+        drawn,
+        [
+            1_580_400_933_071_063,
+            5_998_998_416_737_105,
+            6_325_018_104_276_209,
+            6_629_204_314_476_685
+        ]
+    );
+    let mut rng = LawRng::new(0x0D15_EA5E);
+    let drawn: Vec<u64> = (0..3).map(|_| rng.next_u64()).collect();
+    assert_eq!(
+        drawn,
+        [
+            7_734_614_548_770_148,
+            6_170_588_419_630_588,
+            769_502_415_833_089
+        ]
+    );
+}
+
 #[test]
 fn below_stays_in_range_and_answers_a_zero_bound() {
     let mut rng = LawRng::new(0x0B_E107);
+    let mut seen = [false; 5];
     for _ in 0..256 {
-        assert!(rng.below(5) < 5);
+        seen[rng.below(5)] = true;
     }
+    assert_eq!(seen, [true; 5], "every value below the bound is drawn");
     // A zero bound has no legal answer, so the generator clamps instead of dividing by zero.
     assert_eq!(rng.below(0), 0);
 }
@@ -106,17 +137,45 @@ fn scalar_draws_the_awkward_values_it_advertises() {
          it leaves the subnormal path untested"
     );
     assert!(
-        drawn.iter().any(|x| x.abs() > 1e11),
-        "no large magnitude drawn"
+        drawn.contains(&8e12),
+        "no large magnitude drawn: it is `mag` scaled by 1e12"
     );
-    assert!(drawn.contains(&0.0), "no zero drawn");
+    for negative in [false, true] {
+        assert!(
+            drawn
+                .iter()
+                .any(|x| *x == 0.0 && x.is_sign_negative() == negative),
+            "both zeros are drawn; negative: {negative}"
+        );
+    }
+    // The rest fills `[-mag, mag]`: every eighth of the interval is reached.
+    let ordinary: Vec<f64> = drawn.iter().copied().filter(|x| *x != 8e12).collect();
+    assert!(ordinary.iter().all(|x| x.abs() <= 8.0));
+    for k in 0..8 {
+        let low = -8.0 + 2.0 * k as f64;
+        assert!(
+            ordinary.iter().any(|x| (low..low + 2.0).contains(x)),
+            "nothing drawn in [{low}, {})",
+            low + 2.0
+        );
+    }
     assert!(drawn.iter().all(|x| x.is_finite()), "an infinity was drawn");
 }
 
 #[test]
 fn well_scaled_stays_in_range_and_leaves_the_extremes_out() {
     let mut rng = LawRng::new(0x5CA1 ^ 1);
-    for x in rng.well_scaled_vec(512, 4.0) {
+    let drawn = rng.well_scaled_vec(512, 4.0);
+    assert_eq!(drawn.len(), 512);
+    for k in 0..8 {
+        let low = -4.0 + k as f64;
+        assert!(
+            drawn.iter().any(|x| (low..low + 1.0).contains(x)),
+            "nothing drawn in [{low}, {})",
+            low + 1.0
+        );
+    }
+    for x in drawn {
         assert!(x.abs() <= 4.0, "well_scaled left its range: {x}");
         assert!(
             x == 0.0 || x.is_normal(),
@@ -169,19 +228,16 @@ fn path_complex_len_rejects_a_degenerate_vertex_count() {
 
 #[test]
 fn manifold_cases_sweep_every_legal_cursor() {
-    let cases = manifold_cases(0xC4A1);
-    assert!(!cases.is_empty());
-    for case in &cases {
-        assert!(
-            case.value.cursor() < case.value.data().len(),
-            "generated an out-of-range focus for {}",
-            case.label
-        );
-    }
-    assert!(
-        cases.iter().any(|c| c.value.cursor() > 0),
-        "a sweep pinned at cursor 0 cannot see a dropped focus"
-    );
+    // A path on `n` vertices has `2n - 1` simplices, and each one is a focus.
+    let expected: Vec<(usize, usize)> = [3, 5, 9]
+        .into_iter()
+        .flat_map(|len| (0..len).map(move |cursor| (len, cursor)))
+        .collect();
+    let swept: Vec<(usize, usize)> = manifold_cases(0xC4A1)
+        .iter()
+        .map(|c| (c.value.data().len(), c.value.cursor()))
+        .collect();
+    assert_eq!(swept, expected);
 }
 
 #[test]
@@ -196,7 +252,49 @@ fn graph_cases_sweep_widths_and_cursors() {
             "payload and vertex count disagree for {}",
             case.label
         );
-        assert!(case.value.cursor() < case.value.num_vertices());
+    }
+    let expected: Vec<(usize, usize)> = [1, 2, 3, 6]
+        .into_iter()
+        .flat_map(|n| (0..n).map(move |cursor| (n, cursor)))
+        .collect();
+    let swept: Vec<(usize, usize)> = cases
+        .iter()
+        .map(|c| (c.value.num_vertices(), c.value.cursor()))
+        .collect();
+    assert_eq!(swept, expected);
+}
+
+#[test]
+fn graph_cases_join_consecutive_vertices() {
+    for case in graph_cases(0xC4A1 ^ 4) {
+        let n = case.value.num_vertices();
+        for u in 0..n {
+            let expected: Vec<usize> = (0..n).filter(|v| v.abs_diff(u) == 1).collect();
+            assert_eq!(case.value.neighbors(u), Ok(&expected), "{}", case.label);
+        }
+    }
+}
+
+#[test]
+fn path_complex_boundary_sends_each_edge_to_its_head_minus_its_tail() {
+    // d1 of the edge [e, e+1] is [e+1] - [e].
+    for n in [2usize, 3, 5] {
+        let complex = path_complex::<f64>(n);
+        let d1 = ChainComplex::boundary_matrix(&complex, 1);
+        assert_eq!(d1.shape(), (n, n - 1));
+        for v in 0..n {
+            for e in 0..n - 1 {
+                let expected = i8::from(v == e + 1) - i8::from(v == e);
+                assert_eq!(d1.get_value_at(v, e), expected, "n={n}, ({v}, {e})");
+            }
+        }
+        let edges: Vec<Vec<usize>> = complex.skeletons()[1]
+            .simplices()
+            .iter()
+            .map(|s| s.vertices().clone())
+            .collect();
+        let expected: Vec<Vec<usize>> = (0..n - 1).map(|e| vec![e, e + 1]).collect();
+        assert_eq!(edges, expected);
     }
 }
 
@@ -219,12 +317,26 @@ fn chain_cases_never_generate_an_empty_chain() {
 #[test]
 fn chain_cases_vary_grade_and_sparsity() {
     let cases = chain_cases(0xC4A1 ^ 3);
-    assert!(
-        cases.iter().any(|c| c.value.grade() == 0) && cases.iter().any(|c| c.value.grade() == 1),
-        "the sweep covers both grades"
-    );
-    assert!(
-        cases.iter().any(|c| c.label.contains("gapped")),
-        "the sweep covers a chain whose columns are not a 0..k run"
-    );
+    let mut expected = Vec::new();
+    for n in [2usize, 3, 4] {
+        for (grade, cells) in [(0, n), (1, n - 1)] {
+            expected.push((n, grade, (0..cells).collect::<Vec<usize>>()));
+            expected.push((n, grade, (0..cells).step_by(2).collect()));
+        }
+    }
+    let swept: Vec<(usize, usize, Vec<usize>)> = cases
+        .iter()
+        .map(|c| {
+            let vertices = c.value.complex().skeletons()[0].simplices().len();
+            let columns = c.value.weights().col_indices().clone();
+            (vertices, c.value.grade(), columns)
+        })
+        .collect();
+    assert_eq!(swept, expected, "a dense and a gapped row per grade");
+    // A weight close to zero would make a relative comparison meaningless.
+    for case in &cases {
+        for w in case.value.weights().values() {
+            assert!((0.5..=6.0).contains(&w.abs()), "{}: weight {w}", case.label);
+        }
+    }
 }

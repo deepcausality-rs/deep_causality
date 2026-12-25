@@ -140,7 +140,10 @@ pub fn manifold_cases(seed: u64) -> Vec<Case<Manifold<SimplicialComplex<f64>, f6
     out
 }
 
-/// Graphs at every legal cursor, with widths that are not all equal to each other.
+/// Path graphs `0 — 1 — … — n-1` at every legal cursor, with widths that are not all equal to each
+/// other.
+///
+/// The edges are there so that a law whose arrows read a neighbourhood can see one that is dropped.
 pub fn graph_cases(seed: u64) -> Vec<Case<Graph<f64>>> {
     let mut rng = LawRng::new(seed);
     let mut out = Vec::new();
@@ -149,7 +152,11 @@ pub fn graph_cases(seed: u64) -> Vec<Case<Graph<f64>>> {
         for cursor in 0..n {
             let vals = rng.scalars(n, 8.0);
             let tensor = CausalTensor::from_vec(vals, &[n]);
-            let g = Graph::new(n, tensor, cursor).expect("generated graph should be well formed");
+            let mut g =
+                Graph::new(n, tensor, cursor).expect("generated graph should be well formed");
+            for v in 1..n {
+                g.add_edge(v - 1, v).expect("consecutive vertices exist");
+            }
             out.push(Case {
                 label: format!("seed={seed} vertices={n} cursor={cursor}"),
                 value: g,

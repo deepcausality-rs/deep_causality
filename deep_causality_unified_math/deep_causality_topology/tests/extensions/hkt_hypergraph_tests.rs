@@ -6,7 +6,7 @@
 use deep_causality_haft::{CoMonad, Functor};
 use deep_causality_linear::CsrMatrix;
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{Hypergraph, HypergraphTopology, HypergraphWitness};
+use deep_causality_topology::{GraphTopology, Hypergraph, HypergraphTopology, HypergraphWitness};
 
 #[test]
 fn test_hypergraph_functor() {
@@ -34,8 +34,8 @@ fn test_hypergraph_extract() {
 
 #[test]
 fn test_hypergraph_extend() {
-    // 3 nodes, 1 hyperedge {0, 1, 2}
-    let incidence = CsrMatrix::from_triplets(3, 1, &[(0, 0, 1), (1, 0, 1), (2, 0, 1)]).unwrap();
+    // 3 nodes, 2 hyperedges {0, 1} and {1}
+    let incidence = CsrMatrix::from_triplets(3, 2, &[(0, 0, 1), (1, 0, 1), (1, 1, 1)]).unwrap();
     let data = CausalTensor::new(vec![1, 1, 1], vec![3]).unwrap();
     let hypergraph = Hypergraph::new(incidence, data, 0).unwrap();
 
@@ -46,35 +46,75 @@ fn test_hypergraph_extend() {
         w.hyperedges_on_node(current_node).unwrap().len() as i32
     });
 
-    // All nodes belong to 1 hyperedge
-    assert_eq!(extended.data().as_slice(), &[1, 1, 1]);
+    // Node 1 is in both hyperedges, node 2 in neither.
+    assert_eq!(extended.data().as_slice(), &[1, 2, 0]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The laws at every focus, with arrows that read the neighbourhood
+// ---------------------------------------------------------------------------------------------
+
+/// Hyperedges {0, 1, 2} and {2, 3}.
+fn focused(focus: usize) -> Hypergraph<i32> {
+    let members = [(0, 0, 1), (1, 0, 1), (2, 0, 1), (2, 1, 1), (3, 1, 1)];
+    let incidence = CsrMatrix::from_triplets(4, 2, &members).unwrap();
+    let data = CausalTensor::new(vec![2, 7, 11, 17], vec![4]).unwrap();
+    Hypergraph::new(incidence, data, focus).unwrap()
+}
+
+/// The focused payload and a position-weighted sum over the neighbours, so an arrow notices a
+/// dropped edge, a moved focus and a reordered payload.
+fn weigh(w: &Hypergraph<i32>) -> i32 {
+    let here = w.cursor();
+    let data = w.data().as_slice();
+    let around = w.get_neighbors(here).expect("the focus is a node");
+    3 * data[here]
+        + around
+            .iter()
+            .map(|&n| (n as i32 + 1) * data[n])
+            .sum::<i32>()
+}
+
+fn shift(w: &Hypergraph<i32>) -> i32 {
+    let here = w.cursor();
+    let data = w.data().as_slice();
+    let around = w.get_neighbors(here).expect("the focus is a node");
+    data[here] - 7 * around.iter().map(|&n| data[n]).sum::<i32>() + here as i32
 }
 
 #[test]
-fn comonad_right_identity_holds_for_nonzero_focus() {
-    // extract(extend(w, f)) == f(w) must hold when the focus is not node 0.
-    let incidence = CsrMatrix::from_triplets(3, 1, &[(0, 0, 1), (1, 0, 1), (2, 0, 1)]).unwrap();
-    let data = CausalTensor::new(vec![3, 4, 5], vec![3]).unwrap();
-    let h = Hypergraph::new(incidence, data, 2).unwrap();
-    let f = |w: &Hypergraph<i32>| w.data().as_slice()[w.cursor()] + 100;
-    let extended = HypergraphWitness::extend(&h, f);
-    assert_eq!(extended.cursor(), 2);
-    assert_eq!(HypergraphWitness::extract(&extended), 105);
+fn comonad_laws_hold_at_every_focus() {
+    for focus in 0..4 {
+        let w = focused(focus);
+        assert_eq!(
+            HypergraphWitness::extend(&w, HypergraphWitness::extract),
+            w,
+            "extend(extract) = id at {focus}"
+        );
+        let extended = HypergraphWitness::extend(&w, weigh);
+        assert_eq!(HypergraphWitness::extract(&extended), weigh(&w));
+        assert_eq!(
+            HypergraphWitness::extend(&extended, shift),
+            HypergraphWitness::extend(&w, |v| shift(&HypergraphWitness::extend(v, weigh))),
+            "associativity at {focus}"
+        );
+    }
 }
 
 #[test]
-fn comonad_associativity_law() {
-    // extend(extend(w, g), f) == extend(w, |w'| f(&extend(w', g)))
-    let incidence = CsrMatrix::from_triplets(3, 1, &[(0, 0, 1), (1, 0, 1), (2, 0, 1)]).unwrap();
-    let data = CausalTensor::new(vec![5, 7, 11], vec![3]).unwrap();
-    let w = Hypergraph::new(incidence, data, 1).unwrap();
-    let g = |w: &Hypergraph<i32>| w.data().as_slice()[w.cursor()] + 1;
-    let f = |w: &Hypergraph<i32>| w.data().as_slice()[w.cursor()] * 10;
-
-    let lhs = HypergraphWitness::extend(&HypergraphWitness::extend(&w, g), f);
-    let rhs = HypergraphWitness::extend(&w, |wp: &Hypergraph<i32>| {
-        f(&HypergraphWitness::extend(wp, g))
-    });
-
-    assert_eq!(lhs.data().as_slice(), rhs.data().as_slice());
+fn functor_laws_hold_and_the_structure_is_untouched() {
+    for focus in 0..4 {
+        let w = focused(focus);
+        assert_eq!(
+            HypergraphWitness::fmap(w.clone(), |x| x),
+            w,
+            "identity at {focus}"
+        );
+        let two_steps =
+            HypergraphWitness::fmap(HypergraphWitness::fmap(w.clone(), |x| x + 3), |x| x * 5);
+        let one_step = HypergraphWitness::fmap(w.clone(), |x| (x + 3) * 5);
+        assert_eq!(two_steps, one_step, "composition at {focus}");
+        assert_eq!(one_step.data().as_slice(), &[25, 50, 70, 100]);
+        assert_eq!(one_step.cursor(), focus);
+    }
 }

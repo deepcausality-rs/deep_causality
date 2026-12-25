@@ -5,7 +5,9 @@
 
 use deep_causality_linear::CsrMatrix;
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{Hypergraph, HypergraphTopology, TopologyError, TopologyErrorEnum};
+use deep_causality_topology::{
+    GraphTopology, Hypergraph, HypergraphTopology, TopologyError, TopologyErrorEnum,
+};
 
 /// Helper to create a simple hypergraph
 fn create_simple_hypergraph() -> Hypergraph<f64> {
@@ -71,7 +73,7 @@ fn test_hypergraph_new_cursor_out_of_bounds() {
     let incidence = CsrMatrix::from_triplets(3, 2, &[(0, 0, 1i8), (1, 0, 1)]).unwrap();
     let data = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
 
-    let result = Hypergraph::new(incidence, data, 5); // cursor 5 > num_nodes 3
+    let result = Hypergraph::new(incidence, data, 3); // the first index past the last node
     assert!(result.is_err());
     match result {
         Err(TopologyError(TopologyErrorEnum::IndexOutOfBounds(msg))) => {
@@ -84,16 +86,16 @@ fn test_hypergraph_new_cursor_out_of_bounds() {
 #[test]
 fn test_hypergraph_invalid_incidence_values() {
     // Incidence matrix should only have 0 or 1
-    let incidence = CsrMatrix::from_triplets(3, 2, &[(0, 0, 2i8), (1, 0, 1)]).unwrap();
-    let data = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
+    for value in [2i8, -1] {
+        let incidence = CsrMatrix::from_triplets(3, 2, &[(0, 0, value), (1, 0, 1)]).unwrap();
+        let data = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
 
-    let result = Hypergraph::new(incidence, data, 0);
-    assert!(result.is_err());
-    match result {
-        Err(TopologyError(TopologyErrorEnum::HypergraphError(msg))) => {
-            assert!(msg.contains("must be 0 or 1"));
+        match Hypergraph::new(incidence, data, 0) {
+            Err(TopologyError(TopologyErrorEnum::HypergraphError(msg))) => {
+                assert!(msg.contains("must be 0 or 1"), "{value}: {msg}");
+            }
+            other => panic!("{value}: expected HypergraphError, got {other:?}"),
         }
-        _ => panic!("Expected HypergraphError"),
     }
 }
 
@@ -162,22 +164,9 @@ fn test_hypergraph_hyperedges_on_node() {
 // =============================================================================
 
 #[test]
-fn test_nodes_in_hyperedge_success() {
-    let hg = create_simple_hypergraph();
-
-    let nodes0 = hg.nodes_in_hyperedge(0).unwrap();
-    assert!(nodes0.contains(&0));
-    assert!(nodes0.contains(&1));
-
-    let nodes1 = hg.nodes_in_hyperedge(1).unwrap();
-    assert!(nodes1.contains(&1));
-    assert!(nodes1.contains(&2));
-}
-
-#[test]
 fn test_nodes_in_hyperedge_out_of_bounds() {
     let hg = create_simple_hypergraph();
-    let result = hg.nodes_in_hyperedge(10); // Out of bounds
+    let result = hg.nodes_in_hyperedge(2); // The first index past the last hyperedge
 
     assert!(result.is_err());
     match result.unwrap_err().0 {
@@ -197,23 +186,9 @@ fn test_nodes_in_hyperedge_out_of_bounds() {
 // =============================================================================
 
 #[test]
-fn test_hyperedges_on_node_success() {
-    let hg = create_simple_hypergraph();
-
-    // Node 1 is in both hyperedges
-    let edges = hg.hyperedges_on_node(1).unwrap();
-    assert_eq!(edges.len(), 2);
-
-    // Node 0 is only in hyperedge 0
-    let edges0 = hg.hyperedges_on_node(0).unwrap();
-    assert_eq!(edges0.len(), 1);
-    assert!(edges0.contains(&0));
-}
-
-#[test]
 fn test_hyperedges_on_node_out_of_bounds() {
     let hg = create_simple_hypergraph();
-    let result = hg.hyperedges_on_node(100); // Out of bounds
+    let result = hg.hyperedges_on_node(3); // The first index past the last node
 
     assert!(result.is_err());
     match result.unwrap_err().0 {
@@ -224,22 +199,64 @@ fn test_hyperedges_on_node_out_of_bounds() {
     }
 }
 
-// =============================================================================
-// num_hyperedges coverage
-// =============================================================================
-
 #[test]
-fn test_num_hyperedges() {
+fn test_get_neighbors_out_of_bounds() {
     let hg = create_simple_hypergraph();
-    assert_eq!(hg.num_hyperedges(), 2);
+    match hg.get_neighbors(3) {
+        Err(TopologyError(TopologyErrorEnum::HypergraphError(msg))) => {
+            assert!(msg.contains("Node index 3 out of bounds (max 2)"), "{msg}");
+        }
+        other => panic!("expected HypergraphError, got {other:?}"),
+    }
 }
 
 // =============================================================================
-// cursor coverage
+// Every incidence pattern on three nodes and two hyperedges
 // =============================================================================
 
+/// Each of the six cells is absent, a stored `0` or a stored `1`; only the last is a membership.
+/// The expected answers are read off the dense membership table.
 #[test]
-fn test_hypergraph_cursor() {
-    let hg = create_simple_hypergraph();
-    assert_eq!(hg.cursor(), 0);
+fn test_every_small_incidence_answers_from_its_memberships() {
+    for code in 0..3usize.pow(6) {
+        let mut member = [[false; 2]; 3];
+        let mut triplets = Vec::new();
+        let mut rest = code;
+        for (node, row) in member.iter_mut().enumerate() {
+            for (hyperedge, cell) in row.iter_mut().enumerate() {
+                match rest % 3 {
+                    0 => {}
+                    1 => triplets.push((node, hyperedge, 0i8)),
+                    _ => {
+                        triplets.push((node, hyperedge, 1));
+                        *cell = true;
+                    }
+                }
+                rest /= 3;
+            }
+        }
+        // A zero sentinel no entry equals, so the stored zeros stay in the sparse pattern.
+        let incidence = CsrMatrix::from_triplets_with_zero(3, 2, &triplets, 7i8).unwrap();
+        assert_eq!(incidence.values().len(), triplets.len());
+        let data = CausalTensor::new(vec![0.0; 3], vec![3]).unwrap();
+        let hg = Hypergraph::new(incidence, data, 0).unwrap();
+
+        for hyperedge in 0..2 {
+            let nodes: Vec<usize> = member
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| row[hyperedge])
+                .map(|(node, _)| node)
+                .collect();
+            assert_eq!(hg.nodes_in_hyperedge(hyperedge), Ok(nodes), "code {code}");
+        }
+        for (node, row) in member.iter().enumerate() {
+            let hyperedges: Vec<usize> = (0..2).filter(|&e| row[e]).collect();
+            assert_eq!(hg.hyperedges_on_node(node), Ok(hyperedges), "code {code}");
+            let neighbors: Vec<usize> = (0..3)
+                .filter(|&other| other != node && (0..2).any(|e| row[e] && member[other][e]))
+                .collect();
+            assert_eq!(hg.get_neighbors(node), Ok(neighbors), "code {code}");
+        }
+    }
 }

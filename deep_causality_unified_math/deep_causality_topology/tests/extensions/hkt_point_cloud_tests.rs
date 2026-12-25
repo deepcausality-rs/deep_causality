@@ -21,6 +21,47 @@ fn test_point_cloud_functor() {
     assert_eq!(mapped_pc.len(), 2);
 }
 
+/// Three points with distinct metadata and the focus on the second one.
+fn focused_cloud() -> PointCloud<f64, f64> {
+    let points = CausalTensor::new(vec![0.0, 0.5, 1.0, 1.5, 2.0, 2.5], vec![3, 2]).unwrap();
+    let metadata = CausalTensor::new(vec![5.0, 7.0, 11.0], vec![3]).unwrap();
+    PointCloud::new(points, metadata, 1).unwrap()
+}
+
+#[test]
+fn functor_laws_hold_and_the_points_and_focus_stay() {
+    let identity = PointCloudWitness::<f64>::fmap(focused_cloud(), |x| x);
+    assert_eq!(identity, focused_cloud());
+
+    let f = |x: f64| x + 1.0;
+    let g = |x: f64| x * 3.0;
+    let composed = PointCloudWitness::<f64>::fmap(focused_cloud(), |x| g(f(x)));
+    let chained =
+        PointCloudWitness::<f64>::fmap(PointCloudWitness::<f64>::fmap(focused_cloud(), f), g);
+    assert_eq!(composed, chained);
+    assert_eq!(composed.metadata().as_slice(), &[18.0, 24.0, 36.0]);
+}
+
+#[test]
+fn comonad_left_identity_holds() {
+    // extend(w, extract) == w
+    let w = focused_cloud();
+    let extended = PointCloudWitness::<f64>::extend(&w, PointCloudWitness::<f64>::extract);
+    assert_eq!(extended, w);
+}
+
+#[test]
+fn extend_shows_the_whole_cloud_to_the_closure() {
+    // Each view carries every point and every metadata item, with only the focus moved.
+    let w = focused_cloud();
+    let sums = PointCloudWitness::<f64>::extend(&w, |v: &PointCloud<f64, f64>| {
+        assert_eq!(v.points(), w.points());
+        let total: f64 = v.metadata().as_slice().iter().sum();
+        total - PointCloudWitness::<f64>::extract(v)
+    });
+    assert_eq!(sums.metadata().as_slice(), &[18.0, 16.0, 12.0]);
+}
+
 #[test]
 fn test_point_cloud_extract() {
     let points = CausalTensor::new(vec![0.0, 0.0, 1.0, 1.0], vec![2, 2]).unwrap();
@@ -75,5 +116,6 @@ fn comonad_associativity_law() {
         f(&PointCloudWitness::<f64>::extend(wp, g))
     });
 
-    assert_eq!(lhs.metadata().as_slice(), rhs.metadata().as_slice());
+    assert_eq!(lhs, rhs);
+    assert_eq!(lhs.metadata().as_slice(), &[60.0, 80.0, 120.0]);
 }

@@ -33,8 +33,11 @@ fn setup_valid_manifold_parts() -> (
 #[test]
 fn test_new_success() {
     let (complex, data) = setup_valid_manifold_parts();
-    let result = Manifold::new(complex, data, 0);
-    assert!(result.is_ok(), "Valid manifold construction should succeed");
+    let manifold = Manifold::new(complex.clone(), data.clone(), 6).expect("a valid manifold");
+    assert_eq!(manifold.complex(), &complex);
+    assert_eq!(manifold.data(), &data);
+    assert_eq!(manifold.metric(), None);
+    assert_eq!(manifold.cursor(), 6, "the last cell is a legal cursor");
 }
 
 #[test]
@@ -64,8 +67,8 @@ fn test_new_data_size_mismatch() {
 fn test_new_cursor_out_of_bounds() {
     let (complex, data) = setup_valid_manifold_parts();
 
-    // Cursor is 100, but data length is 7, so cursor >= data.len()
-    let result = Manifold::new(complex, data, 100);
+    // Seven cells, so the first illegal cursor is 7.
+    let result = Manifold::new(complex, data, 7);
 
     assert!(result.is_err(), "Should fail on cursor out of bounds");
     let err = result.unwrap_err();
@@ -89,12 +92,16 @@ fn test_new_cursor_out_of_bounds() {
 fn test_with_metric_success() {
     let (complex, data) = setup_valid_manifold_parts();
 
-    // Create metric with correct number of edge lengths (3 edges)
+    // Metric with the correct number of edge lengths (3 edges)
     let edge_lengths = CausalTensor::new(vec![1.0, 1.1, 1.2], vec![3]).unwrap();
     let metric = ReggeGeometry::new(edge_lengths);
 
-    let result = Manifold::with_metric(complex, data, Some(metric), 0);
-    assert!(result.is_ok(), "Valid manifold with metric should succeed");
+    let manifold = Manifold::with_metric(complex.clone(), data.clone(), Some(metric.clone()), 6)
+        .expect("a valid manifold with metric");
+    assert_eq!(manifold.complex(), &complex);
+    assert_eq!(manifold.data(), &data);
+    assert_eq!(manifold.metric(), Some(&metric));
+    assert_eq!(manifold.cursor(), 6, "the last cell is a legal cursor");
 }
 
 #[test]
@@ -126,8 +133,8 @@ fn test_with_metric_none_success() {
     let (complex, data) = setup_valid_manifold_parts();
 
     // None metric should work fine
-    let result = Manifold::with_metric(complex, data, None, 0);
-    assert!(result.is_ok(), "Manifold with None metric should succeed");
+    let manifold = Manifold::with_metric(complex, data, None, 0).expect("the metric is optional");
+    assert_eq!(manifold.metric(), None);
 }
 
 // =============================================================================
@@ -137,48 +144,17 @@ fn test_with_metric_none_success() {
 #[test]
 fn test_clone_shallow() {
     let (complex, data) = setup_valid_manifold_parts();
-    let manifold = Manifold::new(complex, data, 3).unwrap();
+    let metric = ReggeGeometry::new(CausalTensor::new(vec![1.0, 1.1, 1.2], vec![3]).unwrap());
+    let manifold = Manifold::with_metric(complex, data, Some(metric), 3).unwrap();
 
     let cloned = manifold.clone_shallow();
 
-    // Shallow clone should preserve complex and data
-    assert_eq!(
-        manifold.complex(),
-        cloned.complex(),
-        "Complex should be cloned"
-    );
-    assert_eq!(
-        manifold.data().len(),
-        cloned.data().len(),
-        "Data should be cloned"
-    );
-}
-
-// =============================================================================
-// Getters tests (for manifold/getters coverage)
-// =============================================================================
-
-#[test]
-fn test_manifold_getters() {
-    let (complex, data) = setup_valid_manifold_parts();
-    let edge_lengths = CausalTensor::new(vec![1.0, 1.1, 1.2], vec![3]).unwrap();
-    let metric = ReggeGeometry::new(edge_lengths);
-    let manifold = Manifold::with_metric(complex, data, Some(metric), 2).unwrap();
-
-    // Test complex() getter
-    assert!(
-        !manifold.complex().skeletons().is_empty(),
-        "complex() should return the underlying complex"
-    );
-
-    // Test data() getter
-    assert_eq!(manifold.data().len(), 7, "data() should return tensor data");
-
-    // Test metric() getter
-    assert!(
-        manifold.metric().is_some(),
-        "metric() should return the metric"
-    );
+    // Everything but the cursor is carried across; the cursor returns to 0.
+    assert_eq!(manifold.complex(), cloned.complex());
+    assert_eq!(manifold.data(), cloned.data());
+    assert_eq!(manifold.metric(), cloned.metric());
+    assert_eq!(manifold.cursor(), 3);
+    assert_eq!(cloned.cursor(), 0);
 }
 
 // =============================================================================
@@ -215,9 +191,9 @@ fn test_from_cubical_with_metric_unit() {
     let manifold: Manifold<LatticeComplex<2, f64>, f64> =
         Manifold::from_cubical_with_metric(complex, data, metric, 2);
 
-    assert!(
-        manifold.metric().is_some(),
-        "from_cubical_with_metric stores Some(metric)"
+    assert_eq!(
+        manifold.metric(),
+        Some(&CubicalReggeGeometry::<2, f64>::unit())
     );
     assert_eq!(manifold.cursor(), 2);
 }
@@ -228,7 +204,7 @@ fn test_from_cubical_with_metric_unit() {
 
 #[test]
 fn test_new_non_manifold_three_triangles_sharing_edge() {
-    // 3 triangles sharing edge (0,1) — edge has 3 incident faces → not orientable as manifold.
+    // Three triangles on the edge (0,1).
     use deep_causality_topology::{Simplex, SimplicialComplexBuilder};
     let mut builder = SimplicialComplexBuilder::new(2);
     builder.add_simplex(Simplex::new(vec![0, 1, 2])).unwrap();
@@ -282,7 +258,7 @@ fn test_with_metric_cursor_out_of_bounds() {
     let edge_lengths = CausalTensor::new(vec![1.0, 1.1, 1.2], vec![3]).unwrap();
     let metric = ReggeGeometry::new(edge_lengths);
 
-    let result = Manifold::with_metric(complex, data, Some(metric), 999);
+    let result = Manifold::with_metric(complex, data, Some(metric), 7);
     assert!(result.is_err());
     match result.unwrap_err().0 {
         TopologyErrorEnum::IndexOutOfBounds(_) => {}
@@ -297,17 +273,19 @@ fn test_from_cubical_with_metric_3d() {
     let metric = CubicalReggeGeometry::<3, f64>::uniform(0.5);
 
     let manifold = Manifold::from_cubical_with_metric(complex, data, metric, 0);
-    assert!(manifold.metric().is_some());
+    assert_eq!(
+        manifold.metric(),
+        Some(&CubicalReggeGeometry::<3, f64>::uniform(0.5))
+    );
     assert_eq!(manifold.data().len(), 8);
 }
 
 // =============================================================================
-// Coverage: constructors_impl.rs remaining missed branches
+// Size and emptiness checks
 // =============================================================================
 
 #[test]
 fn test_with_metric_data_size_mismatch() {
-    // Lines 60-65: with_metric_impl data-size mismatch check.
     let (complex, _) = setup_valid_manifold_parts();
     let wrong_data = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap(); // 3 != 7
     let edge_lengths = CausalTensor::new(vec![1.0, 1.1, 1.2], vec![3]).unwrap();
@@ -325,9 +303,6 @@ fn test_with_metric_data_size_mismatch() {
 
 #[test]
 fn test_with_metric_on_complex_without_1_simplices_with_non_empty_edge_lengths() {
-    // Lines 74-78: complex.skeletons.get(1) returns None but regge.edge_lengths is
-    // non-empty → InvalidInput error.
-    use deep_causality_linear::CsrMatrix;
     use deep_causality_topology::{Simplex, SimplicialComplex, Skeleton};
 
     // Build a SimplicialComplex with only a 0-skeleton (vertices), no 1-simplices.
@@ -340,44 +315,35 @@ fn test_with_metric_on_complex_without_1_simplices_with_non_empty_edge_lengths()
     let edge_lengths = CausalTensor::new(vec![1.0], vec![1]).unwrap(); // non-empty
     let metric = ReggeGeometry::new(edge_lengths);
 
-    let _ = CsrMatrix::<i8>::with_capacity(0, 0, 0); // touch import
     let result = Manifold::with_metric(complex, data, Some(metric), 0);
     assert!(result.is_err());
     match result.unwrap_err().0 {
         TopologyErrorEnum::InvalidInput(ref msg) => {
-            assert!(msg.contains("no 1-simplices") || msg.contains("edge_lengths"));
+            assert_eq!(msg, "Metric provided but complex has no 1-simplices");
         }
         other => panic!("Expected InvalidInput, got {:?}", other),
     }
 }
 
 #[test]
-fn test_new_on_empty_complex_rejects_as_non_manifold() {
-    // Line 105: check_is_manifold_impl early-out on empty skeletons.
+fn test_new_on_empty_complex_has_no_cell_for_the_cursor() {
     use deep_causality_topology::SimplicialComplex;
     let complex: SimplicialComplex<f64> =
         SimplicialComplex::new(vec![], vec![], vec![], Vec::new());
-    let data = CausalTensor::<f64>::new(vec![], vec![0]);
-    // CausalTensor::new may reject zero-length; if so, the empty-skeleton branch is
-    // unreachable in practice through the public API. Try regardless.
-    if let Ok(d) = data {
-        let result = Manifold::new(complex, d, 0);
-        assert!(result.is_err());
-    }
+    let data = CausalTensor::<f64>::new(vec![], vec![0]).expect("an empty tensor");
+    let err = Manifold::new(complex, data, 0).unwrap_err();
+    assert!(matches!(err.0, TopologyErrorEnum::IndexOutOfBounds(_)));
 }
 
 #[test]
-fn test_new_on_complex_with_empty_vertex_skeleton_rejects_as_non_manifold() {
-    // Line 115: zero-vertices branch in check_is_manifold_impl.
+fn test_new_on_an_empty_vertex_skeleton_has_no_cell_for_the_cursor() {
     use deep_causality_topology::{SimplicialComplex, Skeleton};
     let skeletons = vec![Skeleton::new(0, vec![])]; // empty vertex skeleton
     let complex: SimplicialComplex<f64> =
         SimplicialComplex::new(skeletons, vec![], vec![], Vec::new());
-    let data = CausalTensor::<f64>::new(vec![], vec![0]);
-    if let Ok(d) = data {
-        let result = Manifold::new(complex, d, 0);
-        assert!(result.is_err());
-    }
+    let data = CausalTensor::<f64>::new(vec![], vec![0]).expect("an empty tensor");
+    let err = Manifold::new(complex, data, 0).unwrap_err();
+    assert!(matches!(err.0, TopologyErrorEnum::IndexOutOfBounds(_)));
 }
 
 #[test]

@@ -13,11 +13,14 @@ use std::sync::Arc;
 fn test_topology_functor() {
     let complex = Arc::new(create_triangle_complex());
     let data = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
-    let topology = Topology::new(complex, 0, data, 0).unwrap();
+    let topology = Topology::new(Arc::clone(&complex), 1, data, 2).unwrap();
 
     let mapped = TopologyWitness::<f64>::fmap(topology, |x| x * 10.0);
 
     assert_eq!(mapped.data().as_slice(), &[10.0, 20.0, 30.0]);
+    assert!(Arc::ptr_eq(mapped.complex(), &complex));
+    assert_eq!(mapped.grade(), 1);
+    assert_eq!(mapped.cursor(), 2);
 }
 
 #[test]
@@ -34,7 +37,7 @@ fn test_topology_extract() {
 fn test_topology_extend() {
     let complex = Arc::new(create_triangle_complex());
     let data = CausalTensor::new(vec![1.0, 1.0, 1.0], vec![3]).unwrap();
-    let topology = Topology::new(complex, 0, data, 0).unwrap();
+    let topology = Topology::new(Arc::clone(&complex), 1, data, 0).unwrap();
 
     // Extend: Value + Cursor
     let extended = TopologyWitness::<f64>::extend(&topology, |w: &Topology<f64, f64>| {
@@ -43,6 +46,8 @@ fn test_topology_extend() {
     });
 
     assert_eq!(extended.data().as_slice(), &[1.0, 2.0, 3.0]);
+    assert!(Arc::ptr_eq(extended.complex(), &complex));
+    assert_eq!(extended.grade(), 1);
 }
 
 #[test]
@@ -72,4 +77,17 @@ fn comonad_associativity_law() {
     });
 
     assert_eq!(lhs.data().as_slice(), rhs.data().as_slice());
+}
+
+/// extend(w, extract) == w, at every focus.
+#[test]
+fn comonad_left_identity_law() {
+    let complex = Arc::new(create_triangle_complex());
+    for cursor in 0..3 {
+        let data = CausalTensor::new(vec![3.0, 4.0, 5.0], vec![3]).unwrap();
+        let w = Topology::new(Arc::clone(&complex), 0, data, cursor).unwrap();
+        let out = TopologyWitness::<f64>::extend(&w, TopologyWitness::<f64>::extract);
+        assert_eq!(out.data(), w.data());
+        assert_eq!(out.cursor(), cursor);
+    }
 }

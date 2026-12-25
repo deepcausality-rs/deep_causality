@@ -2,8 +2,10 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
-use deep_causality_topology::SimplicialComplex;
-use deep_causality_topology::utils_tests::{create_test_tensor, create_triangle_complex};
+use deep_causality_topology::utils_tests::{
+    create_line_complex, create_test_tensor, create_triangle_complex,
+};
+use deep_causality_topology::{Cell, SimplicialComplex};
 
 #[test]
 fn test_simplicial_complex_getters() {
@@ -25,7 +27,7 @@ fn test_simplicial_complex_getters() {
     assert!(complex.coboundary_operators().is_empty());
 
     // Hodge ⋆ operators: the helper constructs the complex via `SimplicialComplex::new`
-    // with an empty Hodge ⋆ vector and no geometric data. Post-H4 lazy refactor, the
+    // with an empty Hodge ⋆ vector and no geometric data. The
     // accessor surfaces a discriminating error for this state because lazy build
     // requires coords + ambient_dim that the helper does not supply.
     let err = complex.hodge_star_operators().unwrap_err();
@@ -69,4 +71,23 @@ fn test_simplicial_complex_computed_getters() {
 
     // max_simplex_dimension
     assert_eq!(complex.max_simplex_dimension(), 2); // 0, 1, 2 skeletons present
+}
+
+#[test]
+fn test_the_helper_complexes_carry_the_simplicial_boundary() {
+    for complex in [create_line_complex(), create_triangle_complex()] {
+        let skeletons = complex.skeletons();
+        assert_eq!(complex.boundary_operators().len(), skeletons.len() - 1);
+        for (k, d) in complex.boundary_operators().iter().enumerate() {
+            let (lower, upper) = (skeletons[k].simplices(), skeletons[k + 1].simplices());
+            assert_eq!(d.shape(), (lower.len(), upper.len()));
+            for (col, simplex) in upper.iter().enumerate() {
+                let faces = simplex.boundary();
+                for (row, face) in lower.iter().enumerate() {
+                    let sign = faces.iter().find(|(f, _)| f == face).map_or(0, |(_, s)| *s);
+                    assert_eq!(d.get_value_at(row, col), sign, "d_{}", k + 1);
+                }
+            }
+        }
+    }
 }

@@ -12,8 +12,5 @@ fn test_graph_display() {
     graph.add_edge(0, 1).unwrap();
 
     let output = format!("{}", graph);
-    // Expected: Graph { vertices: 2, edges: 1 }
-    assert!(output.contains("Graph"));
-    assert!(output.contains("vertices: 2"));
-    assert!(output.contains("edges: 1"));
+    assert_eq!(output, "Graph { vertices: 2, edges: 1 }");
 }

@@ -48,14 +48,6 @@ fn test_grade_returns_value() {
 }
 
 #[test]
-fn test_getters_return_stable_references_across_multiple_calls() {
-    let decomposition = sample();
-    let view_a = decomposition.exact() as *const _;
-    let view_b = decomposition.exact() as *const _;
-    assert_eq!(view_a, view_b);
-}
-
-#[test]
 fn test_getters_match_construction_order() {
     let a = tensor_1d(vec![10.0]);
     let b = tensor_1d(vec![20.0]);

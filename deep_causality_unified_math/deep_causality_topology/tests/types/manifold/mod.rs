@@ -19,6 +19,8 @@ mod cubical_differential_tests;
 #[cfg(test)]
 mod de_rham_tests;
 #[cfg(test)]
+mod dec_operator_laws_tests;
+#[cfg(test)]
 mod differential_coverage_tests;
 #[cfg(test)]
 mod differential_tests;
@@ -35,7 +37,10 @@ mod hodge_decomposition_property_tests;
 #[cfg(test)]
 mod hodge_decomposition_tests;
 #[cfg(test)]
+mod hodge_projection_laws_tests;
+#[cfg(test)]
 mod interior_product_simplicial_tests;
+#[cfg(test)]
 mod interior_product_tests;
 #[cfg(test)]
 mod leray_constrained_tests;
@@ -53,6 +58,8 @@ mod leray_weighted_tests;
 mod manifold_topology_tests;
 #[cfg(test)]
 mod neumann_poisson_tests;
+#[cfg(test)]
+mod simplicial_operator_laws_tests;
 #[cfg(test)]
 mod simplicial_topology_tests;
 #[cfg(test)]

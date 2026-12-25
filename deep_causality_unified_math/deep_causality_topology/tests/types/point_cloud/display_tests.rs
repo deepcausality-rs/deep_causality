@@ -7,15 +7,13 @@ use deep_causality_topology::PointCloud;
 
 #[test]
 fn test_point_cloud_display() {
-    let points = CausalTensor::new(vec![0.0, 0.0], vec![1, 2]).unwrap();
-    let metadata = CausalTensor::new(vec![1.0], vec![1]).unwrap();
+    // Three points in two dimensions, so the two counts differ.
+    let points = CausalTensor::new(vec![0.0, 1.0, 2.0, 3.0, 4.0, 5.0], vec![3, 2]).unwrap();
+    let metadata = CausalTensor::new(vec![7.0, 8.0, 9.0], vec![3]).unwrap();
+    let expected = format!(
+        "PointCloud:\n  Number of Points: 3\n  Point Dimensions: 2\n  Points Data: {points}\n  Metadata Data: {metadata}\n"
+    );
     let pc = PointCloud::new(points, metadata, 0).unwrap();
 
-    let display_str = format!("{}", pc);
-
-    assert!(display_str.contains("PointCloud:"));
-    assert!(display_str.contains("Number of Points: 1"));
-    assert!(display_str.contains("Point Dimensions: 2"));
-    assert!(display_str.contains("Points Data:"));
-    assert!(display_str.contains("Metadata Data:"));
+    assert_eq!(format!("{pc}"), expected);
 }

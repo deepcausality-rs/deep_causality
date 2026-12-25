@@ -29,8 +29,7 @@ pub enum LightConeViolation<R: RealField> {
     AllSpacelike,
 
     /// Per-cube signature check (Sylvester's criterion) rejected a top
-    /// D-cube. Phase R5.5 populates this variant; until then no constructor
-    /// produces it.
+    /// D-cube, which happens when two or more axes are timelike.
     CellSignature {
         cell_id: CellId,
         eigenvalues: Vec<R>,

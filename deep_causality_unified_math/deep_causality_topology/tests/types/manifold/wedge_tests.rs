@@ -133,22 +133,6 @@ fn laplacian_sign_convention_single_mode_sine_on_torus() {
     }
 }
 
-#[test]
-fn laplacian_eigenvalue_converges_to_continuum_at_second_order() {
-    // λ_N = 2 − 2 cos(2πm/N) → k² with relative error O(N⁻²): the discrete
-    // sign convention matches the continuum −∇² and at the expected order.
-    let m = 1usize;
-    let mut rel_errors = Vec::new();
-    for n in [8usize, 16, 32] {
-        let k_wave = 2.0 * std::f64::consts::PI * (m as f64) / (n as f64);
-        let lambda = 2.0 - 2.0 * k_wave.cos();
-        rel_errors.push(((lambda / (k_wave * k_wave)) - 1.0).abs());
-    }
-    // Each refinement by 2× must shrink the relative error by ≈4× (allow 3×).
-    assert!(rel_errors[1] < rel_errors[0] / 3.0, "{rel_errors:?}");
-    assert!(rel_errors[2] < rel_errors[1] / 3.0, "{rel_errors:?}");
-}
-
 // ---------------------------------------------------------------------------
 // Wedge laws: Leibniz + graded anticommutativity, generic over precision
 // ---------------------------------------------------------------------------

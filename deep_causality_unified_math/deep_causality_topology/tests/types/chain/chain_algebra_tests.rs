@@ -66,6 +66,8 @@ fn test_chain_zero() {
     // Verify it has the right shape (1 x 3 for 3 edges)
     assert_eq!(zero_chain.weights().shape(), (1, 3));
     assert!(zero_chain.weights().values().is_empty()); // All zeros
+    assert_eq!(zero_chain.grade(), 1);
+    assert!(Arc::ptr_eq(zero_chain.complex(), &complex));
 }
 
 #[test]
@@ -181,4 +183,56 @@ fn test_chain_incompatible_complex() {
 
     // This should panic
     let _ = &c1 + &c2;
+}
+
+/// A 1-chain with the given edge weights.
+fn edges(complex: &Arc<SimplicialComplex<f64>>, w: [f64; 3]) -> Chain<f64, f64> {
+    let triplets: Vec<(usize, usize, f64)> =
+        w.iter().enumerate().map(|(i, &v)| (0, i, v)).collect();
+    let weights = CsrMatrix::from_triplets(1, 3, &triplets).unwrap();
+    Chain::new(Arc::clone(complex), 1, weights)
+}
+
+#[test]
+fn test_chains_form_a_module() {
+    let complex = create_test_complex();
+    let a = || edges(&complex, [1.0, 0.0, 3.0]);
+    let b = || edges(&complex, [0.0, 2.0, 5.0]);
+
+    // Every operator form places its weights on the right edges, at the same grade and complex.
+    let cases = [
+        (a() + b(), [1.0, 2.0, 8.0]),
+        (&a() + &b(), [1.0, 2.0, 8.0]),
+        (a() - b(), [1.0, -2.0, -2.0]),
+        (&a() - &b(), [1.0, -2.0, -2.0]),
+        (-a(), [-1.0, 0.0, -3.0]),
+        (-&a(), [-1.0, 0.0, -3.0]),
+        (a() * 4.0, [4.0, 0.0, 12.0]),
+        (&a() * 4.0, [4.0, 0.0, 12.0]),
+        (a().add_with_zero(&b(), 0.0), [1.0, 2.0, 8.0]),
+    ];
+    for (i, (chain, expected)) in cases.into_iter().enumerate() {
+        assert_eq!(chain, edges(&complex, expected), "case {i}");
+    }
+
+    let zero = Chain::zero(Arc::clone(&complex), 1);
+    assert_eq!(a() + zero.clone(), a());
+    assert_eq!(a() - a(), zero);
+    assert_eq!(a() + (-a()), zero);
+    assert_eq!((a() + b()) * 2.0, a() * 2.0 + b() * 2.0);
+}
+
+#[test]
+#[should_panic(expected = "Chain grade mismatch")]
+fn test_chain_subtraction_rejects_another_grade() {
+    let complex = create_test_complex();
+    let _ = edges(&complex, [1.0, 2.0, 3.0]) - Chain::zero(Arc::clone(&complex), 0);
+}
+
+#[test]
+#[should_panic(expected = "Chain complex mismatch")]
+fn test_chain_add_with_zero_rejects_another_complex() {
+    let a = edges(&create_test_complex(), [1.0, 2.0, 3.0]);
+    let b = edges(&create_test_complex(), [1.0, 2.0, 3.0]);
+    let _ = a.add_with_zero(&b, 0.0);
 }

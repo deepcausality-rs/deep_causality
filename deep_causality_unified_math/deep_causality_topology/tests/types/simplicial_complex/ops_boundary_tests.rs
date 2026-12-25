@@ -4,7 +4,9 @@
  */
 use deep_causality_linear::CsrMatrix;
 use deep_causality_topology::utils_tests::create_line_complex;
-use deep_causality_topology::{Chain, Simplex, SimplicialComplex, Skeleton};
+use deep_causality_topology::{
+    Chain, Simplex, SimplicialComplex, SimplicialComplexBuilder, Skeleton,
+};
 use std::sync::Arc;
 
 #[test]
@@ -15,7 +17,6 @@ fn test_simplicial_complex_boundary_d1() {
 
     // Boundary of (0,1) is (1) - (0)
     let boundary_chain = complex.boundary(&chain);
-    dbg!(&boundary_chain);
 
     assert_eq!(boundary_chain.grade(), 0);
     // Expecting: -1.0 * (0) + 1.0 * (1)
@@ -35,8 +36,7 @@ fn test_simplicial_complex_boundary_d0_panic() {
 
 #[test]
 fn test_simplicial_complex_coboundary_d0() {
-    // For coboundary, we need to manually set up coboundary operators or ensure triangulate does.
-    // For simplicity, let's create a minimal complex with a manually defined coboundary.
+    // One edge with its coboundary operator written out.
     let vertices = std::vec![Simplex::new(std::vec![0]), Simplex::new(std::vec![1])];
     let skeleton_0 = Skeleton::new(0, vertices);
     let edges = std::vec![Simplex::new(std::vec![0, 1])];
@@ -95,4 +95,67 @@ fn test_boundary_inner_loop_breaks_after_match_with_multicolumn_chain() {
     // is -2·v0 + 2·v2 — two surviving nonzero rows, the v1 row cancels out.
     let expected = CsrMatrix::from_triplets(1, 3, &[(0, 0, -2.0), (0, 2, 2.0)]).unwrap();
     assert_eq!(boundary_chain.weights(), &expected);
+}
+
+/// Two tetrahedra glued along the face (1, 2, 3).
+fn two_tetrahedra() -> Arc<SimplicialComplex<f64>> {
+    let mut builder = SimplicialComplexBuilder::new(3);
+    for cell in [[0, 1, 2, 3], [1, 2, 3, 4]] {
+        builder
+            .add_simplex(Simplex::new(cell.to_vec()))
+            .expect("a 3-simplex fits");
+    }
+    Arc::new(builder.build().expect("a closed complex"))
+}
+
+/// A chain of grade `k` with distinct integer weights and a gap at every third simplex.
+fn weighted(complex: &Arc<SimplicialComplex<f64>>, k: usize, seed: i64) -> Chain<f64, i64> {
+    let n = complex.skeletons()[k].simplices().len();
+    let triplets: Vec<(usize, usize, i64)> = (0..n)
+        .filter(|i| i % 3 != 1)
+        .map(|i| (0, i, (i as i64 + seed) * (i as i64 + seed) - 7))
+        .collect();
+    let weights = CsrMatrix::from_triplets(1, n, &triplets).expect("one row");
+    Chain::new(Arc::clone(complex), k, weights)
+}
+
+fn pairing(a: &Chain<f64, i64>, b: &Chain<f64, i64>) -> i64 {
+    assert_eq!(a.grade(), b.grade());
+    assert_eq!(a.weights().shape(), b.weights().shape());
+    (0..a.weights().shape().1)
+        .map(|i| a.weights().get_value_at(0, i) * b.weights().get_value_at(0, i))
+        .sum()
+}
+
+#[test]
+fn test_boundary_and_coboundary_square_to_zero() {
+    let complex = two_tetrahedra();
+    for k in 2..=3 {
+        let once = complex.boundary(&weighted(&complex, k, 3));
+        assert!(!once.weights().values().is_empty(), "grade {k}");
+        let twice = complex.boundary(&once);
+        assert_eq!(twice, Chain::zero(Arc::clone(&complex), k - 2));
+    }
+    for k in 0..=1 {
+        let once = complex.coboundary(&weighted(&complex, k, 3));
+        assert!(!once.weights().values().is_empty(), "grade {k}");
+        let twice = complex.coboundary(&once);
+        assert_eq!(twice, Chain::zero(Arc::clone(&complex), k + 2));
+    }
+}
+
+#[test]
+fn test_coboundary_is_adjoint_to_boundary() {
+    // Stokes: the pairing of d w with c equals the pairing of w with the boundary of c.
+    let complex = two_tetrahedra();
+    for k in 0..=2 {
+        for (s, t) in [(3, 5), (2, 11), (0, 4)] {
+            let cochain = weighted(&complex, k, s);
+            let chain = weighted(&complex, k + 1, t);
+            let left = pairing(&complex.coboundary(&cochain), &chain);
+            let right = pairing(&cochain, &complex.boundary(&chain));
+            assert_eq!(left, right, "grade {k}");
+            assert_ne!(left, 0, "grade {k}: the pairing discriminates");
+        }
+    }
 }

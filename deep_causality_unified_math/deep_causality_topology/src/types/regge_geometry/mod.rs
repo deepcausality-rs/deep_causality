@@ -174,9 +174,15 @@ where
     // Compute eigenvalues using power iteration / Jacobi method
     let eigenvalues = compute_eigenvalues(&gram, gram_dim);
 
-    // Count positive, negative, and zero eigenvalues
-    let epsilon =
-        <R as FromPrimitive>::from_f64(1e-10).expect("1e-10 is representable in every RealField"); // Tolerance for zero detection
+    // An eigenvalue counts as zero when rounding can produce it. For points of a line or a plane,
+    // rounded edge lengths and the rotations below leave the vanishing eigenvalues within
+    // 2.4·ε times the longest squared length, at two and at three dimensions.
+    let longest = squared_lengths
+        .iter()
+        .fold(R::zero(), |x, &y| if y > x { y } else { x });
+    let dimension = <R as FromPrimitive>::from_usize(gram_dim)
+        .expect("the dimension of a simplex is representable in every RealField");
+    let epsilon = two * dimension * R::epsilon() * longest;
     let mut p = 0usize;
     let mut q = 0usize;
     let mut r_zero = 0usize;
@@ -214,12 +220,15 @@ where
 
     // Jacobi rotation method for small symmetric matrices
     let max_iterations = 100;
-    let tolerance = <R as FromPrimitive>::from_f64(1e-12).expect("1e-12 fits in every RealField");
+    // Off-diagonal entries below the rounding of the largest entry no longer move an eigenvalue.
+    let tolerance = a
+        .iter()
+        .flatten()
+        .fold(R::zero(), |x, y| if y.abs() > x { y.abs() } else { x })
+        * R::epsilon();
     let two = <R as FromPrimitive>::from_f64(2.0).expect("2.0 fits in every RealField");
     let half = <R as FromPrimitive>::from_f64(0.5).expect("0.5 fits in every RealField");
-    let tiny = <R as FromPrimitive>::from_f64(1e-15).expect("1e-15 fits in every RealField");
-    let pi_over_four = <R as FromPrimitive>::from_f64(std::f64::consts::FRAC_PI_4)
-        .expect("FRAC_PI_4 fits in every RealField");
+    let pi_over_four = R::pi() * half * half;
 
     for _ in 0..max_iterations {
         // Find largest off-diagonal element
@@ -239,13 +248,13 @@ where
         }
 
         // Check convergence
-        if max_off_diag < tolerance {
+        if max_off_diag <= tolerance {
             break;
         }
 
         // Compute rotation angle
         let diff = a[q_idx][q_idx] - a[p][p];
-        let theta = if diff.abs() < tiny {
+        let theta = if diff == R::zero() {
             pi_over_four
         } else {
             half * (two * a[p][q_idx] / diff).atan()
@@ -312,5 +321,34 @@ mod tests {
         let eigenvalues = compute_eigenvalues(&matrix, 2);
         assert!((eigenvalues[0] - 1.0).abs() < 1e-10);
         assert!((eigenvalues[1] - 1.0).abs() < 1e-10);
+    }
+
+    /// Tridiagonal matrices with a spectrum known in closed form.
+    #[test]
+    fn test_compute_eigenvalues_of_known_spectra() {
+        let check = |diagonal: &[f64], off_diagonal: f64, want: &[f64]| {
+            let n = diagonal.len();
+            let mut matrix = vec![vec![0.0; n]; n];
+            for i in 0..n {
+                matrix[i][i] = diagonal[i];
+                if i + 1 < n {
+                    matrix[i][i + 1] = off_diagonal;
+                    matrix[i + 1][i] = off_diagonal;
+                }
+            }
+            let mut got = compute_eigenvalues(&matrix, n);
+            got.sort_by(f64::total_cmp);
+            assert_eq!(got.len(), want.len());
+            for (g, w) in got.iter().zip(want) {
+                assert!((g - w).abs() < 1e-14, "{got:?} vs {want:?}");
+            }
+        };
+        let root = 3.0_f64.sqrt();
+        check(&[5.0, 2.0], 2.0, &[1.0, 6.0]);
+        check(&[2.0, 3.0, 4.0], 1.0, &[3.0 - root, 3.0, 3.0 + root]);
+        // The path graph on four vertices: 2 − 2·cos(kπ/5).
+        let path =
+            [1.0, 2.0, 3.0, 4.0].map(|k: f64| 2.0 - 2.0 * (k * std::f64::consts::PI / 5.0).cos());
+        check(&[2.0; 4], -1.0, &path);
     }
 }

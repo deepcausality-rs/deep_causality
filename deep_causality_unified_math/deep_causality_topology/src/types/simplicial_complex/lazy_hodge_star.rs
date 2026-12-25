@@ -75,9 +75,8 @@ where
     }
 
     // The Gram matrix is square by construction, so the only error `determinant` can raise
-    // cannot arise. It pivots by search and scales its degeneracy floor by the matrix's own
-    // magnitude, so a uniformly small simplex is not read as degenerate merely for being small;
-    // the caller's absolute top-volume threshold is what rejects one.
+    // cannot arise. It applies no rank tolerance: a degenerate simplex gives zero or a
+    // rounding-level value of either sign, and the caller's top-volume threshold rejects it.
     let gram = DenseMatrix::from_vec(matrix_data, n_vecs, n_vecs)
         .expect("Gram matrix is square by construction");
     let det = determinant(&gram).expect("Gram matrix is square by construction");
@@ -305,7 +304,13 @@ where
 
             let mass_val = if k_dim == 0 {
                 let mut dual_vol = T::zero();
-                for &cell_idx in vertex_star.get(i).map_or(&[][..], Vec::as_slice) {
+                // The star is keyed by vertex label, which is the position in the skeleton only
+                // when the labels are contiguous.
+                let star = skeletons[0].simplices[i]
+                    .vertices
+                    .first()
+                    .and_then(|&v| vertex_star.get(v));
+                for &cell_idx in star.map_or(&[][..], Vec::as_slice) {
                     dual_vol += primal_volumes[max_dim][cell_idx];
                 }
                 dual_vol / max_dim_plus_one

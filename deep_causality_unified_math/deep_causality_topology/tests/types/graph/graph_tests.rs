@@ -4,7 +4,7 @@
  */
 
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{Graph, TopologyError, TopologyErrorEnum};
+use deep_causality_topology::{Graph, GraphTopology, TopologyError, TopologyErrorEnum};
 
 /// Helper to create a simple graph
 fn create_simple_graph() -> Graph<f64> {
@@ -51,7 +51,7 @@ fn test_graph_new_data_size_mismatch() {
 #[test]
 fn test_graph_new_cursor_out_of_bounds() {
     let data = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
-    let result = Graph::new(3, data, 5); // cursor 5 > num_vertices 3
+    let result = Graph::new(3, data, 3); // the first index past the last vertex
     assert!(result.is_err());
     match result {
         Err(TopologyError(TopologyErrorEnum::IndexOutOfBounds(msg))) => {
@@ -104,14 +104,16 @@ fn test_graph_add_edge_out_of_bounds() {
     let data = CausalTensor::new(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
     let mut graph = Graph::new(3, data, 0).unwrap();
 
-    let result = graph.add_edge(0, 5);
-    assert!(result.is_err());
-    match result {
-        Err(TopologyError(TopologyErrorEnum::GraphError(msg))) => {
-            assert!(msg.contains("out of bounds"));
+    // Three is the first index past the last vertex. Either endpoint alone is enough to refuse.
+    for (u, v) in [(0, 3), (3, 0), (3, 3)] {
+        match graph.add_edge(u, v) {
+            Err(TopologyError(TopologyErrorEnum::GraphError(msg))) => {
+                assert!(msg.contains("out of bounds"), "({u}, {v}): {msg}");
+            }
+            other => panic!("({u}, {v}): expected GraphError, got {other:?}"),
         }
-        _ => panic!("Expected GraphError"),
     }
+    assert_eq!(graph.num_edges(), 0);
 }
 
 #[test]
@@ -140,88 +142,19 @@ fn test_graph_neighbors() {
 }
 
 // =============================================================================
-// add_edge error paths
-// =============================================================================
-
-#[test]
-fn test_add_edge_success() {
-    let mut graph = create_simple_graph();
-    let result = graph.add_edge(0, 1);
-    assert!(result.is_ok());
-    assert!(result.unwrap(), "New edge should return true");
-}
-
-#[test]
-fn test_add_edge_duplicate() {
-    let mut graph = create_simple_graph();
-    graph.add_edge(0, 1).unwrap();
-
-    // Adding same edge again should return false (not an error)
-    let result = graph.add_edge(0, 1);
-    assert!(result.is_ok());
-    assert!(!result.unwrap(), "Duplicate edge should return false");
-}
-
-#[test]
-fn test_add_edge_out_of_bounds() {
-    let mut graph = create_simple_graph();
-    let result = graph.add_edge(0, 10); // v=10 is out of bounds
-
-    assert!(result.is_err());
-    match result.unwrap_err().0 {
-        TopologyErrorEnum::GraphError(msg) => {
-            assert!(
-                msg.contains("out of bounds"),
-                "Should mention out of bounds: {}",
-                msg
-            );
-        }
-        e => panic!("Expected GraphError, got {:?}", e),
-    }
-}
-
-#[test]
-fn test_add_edge_self_loop() {
-    let mut graph = create_simple_graph();
-    let result = graph.add_edge(1, 1); // Self-loop
-
-    assert!(result.is_err());
-    match result.unwrap_err().0 {
-        TopologyErrorEnum::GraphError(msg) => {
-            assert!(
-                msg.contains("Self-loops"),
-                "Should mention self-loops: {}",
-                msg
-            );
-        }
-        e => panic!("Expected GraphError, got {:?}", e),
-    }
-}
-
-// =============================================================================
 // has_edge error paths
 // =============================================================================
 
 #[test]
-fn test_has_edge_success() {
-    let mut graph = create_simple_graph();
-    graph.add_edge(0, 2).unwrap();
-
-    assert!(graph.has_edge(0, 2).unwrap());
-    assert!(!graph.has_edge(0, 1).unwrap());
-}
-
-#[test]
 fn test_has_edge_out_of_bounds() {
     let graph = create_simple_graph();
-    let result = graph.has_edge(100, 0);
-
-    assert!(result.is_err());
-    match result.unwrap_err().0 {
-        TopologyErrorEnum::GraphError(msg) => {
-            assert!(msg.contains("out of bounds"));
+    for (u, v) in [(3, 0), (0, 3)] {
+        match graph.has_edge(u, v) {
+            Err(TopologyError(TopologyErrorEnum::GraphError(msg))) => {
+                assert!(msg.contains("out of bounds"), "({u}, {v}): {msg}");
+            }
+            other => panic!("({u}, {v}): expected GraphError, got {other:?}"),
         }
-        e => panic!("Expected GraphError, got {:?}", e),
     }
 }
 
@@ -230,19 +163,9 @@ fn test_has_edge_out_of_bounds() {
 // =============================================================================
 
 #[test]
-fn test_neighbors_success() {
-    let mut graph = create_simple_graph();
-    graph.add_edge(0, 1).unwrap();
-    graph.add_edge(0, 2).unwrap();
-
-    let neighbors = graph.neighbors(0).unwrap();
-    assert_eq!(neighbors.len(), 2);
-}
-
-#[test]
 fn test_neighbors_out_of_bounds() {
     let graph = create_simple_graph();
-    let result = graph.neighbors(50);
+    let result = graph.neighbors(3);
 
     assert!(result.is_err());
     match result.unwrap_err().0 {
@@ -254,14 +177,52 @@ fn test_neighbors_out_of_bounds() {
 }
 
 // =============================================================================
-// Display and other coverage
+// Every simple graph on four vertices
 // =============================================================================
 
+/// Edges go in largest pair first and from alternating ends, so a neighbour list is ascending only
+/// if the graph sorts it.
 #[test]
-fn test_graph_display() {
-    let graph = create_simple_graph();
-    let display_str = format!("{}", graph);
+fn test_every_four_vertex_graph_reports_its_own_edge_set() {
+    let pairs = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
+    for code in 0..1u32 << pairs.len() {
+        let mut joined = [[false; 4]; 4];
+        let data = CausalTensor::new(vec![0.0; 4], vec![4]).unwrap();
+        let mut graph = Graph::new(4, data, 0).unwrap();
+        for (i, &(a, b)) in pairs.iter().enumerate().rev() {
+            if code & (1 << i) == 0 {
+                continue;
+            }
+            let (u, v) = if i % 2 == 0 { (a, b) } else { (b, a) };
+            assert_eq!(graph.add_edge(u, v), Ok(true), "code {code}");
+            assert_eq!(graph.add_edge(v, u), Ok(false), "the edge has no direction");
+            joined[a][b] = true;
+            joined[b][a] = true;
+        }
 
-    assert!(display_str.contains("Graph"));
-    assert!(display_str.contains("3")); // num vertices
+        assert_eq!(graph.num_edges(), code.count_ones() as usize);
+        for (u, row) in joined.iter().enumerate() {
+            let expected: Vec<usize> = (0..4).filter(|&v| row[v]).collect();
+            assert_eq!(graph.neighbors(u), Ok(&expected), "code {code}, vertex {u}");
+            assert_eq!(
+                graph.get_neighbors(u),
+                Ok(expected),
+                "code {code}, vertex {u}"
+            );
+            for (v, &edge) in row.iter().enumerate() {
+                assert_eq!(graph.has_edge(u, v), Ok(edge), "code {code}, ({u}, {v})");
+            }
+        }
+    }
+}
+
+#[test]
+fn test_get_neighbors_rejects_the_first_index_past_the_last_vertex() {
+    let graph = create_simple_graph();
+    match graph.get_neighbors(3) {
+        Err(TopologyError(TopologyErrorEnum::GraphError(msg))) => {
+            assert!(msg.contains("Node index 3 out of bounds (max 2)"), "{msg}");
+        }
+        other => panic!("expected GraphError, got {other:?}"),
+    }
 }

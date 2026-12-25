@@ -178,7 +178,8 @@ impl<G: GaugeGroup, M: Field + Copy + Default + PartialOrd, R: RealField> LinkVa
     /// # Mathematics
     ///
     /// For SU(N), generates a random unitary matrix by:
-    /// 1. Creating a random N×N matrix M with entries uniform in [-1, 1]
+    /// 1. Creating a random N×N matrix M whose entries have real and imaginary parts
+    ///    uniform in [-0.5, 0.5)
     /// 2. Projecting to SU(N) via `project_sun()` (polar decomposition)
     ///
     /// The resulting matrix satisfies:

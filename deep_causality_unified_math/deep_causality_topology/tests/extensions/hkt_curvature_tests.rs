@@ -215,26 +215,56 @@ fn flat_spacetime_gives_zero_and_curved_spacetime_does_not() {
 }
 
 #[test]
-fn scatter_produces_finite_states_and_respects_scaling() {
-    let mut rng = LawRng::new(0xA117_5EED ^ 5);
+fn scatter_contracts_the_in_states_with_the_middle_indices() {
+    // `V[c][a][b][d] = 8c + 4a + 2b + d + 1`, so every component is different. With the in-states
+    // x = (1, 10) and y = (1, 100) the amplitude is
+    //   Σ_ab V x_a y_b = (8c + d + 1)·11·101 + 4·10·101 + 2·11·100 = 1111 (8c + d + 1) + 6240,
+    // and the out-states are half its sums over d and over c.
+    let v: CurvatureTensor<f64> = CurvatureTensor::from_generator(
+        2,
+        Metric::Euclidean(2),
+        CurvatureSymmetry::None,
+        |c, a, b, d| (8 * c + 4 * a + 2 * b + d + 1) as f64,
+    );
+    let (out_1, out_2) = W::scatter(
+        &v,
+        &TensorVector::new(&[1.0, 10.0]),
+        &TensorVector::new(&[1.0, 100.0]),
+    );
+
+    assert_eq!(out_1.as_slice(), &[7906.5, 16794.5]);
+    assert_eq!(out_2.as_slice(), &[11795.0, 12906.0]);
+}
+
+#[test]
+#[should_panic(expected = "in_1 dimension mismatch")]
+fn scatter_rejects_a_first_in_state_of_another_dimension() {
+    let v: CurvatureTensor<f64> = CurvatureTensor::flat(3);
+    let _ = W::scatter(&v, &TensorVector::zeros(2), &TensorVector::zeros(3));
+}
+
+#[test]
+#[should_panic(expected = "in_2 dimension mismatch")]
+fn scatter_rejects_a_second_in_state_of_another_dimension() {
+    let v: CurvatureTensor<f64> = CurvatureTensor::flat(3);
+    let _ = W::scatter(&v, &TensorVector::zeros(3), &TensorVector::zeros(4));
+}
+
+/// `R(u,v)w` on basis vectors is one column of components, `R^d_{abc} u^a v^b w^c`.
+#[test]
+fn curvature_of_basis_vectors_reads_the_components() {
     let dim = 3;
-    let t = antisymmetric_tensor(dim, &mut rng);
-
-    let (a, b) = (vector(dim, &mut rng), vector(dim, &mut rng));
-    let (o1, o2) = W::scatter(&t, &a, &b);
-
-    assert!(
-        o1.as_slice().iter().all(|x| x.is_finite()) && o2.as_slice().iter().all(|x| x.is_finite()),
-        "scattering produced a non-finite out-state"
+    let component = |d: usize, a: usize, b: usize, c: usize| (27 * d + 9 * a + 3 * b + c) as f64;
+    let t: CurvatureTensor<f64> = CurvatureTensor::from_generator(
+        dim,
+        Metric::Euclidean(dim),
+        CurvatureSymmetry::None,
+        component,
     );
-    assert_eq!(o1.dim(), dim, "out-state 1 has the wrong dimension");
-    assert_eq!(o2.dim(), dim, "out-state 2 has the wrong dimension");
-
-    // The amplitude is bilinear in the in-states, so scaling one scales both outputs.
-    let k = 3.0;
-    let (s1, s2) = W::scatter(&t, &scaled(&a, k), &b);
-    assert!(
-        close(&s1, &scaled(&o1, k)) && close(&s2, &scaled(&o2, k)),
-        "scattering is not linear in the first in-state"
-    );
+    let e = |i| TensorVector::<f64>::basis(dim, i);
+    for (a, b, c) in [(0, 1, 2), (1, 0, 2), (2, 1, 0), (0, 0, 1)] {
+        let out = W::curvature(&t, &e(a), &e(b), &e(c));
+        let expected: Vec<f64> = (0..dim).map(|d| component(d, a, b, c)).collect();
+        assert_eq!(out.as_slice(), expected, "({a}, {b}, {c})");
+    }
 }

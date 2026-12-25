@@ -3,18 +3,18 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! Surface-level conformance tests for the `HasHodgeStar<R>` capability trait.
+//! Conformance tests for the `HasHodgeStar<R>` capability trait.
 //!
-//! Concrete implementations live in later R4 sub-blocks:
-//! - `HasHodgeStar<R> for ReggeGeometry<R>` (simplicial) — R4.2.
-//! - `HasHodgeStar<R> for CubicalReggeGeometry<D, R, S>` (cubical) — R4.3 / R4.4.
-//!
-//! These stub tests only verify the trait's public re-export and that the
-//! associated-type + `Cow`-returning shape compiles end-to-end through a
-//! minimal dummy implementor. They guard against regressions to the trait's
-//! public surface independently of the two production impls.
+//! The trait's bounds and its default method are exercised through a minimal implementor; the
+//! contract every backend shares, a square diagonal operator indexed by the k-cells, is checked on
+//! the simplicial and the cubical geometry. The values on the diagonal are pinned in the tests of
+//! each geometry.
 
-use deep_causality_topology::{CellComplex, ChainComplex, HasHodgeStar, TopologyError};
+use deep_causality_tensor::CausalTensor;
+use deep_causality_topology::{
+    CellComplex, ChainComplex, CubicalReggeGeometry, HasHodgeStar, LatticeComplex, PointCloud,
+    ReggeGeometry, TopologyError,
+};
 use std::borrow::Cow;
 
 use deep_causality_linear::CsrMatrix;
@@ -79,15 +79,51 @@ fn associated_complex_type_compiles_through_generic_bound() {
     _accepts_paired::<f64, _>(&m);
 }
 
+/// `⋆_k` is `n_k × n_k`, holds one entry per k-cell and nothing off the diagonal, and every entry
+/// is a positive volume ratio.
+fn assert_square_positive_diagonal<M>(metric: &M, complex: &M::Complex)
+where
+    M: HasHodgeStar<f64>,
+{
+    for k in 0..=complex.max_dim() {
+        let star = metric
+            .hodge_star_matrix(complex, k)
+            .expect("a non-degenerate geometry");
+        let n = complex.num_cells(k);
+        assert_eq!(star.shape(), (n, n), "grade {k}");
+        for row in 0..n {
+            for col in 0..n {
+                let entry = star.get_value_at(row, col);
+                if row == col {
+                    assert!(entry > 0.0, "grade {k}, cell {row}: {entry}");
+                } else {
+                    assert_eq!(entry, 0.0, "grade {k}, ({row}, {col})");
+                }
+            }
+        }
+    }
+}
+
 #[test]
-fn dummy_metric_returns_owned_cow_for_compute_on_demand_backends() {
-    // Sanity: the `Cow::Owned` path used by compute-on-demand implementors
-    // round-trips through the trait method. This is the shape that the
-    // forthcoming cubical impl (R4.3) will use.
-    let complex: CellComplex<DummyCell> = CellComplex::from_cells(Vec::new());
-    let metric = DummyMetric;
-    let star = metric.hodge_star_matrix(&complex, 0);
-    assert!(matches!(star, Ok(Cow::Owned(_))));
+fn both_backends_vend_a_square_positive_diagonal_per_grade() {
+    // Two triangles sharing an edge: 4 vertices, 5 edges, 2 faces, so n_k differs from n_{2-k} and
+    // a degree-changing operator would not be square.
+    let points = CausalTensor::new(vec![0.0, 0.0, 1.0, 0.0, 0.9, 0.8, 0.1, 0.9], vec![4, 2])
+        .expect("four points in the plane");
+    let weights = CausalTensor::new(vec![1.0; 4], vec![4]).expect("one weight per point");
+    let simplicial = PointCloud::new(points, weights, 0)
+        .and_then(|cloud| cloud.triangulate_delaunay())
+        .expect("a convex quadrilateral triangulates");
+    let counts: Vec<usize> = (0..=2).map(|k| simplicial.num_cells(k)).collect();
+    assert_eq!(counts, [4, 5, 2]);
+    // The operators come from the complex's coordinates.
+    let regge = ReggeGeometry::new(CausalTensor::new(vec![1.0; 5], vec![5]).expect("per edge"));
+    assert_square_positive_diagonal(&regge, &simplicial);
+
+    // Unequal extents and unequal spacings, one axis open.
+    let lattice = LatticeComplex::<3, f64>::new([3, 4, 5], [true, false, true]);
+    let cubical = CubicalReggeGeometry::<3, f64>::per_axis([0.5, 2.0, 3.0]);
+    assert_square_positive_diagonal(&cubical, &lattice);
 }
 
 #[test]

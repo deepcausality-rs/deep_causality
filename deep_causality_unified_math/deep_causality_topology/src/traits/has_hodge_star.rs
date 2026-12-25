@@ -51,12 +51,6 @@ pub trait HasHodgeStar<R: RealField> {
     /// primal k-cells — so the dual cochain is indexed by the primal k-cells it came from, and the
     /// matrix is square and diagonal, with entries the dual / primal cell-volume ratios.
     ///
-    /// An earlier version of this comment said "rows correspond to (n − k)-cells", which describes
-    /// a degree-*changing* operator of shape `n_{n−k} × n_k`. No implementor returns that, and the
-    /// same paragraph's claim that the entries are diagonal contradicts it, since a non-square
-    /// matrix has no diagonal in that sense. The error is invisible on a cubical lattice, where
-    /// `n_k = n_{D−k}` by binomial symmetry, and wrong on a simplicial complex, where it is not.
-    ///
     /// A caller that wants a *primal* `(n − k)`-cochain needs `⋆` followed by a transport from the
     /// dual cells back onto the primal ones — see `Manifold::interior_product`, which performs
     /// exactly that step before feeding a primal wedge. That composite is a different operator from
@@ -83,9 +77,10 @@ pub trait HasHodgeStar<R: RealField> {
     /// Defaults to `None`. The cubical geometry overrides it for its
     /// unit/uniform/per-axis representations; the spectral grade-0 Poisson
     /// fast path consumes it to build the lattice Laplacian eigenvalues
-    /// `λ_k = Σ_d (2 − 2·cos(2π·k_d/N_d)) / h_d²`. Per-edge geometries and
-    /// Lorentzian signatures return `None` (the Laplacian is not a
-    /// convolution there), which keeps those paths on CG.
+    /// `λ_k = Σ_d (2 − 2·cos(2π·k_d/N_d)) / h_d²`. Per-edge geometries,
+    /// Lorentzian signatures and geometries with cut cells return `None`
+    /// (the Laplacian is not a convolution there), which keeps those paths
+    /// on CG.
     fn uniform_axis_spacings(&self) -> Option<Vec<R>> {
         None
     }

@@ -7,7 +7,6 @@
 
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{Manifold, PointCloud, SimplicialManifold};
-use std::fmt::Write;
 
 /// Helper to create a valid manifold
 fn setup_triangle_manifold() -> SimplicialManifold<f64, f64> {
@@ -23,53 +22,10 @@ fn setup_triangle_manifold() -> SimplicialManifold<f64, f64> {
 }
 
 #[test]
-fn test_manifold_display_basic() {
-    let manifold = setup_triangle_manifold();
-    let display_str = format!("{}", manifold);
-
-    // Should contain "Manifold"
-    assert!(
-        display_str.contains("Manifold"),
-        "Display should include 'Manifold'"
-    );
-
-    // Should mention dimension
-    assert!(
-        display_str.contains("dimension"),
-        "Display should include dimension info"
-    );
-
-    // Should mention simplices
-    assert!(
-        display_str.contains("simplices"),
-        "Display should include simplices count"
-    );
-}
-
-#[test]
-fn test_manifold_display_format() {
-    let manifold = setup_triangle_manifold();
-
-    // Use write! macro to format into string
-    let mut output = String::new();
-    write!(&mut output, "{}", manifold).unwrap();
-
-    // The format should be "Manifold { dimension: X, simplices: Y }"
-    assert!(
-        output.starts_with("Manifold {"),
-        "Should start with 'Manifold {{'"
-    );
-    assert!(output.ends_with("}"), "Should end with '}}'");
-}
-
-#[test]
-fn test_manifold_display_values() {
-    let manifold = setup_triangle_manifold();
-    let display_str = format!("{}", manifold);
-
-    // For a triangle: dimension 2, simplices = 3 vertices + 3 edges + 1 face = 7
-    assert!(
-        display_str.contains("7") || display_str.contains("simplices"),
-        "Display should show simplex count"
+fn test_manifold_display() {
+    // Dimension 2; 3 vertices + 3 edges + 1 face = 7 simplices.
+    assert_eq!(
+        setup_triangle_manifold().to_string(),
+        "Manifold { dimension: 2, simplices: 7 }"
     );
 }

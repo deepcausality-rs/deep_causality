@@ -466,13 +466,14 @@ where
             v[e] = R::zero();
         }
 
-        // Normalised weighted rows over the FREE edges only (a fixed edge carries value 0, so it
-        // drops from the row). Unit-norm rescaling leaves the projected `u` unchanged, conditioning
-        // the dual block.
+        // Normalised weighted rows over the FREE edges only: a fixed edge keeps its value `v[e]`,
+        // so its contribution moves to the row's target. Unit-norm rescaling leaves the projected
+        // `u` unchanged, conditioning the dual block.
         let mut rows: Vec<(Vec<(usize, R)>, R)> = Vec::with_capacity(constraint_rows.len());
         for row in constraint_rows {
             let mut entries: Vec<(usize, R)> = Vec::with_capacity(row.entries().len());
             let mut norm_sq = R::zero();
+            let mut target = row.target();
             for &(e, w) in row.entries() {
                 if e >= n1 {
                     return Err(TopologyError::InvalidInput(format!(
@@ -480,6 +481,7 @@ where
                     )));
                 }
                 if mass_free[e] == R::zero() {
+                    target -= w * v[e];
                     continue;
                 }
                 entries.push((e, w));
@@ -492,7 +494,7 @@ where
             for (_, w) in entries.iter_mut() {
                 *w *= inv;
             }
-            rows.push((entries, row.target() * inv));
+            rows.push((entries, target * inv));
         }
         let m = rows.len();
         if m == 0 {

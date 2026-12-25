@@ -9,7 +9,6 @@
 //! towards the stationary points of the action. Used for scale setting and renormalization.
 
 use super::utils::{alloc_slots, link_index};
-use crate::traits::cellular_complex::CellularComplex;
 use crate::{GaugeGroup, LatticeGaugeField, TopologyError};
 use deep_causality_algebra::{ComplexField, DivisionAlgebra, Field, RealField};
 use deep_causality_num::{FromPrimitive, ToPrimitive, lift};
@@ -47,6 +46,34 @@ impl<R: RealField + FromPrimitive> FlowParams<R> {
             method: FlowMethod::RungeKutta3,
         }
     }
+
+    /// Checks `epsilon > 0` and `t_max >= 0`. NaN fails both.
+    fn validate(&self) -> Result<(), TopologyError> {
+        if self.epsilon.is_nan() || self.epsilon <= R::zero() {
+            return Err(TopologyError::LatticeGaugeError(
+                "Flow epsilon must be > 0".to_string(),
+            ));
+        }
+        if self.t_max.is_nan() || self.t_max < R::zero() {
+            return Err(TopologyError::LatticeGaugeError(
+                "Flow t_max must be >= 0".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The step to take from flow time `t`: `epsilon`, or what is left to `t_max` if that is
+    /// less. `None` once `t_max` is reached.
+    fn next_step(&self, t: R) -> Option<R> {
+        let left = self.t_max - t;
+        if left <= R::zero() {
+            None
+        } else if left < self.epsilon {
+            Some(left)
+        } else {
+            Some(self.epsilon)
+        }
+    }
 }
 
 impl<
@@ -61,12 +88,22 @@ impl<
     ///
     /// # Mathematics
     ///
-    /// Integrates the Wilson flow equation:
+    /// Integrates the Wilson flow equation (M. Lüscher, *Properties and uses of the Wilson flow in
+    /// lattice QCD*, JHEP 08 (2010) 071, arXiv:1006.4518, eq. 1.4):
     ///
-    /// $$\frac{\partial V_\mu(x,t)}{\partial t} = -g_0^2 \frac{\partial S_W}{\partial V_\mu(x,t)} V_\mu(x,t)$$
+    /// $$\dot V_\mu(x,t) = -g_0^2 \left( \partial_{x,\mu} S_W(V_t) \right) V_\mu(x,t)$$
     ///
-    /// The derivative of the Wilson action is related to the staple $S_{\mu\nu}$:
-    /// $$\dot V_\mu = - \left( \nabla S_W \right) V_\mu$$
+    /// The factor $g_0^2$ cancels the coupling in $S_W$, so the flow does not depend on $\beta$.
+    /// With $\Omega = V_\mu(x) \cdot$ [`try_staple`](Self::try_staple) it reads
+    ///
+    /// $$\dot V_\mu = -P(\Omega) V_\mu, \qquad
+    ///   P(\Omega) = \tfrac{1}{2}(\Omega - \Omega^\dagger)
+    ///             - \tfrac{1}{2N} \text{Tr}(\Omega - \Omega^\dagger)$$
+    ///
+    /// For $N = 1$ the trace is not subtracted: the Lie algebra of U(1) is the imaginary line.
+    ///
+    /// The integration takes steps of size $\epsilon$ and shortens the last one to end at
+    /// $t_{max}$.
     ///
     /// # Physics
     ///
@@ -90,68 +127,54 @@ impl<
         M: Field + DivisionAlgebra<R> + ComplexField<R>,
         R: RealField,
     {
+        params.validate()?;
+
         let mut current = self.clone();
-        let zero = R::zero();
-        if params.epsilon <= zero {
-            return Err(TopologyError::LatticeGaugeError(
-                "Flow epsilon must be > 0".to_string(),
-            ));
-        }
-        if params.t_max < zero {
-            return Err(TopologyError::LatticeGaugeError(
-                "Flow t_max must be >= 0".to_string(),
-            ));
-        }
-
-        let mut t = zero;
-        let epsilon = params.epsilon;
-
-        // Integrate from t=0 to t=t_max
-        while t < params.t_max {
-            current = match params.method {
-                FlowMethod::Euler => current.try_euler_step(&epsilon)?,
-                FlowMethod::RungeKutta3 => current.try_rk3_step(&epsilon)?,
-            };
-            t += epsilon;
+        let mut t = R::zero();
+        while let Some(step) = params.next_step(t) {
+            current = current.try_flow_step(params.method, step)?;
+            t += step;
         }
 
         Ok(current)
     }
 
-    /// Single Euler step of gradient flow.
-    fn try_euler_step(&self, epsilon: &R) -> Result<Self, TopologyError>
-    where
-        M: Field + DivisionAlgebra<R> + ComplexField<R>,
-        R: RealField,
-    {
+    /// One step of gradient flow with the given method.
+    fn try_flow_step(&self, method: FlowMethod, epsilon: R) -> Result<Self, TopologyError> {
+        match method {
+            FlowMethod::Euler => self.try_euler_update(epsilon)?.project_to_group(),
+            FlowMethod::RungeKutta3 => self.try_rk3_step(epsilon),
+        }
+    }
+
+    /// The Euler update $U - \epsilon P(U V) U$ of every link, with $V$ the staple sum.
+    ///
+    /// The result is not projected: it leaves the group at order $\epsilon^2$.
+    fn try_euler_update(&self, epsilon: R) -> Result<Self, TopologyError> {
         let shape = *self.lattice.shape();
         let mut new_links = alloc_slots(&shape);
         let n = G::matrix_dim();
         let n_t = R::from_f64(n as f64).ok_or_else(|| {
             TopologyError::LatticeGaugeError("Failed to convert matrix dimension to T".to_string())
         })?;
+        let minus_one = M::zero() - M::one();
+        let half_step = M::from_re_im(-epsilon / (R::one() + R::one()), R::zero());
 
         for (edge, u) in self.iter_links() {
-            // Compute staple and force
-            let staple = self.try_staple(&edge)?;
-            let staple_dag = staple.dagger();
-            let u_v_dag = u.mul(&staple_dag);
-
-            // Force: F = β (U·V† - (1/N) Tr(U·V†) I) / N
-            // For flow: we use simplified form proportional to staple
-            let neg_eps = R::from_f64(-1.0).ok_or_else(|| {
-                TopologyError::LatticeGaugeError("Failed to convert -1.0 to T".to_string())
-            })? * *epsilon;
-            let neg_eps_m = M::from_re_im(neg_eps, R::zero());
-            let beta_norm_m = M::from_re_im(self.beta / n_t, R::zero());
-            let update = u_v_dag.scale(&neg_eps_m).scale(&beta_norm_m);
-
-            // U' = U + ε F, then project
-            let new_u = u.add(&update);
-            let projected = new_u.project_sun().map_err(TopologyError::from)?;
+            // Ω closes the plaquettes through U at the base site, so P(Ω) is in the Lie algebra
+            // there and transforms like the link's left end.
+            let omega = u.mul(&self.try_staple(&edge)?);
+            let mut force = omega.add(&omega.dagger().scale(&minus_one));
+            if n > 1 {
+                let mean = force.trace() / M::from_re_im(n_t, R::zero());
+                for i in 0..n {
+                    let entry = &mut force.matrix_mut()[i * n + i];
+                    *entry = *entry - mean;
+                }
+            }
 
             if let Some(i) = link_index(&self.lattice, &edge) {
-                new_links[i] = Some(projected);
+                new_links[i] = Some(u.add(&force.scale(&half_step).mul(u)));
             }
         }
 
@@ -235,67 +258,23 @@ impl<
     /// 2. $U^{(2)} = \frac{3}{4} U^{(n)} + \frac{1}{4} (U^{(1)} + \epsilon F(U^{(1)}))$
     /// 3. $U^{(n+1)} = \frac{1}{3} U^{(n)} + \frac{2}{3} (U^{(2)} + \epsilon F(U^{(2)}))$
     ///
-    /// Finally, project back to SU(N) group manifold.
-    fn try_rk3_step(&self, epsilon: &R) -> Result<Self, TopologyError>
-    where
-        M: Field + DivisionAlgebra<R> + ComplexField<R>,
-        R: RealField,
-    {
-        let three_quarters = M::from_re_im(
-            R::from_f64(0.75).ok_or_else(|| {
-                TopologyError::LatticeGaugeError("Failed to convert 0.75 to T".to_string())
-            })?,
-            R::zero(),
-        );
-        let one_quarter = M::from_re_im(
-            R::from_f64(0.25).ok_or_else(|| {
-                TopologyError::LatticeGaugeError("Failed to convert 0.25 to T".to_string())
-            })?,
-            R::zero(),
-        );
-        let one_third = M::from_re_im(
-            R::from_f64(1.0 / 3.0).ok_or_else(|| {
-                TopologyError::LatticeGaugeError("Failed to convert 1/3 to T".to_string())
-            })?,
-            R::zero(),
-        );
-        let two_thirds = M::from_re_im(
-            R::from_f64(2.0 / 3.0).ok_or_else(|| {
-                TopologyError::LatticeGaugeError("Failed to convert 2/3 to T".to_string())
-            })?,
-            R::zero(),
-        );
+    /// The stages combine linearly in the space of matrices, where the scheme has order three, and
+    /// only the result is projected to the group. The unprojected result is within
+    /// $O(\epsilon^4)$ of the group, so the projection keeps the order.
+    fn try_rk3_step(&self, epsilon: R) -> Result<Self, TopologyError> {
+        let one = R::one();
+        let two = one + one;
+        let three = two + one;
+        let four = two + two;
+        let weight = |w: R| M::from_re_im(w, R::zero());
 
-        // Stage 1: U1 = Euler(U0)
-        // Note: try_euler_step does projection, but for RK intermediate
-        // strictly speaking we might want unprojected updates.
-        // However, standard Wilson flow often projects at each substep or
-        // defines the flow on the manifold directly.
-        // For this implementation, using the Euler step (which projects)
-        // is the closest equivalent to the "tangent space" update if we
-        // consider the projection as part of the flow definition.
-        let u1 = self.try_euler_step(epsilon)?;
-
-        // Stage 2: U2 = 3/4 U0 + 1/4 Euler(U1)
-        // We mix the fields first (breaking unitarity) then project?
-        // Or we rely on Euler steps being unitary?
-        // SSP-RK schemes usually assume linear vector space.
-        // For Lie Groups, this linear mixing is an approximation valid for small epsilon.
-        let term1 = self.scale(&three_quarters);
-        let term2 = u1.try_euler_step(epsilon)?.scale(&one_quarter);
-        let u2_unprojected = term1.try_add(&term2)?;
-
-        // We must project u2 back to SU(N) before calculating force for next step
-        // to maintain gauge invariance properties and stability.
-        let u2 = u2_unprojected.project_to_group()?;
-
-        // Stage 3: U_new = 1/3 U0 + 2/3 Euler(U2)
-        let term3 = self.scale(&one_third);
-        let term4 = u2.try_euler_step(epsilon)?.scale(&two_thirds);
-        let u_new_unprojected = term3.try_add(&term4)?;
-
-        // Final projection
-        u_new_unprojected.project_to_group()
+        let u1 = self.try_euler_update(epsilon)?;
+        let u2 = self
+            .scale(&weight(three / four))
+            .try_add(&u1.try_euler_update(epsilon)?.scale(&weight(one / four)))?;
+        self.scale(&weight(one / three))
+            .try_add(&u2.try_euler_update(epsilon)?.scale(&weight(two / three)))?
+            .project_to_group()
     }
 
     /// Project whole field to SU(N).
@@ -353,17 +332,9 @@ impl<
         let mut sum = R::zero();
         let mut count = 0usize;
 
-        for site_cell in self.lattice.cells(0) {
-            let site = *site_cell.position();
-            for mu in 0..D {
-                for nu in (mu + 1)..D {
-                    let plaq = self.try_plaquette(&site, mu, nu)?;
-                    let tr = plaq.re_trace();
-                    let e_p = one - tr / n_t;
-                    sum += e_p;
-                    count += 1;
-                }
-            }
+        for (site, mu, nu) in self.plaquettes() {
+            sum += one - self.try_plaquette(&site, mu, nu)?.re_trace() / n_t;
+            count += 1;
         }
 
         if count == 0 {
@@ -434,35 +405,21 @@ impl<
         M: Field + DivisionAlgebra<R> + ComplexField<R>,
         R: RealField,
     {
-        let zero = R::zero();
-        if params.epsilon <= zero {
-            return Err(TopologyError::LatticeGaugeError(
-                "Flow epsilon must be > 0".to_string(),
-            ));
-        }
-        if params.t_max < zero {
-            return Err(TopologyError::LatticeGaugeError(
-                "Flow t_max must be >= 0".to_string(),
-            ));
-        }
+        params.validate()?;
 
         let target = R::from_f64(0.3).ok_or_else(|| {
             TopologyError::LatticeGaugeError("Failed to convert 0.3 to T".to_string())
         })?;
         let mut current = self.clone();
         let mut t = R::zero();
-        let epsilon = params.epsilon;
 
         let mut prev_t = t;
         let mut prev_t2e = current.try_t2_energy(t)?;
 
         // Flow until t² E(t) crosses 0.3
-        while t < params.t_max {
-            current = match params.method {
-                FlowMethod::Euler => current.try_euler_step(&epsilon)?,
-                FlowMethod::RungeKutta3 => current.try_rk3_step(&epsilon)?,
-            };
-            t += epsilon;
+        while let Some(step) = params.next_step(t) {
+            current = current.try_flow_step(params.method, step)?;
+            t += step;
 
             let t2e = current.try_t2_energy(t)?;
 

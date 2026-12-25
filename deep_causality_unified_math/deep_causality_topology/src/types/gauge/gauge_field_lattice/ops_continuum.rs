@@ -7,8 +7,9 @@
 //!
 //! These methods extract continuum field theory quantities from lattice configurations.
 
+use super::utils::link_index;
 use crate::traits::cellular_complex::CellularComplex;
-use crate::{GaugeGroup, LatticeGaugeField, LinkVariable, TopologyError};
+use crate::{GaugeGroup, LatticeCell, LatticeGaugeField, LinkVariable, TopologyError};
 use deep_causality_algebra::{ComplexField, DivisionAlgebra, Field, RealField};
 use deep_causality_num::{FromPrimitive, ToPrimitive};
 
@@ -127,6 +128,10 @@ impl<
     ///
     /// # Note
     ///
+    /// $F_{\mu\nu}$ is the anti-Hermitian matrix that [`try_field_strength`](Self::try_field_strength)
+    /// returns, so the trace of a product of two field strengths is negative where the fields are
+    /// parallel.
+    ///
     /// This implementation requires D ≥ 4 for the full definition.
     /// For D < 4, returns 0.
     ///
@@ -162,15 +167,11 @@ impl<
         // the signs coming from ε_0123 = +1, ε_0213 = −1 and ε_0312 = +1. The three-term sum
         // below is therefore an eighth of the contraction the docstring states, and the constant
         // absorbs the eight: 8/(32π²) = 1/(4π²).
-        //
-        // The constant is pinned against a configuration with non-zero field strength, in
-        // `test_topological_charge_density_uses_the_full_epsilon_normalization`. The identity
-        // field cannot pin it: there F = 0 and any constant gives zero.
         let mut q = R::zero();
-        let normalization = R::from_f64(1.0 / (4.0 * std::f64::consts::PI * std::f64::consts::PI))
-            .ok_or_else(|| {
-                TopologyError::LatticeGaugeError("Failed to convert normalization to T".to_string())
-            })?;
+        let four = R::from_f64(4.0).ok_or_else(|| {
+            TopologyError::LatticeGaugeError("Failed to convert normalization to T".to_string())
+        })?;
+        let normalization = R::one() / (four * R::pi() * R::pi());
 
         // F_01 * F_23
         let f01 = self.try_field_strength(site, 0, 1)?;
@@ -197,6 +198,9 @@ impl<
     ///
     /// $$Q = \sum_x q(x)$$
     ///
+    /// The sum runs over the sites where the density is defined: on a non-periodic axis the last
+    /// site has no plaquette in that direction and is left out.
+    ///
     /// For smooth gauge configurations, Q is close to an integer.
     ///
     /// # Returns
@@ -212,9 +216,16 @@ impl<
         R: RealField,
     {
         let mut total = R::zero();
+        if D < 4 {
+            return Ok(total);
+        }
 
         for site_cell in self.lattice.cells(0) {
             let site = *site_cell.position();
+            // The density needs a plaquette in every plane of the first four directions.
+            if (0..4).any(|d| link_index(&self.lattice, &LatticeCell::edge(site, d)).is_none()) {
+                continue;
+            }
             let q = self.try_topological_charge_density(&site)?;
             total += q;
         }
