@@ -38,7 +38,7 @@ pub type GeodesicState<S> = (Vec<S>, Vec<S>);
 ///
 /// ## Geodesic Deviation
 /// ```text
-/// D²ξ^μ/Dτ² = R^μ_νρσ u^ν ξ^ρ u^σ
+/// D²ξ^μ/Dτ² = -R^μ_νρσ u^ν ξ^ρ u^σ
 /// ```
 /// Computed via `geodesic_deviation_kernel`.
 pub trait GrOps<S>

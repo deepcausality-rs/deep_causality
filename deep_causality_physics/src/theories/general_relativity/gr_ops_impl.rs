@@ -41,35 +41,12 @@ where
     }
 
     fn ricci_scalar(&self) -> Result<S, PhysicsError> {
-        // Use CurvatureTensor for the complex Riemann->Ricci contraction
-        let ricci = self.ricci_tensor()?;
-        let ricci_data = ricci.as_slice();
-
-        // Use the metric from the field for the scalar contraction
-        let metric = self.metric_tensor();
-        let dim = 4;
-
-        // Full 4x4 Matrix Inversion
-        let inv_metric = gr_utils::invert_4x4(metric)?;
-
-        let mut scalar = S::zero();
-        // R = g^μν R_μν
-        for mu in 0..dim {
-            for nu in 0..dim {
-                // Flattened index [mu, nu]
-                let idx = mu * dim + nu;
-                let g_upper = inv_metric[idx];
-                let r_lower = ricci_data.get(idx).copied().unwrap_or(S::zero());
-                scalar += g_upper * r_lower;
-            }
-        }
-
-        Ok(scalar)
+        contract_ricci(&self.ricci_tensor()?, self.metric_tensor())
     }
 
     fn einstein_tensor(&self) -> Result<CausalTensor<S>, PhysicsError> {
         let ricci = self.ricci_tensor()?;
-        let scalar = self.ricci_scalar()?;
+        let scalar = contract_ricci(&ricci, self.metric_tensor())?;
 
         // The 4x4 metric block of the first point, without the padding of the connection.
         let metric = self.metric_tensor();
@@ -421,4 +398,16 @@ where
         };
         Ok(CausalTensor::from_vec(result, &output_shape))
     }
+}
+
+/// The scalar curvature `R = g^μν R_μν`, with the inverse of the given metric.
+fn contract_ricci<S>(ricci: &CausalTensor<S>, metric: &CausalTensor<S>) -> Result<S, PhysicsError>
+where
+    S: Field + Float + Copy + FromPrimitive + Into<f64>,
+{
+    let inverse = gr_utils::invert_4x4(metric)?;
+    Ok(inverse
+        .iter()
+        .zip(ricci.as_slice())
+        .fold(S::zero(), |sum, (&g, &r)| sum + g * r))
 }
