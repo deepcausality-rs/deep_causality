@@ -25,7 +25,13 @@ where
     let dense = surd_states(&dense, MaxOrder::Max);
     let optional = surd_states_cdl(&optional, MaxOrder::Max);
     match (dense, optional) {
-        (Ok(dense), Ok(optional)) => Ok([dense, optional]),
+        (Ok(dense), Ok(optional)) => {
+            // Both decompose the same dense table, so the maps agree to the last bit.
+            assert_eq!(dense.redundant_info(), optional.redundant_info());
+            assert_eq!(dense.synergistic_info(), optional.synergistic_info());
+            assert_eq!(dense.mutual_info(), optional.mutual_info());
+            Ok([dense, optional])
+        }
         (Err(dense), Err(optional)) => {
             assert_eq!(dense, optional, "the variants refuse for the same reason");
             Err(dense)

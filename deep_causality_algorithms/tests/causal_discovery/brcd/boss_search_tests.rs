@@ -363,3 +363,27 @@ fn the_seed_selects_the_sweep_order() {
         .collect();
     assert_eq!(found, BTreeSet::from([vec![2, 0, 1], vec![2, 1, 0]]));
 }
+
+/// Finite scores whose sum exceeds `f64` count as `−∞`, so that position does not attract a move.
+/// Variables 1 and 2 each gain most of the range from 0 as a parent, which both cannot have.
+#[test]
+fn an_overflowing_total_does_not_win_a_position() {
+    struct Huge;
+    impl FamilyScorer<f64> for Huge {
+        fn score(&self, node: usize, parents: &[usize]) -> Result<f64, BrcdError> {
+            Ok(if node != 0 && parents.contains(&0) {
+                1.5e308
+            } else {
+                1.0
+            })
+        }
+        fn num_vars(&self) -> usize {
+            3
+        }
+    }
+    for seed in 0..8 {
+        let found = best_order_search(&Huge, seed).unwrap();
+        let children = [1, 2].map(|v| found.parents[v].contains(&0));
+        assert_ne!(children, [true, true], "seed {seed}: {:?}", found.order);
+    }
+}

@@ -488,11 +488,7 @@ fn posterior_ratios_are_the_likelihood_gains_of_the_intervened_family() {
     )
     .unwrap();
 
-    let rows: Vec<&[f64]> = normal
-        .as_slice()
-        .chunks(3)
-        .chain(anomalous.as_slice().chunks(3))
-        .collect();
+    let rows = combined_rows(&normal, &anomalous);
     let f: Vec<bool> = (0..24).map(|i| i >= 12).collect();
     let config = GaussianFamilyConfig::default();
     let gain = |node: usize| {
@@ -521,6 +517,15 @@ fn posterior_ratios_are_the_likelihood_gains_of_the_intervened_family() {
 
 /// A family of the augmented graph: the node, its parents, and whether the F-node is one of them.
 type Family<'a> = (usize, &'a [usize], bool);
+
+/// The rows of two tables of three columns, the normal ones first.
+fn combined_rows<'a>(
+    normal: &'a CausalTensor<f64>,
+    anomalous: &'a CausalTensor<f64>,
+) -> Vec<&'a [f64]> {
+    let anomalous = anomalous.as_slice().chunks(3);
+    normal.as_slice().chunks(3).chain(anomalous).collect()
+}
 
 /// The log-likelihood of each row under a DAG given by its families, without a ridge penalty. The
 /// first `n_normal` rows are normal.
@@ -570,11 +575,7 @@ fn each_row_mixes_the_cut_configurations_by_their_class_size() {
     config.ridge = 0.0;
     let result = brcd_run(&normal, &anomalous, Some(&chain_cpdag()), &config).unwrap();
 
-    let rows: Vec<&[f64]> = normal
-        .as_slice()
-        .chunks(3)
-        .chain(anomalous.as_slice().chunks(3))
-        .collect();
+    let rows = combined_rows(&normal, &anomalous);
     let row = |dag: &[Family]| row_log_likelihood(&rows, 12, dag);
 
     // Candidate {0}. 0 → 1 compels 1 → 2 (one member); 1 → 0 leaves 1 — 2 free (two members, either
@@ -636,11 +637,7 @@ fn a_single_configuration_ranks_on_the_same_scale_as_a_mixture() {
     config.ridge = 0.0;
     let result = brcd_run(&normal, &anomalous, Some(&cpdag), &config).unwrap();
 
-    let rows: Vec<&[f64]> = normal
-        .as_slice()
-        .chunks(3)
-        .chain(anomalous.as_slice().chunks(3))
-        .collect();
+    let rows = combined_rows(&normal, &anomalous);
     let row = |dag: &[Family]| row_log_likelihood(&rows, 12, dag);
     let pair = |a: usize, b: usize| {
         mixture_log_likelihood(&[

@@ -71,6 +71,8 @@ mod combinatorics;
 mod count;
 mod graph;
 mod index_set;
+#[cfg(test)]
+mod index_set_tests;
 mod lazy_tokens;
 mod memoization;
 mod sample;

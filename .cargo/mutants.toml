@@ -547,12 +547,10 @@ exclude_re = [
     'replace < with (<=|>) in chain_components$',
     'replace < with <= in sample_dag$',
     'replace < with <= in representative_dag$',
-    # A shortcut of the subset test. The scan behind it gives the same answer.
-    'index_set\.rs:68:\d+: replace > with (==|>=) in IndexSet::is_subset$',
     # BRCD. A check that a later one repeats, or a flag that only skips work.
     'brcd_algo\.rs:112:\d+: replace \|\| with && in run_with_cpdag$',
     'replace \|\| with && in combinations$',
-    'brcd_boss_search\.rs:149:\d+: replace && with \|\| in better_mutation$',
+    # `best > i`: the search moves a variable only to another position.
     'replace > with >= in better_mutation$',
     # The bits are disjoint.
     "replace \\| with \\^ in Finder<'_, N, F>::valid_start$",

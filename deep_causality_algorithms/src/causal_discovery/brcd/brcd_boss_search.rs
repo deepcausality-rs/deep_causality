@@ -141,23 +141,15 @@ where
 
     for (j, &w) in order.iter().enumerate() {
         let (_, sv) = gsts[v].trace(&prefix, scorer)?;
-        if sv.is_finite() && accum.is_finite() {
-            scores[j] = sv + accum;
-        }
+        scores[j] = finite_sum(sv, accum);
         if v != w {
             let (_, sw) = gsts[w].trace(&prefix, scorer)?;
-            accum = if sw.is_finite() && accum.is_finite() {
-                accum + sw
-            } else {
-                neg_inf::<T>()
-            };
+            accum = finite_sum(accum, sw);
             prefix.push(w);
         }
     }
     let (_, sv_end) = gsts[v].trace(&prefix, scorer)?;
-    if sv_end.is_finite() && accum.is_finite() {
-        scores[p] = sv_end + accum;
-    }
+    scores[p] = finite_sum(sv_end, accum);
 
     // Add to each position the scores of the variables that follow `v` there.
     prefix.push(v);
@@ -166,13 +158,9 @@ where
         if v != w {
             prefix.retain(|&x| x != w);
             let (_, sw) = gsts[w].trace(&prefix, scorer)?;
-            suffix = if sw.is_finite() && suffix.is_finite() {
-                suffix + sw
-            } else {
-                neg_inf::<T>()
-            };
+            suffix = finite_sum(suffix, sw);
         }
-        scores[j] += suffix;
+        scores[j] = finite_sum(scores[j], suffix);
     }
 
     let best = argmax(&scores);
@@ -226,6 +214,12 @@ fn shuffle(items: &mut [usize], rng: &mut Xoshiro256) {
         let j: usize = rng.random_range(0..(i + 1));
         items.swap(i, j);
     }
+}
+
+/// The sum of two scores, or `−∞` if it is not finite, so that no such position wins.
+fn finite_sum<T: RealField + FromPrimitive>(a: T, b: T) -> T {
+    let sum = a + b;
+    if sum.is_finite() { sum } else { neg_inf() }
 }
 
 /// Negative infinity in `T` (`ln(0)`).

@@ -154,6 +154,7 @@ fn f_in_parents_skips_an_empty_regime() {
     let node = vec![10.0, 11.0, 12.0, 13.0];
     let f = [true, true, true, true];
     let out = gaussian_family_logdensity(&node, &[], Some(&f), true, &cfg()).unwrap();
+    assert_eq!(out.len(), node.len());
     // Mean 11.5, variance 5/3.
     let var: f64 = 5.0 / 3.0;
     for (y, v) in node.iter().zip(&out) {
