@@ -316,9 +316,9 @@ impl StokesAdjunction {
 
             for idx in row_start..row_end {
                 let col = coboundary.col_indices()[idx];
-                let sign = coboundary.values()[idx]; // i8, -1 or 1
+                let sign = coboundary.values()[idx]; // i8, -1 or 1, or a stored 0
 
-                if col < coeffs.len() {
+                if col < coeffs.len() && sign != 0 {
                     // Convert sign to T
                     let sign_t = if sign > 0 { T::one() } else { -T::one() };
                     // Float usually implies Add, Mul. Summing requires explicit Add.
@@ -393,9 +393,11 @@ impl StokesAdjunction {
             // Dot product: row(B) . v
             for idx in row_start..row_end {
                 let col = boundary_op.col_indices()[idx]; // index of k-simplex (j)
-                let sign = boundary_op.values()[idx]; // B_ij (orientation)
+                let sign = boundary_op.values()[idx]; // B_ij (orientation), or a stored 0
 
-                if let Some(val) = chain_map.get(&col) {
+                if sign != 0
+                    && let Some(val) = chain_map.get(&col)
+                {
                     let sign_t = if sign > 0 { G::one() } else { -G::one() };
                     sum += *val * sign_t;
                 }

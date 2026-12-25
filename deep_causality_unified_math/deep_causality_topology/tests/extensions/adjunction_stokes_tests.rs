@@ -734,3 +734,42 @@ fn test_the_extracting_operations_reject_every_other_shape() {
         assert!(extract(form.clone()).is_err(), "{form:?}");
     }
 }
+
+/// An incidence entry stored as zero relates no cells, as an absent one does.
+#[test]
+fn test_a_stored_zero_incidence_contributes_nothing() {
+    let edge = simple_complex();
+    // Every entry of ∂₁ and δ₀ that belongs to vertex 0 becomes a stored zero.
+    let without_vertex_0 = |m: &CsrMatrix<i8>, vertex_is_row: bool| {
+        let rows = m.row_indices().clone();
+        let cols = m.col_indices().clone();
+        let mut entry = 0;
+        let zeroed = m.clone().map_values(|v| {
+            let row = rows.iter().rposition(|&start| start <= entry).unwrap_or(0);
+            let vertex = if vertex_is_row { row } else { cols[entry] };
+            entry += 1;
+            if vertex == 0 { 0 } else { v }
+        });
+        assert_eq!(zeroed.values().len(), m.values().len());
+        assert!(zeroed.values().contains(&0));
+        zeroed
+    };
+    let complex: SimplicialComplex<f64> = SimplicialComplex::new(
+        edge.skeletons().clone(),
+        vec![without_vertex_0(&edge.boundary_operators()[0], true)],
+        vec![without_vertex_0(&edge.coboundary_operators()[0], false)],
+        vec![],
+    );
+    let ctx = StokesContext::new(complex);
+
+    // The edges are (0,1), (0,2) and (1,2).
+    let form = DifferentialForm::from_coefficients(0, 2, vec![7.0, 10.0, 100.0]);
+    let derivative = StokesAdjunction::exterior_derivative(&ctx, &form);
+    assert_eq!(derivative.coefficients().as_slice(), &[10.0, 100.0, 90.0]);
+
+    let boundary = StokesAdjunction::boundary(&ctx, &chain_from(&ctx, 1, &[1.0, 2.0, 4.0]));
+    let coefficients: Vec<f64> = (0..3)
+        .map(|v| boundary.weights().get_value_at(0, v))
+        .collect();
+    assert_eq!(coefficients, [0.0, -3.0, 6.0]);
+}
