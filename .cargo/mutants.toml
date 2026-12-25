@@ -409,7 +409,7 @@ exclude_re = [
     "replace \\* with / in <impl Neg for CausalMultiField<T>>::neg",
 
     # The accumulated sign is `1` or `-1`, which is its own reciprocal.
-    "replace \\*= with /= in compute_gamma_element",
+    "replace \\*= with /= in gamma_element",
 ]
 
 # ---------------------------------------------------------------------------------------------
