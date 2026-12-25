@@ -21,18 +21,16 @@ where
     ) -> Result<(), UpdateError> {
         let state_id = state_action.0.id();
 
-        // Check if the key exists, if not return error
-        if !self.state_actions.read().unwrap().contains_key(&state_id) {
+        // One write lock covers the check and the update, so no other writer comes in between.
+        let mut binding = self.state_actions.write().unwrap();
+
+        if !binding.contains_key(&state_id) {
             return Err(UpdateError(format!(
                 "State {state_id} does not exist. Add it first before updating."
             )));
         }
 
-        // Update state/action using internal ID
-        self.state_actions
-            .write()
-            .unwrap()
-            .insert(state_id, state_action);
+        binding.insert(state_id, state_action);
 
         Ok(())
     }

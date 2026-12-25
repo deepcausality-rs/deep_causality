@@ -23,6 +23,23 @@ use ultragraph::{GraphTraversal, TopologicalGraphAlgorithms};
 /// `openspec/notes/archive/causal-algebra/algebraic-causaloid-assumptions.md` #2 Q3.
 pub const MAX_RELAY_ROUNDS: usize = 1024;
 
+/// Builds an errored process from borrowed channels (clone-and-raise helper).
+fn raise_from<V, S, C>(
+    err: CausalityError,
+    source: &PropagatingProcess<V, S, C>,
+) -> PropagatingProcess<V, S, C>
+where
+    S: Clone,
+    C: Clone,
+{
+    PropagatingProcess::new(
+        Err(err),
+        source.state().clone(),
+        source.context().clone(),
+        source.logs().clone(),
+    )
+}
+
 /// Provides default implementations for monadic reasoning over `CausableGraph` items.
 ///
 /// Any graph type that implements `CausableGraph<T>` where `T` is `MonadicCausable<I, O>`
@@ -50,20 +67,26 @@ where
     /// # Returns
     ///
     /// The `PropagatingEffect` from the evaluated causaloid, or a `PropagatingEffect` containing
-    /// a `CausalityError` if the node is not found or the evaluation fails.
+    /// a `CausalityError` if the node is not found or the evaluation fails. An error on the incoming
+    /// effect is returned unchanged. Every error keeps the incoming log.
     fn evaluate_single_cause(
         &self,
         index: usize,
         effect: &PropagatingEffect<V>,
     ) -> PropagatingEffect<V> {
+        // Short-circuit if the incoming effect already carries an error.
+        if let Some(err) = effect.error() {
+            return raise_from(err.clone(), effect);
+        }
+
         if !self.is_frozen() {
-            return PropagatingEffect::from_error(CausalityError::GraphNotFrozen());
+            return raise_from(CausalityError::GraphNotFrozen(), effect);
         }
 
         let causaloid = match self.get_causaloid(index) {
             Some(c) => c,
             None => {
-                return PropagatingEffect::from_error(CausalityError::CausaloidNotFound(index));
+                return raise_from(CausalityError::CausaloidNotFound(index), effect);
             }
         };
 
@@ -109,7 +132,8 @@ where
     ///
     /// A `PropagatingEffect` carrying the effect of the last node processed under the ascending-index
     /// schedule. The first node error short-circuits the whole traversal and is returned with its
-    /// logs intact.
+    /// logs intact. An error on the initial effect is returned unchanged. Every error keeps the
+    /// incoming log.
     fn evaluate_subgraph_from_cause(
         &self,
         start_index: usize,
@@ -143,18 +167,26 @@ where
         initial_effect: &PropagatingEffect<V>,
         lambda_edges: &LambdaEdges<V>,
     ) -> PropagatingEffect<V> {
+        // Short-circuit if the incoming effect already carries an error.
+        if let Some(err) = initial_effect.error() {
+            return raise_from(err.clone(), initial_effect);
+        }
+
         if !self.is_frozen() {
-            return PropagatingEffect::from_error(CausalityError::GraphNotFrozen());
+            return raise_from(CausalityError::GraphNotFrozen(), initial_effect);
         }
 
         if !self.contains_causaloid(start_index) {
-            return PropagatingEffect::from_error(CausalityError::CausaloidNotFound(start_index));
+            return raise_from(
+                CausalityError::CausaloidNotFound(start_index),
+                initial_effect,
+            );
         }
 
         // The classical fan-in evaluator requires a topological order, so the frozen graph must be
         // acyclic. A Kahn-style ready-set would otherwise silently skip nodes inside a cycle.
         if self.get_graph().has_cycle().unwrap_or(true) {
-            return PropagatingEffect::from_error(CausalityError::GraphContainsCycle());
+            return raise_from(CausalityError::GraphContainsCycle(), initial_effect);
         }
 
         // Per-index bookkeeping is sized by the slot bound: a live index can sit at or above
@@ -224,10 +256,11 @@ where
                             // (induction from the seeded start over the acyclic reachable sub-DAG). So a
                             // non-start node that becomes ready always has at least one fired parent;
                             // it never resolves to a zero-parent join.
-                            return PropagatingEffect::from_error(
+                            return raise_from(
                                 CausalityError::InternalLogicError(format!(
                                     "internal invariant: node {node} became ready with no fired parents"
                                 )),
+                                &last_effect,
                             );
                         }
                         1 => {
@@ -288,9 +321,7 @@ where
                 let causaloid = match self.get_causaloid(node) {
                     Some(c) => c,
                     None => {
-                        return PropagatingEffect::from_error(CausalityError::CausaloidNotFound(
-                            node,
-                        ));
+                        return raise_from(CausalityError::CausaloidNotFound(node), &incoming);
                     }
                 };
 
@@ -388,14 +419,20 @@ where
     ///
     /// A `PropagatingEffect` representing the final aggregated monadic effect of the path traversal.
     /// If an error occurs or a `RelayTo` effect is encountered, that `PropagatingEffect` is returned immediately.
+    /// An error on the initial effect is returned unchanged. Every error keeps the incoming log.
     fn evaluate_shortest_path_between_causes(
         &self,
         start_index: usize,
         stop_index: usize,
         initial_effect: &PropagatingEffect<V>,
     ) -> PropagatingEffect<V> {
+        // Short-circuit if the incoming effect already carries an error.
+        if let Some(err) = initial_effect.error() {
+            return raise_from(err.clone(), initial_effect);
+        }
+
         if !self.is_frozen() {
-            return PropagatingEffect::from_error(CausalityError::GraphNotFrozen());
+            return raise_from(CausalityError::GraphNotFrozen(), initial_effect);
         }
 
         // Handle the single-node case explicitly before calling the pathfinder.
@@ -403,9 +440,10 @@ where
             let causaloid = match self.get_causaloid(start_index) {
                 Some(c) => c,
                 None => {
-                    return PropagatingEffect::from_error(CausalityError::CausaloidNotFound(
-                        start_index,
-                    ));
+                    return raise_from(
+                        CausalityError::CausaloidNotFound(start_index),
+                        initial_effect,
+                    );
                 }
             };
             return causaloid.evaluate(initial_effect);
@@ -414,7 +452,7 @@ where
         let path = match self.get_shortest_path(start_index, stop_index) {
             Ok(p) => p,
             Err(e) => {
-                return PropagatingEffect::from_error(CausalityError::GraphError(format!("{e:?}")));
+                return raise_from(CausalityError::GraphError(format!("{e:?}")), initial_effect);
             }
         };
 
@@ -424,7 +462,7 @@ where
             let causaloid = match self.get_causaloid(index) {
                 Some(c) => c,
                 None => {
-                    return PropagatingEffect::from_error(CausalityError::CausaloidNotFound(index));
+                    return raise_from(CausalityError::CausaloidNotFound(index), &current_effect);
                 }
             };
 

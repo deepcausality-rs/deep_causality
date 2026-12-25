@@ -228,19 +228,12 @@ fn test_applicative_apply_log_aggregation() {
 
     assert_eq!(result.value, Some(10));
     assert!(result.error.is_none());
-    assert_eq!(result.logs.len(), 2);
-    assert!(
-        result
-            .logs
-            .iter()
-            .any(|entry| entry.operation_name == "log1")
-    );
-    assert!(
-        result
-            .logs
-            .iter()
-            .any(|entry| entry.operation_name == "log2")
-    );
+    let names: Vec<&str> = result
+        .logs
+        .iter()
+        .map(|entry| entry.operation_name.as_str())
+        .collect();
+    assert_eq!(names, ["log1", "log2"]);
 }
 
 // --- Monad Tests ---
@@ -356,19 +349,12 @@ fn test_monad_bind_log_aggregation() {
 
     assert_eq!(result.value, Some(10));
     assert!(result.error.is_none());
-    assert_eq!(result.logs.len(), 2);
-    assert!(
-        result
-            .logs
-            .iter()
-            .any(|entry| entry.operation_name == "initial_log")
-    );
-    assert!(
-        result
-            .logs
-            .iter()
-            .any(|entry| entry.operation_name == "inner_log")
-    );
+    let names: Vec<&str> = result
+        .logs
+        .iter()
+        .map(|entry| entry.operation_name.as_str())
+        .collect();
+    assert_eq!(names, ["initial_log", "inner_log"]);
 }
 
 #[test]

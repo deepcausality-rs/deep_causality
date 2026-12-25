@@ -17,7 +17,15 @@ fn test_linear_graph() {
     let effect = PropagatingEffect::from_value(0.99);
     // Start from root (index 0)
     let res = g.evaluate_subgraph_from_cause(0, &effect);
-    dbg!(&res);
-    // Assert that evaluation was successful.
-    assert!(res.is_ok());
+    assert_eq!(res.value(), Some(&1.0));
+    // Every causaloid ran once and in the order of the chain.
+    let outgoing: Vec<&str> = res
+        .logs()
+        .messages()
+        .filter(|m| m.contains("Outgoing"))
+        .collect();
+    assert_eq!(
+        outgoing,
+        [0, 1, 2, 3, 4].map(|id| format!("Causaloid {id}: Outgoing effect: Value(1.0)"))
+    );
 }

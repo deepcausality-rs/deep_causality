@@ -27,6 +27,11 @@ where
         &self.causaloid
     }
 
+    /// The context of the causaloid.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the causaloid has no context.
     pub fn context(&self) -> &C {
         self.causaloid
             .context()

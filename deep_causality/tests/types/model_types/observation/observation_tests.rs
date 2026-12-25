@@ -20,10 +20,8 @@ fn test_effect_observed() {
 
 #[test]
 fn test_effect_id() {
-    let id = 0;
-    let o1 = get_test_observation();
-
-    assert_eq!(o1.id(), id);
+    assert_eq!(get_test_observation().id(), 0);
+    assert_eq!(Observation::new(42, 14.0, 1.0).id(), 42);
 }
 
 #[test]

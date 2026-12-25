@@ -514,6 +514,26 @@ exclude_re = [
     # its capacity, so an empty one and a reserved one behave alike.
     'tag_index/mod\.rs:\d+:\d+: replace TagIndex::with_capacity -> Self with Default::default\(\)$',
     'teloid_graph/mod\.rs:\d+:\d+: replace TeloidGraph::with_capacity -> Self with Default::default\(\)$',
+
+    # `deep_causality`, the two evaluators of a subgraph (stateless and stateful). The graph is acyclic.
+    # `||` -> `&&` only adds pending counts to nodes that never receive an effect, because the start has
+    # no reachable parent.
+    "graph_reasoning/mod\\.rs:\\d+:\\d+: replace \\|\\| with && in MonadicCausableGraphReasoning::evaluate_subgraph_from_cause_with_lambda_edges",
+    "graph_reasoning/stateful\\.rs:\\d+:\\d+: replace \\|\\| with && in StatefulMonadicCausableGraphReasoning::evaluate_subgraph_from_cause_stateful",
+    # `&&` -> `||`: a child of a reachable node is reachable and not yet processed, so both sides hold.
+    "graph_reasoning/mod\\.rs:\\d+:\\d+: replace && with \\|\\| in MonadicCausableGraphReasoning::evaluate_subgraph_from_cause_with_lambda_edges",
+    "graph_reasoning/stateful\\.rs:\\d+:\\d+: replace && with \\|\\| in StatefulMonadicCausableGraphReasoning::evaluate_subgraph_from_cause_stateful",
+    # Arm 0 guards a node that is ready without a fired parent, which an acyclic graph does not have.
+    "graph_reasoning/mod\\.rs:\\d+:\\d+: delete match arm 0 in MonadicCausableGraphReasoning::evaluate_subgraph_from_cause_with_lambda_edges",
+    "graph_reasoning/stateful\\.rs:\\d+:\\d+: delete match arm 0 in StatefulMonadicCausableGraphReasoning::evaluate_subgraph_from_cause_stateful",
+    # Arm 1: the general join of one parent gives the same effect.
+    "graph_reasoning/mod\\.rs:\\d+:\\d+: delete match arm 1 in MonadicCausableGraphReasoning::evaluate_subgraph_from_cause_with_lambda_edges",
+    # The next bind raises the same error with the same log.
+    "causaloid/causable_utils\\.rs:\\d+:\\d+: replace match guard value\\.is_none\\(\\) with false in execute_causal_logic\\b",
+    # Test utility: the flag that the action sets is local to it.
+    "test_utils_csm\\.rs:\\d+:\\d+: replace get_test_action_with_tracker::action -> Result<\\(\\), ActionError> with Ok\\(\\(\\)\\)",
+    # Not excluded: in `InferableReasoning::conjoint_delta`, `-` -> `+` on the line of `cum_conjoint` is
+    # equal up to rounding, |1 - (T + N)/T| = |1 - (T - N)/T|, but its pattern also matches the next `-`.
 ]
 
 # ---------------------------------------------------------------------------------------------

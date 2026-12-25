@@ -3,7 +3,8 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 use deep_causality::{
-    AggregateLogic, BaseCausaloid, MonadicCausableCollection, NumericalValue, PropagatingEffect,
+    AggregateLogic, BaseCausaloid, CausalityError, MonadicCausableCollection, NumericalValue,
+    PropagatingEffect,
 };
 
 #[test]
@@ -21,7 +22,7 @@ fn test_evaluate_deterministic_propagation_empty() {
 
     let effect_fail = PropagatingEffect::from_value(0.1);
     let res = col.evaluate_collection(&effect_fail, &AggregateLogic::All, None);
-    assert!(res.is_err());
+    assert_eq!(res.error(), Some(&CausalityError::EmptyCollection()));
 }
 
 #[test]
@@ -32,5 +33,5 @@ fn test_evaluate_probabilistic_propagation_empty() {
 
     let effect_fail = PropagatingEffect::from_value(0.1);
     let res = col.evaluate_collection(&effect_fail, &AggregateLogic::All, Some(0.5));
-    assert!(res.is_err());
+    assert_eq!(res.error(), Some(&CausalityError::EmptyCollection()));
 }

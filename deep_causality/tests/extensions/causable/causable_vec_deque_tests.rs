@@ -109,7 +109,7 @@ fn test_explain() {
 fn test_get_item_by_id() {
     let col: VecDeque<BaseCausaloid<NumericalValue, bool>> =
         get_deterministic_test_causality_vec_deque();
-    assert!(col.get_item_by_id(1).is_some());
+    assert_eq!(col.get_item_by_id(1).map(|c| c.id()), Some(1));
 }
 
 #[test]

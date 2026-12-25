@@ -243,3 +243,19 @@ fn test_error_and_logging_causaloids() {
     let res_pos = c_log_num.evaluate(&PropagatingEffect::pure(0.6));
     assert_eq!(res_pos.value_cloned().unwrap(), 1.0);
 }
+
+/// The uncertain causaloids are active above 0.55 and inactive at it.
+#[test]
+fn test_uncertain_causaloids_at_the_threshold() {
+    for (data, active) in [(0.55, false), (0.56, true)] {
+        let input = PropagatingEffect::pure(data);
+
+        let effect = get_test_causaloid_uncertain_bool().evaluate(&input);
+        let sample = effect.value().and_then(|v| v.sample_from_entropy().ok());
+        assert_eq!(sample, Some(active), "{data}");
+
+        let effect = get_test_causaloid_uncertain_float().evaluate(&input);
+        let sample = effect.value().and_then(|v| v.sample_from_entropy().ok());
+        assert_eq!(sample, Some(if active { 1.0 } else { 0.0 }), "{data}");
+    }
+}

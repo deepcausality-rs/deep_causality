@@ -3,7 +3,6 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use std::cmp::Ordering;
 use std::fmt::Debug;
 
 use crate::utils::math_utils::abs_num;
@@ -60,11 +59,11 @@ pub trait Inferable: Debug + Identifiable {
     /// - Observation is greater than threshold
     /// - Effect is approximately equal to target
     ///
-    /// Uses 4 decimal places for float comparison.
+    /// Effect and target are approximately equal when they differ by less than half a unit in the
+    /// 4th decimal place. A NaN observation, threshold, effect or target yields false.
     ///
     fn is_inferable(&self) -> bool {
-        (self.observation().total_cmp(&self.threshold()) == Ordering::Greater)
-            && approx_equal(self.effect(), self.target(), 4)
+        self.observation() > self.threshold() && approx_equal(self.effect(), self.target(), 4)
     }
 
     /// Checks if inverse inference is valid for this item.
@@ -74,22 +73,19 @@ pub trait Inferable: Debug + Identifiable {
     /// - Observation is less than threshold
     /// - Effect is approximately equal to target
     ///
-    /// Uses 4 decimal places for float comparison.
+    /// Effect and target are approximately equal when they differ by less than half a unit in the
+    /// 4th decimal place. A NaN observation, threshold, effect or target yields false.
     ///
     fn is_inverse_inferable(&self) -> bool {
-        (self.observation().total_cmp(&self.threshold()) == Ordering::Less)
-            && approx_equal(self.effect(), self.target(), 4)
+        self.observation() < self.threshold() && approx_equal(self.effect(), self.target(), 4)
     }
 }
 
 // Because floats vary in precision, equality is not guaranteed.
-// Therefore, this comparison checks for approximate equality up to a certain number
-// of decimal places.
+// Therefore, this comparison checks whether two values differ by less than half a unit in the
+// given decimal place. Equal infinities have no finite difference and are equal by `==`.
 fn approx_equal(a: f64, b: f64, decimal_places: u8) -> bool {
-    let factor = 10.0f64.powi(decimal_places as i32);
-    let a = (a * factor).trunc();
-    let b = (b * factor).trunc();
-    a == b
+    a == b || (a - b).abs() < 0.5 * 10.0f64.powi(-(decimal_places as i32))
 }
 
 /// Trait providing reasoning methods for collections of Inferable items.

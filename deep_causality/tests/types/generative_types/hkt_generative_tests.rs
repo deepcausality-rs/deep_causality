@@ -4,7 +4,7 @@
  */
 
 use deep_causality::{
-    Causaloid, Model, ModelValidationError, OpStatus, Operation, PropagatingEffect,
+    Causaloid, Model, ModelValidationError, MonadicCausable, OpStatus, Operation, PropagatingEffect,
 };
 use deep_causality_context::{BaseContext, BaseContextoid, Context};
 
@@ -90,6 +90,16 @@ fn test_hkt_generative_system_evolve() {
     let ctx = ctx_lock.read().unwrap();
     assert_eq!(ctx.name(), "UpdatedContext");
 
+    // The evolved model runs the new causaloid. The original model is unchanged.
+    let input = PropagatingEffect::from_value(0.5);
+    assert_eq!(new_model.causaloid().evaluate(&input).value(), Some(&1.0));
+    assert_eq!(model.causaloid().evaluate(&input).value(), Some(&0.0));
+    let original = model.context().as_ref().unwrap().read().unwrap();
+    assert_eq!(original.name(), "BaseContext");
+    assert_eq!(new_model.id(), 1);
+    assert_eq!(new_model.author(), "Author");
+    assert_eq!(new_model.description(), "Description");
+
     // Verify Logs
     let log_entries = logs.entries;
     assert!(
@@ -147,7 +157,15 @@ fn test_evolve_error_causaloid_lost() {
     let result = model.evolve(&op_tree);
 
     // 4. Assertions
-    assert!(result.is_err(), "Evolve should fail");
+    let Err(err) = result else {
+        panic!("Evolve should fail");
+    };
+    assert_eq!(
+        err,
+        ModelValidationError::InterpreterError {
+            reason: "Main causaloid lost during evolution".to_string()
+        }
+    );
 }
 
 #[test]

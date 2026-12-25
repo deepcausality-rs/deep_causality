@@ -14,8 +14,8 @@
 //!   both the multi-parent join and the single-parent identity fuse.
 
 use deep_causality::{
-    CausableGraph, Causaloid, CausaloidGraph, LambdaEdges, MonadicCausableGraphReasoning,
-    PropagatingEffect,
+    BaseCausaloid, CausableGraph, Causaloid, CausaloidGraph, LambdaEdges,
+    MonadicCausableGraphReasoning, PropagatingEffect,
 };
 
 fn pass(x: bool) -> PropagatingEffect<bool> {
@@ -132,4 +132,25 @@ fn test_lambda_applies_on_single_parent_edge() {
     );
     assert!(negated_run.is_ok(), "got {:?}", negated_run.error());
     assert_eq!(negated_run.value(), Some(&false));
+}
+
+/// Two writers on two of the three branches into a join conflict. One writer does not.
+#[test]
+fn test_single_writer_check_covers_joins_of_three_branches() {
+    fn pass(x: f64) -> PropagatingEffect<f64> {
+        PropagatingEffect::from_value(x)
+    }
+    let mut g: CausaloidGraph<BaseCausaloid<f64, f64>> = CausaloidGraph::new(0);
+    for id in 0..5 {
+        g.add_causaloid(Causaloid::new(id, pass, "node"))
+            .expect("the graph is dynamic");
+    }
+    for branch in 1..4 {
+        g.add_edge(0, branch).expect("both nodes exist");
+        g.add_edge(branch, 4).expect("both nodes exist");
+    }
+
+    assert!(g.check_single_writer(&[2]).is_ok());
+    let err = g.check_single_writer(&[1, 3]).unwrap_err();
+    assert!(err.to_string().contains("join node 4"), "{err}");
 }

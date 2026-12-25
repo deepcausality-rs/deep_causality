@@ -396,6 +396,24 @@ rust_test_suite(
     ),
 )
 
+rust_test_suite(
+    name = "traits_identifiable",
+    srcs = glob([
+        "tests/traits/*_tests.rs",
+    ]),
+    tags = [
+        "unit-test",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        # Crate to test
+        ":deep_causality",
+    ] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
 # The crate's own in-src `#[cfg(test)]` modules.
 #
 # They exercise private and `pub(crate)` items that the `tests/` tree cannot reach, so they stay

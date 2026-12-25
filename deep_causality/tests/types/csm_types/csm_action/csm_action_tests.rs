@@ -4,6 +4,7 @@
  */
 
 use deep_causality::{ActionError, CausalAction};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn hello_state() -> Result<(), ActionError> {
     println!("Hello State");
@@ -29,24 +30,36 @@ fn test_new() {
 
 #[test]
 fn test_action_getter() {
-    let ca = get_test_action();
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    fn count() -> Result<(), ActionError> {
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+    let ca = CausalAction::new(count, "count", 1);
 
-    // The `action()` getter returns the stored function pointer. Invoking it
-    // must run the original `hello_state` and return Ok(()).
+    // The getter returns the stored function without running it.
     let func = ca.action();
-    let res = func();
-    assert!(res.is_ok());
+    assert_eq!(CALLS.load(Ordering::SeqCst), 0);
+    assert!(func().is_ok());
+    assert_eq!(CALLS.load(Ordering::SeqCst), 1);
 }
 
 #[test]
 fn test_fire() {
-    let ca = get_test_action();
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    fn fail_after_first() -> Result<(), ActionError> {
+        match CALLS.fetch_add(1, Ordering::SeqCst) {
+            0 => Ok(()),
+            n => Err(ActionError(format!("call {n}"))),
+        }
+    }
+    let ca = CausalAction::new(fail_after_first, "fail after first", 1);
+    assert_eq!(CALLS.load(Ordering::SeqCst), 0);
 
-    let res = ca.fire();
-
-    assert!(res.is_ok());
-    assert_eq!(ca.description(), "Test action that prints Hello State");
-    assert_eq!(ca.version(), 1);
+    // Each call runs the function once and returns what it returns.
+    assert!(ca.fire().is_ok());
+    assert!(matches!(ca.fire(), Err(ActionError(m)) if m == "call 1"));
+    assert_eq!(CALLS.load(Ordering::SeqCst), 2);
 }
 
 #[test]
@@ -61,17 +74,15 @@ fn test_display() {
     assert_eq!(ca.to_string(), expected);
 }
 #[test]
-fn test_causal_action_creation() {
-    fn action_fn() -> Result<(), ActionError> {
-        Ok(())
+fn test_clone_keeps_function_description_and_version() {
+    fn fail() -> Result<(), ActionError> {
+        Err(ActionError("original".to_string()))
     }
+    let action = CausalAction::new(fail, "Test Action", 3);
 
-    let description = "Test Action";
-    let version = 1;
-    let action = CausalAction::new(action_fn, description, version);
-
-    // Since CausalAction fields are private/crate-visible or accessible via impl methods not fully exposed,
-    // we primarily test that construction succeeds and debug/clone work.
-    let _clone = action.clone();
-    let _debug = format!("{:?}", action);
+    let clone = action.clone();
+    assert_eq!(clone.description(), "Test Action");
+    assert_eq!(clone.version(), 3);
+    assert!(matches!(clone.fire(), Err(ActionError(m)) if m == "original"));
+    assert_eq!(format!("{clone:?}"), format!("{action:?}"));
 }

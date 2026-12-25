@@ -38,8 +38,8 @@ fn test_get_shortest_path_on_unfrozen_graph_errors() {
     g.add_edge(i0, i1).expect("edge");
     // Deliberately NOT frozen.
 
-    let res = g.get_shortest_path(i0, i1);
-    assert!(res.is_err());
+    let err = g.get_shortest_path(i0, i1).unwrap_err();
+    assert!(err.to_string().contains("graph is not frozen"), "{err}");
 }
 
 #[test]
@@ -48,8 +48,23 @@ fn test_get_shortest_path_success_returns_path() {
     let g = test_utils_graph::build_linear_graph(5);
 
     let res = g.get_shortest_path(0, 4);
-    assert!(res.is_ok());
-    let path = res.unwrap();
-    assert_eq!(path.first(), Some(&0));
-    assert_eq!(path.last(), Some(&4));
+    assert_eq!(res.ok(), Some(vec![0, 1, 2, 3, 4]));
+}
+
+/// Two routes lead from 0 to 4: 0, 1, 2, 4 and 0, 3, 4. The one with fewer edges is returned.
+#[test]
+fn test_get_shortest_path_prefers_fewer_edges() {
+    let mut g = CausaloidGraph::new(0);
+    for id in 0..5 {
+        g.add_causaloid(test_utils::get_test_causaloid_deterministic(id))
+            .expect("the graph is dynamic");
+    }
+    for (a, b) in [(0, 1), (1, 2), (2, 4), (0, 3), (3, 4)] {
+        g.add_edge(a, b).expect("both nodes exist");
+    }
+    g.freeze();
+
+    assert_eq!(g.get_shortest_path(0, 4).ok(), Some(vec![0, 3, 4]));
+    // Edges are directed.
+    assert!(g.get_shortest_path(4, 0).is_err());
 }

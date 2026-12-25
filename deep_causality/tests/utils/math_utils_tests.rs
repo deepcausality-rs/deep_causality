@@ -34,3 +34,18 @@ fn test_abs_num_pos() {
     let res = math_utils::abs_num(n);
     assert_eq!(res, 1.0);
 }
+
+#[test]
+fn test_abs_num_clears_the_sign_of_zero_and_nan() {
+    for n in [0.0, -0.0, f64::NAN, -f64::NAN] {
+        assert!(math_utils::abs_num(n).is_sign_positive());
+    }
+    assert_eq!(math_utils::abs_num(0.0), 0.0);
+    assert_eq!(math_utils::abs_num(f64::NEG_INFINITY), f64::INFINITY);
+}
+
+#[test]
+fn test_constants() {
+    assert_eq!(math_utils::ZERO, 0.0);
+    assert_eq!(math_utils::MINUS_ONE, -1.0);
+}

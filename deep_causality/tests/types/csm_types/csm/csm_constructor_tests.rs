@@ -37,5 +37,9 @@ fn test_is_empty() {
     let state_action = &[(&cs, &ca)];
     let csm = CSM::new(state_action);
 
-    assert!(!csm.is_empty())
+    assert!(!csm.is_empty());
+
+    let empty: CSM<f64, bool, ()> = CSM::new(&[]);
+    assert!(empty.is_empty());
+    assert_eq!(empty.len(), 0);
 }
