@@ -430,7 +430,7 @@ fn codifferential_drops_vertices_of_negligible_mass_only() {
 
 /// Contracts the constant `X` with a constant `k`-form of independent components and compares each
 /// cell with `(i_X ω)_J = Σ_{i ∉ J} (−1)^{#{j ∈ J : j < i}} X_i ω_{J ∪ i}`, integrated over the
-/// cell. Cells touching an open boundary are left out.
+/// cell, up to and including the walls.
 fn assert_constant_contraction<const D: usize>(
     shape: [usize; D],
     periodic: [bool; D],
@@ -470,16 +470,7 @@ fn assert_constant_contraction<const D: usize>(
         let got = m
             .interior_product(&x_flat, &omega, k)
             .expect("grades and lengths agree");
-        let mut checked = 0;
         for (cell, value) in m.complex().iter_cells(k - 1).zip(got.as_slice()) {
-            let interior = (0..D).all(|a| {
-                let last = cell.position()[a] + ((cell.orientation() >> a) & 1) as usize;
-                periodic[a] || (cell.position()[a] > 1 && last + 2 < shape[a])
-            });
-            if !interior {
-                continue;
-            }
-            checked += 1;
             let j = cell.orientation();
             let expected: f64 = (0..D)
                 .filter(|i| j & (1 << i) == 0)
@@ -495,7 +486,6 @@ fn assert_constant_contraction<const D: usize>(
                 "D={D}, k={k}, J={j:b}: {value} vs {expected}"
             );
         }
-        assert!(checked > 0, "D={D}, k={k}");
     }
 }
 
@@ -503,6 +493,8 @@ fn assert_constant_contraction<const D: usize>(
 fn interior_product_of_constant_fields_is_the_algebraic_contraction() {
     assert_constant_contraction([4, 5], [true, true], [0.7, 1.9]);
     assert_constant_contraction([6, 7], [false, false], [0.7, 1.9]);
+    assert_constant_contraction([4, 3], [false, false], [0.7, 1.9]);
     assert_constant_contraction([3, 4, 5], [true, true, true], [0.7, 1.9, 1.3]);
     assert_constant_contraction([6, 3, 6], [false, true, false], [0.7, 1.9, 1.3]);
+    assert_constant_contraction([4, 3, 2], [false, true, false], [0.7, 1.9, 1.3]);
 }

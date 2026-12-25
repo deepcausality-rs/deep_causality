@@ -16,6 +16,7 @@ use deep_causality_num::FromPrimitive;
 use deep_causality_par::MaybeParallel;
 
 use crate::traits::chain_complex::ChainComplex;
+use crate::types::cubical_regge_geometry::has_hodge_star::axis_boundary_clip;
 use crate::types::lattice_complex::{LatticeCell, LatticeComplex};
 use crate::types::manifold::differential::stencil::bilinear_op::BilinearOp;
 use crate::types::manifold::differential::stencil::stencil_op::StencilOp;
@@ -171,6 +172,7 @@ where
         // Collect the contributing source indices (≤ 2^D, duplicates
         // merged below for degenerate wraps on tiny periodic extents).
         let mut srcs: Vec<usize> = Vec::with_capacity(1 << D);
+        let mut clip_sum = R::zero();
         for combo in 0..(1u32 << D) {
             let mut pos = *target.position();
             let mut in_range = true;
@@ -207,6 +209,7 @@ where
             let src = LatticeCell::new(pos, a_mask);
             if let Some(i) = complex.cell_index(&src) {
                 srcs.push(i);
+                clip_sum += axis_boundary_clip(complex, &src);
             }
         }
 
@@ -214,9 +217,7 @@ where
             entries.push(Vec::new());
             continue;
         }
-        let count_r =
-            <R as FromPrimitive>::from_usize(srcs.len()).expect("cell count lifts into RealField");
-        let base = R::one() / count_r;
+        let base = R::one() / clip_sum;
         let weight = if negate { R::zero() - base } else { base };
 
         let mut row: Vec<(usize, R)> = Vec::with_capacity(srcs.len());
