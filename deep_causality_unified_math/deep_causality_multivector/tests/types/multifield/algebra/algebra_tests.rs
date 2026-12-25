@@ -302,6 +302,49 @@ fn test_magnitude_agrees_with_the_coefficients_in_every_dimension() {
     }
 }
 
+/// The norm of the matrix entries is `√D` times that of the coefficients, and leaves the range
+/// first.
+#[test]
+fn test_magnitude_where_the_norm_of_the_matrix_entries_leaves_the_range() {
+    for dim in 0..=3 {
+        let one = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(dim), DX).unwrap();
+        let unit = one.normalize();
+        for scale in [f64::MAX, 1e308, 1e-308, 1e-310, 5e-324] {
+            let difference = max_difference(&one.scale(scale).normalize(), &unit);
+            assert!(difference < 1e-14, "Cl({dim}), scale {scale:e}");
+        }
+
+        // One cell: the squared magnitude of the scalar 2^511.5 is 2^1023, that of its matrix D
+        // times as much.
+        let one = CausalMultiField::<f64>::ones([1, 1, 1], Metric::Euclidean(dim), DX).unwrap();
+        let root = 2.0_f64.powi(511) * core::f64::consts::SQRT_2;
+        assert_eq!(
+            one.scale(root).squared_magnitude(),
+            root * root,
+            "Cl({dim})"
+        );
+        assert_eq!(one.scale(1e200).squared_magnitude(), f64::INFINITY);
+    }
+}
+
+/// Each stored entry is finite and its square is not, while the squared magnitude is in range.
+#[test]
+fn test_squared_magnitude_where_the_square_of_an_entry_leaves_the_range() {
+    // The scalar c and the vector c·e2 share a diagonal entry of 2c in Cl(2).
+    let c = 1.2 * 2.0_f64.powi(511);
+    let metric = Metric::Euclidean(2);
+    let mv = CausalMultiVector::new(vec![c, 0.0, c, 0.0], metric).expect("2^n");
+    let field = CausalMultiField::from_coefficients(&[mv], [1, 1, 1], DX).unwrap();
+    assert!(
+        field
+            .data()
+            .as_slice()
+            .iter()
+            .any(|x| (x * x).is_infinite())
+    );
+    assert_eq!(field.squared_magnitude(), 2.0 * c * c);
+}
+
 /// A grid without cells has no coefficients; every operation returns it unchanged.
 #[test]
 fn test_operations_keep_a_field_without_cells() {

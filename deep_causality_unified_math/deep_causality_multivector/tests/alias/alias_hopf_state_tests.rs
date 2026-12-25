@@ -47,7 +47,7 @@ fn test_from_spinor() {
     let alpha = s;
     let beta = s;
 
-    let hopf = HopfState::from_spinor(alpha, beta);
+    let hopf = HopfState::from_spinor(alpha, beta).unwrap();
 
     // A rotor built from a normalized spinor is already a unit rotor, so `from_spinor` returns it
     // with its magnitude untouched.
@@ -108,7 +108,7 @@ fn test_project_bloch_vector_of_the_six_cardinal_states() {
     ];
 
     for (name, alpha, beta, expected) in cardinal {
-        let bloch = HopfState::from_spinor(alpha, beta).project();
+        let bloch = HopfState::from_spinor(alpha, beta).unwrap().project();
         let got = [bloch.data()[E1], bloch.data()[E2], bloch.data()[E3]];
 
         for (axis, (got, want)) in got.iter().zip(expected.iter()).enumerate() {
@@ -138,7 +138,7 @@ fn test_project_bloch_vector_off_axis() {
         phi.sin() * (theta / 2.0).sin(),
     );
 
-    let bloch = HopfState::from_spinor(alpha, beta).project();
+    let bloch = HopfState::from_spinor(alpha, beta).unwrap().project();
 
     let expected = [
         theta.sin() * phi.cos(),
@@ -160,7 +160,7 @@ fn test_project_bloch_vector_off_axis() {
 #[test]
 fn test_fiber_shift_moves_the_state_and_fixes_the_projection() {
     let s = 1.0 / (2.0f64).sqrt();
-    let state = HopfState::from_spinor(Complex::new(s, 0.0), Complex::new(s, 0.0));
+    let state = HopfState::from_spinor(Complex::new(s, 0.0), Complex::new(s, 0.0)).unwrap();
     let before = state.project();
 
     for turns in 1..8 {
@@ -305,7 +305,7 @@ fn test_hilbert_hopf_round_trip() {
     ];
 
     for (alpha, beta) in spinors {
-        let hopf = HopfState::from_spinor(alpha, beta);
+        let hopf = HopfState::from_spinor(alpha, beta).unwrap();
         let hilbert = HilbertState::try_from(hopf).unwrap();
         let back = hilbert.as_inner().data();
 
@@ -353,7 +353,7 @@ fn assert_spinor_close(got: (Complex<f64>, Complex<f64>), want: (Complex<f64>, C
 #[test]
 fn test_project_bloch_vector_with_a_complex_alpha() {
     let (alpha, beta) = generic_spinor();
-    let bloch = HopfState::from_spinor(alpha, beta).project();
+    let bloch = HopfState::from_spinor(alpha, beta).unwrap().project();
     let expected = [0.0, 32.0, 36.0, 0.0, -111.0, 0.0, 0.0, 0.0];
     for (got, want) in bloch.data().iter().zip(expected) {
         assert!((got - want / 121.0).abs() < F64_EPSILON, "{got} {want}");
@@ -365,7 +365,7 @@ fn test_project_bloch_vector_with_a_complex_alpha() {
 #[test]
 fn test_fiber_shift_is_the_global_phase_of_minus_half_the_angle() {
     let (alpha, beta) = generic_spinor();
-    let state = HopfState::from_spinor(alpha, beta);
+    let state = HopfState::from_spinor(alpha, beta).unwrap();
     let bloch = state.project();
 
     for angle in [-2.5, 0.0, 0.3, 1.7, 2.0 * PI, 4.0 * PI] {
@@ -388,7 +388,7 @@ fn test_constructors_normalize_at_every_scale() {
     let (alpha, beta) = generic_spinor();
     for scale in [1e-300, 1e-9, 1.0, 1e9, 1e300] {
         let stretch = |c: Complex<f64>| Complex::new(c.re * scale, c.im * scale);
-        let from_spinor = HopfState::from_spinor(stretch(alpha), stretch(beta));
+        let from_spinor = HopfState::from_spinor(stretch(alpha), stretch(beta)).unwrap();
         assert_spinor_close(spinor_of(&from_spinor), (alpha, beta));
 
         let raw = [alpha.re, 0.0, 0.0, alpha.im, 0.0, beta.re, beta.im, 0.0];
@@ -399,9 +399,12 @@ fn test_constructors_normalize_at_every_scale() {
 
 /// A point of S³ is a non-zero even multivector.
 #[test]
-fn test_new_refuses_what_is_no_point_of_the_sphere() {
+fn test_constructors_refuse_what_is_no_point_of_the_sphere() {
     let zero = HopfState::new(vec![0.0f64; 8]).unwrap_err();
     assert_eq!(zero, CausalMultiVectorError::zero_magnitude());
+    let zero = Complex::new(0.0f64, -0.0);
+    let err = HopfState::from_spinor(zero, zero).unwrap_err();
+    assert_eq!(err, CausalMultiVectorError::zero_magnitude());
 
     for blade in [1, 2, 4, 7] {
         let mut data = vec![0.0f64; 8];

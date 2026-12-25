@@ -48,10 +48,9 @@ mod model;
 mod utils_print;
 
 use deep_causality_haft::{Foldable, Functor, Semigroupal};
+use deep_causality_multivector::CausalMultiVectorError;
 use deep_causality_num::Float106;
-use deep_causality_tensor::{
-    CausalTensor, CausalTensorError, CausalTensorWitness, ZipTensorWitness,
-};
+use deep_causality_tensor::{CausalTensor, CausalTensorWitness, ZipTensorWitness};
 use model::{
     ZERO, bloch_axes, bloch_vector, cardinal_states, equatorial_state, fiber_angles, larger,
     squared_distance,
@@ -66,15 +65,18 @@ use utils_print::{print_cardinal, print_fiber_walk, print_header, print_verdict}
 /// types differ.
 pub type FloatType = Float106;
 
-fn main() -> Result<(), CausalTensorError> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     print_header();
 
     // Where the six cardinal states land on the sphere. |0⟩ and |1⟩ on ±z, |±⟩ on ±x, |±i⟩ on ±y.
-    let cardinal = cardinal_states();
-    print_cardinal(&cardinal.map(|(name, alpha, beta)| (name, bloch_vector(alpha, beta))));
+    let cardinal = cardinal_states()
+        .into_iter()
+        .map(|(name, alpha, beta)| Ok((name, bloch_vector(alpha, beta)?)))
+        .collect::<Result<Vec<_>, CausalMultiVectorError>>()?;
+    print_cardinal(&cardinal);
 
     // The state the walk starts from, and the shadow it casts.
-    let state = equatorial_state();
+    let state = equatorial_state()?;
     let shadow = state.project();
 
     // fmap: each angle names one step along the fiber, so the functor carries the shift across a

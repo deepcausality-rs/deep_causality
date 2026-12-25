@@ -24,7 +24,7 @@ use crate::CausalMultiField;
 use crate::MultiVector;
 use crate::types::multifield::ops::batched_matmul::BatchedMatMul;
 use deep_causality_algebra::{DivisibleByIntegers, Field, NormedScalar, RealField, Ring};
-use deep_causality_linear::{vector_norm_l2, vector_norm_sq};
+use deep_causality_linear::vector_norm_l2;
 use deep_causality_num::FromPrimitive;
 use deep_causality_tensor::CausalTensor;
 
@@ -64,13 +64,26 @@ where
     /// Normalizes the field: `result = self / ||self||`, with `||self||²` the
     /// [`squared_magnitude`](Self::squared_magnitude).
     ///
-    /// A zero field is returned unchanged.
+    /// The result does not depend on the scale of a finite field. A zero field is returned
+    /// unchanged.
     pub fn normalize(&self) -> Self {
-        let mag = vector_norm_l2(self.data.as_slice()) / self.matrix_dim_scalar().sqrt();
-        if mag.is_zero() {
+        let l2 = vector_norm_l2(self.data.as_slice());
+        if l2.is_zero() {
             return self.clone();
         }
-        self.scale(T::one() / mag)
+        let root = self.matrix_dim_scalar().sqrt();
+        let factor = T::one() / (l2 / root);
+        // The norm of the entries, or the reciprocal of a tiny norm, can leave the range where the
+        // normalized field does not.
+        let rescaled = if l2.is_infinite() {
+            self.scale(T::epsilon())
+        } else if factor.is_infinite() {
+            self.scale(T::one() / T::epsilon())
+        } else {
+            return self.scale(factor);
+        };
+        let l2 = vector_norm_l2(rescaled.data.as_slice());
+        rescaled.scale(T::one() / (l2 / root))
     }
 
     /// Computes the squared magnitude of the field: the sum of the squared coefficients of its
@@ -78,9 +91,13 @@ where
     ///
     /// The matrices of the basis blades are orthogonal, and each has the squared Frobenius norm
     /// `D`, the matrix dimension. The sum over the stored entries is therefore `D` times the
-    /// squared magnitude.
+    /// squared magnitude. `D` divides each term, so the sum leaves the range only with the result.
     pub fn squared_magnitude(&self) -> T {
-        vector_norm_sq(self.data.as_slice()) / self.matrix_dim_scalar()
+        let dim = self.matrix_dim_scalar();
+        self.data
+            .as_slice()
+            .iter()
+            .fold(T::zero(), |sum, &x| sum + x * (x / dim))
     }
 
     fn matrix_dim_scalar(&self) -> T {

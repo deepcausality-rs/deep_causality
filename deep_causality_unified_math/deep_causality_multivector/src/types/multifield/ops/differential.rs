@@ -58,12 +58,13 @@ where
     ///
     /// # Panics
     ///
-    /// Panics if the metric is not a Euclidean one of dimension 0 to 3.
+    /// Panics if the metric is not a Euclidean one of dimension 0 to 3 or if the tensor does not
+    /// hold one matrix per cell.
     pub fn gradient(&self) -> Self
     where
         T: Ring + core::ops::Neg<Output = T>,
     {
-        self.assert_matrix_metric();
+        self.assert_matrix_representation();
         let n = self.metric.dimension();
         let gammas = gamma::gammas::<T>(n);
         let data = [Axis::X, Axis::Y, Axis::Z]

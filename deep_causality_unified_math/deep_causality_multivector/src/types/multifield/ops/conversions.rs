@@ -164,13 +164,13 @@ where
     ///
     /// # Panics
     ///
-    /// Panics if the metric is not a Euclidean one of dimension 0 to 3, which only a field built
-    /// from its carrier tuple can have.
+    /// Panics if the metric is not a Euclidean one of dimension 0 to 3 or if the tensor does not
+    /// hold one matrix per cell, which only happens for a field built from its carrier tuple.
     pub fn to_coefficients(&self) -> Vec<CausalMultiVector<T>>
     where
         T: core::ops::Neg<Output = T> + DivisibleByIntegers,
     {
-        self.assert_matrix_metric();
+        self.assert_matrix_representation();
         let num_cells = self.num_cells();
         let num_blades = 1 << self.metric.dimension();
         let matrix_dim = Self::compute_matrix_dim(self.metric.dimension());

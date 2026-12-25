@@ -264,3 +264,42 @@ fn test_products_refuse_a_metric_without_matrices() {
         assert!(std::panic::catch_unwind(|| op(&refused)).is_err(), "{name}");
     }
 }
+
+/// A field built from its carrier with a tensor that does not hold one matrix per cell is refused
+/// as either operand. The tensors here broadcast, or multiply block by block, without the check.
+#[test]
+fn test_operations_refuse_a_tensor_of_another_shape() {
+    type Op = fn(&CausalMultiField<f64>, &CausalMultiField<f64>) -> CausalMultiField<f64>;
+    let sums: [(&str, Op); 2] = [("add", |a, b| a + b), ("sub", |a, b| a.clone() - b.clone())];
+    let products: [(&str, Op); 7] = [
+        ("mul", |a, b| a * b),
+        ("inner", |a, b| a.inner_product(b)),
+        ("outer", |a, b| a.outer_product(b)),
+        ("lie", |a, b| a.commutator_lie(b)),
+        ("geometric", |a, b| a.commutator_geometric(b)),
+        ("gradient", |a, _| a.gradient()),
+        ("reversion", |a, _| a.reversion()),
+    ];
+    let refused = |name: &str, op: Op, a: &CausalMultiField<f64>, b: &CausalMultiField<f64>| {
+        let panic = std::panic::catch_unwind(|| op(a, b)).expect_err(name);
+        let message = panic.downcast_ref::<String>().expect("a formatted message");
+        assert!(
+            message.contains("Tensor shape mismatch"),
+            "{name}: {message}"
+        );
+    };
+
+    let [x, y, z] = SHAPE;
+    let good = CausalMultiField::<f64>::ones(SHAPE, Metric::Euclidean(3), DX).unwrap();
+    for shape in [[x, y, z, 1, 1], [x, y, z, 2, 2], [x * y * z, 1, 1, 4, 4]] {
+        let data = CausalTensor::<f64>::zeros(&shape);
+        let bad = CausalMultiField::from((data, Metric::Euclidean(3), DX, SHAPE));
+        for (name, op) in sums {
+            refused(name, op, &good, &bad);
+            refused(name, op, &bad, &good);
+        }
+        for (name, op) in products {
+            refused(name, op, &bad, &bad);
+        }
+    }
+}

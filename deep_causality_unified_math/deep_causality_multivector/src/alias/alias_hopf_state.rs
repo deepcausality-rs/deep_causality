@@ -78,8 +78,13 @@ impl<R: RealField> HopfState<R> {
     ///
     /// which puts $|{+}\rangle$ on $+x$, $|{+i}\rangle$ on $+y$ and $|0\rangle$ on $+z$.
     ///
-    /// The amplitudes must not both be zero: the zero spinor is no state, and stays zero.
-    pub fn from_spinor(alpha: Complex<R>, beta: Complex<R>) -> Self {
+    /// # Errors
+    ///
+    /// Returns an error if both amplitudes are zero: the zero spinor is no point of $S^3$.
+    pub fn from_spinor(
+        alpha: Complex<R>,
+        beta: Complex<R>,
+    ) -> Result<Self, CausalMultiVectorError> {
         // Mapping C^2 -> Cl(3) Even Subalgebra (Quaternions)
 
         let mut data = vec![R::zero(); 8];
@@ -93,8 +98,7 @@ impl<R: RealField> HopfState<R> {
         data[5] = beta.re; // e13
         data[6] = beta.im; // e23
 
-        let mv = CausalMultiVector::new(data, Metric::Euclidean(3)).unwrap();
-        Self(mv.normalize())
+        Self::new(data)
     }
 
     /// Access underlying algebra
@@ -169,16 +173,7 @@ impl<R: RealField> TryFrom<&HilbertState<R>> for HopfState<R> {
             return Err(CausalMultiVectorError::dimension_mismatch(2, data.len()));
         }
 
-        let alpha = data[0];
-        let beta = data[1];
-        if [alpha.re, alpha.im, beta.re, beta.im]
-            .iter()
-            .all(|c| c.is_zero())
-        {
-            return Err(CausalMultiVectorError::zero_magnitude());
-        }
-
-        Ok(HopfState::from_spinor(alpha, beta))
+        HopfState::from_spinor(data[0], data[1])
     }
 }
 

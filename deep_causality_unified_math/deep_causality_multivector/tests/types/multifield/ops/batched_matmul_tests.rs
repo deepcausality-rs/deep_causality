@@ -84,7 +84,33 @@ fn test_batched_matmul_reads_permuted_operands_in_shape_order() {
 }
 
 #[test]
-#[should_panic(expected = "reshape failed")]
+#[should_panic(expected = "equally many square matrices")]
 fn test_batched_matmul_rejects_different_batch_sizes() {
     fixture(&[3, 2, 2], 3).batched_matmul(&fixture(&[2, 2, 2], 5));
+}
+
+#[test]
+fn test_batched_matmul_of_an_empty_batch_is_empty() {
+    let empty = CausalTensor::<f64>::zeros(&[0, 2, 2]);
+    assert_eq!(empty.batched_matmul(&empty), empty);
+}
+
+/// An empty batch does not hide operands that have no product.
+#[test]
+#[should_panic(expected = "equally many square matrices")]
+fn test_batched_matmul_rejects_an_empty_batch_of_another_block_size() {
+    CausalTensor::<f64>::zeros(&[0, 2, 2]).batched_matmul(&CausalTensor::zeros(&[0, 3, 3]));
+}
+
+#[test]
+#[should_panic(expected = "equally many square matrices")]
+fn test_batched_matmul_rejects_an_empty_batch_against_a_filled_one() {
+    CausalTensor::<f64>::zeros(&[0, 2, 2]).batched_matmul(&fixture(&[3, 2, 2], 5));
+}
+
+/// Two blocks of 2x2 and one of 2x4 hold equally many entries.
+#[test]
+#[should_panic(expected = "equally many square matrices")]
+fn test_batched_matmul_rejects_blocks_of_another_shape_with_as_many_entries() {
+    fixture(&[2, 2, 2], 3).batched_matmul(&fixture(&[1, 2, 4], 5));
 }

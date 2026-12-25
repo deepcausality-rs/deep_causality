@@ -21,7 +21,7 @@ pub fn print_header() {
 }
 
 /// Where the six cardinal states land, against the convention they are defined by.
-pub fn print_cardinal(states: &[(&'static str, [FloatType; 3]); 6]) {
+pub fn print_cardinal(states: &[(&'static str, [FloatType; 3])]) {
     println!("The six cardinal states and their Bloch vectors");
     println!("  state       x        y        z      lands on");
 

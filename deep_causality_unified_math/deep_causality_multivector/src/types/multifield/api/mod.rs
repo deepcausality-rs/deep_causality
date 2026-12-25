@@ -49,26 +49,36 @@ impl<A, S> CausalMultiField<A, S> {
 }
 
 impl<A, S: PartialEq> CausalMultiField<A, S> {
-    /// Panics unless both fields have the same metric and live on the same grid.
+    /// Panics unless both fields have the same metric, live on the same grid and store tensors of
+    /// the same shape. Tensors of different shapes can broadcast.
     pub(crate) fn assert_same_grid(&self, rhs: &Self) {
         assert_eq!(self.metric, rhs.metric, "Metric mismatch");
         assert_eq!(self.shape, rhs.shape, "Shape mismatch");
         assert!(self.dx == rhs.dx, "Grid spacing mismatch");
+        assert_eq!(self.data.shape(), rhs.data.shape(), "Tensor shape mismatch");
     }
 
     /// Panics unless the matrix product of the two fields is their geometric product.
     pub(crate) fn assert_same_algebra(&self, rhs: &Self) {
         self.assert_same_grid(rhs);
-        self.assert_matrix_metric();
+        self.assert_matrix_representation();
+        rhs.assert_matrix_representation();
     }
 }
 
 impl<A, S> CausalMultiField<A, S> {
-    /// Panics unless the stored matrices represent the algebra of the metric. A field built from
-    /// its carrier tuple is not checked on construction.
-    pub(crate) fn assert_matrix_metric(&self) {
+    /// Panics unless the field stores one matrix per cell that represents the algebra of the
+    /// metric. A field built from its carrier tuple is not checked on construction.
+    pub(crate) fn assert_matrix_representation(&self) {
         if let Err(e) = gamma::check_metric(&self.metric) {
             panic!("{e}");
         }
+        let [nx, ny, nz] = self.shape;
+        let dim = self.matrix_dim();
+        assert_eq!(
+            self.data.shape(),
+            [nx, ny, nz, dim, dim],
+            "Tensor shape mismatch"
+        );
     }
 }
