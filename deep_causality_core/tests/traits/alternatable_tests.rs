@@ -30,6 +30,67 @@ where
         .alternate_state(s)
 }
 
+/// On an errored carrier all three alternations together leave every channel as it was; on any
+/// success carrier they replace all three and append one entry each, after the existing log.
+fn assert_alternation_contract<T>(channels: impl Fn(T) -> Channels, seed: impl Fn(Outcome) -> T)
+where
+    T: Alternatable<i32, Cfg, St>,
+{
+    let alternate = |outcome| {
+        channels(triple_alternate(
+            seed(outcome),
+            99,
+            Cfg { label: "new" },
+            St { counter: 9 },
+        ))
+    };
+    let error = || Err(CausalityError::MissingContext());
+
+    assert_eq!(alternate(error()), channels(seed(error())));
+
+    for effect in [
+        CausalEffect::value(1),
+        CausalEffect::none(),
+        CausalEffect::relay_to(3, CausalEffect::value(1)),
+    ] {
+        let value_entry = format!("!!ValueAlternation!!: {effect:?} replaced with Value(99)");
+        let process = alternate(Ok(effect));
+        assert_eq!(process.outcome(), &Ok(CausalEffect::value(99)));
+        assert_eq!(process.state(), &St { counter: 9 });
+        assert_eq!(process.context(), &Some(Cfg { label: "new" }));
+        assert_eq!(
+            process.logs().messages().collect::<Vec<_>>(),
+            [
+                "upstream",
+                value_entry.as_str(),
+                "!!ContextAlternation!!: context replaced",
+                "!!StateAlternation!!: state replaced",
+            ]
+        );
+    }
+}
+
+type Channels = PropagatingProcess<i32, St, Cfg>;
+type Outcome = Result<CausalEffect<i32>, CausalityError>;
+
+fn seed_process(outcome: Outcome) -> Channels {
+    PropagatingProcess::new(
+        outcome,
+        St { counter: 3 },
+        Some(Cfg { label: "old" }),
+        EffectLog::from("upstream"),
+    )
+}
+
+/// The process and the flow facade are two carriers of one contract.
+#[test]
+fn test_every_carrier_meets_the_alternation_contract() {
+    assert_alternation_contract(|p: Channels| p, seed_process);
+    assert_alternation_contract(CausalFlow::into_process, |outcome| {
+        CausalFlow::from(seed_process(outcome))
+    });
+}
+
 #[test]
 fn test_propagating_process_satisfies_full_alternatable_via_blanket_impl() {
     let initial = PropagatingProcess::pure(1_i32);

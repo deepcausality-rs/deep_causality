@@ -5,7 +5,7 @@
 
 use deep_causality_core::{
     AlternatableValue, CausalEffect, CausalEffectPropagationProcess, CausalMonad, CausalityError,
-    CausalityErrorEnum, EffectLog, PropagatingProcess,
+    EffectLog, PropagatingProcess,
 };
 use deep_causality_haft::{LogAddEntry, LogSize};
 
@@ -99,7 +99,11 @@ fn test_bind_error() {
     });
 
     assert!(!called, "bind must short-circuit on error and not call f");
-    assert!(next.error().is_some(), "the upstream error is preserved");
+    assert_eq!(
+        next.error(),
+        Some(&CausalityError::InternalLogicError("test invariant")),
+        "the upstream error is preserved"
+    );
     // An errored chain carries NO value: value and error are one channel.
     assert!(
         next.value().is_none(),
@@ -193,7 +197,11 @@ fn test_fmap_short_circuits_on_error_without_calling_f() {
     });
 
     assert!(!called, "fmap must short-circuit on error and not call f");
-    assert!(mapped.error().is_some(), "the upstream error is preserved");
+    assert_eq!(
+        mapped.error(),
+        Some(&CausalityError::InternalLogicError("test invariant")),
+        "the upstream error is preserved"
+    );
     assert!(mapped.value().is_none(), "an errored fmap yields no value");
     assert_eq!(
         *mapped.state(),
@@ -218,89 +226,215 @@ fn test_fmap_passes_none_through() {
     assert!(mapped.error().is_none(), "a None carrier is not an error");
 }
 
+/// A log with one entry per message, in order.
+fn log_of(messages: &[&str]) -> EffectLog {
+    let mut log = EffectLog::new();
+    for message in messages {
+        log.add_entry(message);
+    }
+    log
+}
+
+/// Every outcome shape (value, none, command, error) with and without a context, on a non-default
+/// state and a non-empty log.
+fn carriers() -> Vec<P<i32>> {
+    let outcomes = [
+        Ok(CausalEffect::value(7)),
+        Ok(CausalEffect::none()),
+        Ok(CausalEffect::relay_to(4, CausalEffect::value(7))),
+        Err(CausalityError::ValueNotAvailable()),
+    ];
+    let mut all = Vec::new();
+    for outcome in outcomes {
+        for context in [None, Some("ctx".to_string())] {
+            all.push(PropagatingProcess::new(
+                outcome.clone(),
+                3,
+                context,
+                log_of(&["first", "second"]),
+            ));
+        }
+    }
+    all
+}
+
+/// The Kleisli unit of the state-threading monad: re-emits effect, state and context, logs nothing.
+fn eta(v: CausalEffect<i32>, s: i32, c: Option<String>) -> P<i32> {
+    PropagatingProcess::new(Ok(v), s, c, EffectLog::new())
+}
+
+/// Changes every channel: value, state, context and log.
+fn step_f(v: CausalEffect<i32>, s: i32, c: Option<String>) -> P<i32> {
+    PropagatingProcess::new(
+        Ok(v.map(|x| x + 1)),
+        s * 2 + 1,
+        Some(format!("{}f", c.unwrap_or_default())),
+        log_of(&["f"]),
+    )
+}
+
+/// Changes every channel, and does not commute with [`step_f`].
+fn step_g(v: CausalEffect<i32>, s: i32, c: Option<String>) -> P<i32> {
+    PropagatingProcess::new(
+        Ok(v.map(|x| x * 10)),
+        s * 3,
+        Some(format!("{}g", c.unwrap_or_default())),
+        log_of(&["g1", "g2"]),
+    )
+}
+
+/// Changes state, context and log, then raises.
+fn step_raise(_: CausalEffect<i32>, s: i32, _: Option<String>) -> P<i32> {
+    PropagatingProcess::new(
+        Err(CausalityError::MaxStepsExceeded()),
+        s + 100,
+        None,
+        log_of(&["raised"]),
+    )
+}
+
+/// Binds through the `CausalMonad` bound, the way generic code does.
+fn bind_via_trait<M, F>(m: M, f: F) -> PropagatingProcess<i32, M::State, M::Context>
+where
+    M: CausalMonad,
+    F: FnOnce(
+        CausalEffect<M::Value>,
+        M::State,
+        Option<M::Context>,
+    ) -> PropagatingProcess<i32, M::State, M::Context>,
+{
+    m.bind(f)
+}
+
+/// Left identity `bind(pure(a), f) == f(a, S::default(), None)`, on every channel.
+#[test]
+fn test_left_identity_on_every_channel() {
+    for f in [step_f, step_g, step_raise, eta] {
+        let lhs = <P<i32> as CausalMonad>::pure(5).bind(f);
+        assert_eq!(lhs, f(CausalEffect::value(5), 0, None));
+    }
+}
+
 /// Witness for `THEOREM_MAP: core.causal_monad.right_id`.
 ///
-/// Right identity holds UNCONDITIONALLY: `bind(m, eta) == m` for every carrier — including
-/// errored ones, on which `bind` returns the carrier verbatim (P2: value and error are one
-/// channel, so no carrier state exists on which the law could fail). `eta` re-emits the
-/// received value, state, and context with an empty log — the Kleisli unit of the
-/// state-threading monad. Lean proof: `Core/CausalMonad.lean :: bind_right_id`.
+/// Right identity `bind(m, eta) == m` for every carrier, including errored ones, on which `bind`
+/// returns the carrier verbatim. Lean proof: `Core/CausalMonad.lean :: bind_right_id`.
 #[test]
 fn test_right_identity_unconditional() {
-    let mut logs = EffectLog::new();
-    logs.add_entry("history");
-
-    let carriers: Vec<P<i32>> = vec![
-        PropagatingProcess::pure(42),
-        PropagatingProcess::none(),
-        PropagatingProcess::new(
-            Ok(CausalEffect::value(7)),
-            3,
-            Some("ctx".to_string()),
-            logs.clone(),
-        ),
-        // The errored carrier — the case that failed before P2.
-        PropagatingProcess::new(
-            Err(CausalityError::new(CausalityErrorEnum::ValueNotAvailable)),
-            9,
-            Some("ctx".to_string()),
-            logs,
-        ),
-    ];
-
-    for m in carriers {
-        let expected = m.clone();
-        let result = m.bind(|v, s, c| PropagatingProcess::new(Ok(v), s, c, EffectLog::new()));
-        assert_eq!(result, expected, "bind(m, eta) must equal m verbatim");
+    for m in carriers() {
+        assert_eq!(m.clone().bind(eta), m, "bind(m, eta) must equal m verbatim");
     }
 }
 
 /// Witness for `THEOREM_MAP: core.causal_monad.assoc`.
 ///
-/// Associativity `bind(bind(m, f), g) == bind(m, |x| bind(f(x), g))`, exercised across an
-/// erroring continuation (the spec scenario): `f` raises, `g` must never run on either side,
-/// and both sides agree — including logs (the Writer monoid law).
+/// Associativity `bind(bind(m, f), g) == bind(m, |x| bind(f(x), g))` for every carrier shape and
+/// every pair of continuations, raising ones included.
 /// Lean proof: `Core/CausalMonad.lean :: bind_assoc`.
 #[test]
 fn test_associativity_across_erroring_continuation() {
-    let erroring_f = |_v: CausalEffect<i32>, s: i32, c: Option<String>| -> P<i32> {
-        let mut logs = EffectLog::new();
-        logs.add_entry("f raised");
-        PropagatingProcess::new(
-            Err(CausalityError::new(CausalityErrorEnum::ValueNotAvailable)),
-            s,
-            c,
-            logs,
-        )
-    };
-    let g = |v: CausalEffect<i32>, s: i32, c: Option<String>| -> P<i32> {
-        let val = v.into_value().unwrap_or_default();
-        let mut logs = EffectLog::new();
-        logs.add_entry("g ran");
-        PropagatingProcess::new(Ok(CausalEffect::value(val * 10)), s + 1, c, logs)
-    };
+    for m in carriers() {
+        for f in [step_f, step_g, step_raise, eta] {
+            for g in [step_f, step_g, step_raise, eta] {
+                let lhs = m.clone().bind(f).bind(g);
+                let rhs = m.clone().bind(|v, s, c| f(v, s, c).bind(g));
+                assert_eq!(lhs, rhs);
+            }
+        }
+    }
+}
 
-    let mut in_logs = EffectLog::new();
-    in_logs.add_entry("start");
-    let m: P<i32> = PropagatingProcess::new(Ok(CausalEffect::value(5)), 1, None, in_logs);
-    let m2 = m.clone();
-
-    let lhs = m.bind(erroring_f).bind(g);
-    let rhs = m2.bind(|v, s, c| erroring_f(v, s, c).bind(g));
-
-    assert_eq!(lhs, rhs, "associativity must hold across an erroring f");
-    assert!(lhs.is_err(), "the raise propagates");
-    assert_eq!(lhs.logs().len(), 2, "logs: start + f raised; g never ran");
-
-    // And the plain (non-erroring) chain agrees too.
-    let ok_f = |v: CausalEffect<i32>, s: i32, c: Option<String>| -> P<i32> {
-        let val = v.into_value().unwrap_or_default();
-        PropagatingProcess::new(Ok(CausalEffect::value(val + 1)), s, c, EffectLog::new())
-    };
-    let m3: P<i32> = PropagatingProcess::pure(5);
-    let m4 = m3.clone();
-    assert_eq!(
-        m3.bind(ok_f).bind(g),
-        m4.bind(|v, s, c| ok_f(v, s, c).bind(g))
+/// The laws compare two runs of `bind`; this pins the value of each channel after a chain.
+#[test]
+fn test_bind_chain_threads_every_channel() {
+    let m: P<i32> = PropagatingProcess::new(
+        Ok(CausalEffect::value(7)),
+        3,
+        Some("c".to_string()),
+        log_of(&["m"]),
     );
+
+    let out = m.bind(step_f).bind(step_g);
+
+    assert_eq!(out.value(), Some(&80)); // (7 + 1) * 10
+    assert_eq!(*out.state(), 21); // (3 * 2 + 1) * 3
+    assert_eq!(out.context().as_deref(), Some("cfg"));
+    assert_eq!(
+        out.logs().messages().collect::<Vec<_>>(),
+        ["m", "f", "g1", "g2"]
+    );
+}
+
+/// A raise inside the chain keeps the state, context and log it was raised with, and stops the
+/// rest of the chain.
+#[test]
+fn test_raise_keeps_its_channels_and_stops_the_chain() {
+    let m: P<i32> = PropagatingProcess::new(
+        Ok(CausalEffect::value(7)),
+        3,
+        Some("c".to_string()),
+        log_of(&["m"]),
+    );
+
+    let out = m
+        .bind(step_raise)
+        .bind(|_, _, _| -> P<i32> { panic!("ran after a raise") });
+
+    assert_eq!(out.error(), Some(&CausalityError::MaxStepsExceeded()));
+    assert_eq!(*out.state(), 103);
+    assert_eq!(out.context(), &None);
+    assert_eq!(out.logs().messages().collect::<Vec<_>>(), ["m", "raised"]);
+}
+
+/// The trait operation and the inherent method are one bind.
+#[test]
+fn test_bind_via_trait_equals_inherent_bind() {
+    for m in carriers() {
+        for f in [step_f, step_g, step_raise, eta] {
+            assert_eq!(bind_via_trait(m.clone(), f), m.clone().bind(f));
+        }
+    }
+}
+
+// --- `bind_or_error` ------------------------------------------------------------------------------
+
+#[test]
+fn test_bind_or_error_equals_bind_on_a_value() {
+    let m: P<i32> = PropagatingProcess::new(
+        Ok(CausalEffect::value(7)),
+        3,
+        Some("c".to_string()),
+        log_of(&["m"]),
+    );
+
+    let out = m
+        .clone()
+        .bind_or_error(|v, s, c| step_g(CausalEffect::value(v), s, c), "unused");
+
+    assert_eq!(out, m.bind(step_g));
+    assert_eq!(out.value(), Some(&70));
+}
+
+/// Without a value to run on, `bind_or_error` raises `err_msg`; an upstream error keeps its own
+/// identity. State, context and log survive in both cases.
+#[test]
+fn test_bind_or_error_without_a_value() {
+    for m in carriers() {
+        if m.value().is_some() {
+            continue;
+        }
+        let expected_error = m
+            .error()
+            .cloned()
+            .unwrap_or_else(|| CausalityError::Custom("no value"));
+
+        let out: P<i32> = m
+            .clone()
+            .bind_or_error(|_, _, _| panic!("ran without a value"), "no value");
+
+        assert_eq!(out.error(), Some(&expected_error));
+        assert_eq!(out.state(), m.state());
+        assert_eq!(out.context(), m.context());
+        assert_eq!(out.logs(), m.logs());
+    }
 }

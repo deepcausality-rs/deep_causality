@@ -89,21 +89,66 @@ fn test_read_csv_round_trips_write_csv() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// Line endings, a missing final newline, empty lines and empty fields.
 #[test]
-fn test_read_text_missing_file_is_io_error() {
+fn test_read_csv_line_and_field_boundaries() {
+    let cases: [(&str, &[&[&str]]); 6] = [
+        ("", &[]),
+        ("a,b", &[&["a", "b"]]),
+        ("a,b\r\nc,d\r\n", &[&["a", "b"], &["c", "d"]]),
+        ("a\n\nb\n", &[&["a"], &[""], &["b"]]),
+        (",\n", &[&["", ""]]),
+        (" a , b \n", &[&[" a ", " b "]]),
+    ];
+    let path = temp_path("csvbounds");
+    for (contents, expected) in cases {
+        write_text(&path, contents).run().unwrap();
+        assert_eq!(read_csv(&path).run().unwrap(), expected, "{contents:?}");
+    }
+    let _ = std::fs::remove_file(&path);
+}
+
+/// Every read action carries the operating system's message in an `IoError`.
+#[test]
+fn test_reading_a_missing_file_is_io_error() {
     let path = temp_path("missing");
-    let err = read_text(&path).run().unwrap_err();
-    assert!(matches!(err.0, CausalityErrorEnum::IoError(_)));
+    let expected = std::fs::read(&path).unwrap_err().to_string();
+    assert_eq!(
+        read_text(&path).run().unwrap_err().0,
+        CausalityErrorEnum::IoError(expected.clone())
+    );
+    assert_eq!(
+        read_csv(&path).run().unwrap_err().0,
+        CausalityErrorEnum::IoError(expected)
+    );
 }
 
 #[test]
-fn test_write_text_unwritable_path_is_io_error() {
+fn test_writing_an_unwritable_path_is_io_error() {
     // A child path under a non-directory parent cannot be created.
-    let mut path = temp_path("notdir");
-    std::fs::write(&path, "x").unwrap();
-    path.push("child.txt"); // `path` is a file, so this nested write must fail.
-    let err = write_text(&path, "data").run().unwrap_err();
-    assert!(matches!(err.0, CausalityErrorEnum::IoError(_)));
+    let parent = temp_path("notdir");
+    std::fs::write(&parent, "x").unwrap();
+    let path = parent.join("child.txt");
+    let text = write_text(&path, "data").run();
+    let csv = write_csv(&path, vec!["h".to_string()], vec![]).run();
+    let _ = std::fs::remove_file(&parent);
+
+    for result in [text, csv] {
+        assert!(matches!(
+            result.unwrap_err().0,
+            CausalityErrorEnum::IoError(_)
+        ));
+    }
+}
+
+/// `write_text` replaces the file; nothing of a longer earlier version remains.
+#[test]
+fn test_write_text_truncates() {
+    let path = temp_path("truncate");
+    write_text(&path, "a longer first version").run().unwrap();
+    write_text(&path, "short").run().unwrap();
+    assert_eq!(read_text(&path).run().unwrap(), "short");
+    let _ = std::fs::remove_file(&path);
 }
 
 #[test]

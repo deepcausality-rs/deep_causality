@@ -43,7 +43,10 @@ fn test_alternate_context_with_error_is_noop() {
     let alternated = process.alternate_context(Cfg { threshold: 99 });
 
     // Error must propagate, context must not change to the new value.
-    assert!(alternated.is_err());
+    assert_eq!(
+        alternated.error(),
+        Some(&CausalityError::Custom("upstream failure"))
+    );
     assert!(alternated.context().is_none());
 }
 
@@ -52,11 +55,9 @@ fn test_alternate_context_appends_log_marker() {
     let initial = PropagatingProcess::pure(1_i32);
     let process = PropagatingProcess::with_state(initial, (), Some(Cfg { threshold: 0 }));
     let alternated = process.alternate_context(Cfg { threshold: 1 });
-    assert!(
-        alternated
-            .logs()
-            .to_string()
-            .contains("!!ContextAlternation!!")
+    assert_eq!(
+        alternated.logs().messages().collect::<Vec<_>>(),
+        ["!!ContextAlternation!!: context replaced"]
     );
 }
 
@@ -75,17 +76,23 @@ fn test_clear_context_sets_none_and_logs() {
     assert_eq!(*cleared.state(), "running");
     assert!(cleared.is_ok());
     // The clear is recorded in the audit log.
-    assert!(cleared.logs().to_string().contains("!!ContextCleared!!"));
+    assert_eq!(
+        cleared.logs().messages().collect::<Vec<_>>(),
+        ["!!ContextCleared!!: context cleared"]
+    );
 }
 
 #[test]
 fn test_clear_context_on_error_is_noop() {
     let err = CausalityError::new(CausalityErrorEnum::Custom("upstream failure".into()));
-    let process = PropagatingProcess::<i32, &'static str, Cfg>::from_error(err);
-    let cleared = process.clear_context();
-    // A no-op on an errored carrier — no log entry, error preserved.
-    assert!(cleared.is_err());
-    assert!(!cleared.logs().to_string().contains("!!ContextCleared!!"));
+    let process = PropagatingProcess::<i32, &'static str, Cfg>::new(
+        Err(err),
+        "running",
+        Some(Cfg { threshold: 10 }),
+        EffectLog::from("upstream"),
+    );
+    // A no-op on an errored carrier: every channel is preserved.
+    assert_eq!(process.clone().clear_context(), process);
 }
 
 #[test]
@@ -94,13 +101,9 @@ fn test_alternate_context_on_propagating_effect_is_unit_only() {
     // call but only the audit log changes.
     let effect = PropagatingEffect::pure(7_i32);
     let alternated = effect.alternate_context(());
-    if let Some(v) = alternated.value() {
-        assert_eq!(*v, 7);
-    }
-    assert!(
-        alternated
-            .logs()
-            .to_string()
-            .contains("!!ContextAlternation!!")
+    assert_eq!(alternated.value(), Some(&7));
+    assert_eq!(
+        alternated.logs().messages().collect::<Vec<_>>(),
+        ["!!ContextAlternation!!: context replaced"]
     );
 }

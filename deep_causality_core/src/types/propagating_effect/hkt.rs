@@ -24,6 +24,8 @@
 //! `fmap`, the inherent [`CausalEffectPropagationProcess::fmap`]; `bind` is unique to this witness
 //! (the sibling witnesses omit the value-only `Monad` — see their note) and is the lawful `Maybe`
 //! monad on the `Pure(Option V)` fragment. See `Core/Consistency.lean`.
+//! The context survives every operation: `fmap` keeps it, `apply` takes the function's context and
+//! `bind` the continuation's, or else the context of the other operand.
 //! (The deliberately *strict* fluent steps `CausalFlow::and_then` / `bind_or_error`, which surface a
 //! missing value as an error, are a separate convenience layer, not these law-bearing instances.)
 
@@ -54,7 +56,7 @@ impl Functor<Self> for PropagatingEffectWitness<CausalityError, EffectLog> {
             Ok(effect) => Ok(effect.map(f)),
         };
 
-        CausalEffectPropagationProcess::new(outcome, (), None, m_a.logs)
+        CausalEffectPropagationProcess::new(outcome, (), m_a.context, m_a.logs)
     }
 }
 
@@ -80,6 +82,7 @@ impl Applicative<Self> for PropagatingEffectWitness<CausalityError, EffectLog> {
     {
         let mut combined_logs = f_ab.logs;
         combined_logs.append(&mut f_a.logs);
+        let context = f_ab.context.or(f_a.context);
 
         // `Err` short-circuits (first error wins). On the success channel the applicative is total:
         // a value results iff both operands carry values, else absence (`none()`) — the lawful
@@ -93,7 +96,7 @@ impl Applicative<Self> for PropagatingEffectWitness<CausalityError, EffectLog> {
             },
         };
 
-        CausalEffectPropagationProcess::new(outcome, (), None, combined_logs)
+        CausalEffectPropagationProcess::new(outcome, (), context, combined_logs)
     }
 }
 
@@ -104,13 +107,17 @@ impl Monad<Self> for PropagatingEffectWitness<CausalityError, EffectLog> {
     {
         match m_a.outcome {
             // Error short-circuits: the continuation is not invoked (left zero).
-            Err(error) => CausalEffectPropagationProcess::new(Err(error), (), None, m_a.logs),
+            Err(error) => {
+                CausalEffectPropagationProcess::new(Err(error), (), m_a.context, m_a.logs)
+            }
             Ok(effect) => match effect.into_value() {
                 Some(a) => {
                     let mut next_effect = f(a);
                     let mut combined_logs = m_a.logs;
                     combined_logs.append(&mut next_effect.logs);
                     next_effect.logs = combined_logs;
+                    // `f` receives only the value, so the incoming context is carried past it.
+                    next_effect.context = next_effect.context.or(m_a.context);
                     next_effect
                 }
                 // Absence short-circuits lawfully — `None >>= f = None` (right identity), so no error
@@ -120,7 +127,7 @@ impl Monad<Self> for PropagatingEffectWitness<CausalityError, EffectLog> {
                 None => CausalEffectPropagationProcess::new(
                     Ok(CausalEffect::none()),
                     (),
-                    None,
+                    m_a.context,
                     m_a.logs,
                 ),
             },

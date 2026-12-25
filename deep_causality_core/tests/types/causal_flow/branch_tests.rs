@@ -39,7 +39,7 @@ fn branch_is_noop_on_errored_flow() {
             |_| panic!("on_false ran on errored flow"),
         )
         .finish();
-    assert!(out.is_err());
+    assert_eq!(out, Err(err("boom")));
 }
 
 #[test]
@@ -55,8 +55,7 @@ fn branch_passes_through_value_less_flow() {
         |_| panic!("on_true ran"),
         |_| panic!("on_false ran"),
     );
-    // No value and no error: finishing yields a ValueNotAvailable error, and no arm ran.
-    assert!(out.finish().is_err());
+    assert_eq!(out.into_effect().effect(), Some(&CausalEffect::none()));
 }
 
 // ---- branch_with -----------------------------------------------------------
@@ -106,7 +105,7 @@ fn branch_with_is_noop_on_errored_flow() {
         |_| panic!("on_true ran"),
         |_| panic!("on_false ran"),
     );
-    assert!(out.is_err());
+    assert_eq!(out.finish(), Err(err("boom")));
 }
 
 #[test]
@@ -122,7 +121,7 @@ fn branch_with_passes_through_value_less_flow() {
         |_| panic!("on_true ran"),
         |_| panic!("on_false ran"),
     );
-    assert!(out.finish().is_err());
+    assert_eq!(out.into_effect().effect(), Some(&CausalEffect::none()));
 }
 
 // ---- either ----------------------------------------------------------------
@@ -152,7 +151,7 @@ fn either_is_noop_on_errored_flow() {
         |_l| panic!("left arm ran on errored flow"),
         |_r| panic!("right arm ran on errored flow"),
     );
-    assert!(out.is_err());
+    assert_eq!(out.finish(), Err(err("boom")));
 }
 
 #[test]
@@ -164,7 +163,7 @@ fn either_passes_through_value_less_flow() {
         |_l| panic!("left arm ran on a value-less flow"),
         |_r| panic!("right arm ran on a value-less flow"),
     );
-    assert!(out.finish().is_err());
+    assert_eq!(out.into_effect().effect(), Some(&CausalEffect::none()));
 }
 
 #[test]
@@ -182,12 +181,72 @@ fn either_errors_on_dispatch_carrier() {
         |_l| panic!("left arm ran on a dispatch carrier"),
         |_r| panic!("right arm ran on a dispatch carrier"),
     );
-    assert!(out.is_err());
+    // Read the error channel itself: `finish` reports the same error for a flow without a value.
+    assert_eq!(
+        out.into_effect().error(),
+        Some(&CausalityError::ValueNotAvailable())
+    );
 }
 
-// A State that is deliberately not `Clone`. This test compiles only if `iterate_n` and `branch`
-// carry no `State: Clone` bound (the fluent steps still require it; the loop and branch combinators
-// do not), so it locks in that the bound is not re-added.
+// ---- state, context and log through every route ----------------------------
+
+/// `flow` keeps state 3, context "ctx" and the log entry "upstream".
+fn assert_channels_kept<T>(flow: CausalFlow<T, i64, &'static str>) {
+    let process = flow.into_process();
+    assert_eq!(*process.state(), 3);
+    assert_eq!(*process.context(), Some("ctx"));
+    assert_eq!(process.logs().messages().collect::<Vec<_>>(), ["upstream"]);
+}
+
+fn flow_with<T>(
+    outcome: Result<CausalEffect<T>, CausalityError>,
+) -> CausalFlow<T, i64, &'static str> {
+    CausalFlow::from_parts(outcome, 3, Some("ctx"), EffectLog::from("upstream"))
+}
+
+#[test]
+fn either_keeps_state_context_and_log_on_every_route() {
+    let outcomes: [Result<CausalEffect<Either<i64, String>>, CausalityError>; 5] = [
+        Ok(CausalEffect::value(Either::Left(5))),
+        Ok(CausalEffect::value(Either::Right("hi".to_string()))),
+        Ok(CausalEffect::none()),
+        Ok(CausalEffect::relay_to(0, CausalEffect::none())),
+        Err(err("boom")),
+    ];
+    for outcome in outcomes {
+        let out: CausalFlow<i64, i64, &'static str> =
+            flow_with(outcome).either(|l| l, |r| r.map(|s| s.len() as i64));
+        assert_channels_kept(out);
+    }
+}
+
+#[test]
+fn branches_hand_the_arm_the_whole_flow() {
+    for value in [1_i64, 10] {
+        let seed = || flow_with(Ok(CausalEffect::value(value)));
+        assert_channels_kept(seed().branch(|v| *v > 5, |f| f, |f| f));
+        assert_channels_kept(seed().branch_with(|v, _, _| *v > 5, |f| f, |f| f));
+    }
+}
+
+#[test]
+fn branch_with_selects_the_arm_from_value_state_and_context() {
+    // state = 3, context length = 3: the predicate holds only for the value 6.
+    let route = |value: i64| {
+        flow_with(Ok(CausalEffect::value(value)))
+            .branch_with(
+                |v, s, c| *v == *s + c.map_or(0, |c| c.len() as i64),
+                |f| f.map(|_| 1),
+                |f| f.map(|_| 0),
+            )
+            .finish()
+    };
+    assert_eq!(route(6), Ok(1));
+    assert_eq!(route(3), Ok(0));
+}
+
+// A State that is not `Clone`. This test compiles only if `iterate_n` and `branch` carry no
+// `State: Clone` bound.
 struct NoCloneState(i64);
 
 #[test]

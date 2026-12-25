@@ -78,8 +78,7 @@ fn test_functor_fmap_short_circuits_on_error() {
 
 #[test]
 fn test_functor_fmap_on_value_less_ok_yields_none() {
-    // The witness `fmap` is now total: a value-less (`None`) Ok carrier maps to a `None` effect —
-    // no panic (the former `.expect` bug, deviation D15), and no manufactured error (generic `E`).
+    // The witness `fmap` is total: a value-less (`None`) Ok carrier maps to a `None` effect.
     let process: TestProcess<i32> =
         CausalEffectPropagationProcess::new(Ok(CausalEffect::none()), 1, None, TestLog::default());
 
@@ -152,7 +151,9 @@ fn test_applicative_apply_short_circuits_on_error() {
         "f_ab's error takes precedence"
     );
     assert!(result.value().is_none()); // An errored carrier holds no value
-    assert_eq!(*result.state(), 10); // State from func_process
+    // State from func_process: present behaviour, under which `apply(pure(id), v) == v` fails for a
+    // non-default state.
+    assert_eq!(*result.state(), 10);
     assert_eq!(result.context(), &Some("ctx1".to_string()));
     assert_eq!(
         result.logs().0,

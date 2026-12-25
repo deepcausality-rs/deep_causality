@@ -4,8 +4,8 @@
  */
 
 use deep_causality_core::{
-    CausalArrow, CausalEffect, CausalFlow, CausalityError, CausalityErrorEnum, EffectLog,
-    causal_arrow,
+    CausalArrow, CausalEffect, CausalFlow, CausalLift, CausalityError, CausalityErrorEnum,
+    EffectLog, KleisliCompose, causal_arrow,
 };
 use deep_causality_haft::Arrow;
 use std::cell::Cell;
@@ -50,7 +50,7 @@ fn next_short_circuits_second_stage_on_first_error() {
         })
         .build();
     let out = arrow.run((0, (), None));
-    assert!(out.is_err());
+    assert_eq!(out.finish(), Err(err("first stage failed")));
     assert!(
         !ran.get(),
         "second stage must not run after a first-stage error"
@@ -104,7 +104,7 @@ fn causal_arrow_marker_trait_is_a_usable_bound() {
 #[test]
 fn arrow_threads_accumulated_state() {
     // State is a running sum; each stage adds the incoming value to the state and passes the value
-    // on. Composition must thread the state `s0 -> s1 -> s2` — the D2 fix.
+    // on. Composition must thread the state `s0 -> s1 -> s2`.
     let step = |x: i64, s: i64, _c: Option<()>| {
         CausalFlow::from_parts(Ok(CausalEffect::value(x)), s + x, None, EffectLog::new())
     };
@@ -180,11 +180,65 @@ fn arrow_error_short_circuit_preserves_state() {
         })
         .build();
     let out = pipeline.run((7, 0, None)).into_process();
-    assert!(out.is_err());
+    assert_eq!(out.error(), Some(&err("boom")));
     assert!(!ran.get(), "stage after the error must not run");
     assert_eq!(
         *out.state(),
         7,
         "state accumulated before the error is preserved"
     );
+}
+
+type Flow = CausalFlow<i64, i64, String>;
+
+/// A stage that changes every channel: value `v * scale + state`, state `s + 1`, context extended by
+/// `tag`, and one log entry `tag`.
+fn stage(scale: i64, tag: &'static str) -> impl Fn(i64, i64, Option<String>) -> Flow {
+    move |v, s, c| {
+        CausalFlow::from_parts(
+            Ok(CausalEffect::value(v * scale + s)),
+            s + 1,
+            Some(c.unwrap_or_default() + tag),
+            EffectLog::from(tag),
+        )
+    }
+}
+
+/// The arrow unit: re-emits value, state and context with an empty log.
+fn unit(v: i64, s: i64, c: Option<String>) -> Flow {
+    CausalFlow::from_parts(Ok(CausalEffect::value(v)), s, c, EffectLog::new())
+}
+
+/// Composition threads the value, the state and the context, and concatenates the logs in stage
+/// order.
+#[test]
+fn arrow_threads_every_channel() {
+    let out = causal_arrow(stage(2, "a"))
+        .next(stage(3, "b"))
+        .run((5, 1, Some("c".to_string())))
+        .into_process();
+    assert_eq!(out.value(), Some(&35)); // (5 * 2 + 1) * 3 + 2
+    assert_eq!(*out.state(), 3);
+    assert_eq!(out.context().as_deref(), Some("cab"));
+    assert_eq!(out.logs().messages().collect::<Vec<_>>(), ["a", "b"]);
+}
+
+/// Identity and associativity of `>>>` on every channel, for stages that do not commute.
+#[test]
+fn arrow_category_laws_hold_on_every_channel() {
+    let f = || CausalLift::new(stage(2, "f"));
+    let g = || CausalLift::new(stage(3, "g"));
+    let h = || CausalLift::new(stage(5, "h"));
+    let id = || CausalLift::new(unit);
+    let inputs = [(5, 1, None), (-2, 7, Some("c".to_string()))];
+
+    for input in inputs {
+        let alone = f().run(input.clone());
+        assert_eq!(KleisliCompose::new(id(), f()).run(input.clone()), alone);
+        assert_eq!(KleisliCompose::new(f(), id()).run(input.clone()), alone);
+        assert_eq!(
+            KleisliCompose::new(KleisliCompose::new(f(), g()), h()).run(input.clone()),
+            KleisliCompose::new(f(), KleisliCompose::new(g(), h())).run(input)
+        );
+    }
 }

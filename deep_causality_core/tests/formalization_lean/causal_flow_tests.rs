@@ -49,8 +49,7 @@ fn test_causal_flow_iso() {
 fn test_causal_flow_map_id() {
     assert_eq!(CausalFlow::value(5_i64).map(|x| x).finish(), Ok(5));
     // Total on the None effect too: map id leaves it value-less, not errored.
-    assert!(!none_flow().map(|x| x).is_err());
-    assert!(none_flow().map(|x| x).finish().is_err()); // no value to finish with
+    assert_eq!(none_flow().map(|x| x), none_flow());
 }
 
 // ---- core.causal_flow.map_comp -----------------------------------------------------------------
@@ -84,9 +83,8 @@ fn test_causal_flow_map_eq_and_then() {
     // D14: they also agree on the None effect — both pass None through, neither errors.
     let map_none = none_flow().map(f);
     let and_then_none = none_flow().and_then(|v, _s, _c| CausalFlow::value(f(v)));
-    assert_eq!(map_none.is_err(), and_then_none.is_err());
-    assert!(!map_none.is_err());
-    assert!(map_none.finish().is_err() && and_then_none.finish().is_err());
+    assert_eq!(map_none, and_then_none);
+    assert_eq!(map_none, none_flow());
 }
 
 // ---- core.causal_flow.recover ------------------------------------------------------------------
@@ -119,7 +117,10 @@ fn test_causal_flow_iterate() {
 
     // Budget exhausted without the predicate ⇒ MaxStepsExceeded (error channel).
     let exhausted = CausalFlow::value(0_i64).iterate_until(|v| *v > 100, 3, |f| f.map(|x| x + 1));
-    assert!(exhausted.is_err());
+    assert_eq!(
+        exhausted.finish(),
+        Err(deep_causality_core::CausalityError::MaxStepsExceeded())
+    );
 }
 
 // ---- core.causal_flow.finish -------------------------------------------------------------------

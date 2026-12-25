@@ -3,14 +3,11 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_core::{CausalityError, CausalityErrorEnum};
-/*
- * SPDX-License-Identifier: MIT
- * Copyright (c) "2025" . The DeepCausality Authors and Contributors. All Rights Reserved.
- */
-
-use deep_causality_core::CausalEffect;
-use deep_causality_core::CausalEffectPropagationProcess;
+use deep_causality_core::{
+    CausalEffect, CausalEffectPropagationProcess, CausalityError, CausalityErrorEnum, EffectLog,
+    PropagatingEffect, PropagatingProcess,
+};
+use deep_causality_haft::LogAddEntry;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 struct TestLog(Vec<String>);
@@ -59,22 +56,17 @@ fn test_bind_error_propagation() {
     let error_process: CausalEffectPropagationProcess<i32, i32, (), CausalityError, TestLog> =
         CausalEffectPropagationProcess::new(
             Err(CausalityError::InternalLogicError("test invariant")),
-            0,
-            None,
-            TestLog::default(),
+            7,
+            Some(()),
+            TestLog(vec!["upstream".to_string()]),
         );
 
-    let next_process = error_process.bind(|val, state, _ctx| {
-        // This closure should not be executed
-        CausalEffectPropagationProcess::new(
-            Ok(CausalEffect::value(unwrap_value(val) + 1)),
-            state + 1,
-            None,
-            TestLog::default(),
-        )
-    });
+    let next_process: CausalEffectPropagationProcess<i32, i32, (), CausalityError, TestLog> =
+        error_process.bind(|_, _, _| panic!("ran on an errored process"));
 
-    assert!(next_process.error().is_some());
+    assert_eq!(*next_process.state(), 7);
+    assert_eq!(next_process.context(), &Some(()));
+    assert_eq!(next_process.logs().0, ["upstream"]);
     assert_eq!(
         next_process.error().unwrap().0,
         CausalityErrorEnum::InternalLogicError("test invariant".to_string())
@@ -108,13 +100,10 @@ fn test_with_state() {
 #[test]
 fn test_from_error() {
     let error = CausalityError::InternalLogicError("test invariant");
-    let process = CausalEffectPropagationProcess::<
-        i32,
-        i32,
-        (),
-        CausalityError,
-        deep_causality_core::EffectLog,
-    >::from_error(error);
+    let process =
+        CausalEffectPropagationProcess::<i32, i32, (), CausalityError, EffectLog>::from_error(
+            error,
+        );
 
     assert!(process.error().is_some());
     assert_eq!(
@@ -128,13 +117,7 @@ fn test_from_error() {
 
 #[test]
 fn test_none() {
-    let process = CausalEffectPropagationProcess::<
-        i32,
-        i32,
-        (),
-        CausalityError,
-        deep_causality_core::EffectLog,
-    >::none();
+    let process = CausalEffectPropagationProcess::<i32, i32, (), CausalityError, EffectLog>::none();
 
     assert!(process.effect().is_some_and(CausalEffect::is_none));
     assert_eq!(*process.state(), 0);
@@ -144,13 +127,8 @@ fn test_none() {
 
 #[test]
 fn test_pure() {
-    let process = CausalEffectPropagationProcess::<
-        i32,
-        i32,
-        (),
-        CausalityError,
-        deep_causality_core::EffectLog,
-    >::pure(99);
+    let process =
+        CausalEffectPropagationProcess::<i32, i32, (), CausalityError, EffectLog>::pure(99);
 
     assert!(matches!(process.value(), Some(&99)));
     assert_eq!(*process.state(), 0);
@@ -161,13 +139,8 @@ fn test_pure() {
 #[test]
 fn test_from_effect() {
     let val = CausalEffect::value(123);
-    let process = CausalEffectPropagationProcess::<
-        i32,
-        i32,
-        (),
-        CausalityError,
-        deep_causality_core::EffectLog,
-    >::from_effect(val);
+    let process =
+        CausalEffectPropagationProcess::<i32, i32, (), CausalityError, EffectLog>::from_effect(val);
 
     assert!(matches!(process.value(), Some(&123)));
     assert_eq!(*process.state(), 0);
@@ -178,17 +151,88 @@ fn test_from_effect() {
 #[test]
 fn test_from_effect_with_log() {
     let val = CausalEffect::value(456);
-    let logs = deep_causality_core::EffectLog::new();
+    let logs = EffectLog::from("history");
     let process = CausalEffectPropagationProcess::<
         i32,
         i32,
         (),
         CausalityError,
-        deep_causality_core::EffectLog,
-    >::from_effect_with_log(val, logs);
+        EffectLog,
+    >::from_effect_with_log(val, logs.clone());
+
+    assert_eq!(process.logs(), &logs);
 
     assert!(matches!(process.value(), Some(&456)));
     assert_eq!(*process.state(), 0);
     assert!(process.context().is_none());
     assert!(process.error().is_none());
+}
+
+/// The value and command constructors on a stateful carrier, against the total constructor.
+#[test]
+fn test_named_constructors_equal_new() {
+    type P = PropagatingProcess<i32, i32, String>;
+    let new = |outcome, logs| P::new(outcome, 0, None, logs);
+    let logs = || EffectLog::from("history");
+    let value = || Ok(CausalEffect::value(7));
+
+    assert_eq!(P::from_value(7), new(value(), EffectLog::new()));
+    assert_eq!(P::from_value_with_log(7, logs()), new(value(), logs()));
+    assert_eq!(
+        P::relay_to(4, CausalEffect::value(7)),
+        new(
+            Ok(CausalEffect::relay_to(4, CausalEffect::value(7))),
+            EffectLog::new()
+        )
+    );
+}
+
+/// `with_state` moves outcome and log over unchanged, whatever the outcome.
+#[test]
+fn test_with_state_keeps_every_outcome_and_the_log() {
+    let outcomes = [
+        Ok(CausalEffect::value(7)),
+        Ok(CausalEffect::none()),
+        Ok(CausalEffect::relay_to(4, CausalEffect::value(7))),
+        Err(CausalityError::MissingContext()),
+    ];
+    for outcome in outcomes {
+        let mut logs = EffectLog::new();
+        logs.add_entry("one");
+        logs.add_entry("two");
+        let effect = PropagatingEffect::new(outcome.clone(), (), None, logs.clone());
+
+        let process = PropagatingProcess::with_state(effect, 9_i64, Some("ctx"));
+
+        assert_eq!(
+            process,
+            PropagatingProcess::new(outcome, 9, Some("ctx"), logs)
+        );
+    }
+}
+
+/// The value accessors yield the scalar only for a value effect; the effect accessors lend whatever
+/// the success channel holds.
+#[test]
+fn test_accessors_on_every_outcome() {
+    let process = |outcome| PropagatingEffect::<i32>::new(outcome, (), None, EffectLog::new());
+    let relay = CausalEffect::relay_to(4, CausalEffect::value(7));
+
+    let cases = [
+        (Ok(CausalEffect::value(7)), Some(7), None),
+        (Ok(CausalEffect::none()), None, None),
+        (Ok(relay), None, Some(4)),
+        (Err(CausalityError::MissingContext()), None, None),
+    ];
+    for (outcome, value, target) in cases {
+        let p = process(outcome.clone());
+        assert_eq!(p.value(), value.as_ref());
+        assert_eq!(p.value_cloned(), value);
+        assert_eq!(p.command_target(), target);
+        assert_eq!(p.effect(), outcome.as_ref().ok());
+        assert_eq!(p.error(), outcome.as_ref().err());
+        assert_eq!(p.is_ok(), outcome.is_ok());
+        assert_eq!(p.is_err(), outcome.is_err());
+        assert_eq!(p.into_value(), value);
+    }
 }

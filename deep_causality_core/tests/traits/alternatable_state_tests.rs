@@ -43,7 +43,10 @@ fn test_alternate_state_with_error_is_noop() {
     let alternated = process.alternate_state(St { counter: 99 });
 
     // Error must propagate, state must not change.
-    assert!(alternated.is_err());
+    assert_eq!(
+        alternated.error(),
+        Some(&CausalityError::Custom("upstream failure"))
+    );
     assert_eq!(*alternated.state(), original_state);
 }
 
@@ -52,11 +55,9 @@ fn test_alternate_state_appends_log_marker() {
     let initial = PropagatingProcess::pure(1_i32);
     let process = PropagatingProcess::with_state(initial, St::default(), None::<()>);
     let alternated = process.alternate_state(St { counter: 1 });
-    assert!(
-        alternated
-            .logs()
-            .to_string()
-            .contains("!!StateAlternation!!")
+    assert_eq!(
+        alternated.logs().messages().collect::<Vec<_>>(),
+        ["!!StateAlternation!!: state replaced"]
     );
 }
 
@@ -66,13 +67,9 @@ fn test_alternate_state_on_propagating_effect_is_unit_only() {
     // call but only the audit log changes.
     let effect = PropagatingEffect::pure(7_i32);
     let alternated = effect.alternate_state(());
-    if let Some(v) = alternated.value() {
-        assert_eq!(*v, 7);
-    }
-    assert!(
-        alternated
-            .logs()
-            .to_string()
-            .contains("!!StateAlternation!!")
+    assert_eq!(alternated.value(), Some(&7));
+    assert_eq!(
+        alternated.logs().messages().collect::<Vec<_>>(),
+        ["!!StateAlternation!!: state replaced"]
     );
 }
