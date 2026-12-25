@@ -11,7 +11,9 @@
 
 use deep_causality_cfd::{DecNsRate, DecNsSolver, VelocityOneForm};
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{ChainComplex, CubicalReggeGeometry, LatticeComplex, Manifold};
+use deep_causality_topology::{
+    ChainComplex, CubicalReggeGeometry, CutCellRegistry, LatticeComplex, Manifold, Primitive,
+};
 
 const NU: f64 = 0.05;
 
@@ -109,6 +111,23 @@ fn spectral_construction_rejects_mixed_periodicity() {
         .with_spectral_diffusion()
         .unwrap_err();
     assert!(format!("{err}").contains("periodic"), "{err}");
+}
+
+/// The Fourier modes diagonalize the Laplacian of the uncut torus only, so a metric that carries
+/// an immersed body is refused.
+#[test]
+fn spectral_construction_rejects_cut_cells() {
+    let lattice = LatticeComplex::<2, f64>::square_torus(8);
+    let metric = CubicalReggeGeometry::<2, f64>::uniform(1.0);
+    let disk = Primitive::ball([4.0, 4.0], 1.5);
+    let registry = CutCellRegistry::from_primitive(&lattice, &metric, &disk).unwrap();
+    let manifold = manifold_with_metric(lattice, metric.with_cut_cells(registry));
+
+    let err = DecNsRate::new(&manifold, NU, None)
+        .unwrap()
+        .with_spectral_diffusion()
+        .unwrap_err();
+    assert!(err.to_string().contains("without cut cells"), "got: {err}");
 }
 
 /// A fully periodic torus whose metric is a *per-edge* geometry has no

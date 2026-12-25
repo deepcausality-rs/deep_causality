@@ -62,8 +62,8 @@ impl<R: DecNsScalar> SpectralDiffusion<R> {
     ///
     /// # Errors
     /// `PhysicsError::TopologyError` when the lattice is not fully
-    /// periodic, the metric has no per-axis spacings (per-edge or
-    /// Lorentzian), or the FFT plan cannot be built.
+    /// periodic, the metric has no per-axis spacings (per-edge,
+    /// Lorentzian, or with cut cells), or the FFT plan cannot be built.
     pub(crate) fn new<const D: usize>(
         manifold: &Manifold<LatticeComplex<D, R>, R>,
     ) -> Result<Self, PhysicsError> {
@@ -85,7 +85,7 @@ impl<R: DecNsScalar> SpectralDiffusion<R> {
             .ok_or_else(|| {
                 PhysicsError::TopologyError(
                     "spectral diffusion requires per-axis Euclidean spacings \
-                     (unit, uniform, or per-axis metric)"
+                     (unit, uniform, or per-axis metric without cut cells)"
                         .into(),
                 )
             })?;

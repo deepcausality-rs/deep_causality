@@ -449,7 +449,8 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
     ///
     /// # Errors
     /// `PhysicsError::TopologyError` when the lattice is not fully
-    /// periodic or the metric carries no per-axis Euclidean spacings.
+    /// periodic, the metric carries no per-axis Euclidean spacings, or it
+    /// has cut cells.
     pub fn with_spectral_diffusion(mut self) -> Result<Self, PhysicsError> {
         self.spectral = Some(SpectralDiffusion::new(self.manifold)?);
         Ok(self)
