@@ -110,10 +110,10 @@ pub(crate) fn apply_scale<T: ConjugateScalar>(data: &mut [T], scale: Re<T>) {
 ///
 /// `None` when the reciprocal of the modulus is not finite: at zero, and below the reciprocal of the
 /// scalar's maximum, which in `f64` is `5.6e-309`. In a matrix at unit scale such an entry is
-/// negligible.
+/// negligible. A NaN has the phase NaN, so that it reaches the result.
 fn unit_phase<T: ConjugateScalar>(z: T, modulus: Re<T>) -> Option<T> {
     let inverse = Re::<T>::one() / modulus;
-    inverse.is_finite().then(|| z * T::from_real(inverse))
+    (inverse.is_finite() || modulus.is_nan()).then(|| z * T::from_real(inverse))
 }
 
 /// Eigendecomposition of a **Hermitian** row-major `n×n` matrix by cyclic Jacobi rotations.
@@ -547,11 +547,26 @@ fn complete_basis<T: ConjugateScalar>(u: &mut [T], rows: usize, cols: usize, set
     }
     bound = one / (bound + bound);
 
+    // The rounding error of a sum of `cols` squares that is at most one.
+    let slack = (0..cols).fold(Re::<T>::zero(), |acc, _| acc + Re::<T>::epsilon());
+
+    // A coordinate vector rejected once stays rejected: settling a column only shrinks residuals.
+    let mut candidates = 0..rows;
     for j in 0..cols {
         if settled[j] {
             continue;
         }
-        for r in 0..rows {
+        for r in candidates.by_ref() {
+            // `1 − Σ|u[r, k]|²` is the squared residual to within `slack`, without forming the
+            // vector.
+            let covered = (0..cols)
+                .filter(|&k| settled[k])
+                .fold(Re::<T>::zero(), |acc, k| {
+                    acc + u[r * cols + k].modulus_squared()
+                });
+            if one - covered + slack < bound / (one + one) {
+                continue;
+            }
             let mut w = vec![T::zero(); rows];
             w[r] = T::one();
             for _ in 0..2 {

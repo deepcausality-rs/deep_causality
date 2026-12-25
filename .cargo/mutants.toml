@@ -759,6 +759,8 @@ exclude_re = [
 #   linear             kernels.rs, complete_basis: replace + with * in the bound `1 / (2 * rows)`.
 #     The smaller bound `1 / rows^2` still accepts a direction for every missing column. compat.rs,
 #     merge_with: replace + with * in a capacity hint.
+#     The arithmetic of its residual pre-check `1 - covered + slack < bound / 2`: a candidate that
+#     the pre-check lets through is judged by the norm of the formed vector.
 #   linear, OPEN       22 mutants in jacobi_svd's rotation threshold and skip conditions. They
 #     change how many sweeps run or act on columns below the noise floor. No input that separates
 #     them was found in three rounds, and they are not proven equivalent.

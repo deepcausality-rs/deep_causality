@@ -662,3 +662,40 @@ fn test_a_complex_entry_without_a_finite_reciprocal_decomposes() {
     check_tiny_entries("real part", Complex::new(tiny, 0.0));
     check_tiny_entries("imaginary part", Complex::new(0.0, -tiny));
 }
+
+/// The non-zero columns are the first eight coordinate vectors, in the odd positions, so the basis
+/// can only be completed from the later ones.
+fn check_late_completion<T: Working>(what: &str) {
+    let (m, n) = (24, 16);
+    let a: Vec<T> = (0..m * n)
+        .map(|t| {
+            let (i, j) = (t / n, t % n);
+            lift(if j % 2 == 1 && i == j / 2 { 1.0 } else { 0.0 })
+        })
+        .collect();
+    check_svd(what, &a, m, n);
+}
+
+#[test]
+fn test_the_basis_is_completed_from_late_coordinate_vectors() {
+    check_late_completion::<f32>("f32");
+    check_late_completion::<f64>("f64");
+    check_late_completion::<Float106>("Float106");
+}
+
+#[test]
+fn test_a_nan_off_diagonal_does_not_come_back_as_a_finite_spectrum() {
+    let nan = f64::NAN;
+    for a in [
+        vec![1.0, nan, nan, 2.0],
+        vec![1.0, nan, 0.5, nan, 2.0, 0.0, 0.5, 0.0, 3.0],
+    ] {
+        let n = a.len().isqrt();
+        if let Ok((values, _)) = eigen_hermitian(&dense(&a, n, n)) {
+            assert!(
+                values.as_slice().iter().any(|v| !v.is_finite()),
+                "{values:?}"
+            );
+        }
+    }
+}
