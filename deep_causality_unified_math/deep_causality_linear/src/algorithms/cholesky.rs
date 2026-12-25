@@ -37,6 +37,7 @@ use crate::traits::matrix_view::MatrixView;
 use crate::types::dense_matrix::DenseMatrix;
 use crate::types::dense_vector::DenseVector;
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 use deep_causality_algebra::{ConjugateScalar, Real};
 use deep_causality_num::{One, Zero};
 
@@ -126,13 +127,9 @@ where
     let n = cols;
     let mut flat = flatten(a)?;
     // The normal equations square the entries, so they are formed from `s·A` at unit scale. If `y`
-    // minimises `‖(s·A) y − t·b‖` then `x = (s/t)·y` minimises `‖A x − b‖`. The right-hand side
-    // carries its own scale `t`, so the products in `Aᴴb` stay in range as well.
+    // minimises `‖(s·A) y − t·b‖` then `x = (s/t)·y` minimises `‖A x − b‖`.
     let scale = unit_scale(&flat);
     apply_scale(&mut flat, scale);
-    let mut rhs = b.as_slice().to_vec();
-    let rhs_scale = unit_scale(&rhs);
-    apply_scale(&mut rhs, rhs_scale);
 
     // AᴴA, an n × n Hermitian matrix. Formed directly rather than by transposing and multiplying,
     // which would allocate the transpose for nothing.
@@ -146,40 +143,37 @@ where
             ata[i * n + j] = acc;
         }
     }
+    let l = cholesky(&DenseMatrix::from_vec(ata, n, n).expect("built from the shape"))?;
+    let lf = l.as_slice();
+
+    let mut rhs = b.as_slice().to_vec();
+    let rhs_scale = unit_scale(&rhs);
+    apply_scale(&mut rhs, rhs_scale);
+
     // Aᴴb.
-    let mut atb: Vec<M::Scalar> = alloc::vec![M::Scalar::zero(); n];
-    for (i, slot) in atb.iter_mut().enumerate() {
+    let mut x = alloc::vec![M::Scalar::zero(); n];
+    for (i, slot) in x.iter_mut().enumerate() {
         let mut acc = M::Scalar::zero();
         for k in 0..rows {
             acc += flat[k * n + i].conjugate() * rhs[k];
         }
         *slot = acc;
     }
-
-    let l = cholesky(&DenseMatrix::from_vec(ata, n, n).expect("built from the shape"))?;
-    let lf = l.as_slice();
-
-    // L z = Aᴴb by forward substitution.
-    let mut z = alloc::vec![M::Scalar::zero(); n];
-    for i in 0..n {
-        let mut sum = M::Scalar::zero();
-        for j in 0..i {
-            sum += lf[i * n + j] * z[j];
+    // A product that underflows is below the rounding of an entry of `Aᴴb` that is not itself close
+    // to the smallest positive value. At unit scale none overflows.
+    let zero = Re::<M::Scalar>::zero();
+    let eps = Re::<M::Scalar>::epsilon();
+    if x.iter().any(|entry| entry.modulus() * eps == zero) {
+        let a = flatten(a)?;
+        let least = smallest_scaled(&a, scale) * smallest_scaled(b.as_slice(), rhs_scale);
+        if least * eps == zero {
+            let x = solve_term_by_term(&a, b.as_slice(), lf, scale, n);
+            return Ok(DenseVector::from_vec(x));
         }
-        z[i] = (atb[i] - sum) / lf[i * n + i];
     }
-    // Lᴴ x = z by backward substitution. `Lᴴ[i][j]` is `conj(L[j][i])`, read from the factor rather
-    // than from a transpose built to hold it.
-    let mut x = alloc::vec![M::Scalar::zero(); n];
-    for i in (0..n).rev() {
-        let mut sum = M::Scalar::zero();
-        for j in (i + 1)..n {
-            sum += lf[j * n + i].conjugate() * x[j];
-        }
-        x[i] = (z[i] - sum) / lf[i * n + i].conjugate();
-    }
+    substitute(lf, &mut x);
     let ratio = scale / rhs_scale;
-    if ratio.is_finite() && ratio > Re::<M::Scalar>::zero() {
+    if ratio.is_finite() && ratio > zero {
         apply_scale(&mut x, ratio);
     } else {
         // The ratio leaves the exponent range and `x` need not.
@@ -188,4 +182,97 @@ where
     }
 
     Ok(DenseVector::from_vec(x))
+}
+
+/// The smallest non-zero entry modulus times `scale`, at most one. An entry that the scale takes to
+/// zero counts, and gives zero.
+fn smallest_scaled<T: ConjugateScalar>(data: &[T], scale: Re<T>) -> Re<T> {
+    let zero = Re::<T>::zero();
+    let least = data.iter().fold(Re::<T>::one() / scale, |least, x| {
+        let modulus = x.modulus();
+        if modulus < least && modulus > zero {
+            modulus
+        } else {
+            least
+        }
+    });
+    least * scale
+}
+
+/// The least-squares solution as the sum of its terms `conj(a[k][i]) · b[k] · (AᴴA)⁻¹ eᵢ`, each
+/// multiplied out at its own scale.
+///
+/// No one scale serves entries of `b`, or of a column of `A`, that are further apart than the
+/// exponent range. A term is in range here wherever its value is. `l` is the factor of the normal
+/// matrix of `scale · A`.
+fn solve_term_by_term<T: ConjugateScalar>(
+    a: &[T],
+    b: &[T],
+    l: &[T],
+    scale: Re<T>,
+    n: usize,
+) -> Vec<T> {
+    let one = Re::<T>::one();
+    // The column of the inverse is taken times `ε`: a pivot of the smallest positive value has a
+    // reciprocal outside the type, and `ε` times that reciprocal is inside it.
+    let eps = Re::<T>::epsilon();
+    let mut x = alloc::vec![T::zero(); n];
+    for i in 0..n {
+        let mut column = alloc::vec![T::zero(); n];
+        column[i] = T::from_real(eps);
+        substitute(l, &mut column);
+        for (row, &rhs) in a.chunks_exact(n).zip(b) {
+            let entry = row[i].conjugate();
+            if entry == T::zero() || rhs == T::zero() {
+                continue;
+            }
+            let (entry_scale, rhs_scale) = (unit_scale(&[entry]), unit_scale(&[rhs]));
+            let product = (entry * T::from_real(entry_scale)) * (rhs * T::from_real(rhs_scale));
+            // `(AᴴA)⁻¹` is `scale²` times the inverse that `l` factors.
+            let mut factors = [scale, scale, one / entry_scale, one / rhs_scale, one / eps];
+            factors.sort_by(|p, q| p.partial_cmp(q).unwrap_or(Ordering::Equal));
+            for (slot, &c) in x.iter_mut().zip(&column) {
+                *slot += scale_in_balance(c * product, &factors);
+            }
+        }
+    }
+    x
+}
+
+/// Multiplies by ascending positive factors, taking the largest one left while the product is below
+/// one and the smallest one left otherwise. A partial product then leaves the exponent range only
+/// where the whole product does.
+fn scale_in_balance<T: ConjugateScalar>(value: T, factors: &[Re<T>]) -> T {
+    let mut value = value;
+    let mut rest = factors.iter();
+    while let Some(&factor) = if value.modulus() < Re::<T>::one() {
+        rest.next_back()
+    } else {
+        rest.next()
+    } {
+        value *= T::from_real(factor);
+    }
+    value
+}
+
+/// Solves `L Lᴴ x = v` in place, for a row-major lower-triangular `l`.
+fn substitute<T: ConjugateScalar>(l: &[T], v: &mut [T]) {
+    let n = v.len();
+    // L z = v by forward substitution.
+    for i in 0..n {
+        let mut sum = T::zero();
+        for j in 0..i {
+            sum += l[i * n + j] * v[j];
+        }
+        v[i] = (v[i] - sum) / l[i * n + i];
+    }
+    // Lᴴ x = z by backward substitution. `Lᴴ[i][j]` is `conj(L[j][i])`, read from the factor rather
+    // than from a transpose built to hold it.
+    for i in (0..n).rev() {
+        let mut sum = T::zero();
+        for j in (i + 1)..n {
+            sum += l[j * n + i].conjugate() * v[j];
+        }
+        v[i] = (v[i] - sum) / l[i * n + i].conjugate();
+    }
 }

@@ -241,11 +241,16 @@ where
     // iterates are the same bits wherever the unscaled products are in range.
     let scale = unit_scale(&r);
     apply_scale(&mut r, scale);
-    // A zero tolerance stays zero where `scale / b_scale` is infinite.
-    let scaled_tol = if b_norm == R::zero() || tolerance == R::zero() {
+    // `scale / b_scale` can leave the exponent range where the threshold does not. It does so only
+    // if both steps below move the tolerance in the same direction, and then neither step passes the
+    // threshold.
+    let one = R::one();
+    let scaled_tol = if b_norm == R::zero() {
         tolerance * scale
+    } else if (scale >= one) == (b_scale <= one) {
+        tolerance * scale * (one / b_scale) * b_norm
     } else {
-        tolerance * b_norm * (scale / b_scale)
+        tolerance * (scale / b_scale) * b_norm
     };
     let mut z = precondition(&r);
     let mut p = z.clone();

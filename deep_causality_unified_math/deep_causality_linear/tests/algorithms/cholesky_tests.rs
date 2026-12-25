@@ -499,3 +499,48 @@ fn test_least_squares_where_the_ratio_of_the_scales_leaves_the_type() {
     );
     assert_eq!(x.as_slice(), &[0.0, pow(-700)]);
 }
+
+/// The largest entry of `b` does not enter a solution that an entry far below it determines. The
+/// products `a·b` that do enter are in range.
+#[test]
+fn test_least_squares_with_entries_further_apart_than_the_exponent_range() {
+    let solve = |a: Vec<f64>, b: Vec<f64>| {
+        let (m, n) = (b.len(), a.len() / b.len());
+        let a = DenseMatrix::from_vec(a, m, n).expect("the shape");
+        let x = solve_least_squares(&a, &DenseVector::from_vec(b)).expect("full column rank");
+        x.as_slice().to_vec()
+    };
+    let close = |got: &[f64], want: &[f64]| {
+        for (g, w) in got.iter().zip(want) {
+            assert!((g / w - 1.0).abs() < 1e-14, "{got:?} against {want:?}");
+        }
+    };
+    // `x = (0·1e300 + 1·1e-300) / 1`.
+    close(&solve(vec![0.0, 1.0], vec![1e300, 1e-300]), &[1e-300]);
+    // `x = 1e-200 · 1e150 / (1 + 1e-400)`.
+    close(
+        &solve(vec![0.0, 1e-200, 1.0], vec![1e300, 1e150, 0.0]),
+        &[1e-50],
+    );
+    // Two unknowns, one from each end of the range: `x₁ = 1e300 / 2`, `x₂ = (1e-300 + 3e-300) / 2`.
+    close(
+        &solve(
+            vec![2.0, 0.0, 0.0, 1.0, 0.0, 1.0],
+            vec![1e300, 1e-300, 3e-300],
+        ),
+        &[5e299, 2e-300],
+    );
+    // The square of the second column is subnormal and its reciprocal is infinite. The columns are
+    // orthogonal, so `x₁ = 3e-300 / 1` regardless.
+    let x = solve(
+        vec![1.0, 0.0, 0.0, 1e-157, 0.0, 0.0],
+        vec![3e-300, 1e-200, 1e300],
+    );
+    close(&x[..1], &[3e-300]);
+    // `AᵀA = [[2, 1], [1, 2]]` and `Aᵀb = (3, 3)·1e-300`, scaled by `s = 1e-10`: `x = (1, 1)·1e-290`.
+    let a = [1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0].map(|v| v * 1e-10);
+    close(
+        &solve(a.to_vec(), vec![1e-300, 1e-300, 2e-300, 1e300]),
+        &[1e-290, 1e-290],
+    );
+}

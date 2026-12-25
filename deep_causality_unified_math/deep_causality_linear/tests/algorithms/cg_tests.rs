@@ -19,6 +19,11 @@ fn laplacian(v: &[f64]) -> Vec<f64> {
         .collect()
 }
 
+/// The identity operator.
+fn identity(v: &[f64]) -> Vec<f64> {
+    v.to_vec()
+}
+
 #[test]
 fn test_cg_solves_a_symmetric_positive_definite_system() {
     let b = vec![1.0, 0.0, 1.0];
@@ -442,7 +447,6 @@ fn test_a_later_direction_of_negative_curvature_is_reported_at_its_iteration() {
 /// it: the identity is solved by `b` itself, and a guess that is wrong by half is not accepted.
 #[test]
 fn test_a_right_hand_side_with_a_norm_above_the_maximum_is_solved() {
-    let identity = |v: &[f64]| v.to_vec();
     let b = [f64::MAX, f64::MAX];
     assert_eq!(cg_solve(identity, &b, 1e-12, 10).expect("the identity"), b);
 
@@ -452,14 +456,15 @@ fn test_a_right_hand_side_with_a_norm_above_the_maximum_is_solved() {
 }
 
 /// `A = [[2, 1], [1, 2]]` and `b = s·(1, 2)` have the solution `s·(0, 1)`, and the number of
-/// iterations does not depend on `s`. At `s = 2^−1060` the product of the tolerance and `‖b‖`
+/// iterations does not depend on `s`. At `s = 2^−1060` the product of the tolerance `1e-6` and `‖b‖`
 /// is below the smallest subnormal.
 #[test]
 fn test_the_tolerance_is_relative_to_a_subnormal_right_hand_side() {
     let apply = |v: &[f64]| vec![2.0 * v[0] + v[1], v[0] + 2.0 * v[1]];
     for e in [0, -1060] {
         let s = 2f64.powi(e / 2) * 2f64.powi(e / 2);
-        // The first step leaves `‖r‖ = ‖b‖ / √14.0`, which a tolerance of 0.3 accepts.
+        // The first step leaves `r = s·(−3/7, 3/14)` and `‖r‖ = 3‖b‖ / 14`, which a tolerance of 0.3
+        // accepts.
         for (tolerance, budget) in [(0.3, 1), (1e-6, 2)] {
             let x = cg_solve(apply, &[s, 2.0 * s], tolerance, budget);
             assert!(x.is_ok(), "2^{e} at {tolerance}: {x:?}");
@@ -472,17 +477,28 @@ fn test_the_tolerance_is_relative_to_a_subnormal_right_hand_side() {
 /// is more than the whole exponent range below `b`.
 #[test]
 fn test_a_zero_tolerance_accepts_only_a_zero_residual() {
-    let identity = |v: &[f64]| v.to_vec();
     let b = [f64::MAX, 1e-300];
     let x = cg_solve_preconditioned_from(identity, &[1.0; 2], &b, &[f64::MAX, 0.0], 0.0, 1);
     assert_eq!(x.expect("one step on the identity"), b);
+}
+
+/// The threshold is `1e-322 · 1e300`, two decades below the residual `1e-20` of the guess, and the
+/// ratio `1e300 / 1e-20` of the two scales is above the maximum.
+#[test]
+fn test_a_subnormal_tolerance_stays_relative_to_the_right_hand_side() {
+    let b = [1e300, 1e-20];
+    let from = |tolerance| {
+        cg_solve_preconditioned_from(identity, &[1.0; 2], &b, &[1e300, 0.0], tolerance, 0)
+    };
+    assert!(from(1e-322).is_err());
+    // A threshold of `1e-18` is above the residual.
+    assert_eq!(from(1e-318).expect("within the tolerance"), [1e300, 0.0]);
 }
 
 /// A zero right-hand side has no norm to be relative to, and the tolerance bounds the residual
 /// itself: that of the guess `0.001` is `0.001`.
 #[test]
 fn test_the_tolerance_is_absolute_for_a_zero_right_hand_side() {
-    let identity = |v: &[f64]| v.to_vec();
     let from =
         |tolerance| cg_solve_preconditioned_from(identity, &[1.0], &[0.0], &[1e-3], tolerance, 0);
     assert_eq!(from(1e-2).expect("within the tolerance"), [1e-3]);
