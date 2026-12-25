@@ -12,8 +12,10 @@ use std::borrow::Cow;
 /// Capability trait for metric types that can vend a discrete Hodge star operator.
 ///
 /// The Hodge ⋆ on a finite chain complex is the metric-dependent isomorphism between
-/// k-forms and (n−k)-forms whose entries are diagonal `dual / primal` cell-volume
-/// ratios. It is required by every Hodge-dependent differential operator on
+/// k-forms and (n−k)-forms: the mass matrix `M_k` of the inner product of k-forms. On a lattice
+/// it is the diagonal of the `dual / primal` cell-volume ratios. On a simplicial complex it is the
+/// mass matrix of the Whitney forms, which couples the simplices of a common top cell at the
+/// grades between the vertices and the top. It is required by every Hodge-dependent differential operator on
 /// `Manifold<K, R>` (`hodge_star`, `codifferential`, `laplacian`).
 ///
 /// # Why an associated `Complex` type
@@ -49,7 +51,7 @@ pub trait HasHodgeStar<R: RealField> {
     /// **Square: `n_k × n_k`, indexed by k-cells on both axes.** The discrete ⋆ maps primal
     /// k-cochains to *dual* `(n − k)`-cochains, and dual `(n − k)`-cells are in bijection with
     /// primal k-cells — so the dual cochain is indexed by the primal k-cells it came from, and the
-    /// matrix is square and diagonal, with entries the dual / primal cell-volume ratios.
+    /// matrix is square. It is symmetric positive definite on the cells that carry mass.
     ///
     /// A caller that wants a *primal* `(n − k)`-cochain needs `⋆` followed by a transport from the
     /// dual cells back onto the primal ones — see `Manifold::interior_product`, which performs

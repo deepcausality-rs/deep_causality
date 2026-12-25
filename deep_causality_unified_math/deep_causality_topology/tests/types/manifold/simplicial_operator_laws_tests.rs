@@ -7,11 +7,14 @@
 //! adjointness of `d` and `δ`, the scaling of `δ` with the mesh size, and the Hodge decomposition
 //! on a contractible domain.
 
+use deep_causality_algebra::{Real, RealField};
 use deep_causality_linear::CsrMatrix;
+use deep_causality_num::{BFloat16, Float, Float106, FromPrimitive};
+use deep_causality_par::MaybeParallel;
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
-    HodgeDecomposeOptions, Manifold, ReggeGeometry, Simplex, SimplicialComplex, SimplicialManifold,
-    Skeleton,
+    ChainComplex, HodgeDecomposeOptions, Manifold, PointCloud, ReggeGeometry, Simplex,
+    SimplicialComplex, SimplicialManifold, Skeleton,
 };
 
 /// Whether the top simplex is positively oriented in the coordinates.
@@ -79,11 +82,17 @@ fn mesh(tops: &[Vec<usize>], coords: &[f64], dim: usize) -> SimplicialManifold<f
     Manifold::with_metric(complex, data, Some(metric), 0).expect("the mesh is a manifold")
 }
 
+/// The vertices of [`fan`] and [`cube`] at scale one.
+const FAN: [f64; 14] = [
+    0.1, -0.05, 1.0, 0.1, 0.6, 0.9, -0.4, 1.1, -1.2, 0.0, -0.5, -0.8, 0.7, -1.0,
+];
+const CUBE: [f64; 24] = [
+    0.0, 0.0, 0.0, 1.0, 0.1, 0.0, 0.0, 1.2, 0.1, 1.1, 1.0, 0.0, 0.1, 0.0, 0.9, 1.0, 0.0, 1.0, 0.0,
+    1.0, 1.1, 1.2, 1.3, 1.0,
+];
+
 /// A fan of six unequal triangles around an interior vertex.
 fn fan(scale: f64) -> SimplicialManifold<f64, f64> {
-    let coords = [
-        0.1, -0.05, 1.0, 0.1, 0.6, 0.9, -0.4, 1.1, -1.2, 0.0, -0.5, -0.8, 0.7, -1.0,
-    ];
     let tops = [
         vec![0, 1, 2],
         vec![0, 2, 3],
@@ -92,15 +101,11 @@ fn fan(scale: f64) -> SimplicialManifold<f64, f64> {
         vec![0, 5, 6],
         vec![0, 1, 6],
     ];
-    mesh(&tops, &coords.map(|x| x * scale), 2)
+    mesh(&tops, &FAN.map(|x| x * scale), 2)
 }
 
 /// A distorted cube cut into six unequal tetrahedra around its diagonal.
 fn cube(scale: f64) -> SimplicialManifold<f64, f64> {
-    let coords = [
-        0.0, 0.0, 0.0, 1.0, 0.1, 0.0, 0.0, 1.2, 0.1, 1.1, 1.0, 0.0, 0.1, 0.0, 0.9, 1.0, 0.0, 1.0,
-        0.0, 1.0, 1.1, 1.2, 1.3, 1.0,
-    ];
     let tops = [
         vec![0, 1, 3, 7],
         vec![0, 1, 5, 7],
@@ -109,7 +114,7 @@ fn cube(scale: f64) -> SimplicialManifold<f64, f64> {
         vec![0, 4, 5, 7],
         vec![0, 4, 6, 7],
     ];
-    mesh(&tops, &coords.map(|x| x * scale), 3)
+    mesh(&tops, &CUBE.map(|x| x * scale), 3)
 }
 
 fn count(m: &SimplicialManifold<f64, f64>, k: usize) -> usize {
@@ -216,4 +221,182 @@ fn decomposition_of_a_contractible_mesh_has_no_harmonic_part_above_grade_zero() 
             }
         }
     }
+}
+
+/// `x² + y²` has the Laplacian 4, so the positive `δd` is −4. The linear finite-element Laplacian
+/// is exact on a quadratic at the interior vertices of a regular mesh: equilateral, right-angled and
+/// stretched triangles.
+#[test]
+fn the_vertex_laplacian_is_exact_on_a_quadratic_over_a_regular_mesh() {
+    for (hx, hy, shear) in [(1.0, 0.75f64.sqrt(), 0.5), (0.1, 0.1, 0.0), (0.5, 2.0, 0.0)] {
+        let n = 5;
+        let coords: Vec<f64> = (0..n * n)
+            .flat_map(|i| {
+                [
+                    (i % n) as f64 * hx + (i / n) as f64 * shear,
+                    (i / n) as f64 * hy,
+                ]
+            })
+            .collect();
+        let tops: Vec<Vec<usize>> = (0..n * n)
+            .filter(|i| i % n < n - 1 && i / n < n - 1)
+            .flat_map(|i| [vec![i, i + 1, i + n], vec![i + 1, i + n, i + n + 1]])
+            .collect();
+        let m = mesh(&tops, &coords, 2);
+        let f: Vec<f64> = coords
+            .chunks(2)
+            .map(|x| x[0] * x[0] + x[1] * x[1])
+            .collect();
+        let laplacian = m.codifferential_of(m.exterior_derivative_of(&f, 0).as_slice(), 1);
+        for i in
+            (0..n * n).filter(|i| (1..n - 1).contains(&(i % n)) && (1..n - 1).contains(&(i / n)))
+        {
+            let value = laplacian.as_slice()[i];
+            assert!(
+                (value + 4.0).abs() < 1e-9,
+                "({hx}, {hy}, {shear}) vertex {i}: {value}"
+            );
+        }
+    }
+}
+
+/// Whitney forms contain the constant fields, so the mass matrices integrate the product of two
+/// constant fields exactly: `⟨a, b⟩ = (a · b) |Ω|`, at every grade and on every mesh.
+#[test]
+fn the_mass_matrices_integrate_constant_fields_exactly() {
+    let a = [0.7, -1.3, 0.4];
+    let b = [2.0, 0.6, -1.1];
+    for (dim, m, coords) in [(2, fan(1.0), &FAN[..]), (3, cube(1.0), &CUBE[..])] {
+        let stars = m.complex().hodge_star_operators().expect("a regular mesh");
+        let volume: f64 = (0..count(&m, 0)).map(|i| stars[0].get_value_at(i, i)).sum();
+        let edge = |s: usize, t: usize, x: usize| coords[t * dim + x] - coords[s * dim + x];
+        let inner = |k: usize, u: &[f64], v: &[f64]| -> f64 {
+            let n = count(&m, k);
+            (0..n)
+                .flat_map(|i| (0..n).map(move |j| (i, j)))
+                .map(|(i, j)| u[i] * stars[k].get_value_at(i, j) * v[j])
+                .sum()
+        };
+
+        let line = |w: &[f64; 3]| -> Vec<f64> {
+            m.complex().skeletons()[1]
+                .simplices()
+                .iter()
+                .map(|s| {
+                    (0..dim)
+                        .map(|x| w[x] * edge(s.vertices()[0], s.vertices()[1], x))
+                        .sum()
+                })
+                .collect()
+        };
+        let product: f64 = (0..dim).map(|x| a[x] * b[x]).sum();
+        let found = inner(1, &line(&a), &line(&b));
+        assert!((found - product * volume).abs() < 1e-12, "{dim}D: {found}");
+
+        if dim == 3 {
+            let flux = |w: &[f64; 3]| -> Vec<f64> {
+                m.complex().skeletons()[2]
+                    .simplices()
+                    .iter()
+                    .map(|s| {
+                        let e = |t: usize, x: usize| edge(s.vertices()[0], s.vertices()[t], x % 3);
+                        (0..3)
+                            .map(|x| {
+                                let area = e(1, x + 1) * e(2, x + 2) - e(1, x + 2) * e(2, x + 1);
+                                w[x] * area / 2.0
+                            })
+                            .sum()
+                    })
+                    .collect()
+            };
+            let found = inner(2, &flux(&a), &flux(&b));
+            assert!((found - product * volume).abs() < 1e-12, "fluxes: {found}");
+        }
+    }
+}
+
+/// Fixing an edge leaves the masked gradient M₁-orthogonal only for a diagonal `M₁`, so the
+/// constrained projections refuse the coupled mass of a triangulation. The unconstrained one
+/// removes the divergence.
+#[test]
+fn only_the_unconstrained_leray_projection_takes_a_coupled_mass() {
+    let m = fan(1.0);
+    let n1 = count(&m, 1);
+    let field = CausalTensor::new(cochain(n1, 5), vec![n1]).expect("lengths agree");
+
+    let projected = m.leray_project(&field).expect("the solve converges");
+    let divergence = m.codifferential_of(projected.projected().as_slice(), 1);
+    assert!(sup(divergence.as_slice()) < 1e-8, "{divergence:?}");
+
+    let refused = m.leray_project_constrained_opts(&field, &[0], &HodgeDecomposeOptions::default());
+    assert!(
+        matches!(&refused, Err(e) if e.to_string().contains("diagonal grade-1 Hodge star")),
+        "{refused:?}"
+    );
+}
+
+/// `M₁ δβ = ∂₂ M₂ β` on two triangles, to the resolution of the scalar.
+fn assert_delta_solves_the_edge_mass_system<R>()
+where
+    R: RealField
+        + Float
+        + MaybeParallel
+        + FromPrimitive
+        + Default
+        + std::iter::Sum
+        + std::fmt::Debug,
+{
+    let r = |x: f64| R::from_f64(x).expect("the value lifts");
+    let points = [0.0, 0.0, 4.0, 0.0, 3.5, 3.0, 0.5, 3.5].map(r);
+    let complex = PointCloud::new(
+        CausalTensor::new(points.to_vec(), vec![4, 2]).expect("four points"),
+        CausalTensor::new(vec![R::one(); 4], vec![4]).expect("one weight per point"),
+        0,
+    )
+    .and_then(|cloud| cloud.triangulate_delaunay())
+    .expect("a convex quadrilateral triangulates");
+    let (n1, n2) = (complex.num_cells(1), complex.num_cells(2));
+    assert!(n1 == 5 && n2 == 2, "{n1} edges, {n2} triangles");
+    let metric = ReggeGeometry::new(
+        CausalTensor::new(vec![R::one(); n1], vec![n1]).expect("one length per edge"),
+    );
+    let total = 4 + n1 + n2;
+    let data = CausalTensor::new(vec![R::zero(); total], vec![total]).expect("lengths agree");
+    let m = Manifold::with_metric(complex, data, Some(metric), 0).expect("the mesh is a manifold");
+
+    let beta = [r(1.0), r(-0.5)];
+    let delta = m.codifferential_of(&beta, 2);
+    let stars = m.complex().hodge_star_operators().expect("a regular mesh");
+    let boundary = m.complex().boundary_matrix(2);
+    let right: Vec<R> = (0..n1)
+        .map(|i| {
+            (0..n2).fold(R::zero(), |acc, j| {
+                let weighted = stars[2].get_value_at(j, j) * beta[j];
+                match boundary.get_value_at(i, j) {
+                    0 => acc,
+                    s if s > 0 => acc + weighted,
+                    _ => acc - weighted,
+                }
+            })
+        })
+        .collect();
+    let magnitude = right.iter().fold(R::zero(), |m, &x| m + Real::abs(x));
+    let tolerance = r(8.0) * <R as Real>::epsilon() * magnitude;
+    for (i, &b) in right.iter().enumerate() {
+        let left = (0..n1).fold(R::zero(), |acc, j| {
+            acc + stars[1].get_value_at(i, j) * delta.as_slice()[j]
+        });
+        assert!(
+            Real::abs(left - b) <= tolerance,
+            "edge {i}: {left:?} vs {b:?}"
+        );
+    }
+}
+
+#[test]
+fn delta_solves_the_edge_mass_system_in_every_precision() {
+    assert_delta_solves_the_edge_mass_system::<f32>();
+    assert_delta_solves_the_edge_mass_system::<f64>();
+    assert_delta_solves_the_edge_mass_system::<Float106>();
+    assert_delta_solves_the_edge_mass_system::<BFloat16>();
 }

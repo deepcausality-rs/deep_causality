@@ -175,12 +175,11 @@ fn triangle_with_star_zero(
     Manifold::with_metric(complex, data, Some(regge), 0).unwrap()
 }
 
-/// The mass weighting of the grade-0 Poisson solve is the diagonal of `⋆₀`.
-/// Adding an off-diagonal entry to `⋆₀` — stored ahead of that row's diagonal —
-/// leaves the diagonal it extracts unchanged, so the Leray projection is
-/// identical to the one computed against the purely diagonal star.
+/// The Leray projection solves `∂₁ ⋆₁ d φ = ∂₁ ⋆₁ ω`, which does not contain `⋆₀`. The inverse of
+/// `⋆₀` in `δ` and the weighting of the Poisson solve by `⋆₀` cancel, so a coupled vertex mass
+/// gives the projection of the diagonal one.
 #[test]
-fn star_diag_ignores_off_diagonal_entries_of_the_hodge_star() {
+fn the_leray_projection_does_not_depend_on_the_vertex_mass() {
     use deep_causality_linear::CsrMatrix;
 
     let diagonal =
@@ -188,7 +187,13 @@ fn star_diag_ignores_off_diagonal_entries_of_the_hodge_star() {
     let with_off_diagonal = CsrMatrix::from_triplets(
         3,
         3,
-        &[(0, 0, 1.0f64), (1, 0, 0.25), (1, 1, 1.0), (2, 2, 1.0)],
+        &[
+            (0, 0, 1.0f64),
+            (0, 1, 0.25),
+            (1, 0, 0.25),
+            (1, 1, 1.0),
+            (2, 2, 1.0),
+        ],
     )
     .unwrap();
 
@@ -201,14 +206,14 @@ fn star_diag_ignores_off_diagonal_entries_of_the_hodge_star() {
         .leray_project(&field)
         .expect("plain projection on a triangle converges");
 
-    assert_eq!(
-        reference.projected().as_slice(),
-        perturbed.projected().as_slice()
-    );
-    assert_eq!(
-        reference.potential().as_slice(),
-        perturbed.potential().as_slice()
-    );
+    for (a, b) in [
+        (reference.projected(), perturbed.projected()),
+        (reference.potential(), perturbed.potential()),
+    ] {
+        for (x, y) in a.as_slice().iter().zip(b.as_slice()) {
+            assert!((x - y).abs() < 1e-12, "{x} vs {y}");
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -5,7 +5,7 @@
 
 //! Getter methods for SimplicialComplex fields.
 
-use crate::types::simplicial_complex::lazy_hodge_star::build_lumped_mass_hodge_star;
+use crate::types::simplicial_complex::lazy_hodge_star::build_whitney_hodge_star;
 use crate::{SimplicialComplex, Skeleton, TopologyError};
 use deep_causality_algebra::RealField;
 use deep_causality_linear::CsrMatrix;
@@ -42,7 +42,9 @@ impl<T> SimplicialComplex<T>
 where
     T: RealField + FromPrimitive,
 {
-    /// Returns the lumped-mass Hodge ⋆ operators, building them lazily on the
+    /// Returns the Hodge ⋆ operators, one mass matrix of the Whitney forms per grade: diagonal at
+    /// the vertices (lumped) and at the top grade, coupling the simplices of a common top cell at
+    /// the grades between. They are built lazily on the
     /// first invocation when the complex was constructed via
     /// [`SimplicialComplex::with_geometry`].
     ///
@@ -52,7 +54,8 @@ where
     ///
     /// 1. **Degenerate top simplex.** The complex contains a top-dimensional
     ///    simplex of volume at most `T::epsilon() * 100` times the `n`-th power
-    ///    of its longest edge, with `n` its dimension, or one of a dimension
+    ///    of its longest edge, with `n` its dimension (`√ε / n!` where that is
+    ///    the smaller factor, as for `BFloat16`), or one of a dimension
     ///    above that of the ambient space. The message contains the substrings
     ///    `"top-dimensional simplex"` and `"below tolerance"`.
     /// 2. **No geometric data available.** The complex was constructed via
@@ -79,7 +82,7 @@ where
                 "hodge_star_operators: geometric data is not available; this complex was constructed without coordinates and without pre-supplied Hodge ⋆ operators".to_string(),
             )
         })?;
-        let ops = build_lumped_mass_hodge_star(&self.skeletons, &geom.coords, geom.ambient_dim)?;
+        let ops = build_whitney_hodge_star(&self.skeletons, &geom.coords, geom.ambient_dim)?;
         let _ = self.hodge_star_operators.set(ops);
         Ok(self.hodge_star_operators.get().unwrap())
     }

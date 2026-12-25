@@ -21,7 +21,17 @@ use crate::types::lattice_complex::{LatticeCell, LatticeComplex};
 use crate::types::manifold::differential::stencil::bilinear_op::BilinearOp;
 use crate::types::manifold::differential::stencil::stencil_op::StencilOp;
 
-/// Extract the diagonal of a (diagonal) Hodge star matrix.
+/// Whether a Hodge star matrix stores no entry off its diagonal.
+pub(in crate::types::manifold::differential) fn is_diagonal<R: RealField>(
+    star: &CsrMatrix<R>,
+) -> bool {
+    let ptr = star.row_indices();
+    (0..star.shape().0).all(|i| {
+        (ptr[i]..ptr[i + 1]).all(|e| star.col_indices()[e] == i || star.values()[e].is_zero())
+    })
+}
+
+/// Extract the diagonal of a Hodge star matrix.
 pub(in crate::types::manifold::differential) fn star_diag<R>(
     star: &CsrMatrix<R>,
     n: usize,

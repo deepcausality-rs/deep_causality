@@ -9,7 +9,7 @@
 //! `k`-simplex in `n` dimensions scales with the unit to the power `n − 2k`.
 
 use deep_causality_algebra::RealField;
-use deep_causality_num::{Float, FromPrimitive, lift};
+use deep_causality_num::{BFloat16, Float, Float106, FromPrimitive, lift};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{PointCloud, SimplicialComplex};
 use std::iter::Sum;
@@ -231,4 +231,42 @@ fn test_a_mass_outside_the_range_of_the_scalar_is_an_error() {
         let err = complex.hodge_star_operators().expect_err("out of range");
         assert!(err.to_string().contains("outside the range"), "{err}");
     }
+}
+
+/// Regular simplices are far from flat at every precision, also where `100·ε` is close to one.
+#[test]
+fn test_regular_simplices_are_sound_cells_in_every_precision() {
+    fn check<R: Scalar>(slack: f64) {
+        for unit in [0.125, 1.0, 8.0] {
+            let unit = lift::<R>(unit);
+            let complex = cloud(&[[0.0, 0.0], [1.0, 0.0], [0.5, 0.875]], unit)
+                .triangulate_delaunay()
+                .expect("a triangle");
+            let inverse_area = masses(&complex, 2)[0] * unit * unit;
+            let want = R::one() / lift::<R>(0.4375);
+            assert!(
+                Float::abs(inverse_area - want) < lift(slack),
+                "{inverse_area:?}"
+            );
+
+            // Four unit vectors and (φ/2)(1, 1, 1, 1) are the corners of a regular 4-simplex.
+            let g = 1.618;
+            let corners = [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+                [g / 2.0, g / 2.0, g / 2.0, g / 2.0],
+            ];
+            let complex = cloud(&corners, unit)
+                .triangulate(lift::<R>(2.0) * unit)
+                .expect("a 4-simplex");
+            assert_eq!(complex.skeletons()[4].simplices().len(), 1);
+            assert!(complex.hodge_star_operators().is_ok());
+        }
+    }
+    check::<BFloat16>(0.1);
+    check::<f32>(1e-5);
+    check::<f64>(1e-13);
+    check::<Float106>(1e-28);
 }

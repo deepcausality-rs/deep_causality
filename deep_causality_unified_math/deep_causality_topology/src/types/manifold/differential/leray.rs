@@ -21,6 +21,7 @@
 use core::fmt::{Debug, Display};
 
 use deep_causality_algebra::RealField;
+use deep_causality_linear::CsrMatrix;
 use deep_causality_num::FromPrimitive;
 use deep_causality_tensor::CausalTensor;
 
@@ -154,10 +155,13 @@ where
     /// An empty `constrained_edges` delegates to
     /// [`Self::leray_project_opts`] (bit-identical periodic path).
     ///
+    /// A non-empty set needs a diagonal `M₁`, which a lattice has. The Whitney mass matrix of a
+    /// simplicial complex of dimension 2 or higher couples edges and is refused.
+    ///
     /// # Errors
     /// * `TopologyError::DimensionMismatch` on a field-length mismatch.
-    /// * `TopologyError::InvalidInput` when the manifold has no metric or
-    ///   an edge index is out of range.
+    /// * `TopologyError::InvalidInput` when the manifold has no metric,
+    ///   an edge index is out of range or `M₁` is not diagonal.
     /// * `TopologyError::HodgeDecompositionFailed` when the CG solve does
     ///   not converge (or a non-positive tolerance is supplied).
     pub fn leray_project_constrained_opts(
@@ -449,6 +453,7 @@ where
         let star1 = metric
             .hodge_star_matrix(self.complex(), 1)
             .map_err(|e| TopologyError::InvalidInput(format!("hodge star (grade 1): {e}")))?;
+        require_diagonal(star1.as_ref())?;
         let mass_full = super::stencil::build::star_diag(star1.as_ref(), n1);
         let mut mass_free = mass_full.clone();
         for &e in zeroed_edges.iter().chain(prescribed_edges.iter()) {
@@ -809,6 +814,7 @@ where
         let star1 = metric
             .hodge_star_matrix(self.complex(), 1)
             .map_err(|e| TopologyError::InvalidInput(format!("hodge star (grade 1): {e}")))?;
+        require_diagonal(star1.as_ref())?;
         let mass_full = super::stencil::build::star_diag(star1.as_ref(), n1);
         let mut mass_free = mass_full.clone();
         for &e in zeroed_edges.iter().chain(prescribed_edges.iter()) {
@@ -1033,4 +1039,18 @@ where
 
         Ok(gap)
     }
+}
+
+/// The projections with fixed edges, a reference face or weighted rows divide by the grade-1 mass
+/// edge by edge, and masking the gradient on the fixed edges is the orthogonal projection only
+/// when no fixed edge is coupled to a free one.
+fn require_diagonal<R: RealField>(star1: &CsrMatrix<R>) -> Result<(), TopologyError> {
+    if super::stencil::build::is_diagonal(star1) {
+        return Ok(());
+    }
+    Err(TopologyError::InvalidInput(
+        "constrained and open Leray projections require a diagonal grade-1 Hodge star, which a \
+         lattice has; the grade-1 mass matrix of this complex couples edges"
+            .to_string(),
+    ))
 }

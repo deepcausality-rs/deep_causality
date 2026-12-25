@@ -159,28 +159,29 @@ fn triangle_with_handmade_star_zero(
     Manifold::with_metric(complex, data, Some(regge), 0).unwrap()
 }
 
-/// `δ` divides row `i` by the `(i, i)` entry of `⋆_{k-1}`. A row that stores an
-/// off-diagonal entry ahead of its diagonal must be scanned past, not read at
-/// its first entry; a row that stores no diagonal at all has no mass to divide
-/// by and yields zero.
+/// `δ` inverts `⋆_{k-1}` and not only its diagonal, and a cell that stores no
+/// diagonal has no mass to divide by and yields zero.
 ///
-/// `⋆₀` here is `(0,0) = 1`, row 1 = `[(0, 0.5), (1, 2.0)]`, row 2 empty, and
-/// `⋆₁` is the identity, so `δω = ⋆₀⁻¹ ∂₁ ω` on `ω = (1, 2, 3)` is
-/// `(-3/1, -2/2, 0) = (-3, -1, 0)`.
+/// `⋆₀` here is `[[1, 0.5], [0.5, 2]]` on the first two vertices with row 2 empty, and
+/// `⋆₁` is the identity. On `ω = (1, 2, 3)` the first two entries of `∂₁ ω` are
+/// `(-3, -2)`, so `δω = (-20/7, -2/7, 0)`.
 #[test]
-fn codifferential_scans_past_off_diagonal_mass_and_zeroes_a_massless_row() {
+fn codifferential_inverts_a_coupled_mass_and_zeroes_a_massless_row() {
     use deep_causality_linear::CsrMatrix;
 
     let star_zero = CsrMatrix::from_triplets(
         3,
         3,
-        &[(0, 0, 1.0f64), (1, 0, 0.5), (1, 1, 2.0)], // row 2 carries no entry at all
+        &[(0, 0, 1.0f64), (0, 1, 0.5), (1, 0, 0.5), (1, 1, 2.0)], // row 2 carries no entry at all
     )
     .unwrap();
     let m = triangle_with_handmade_star_zero(star_zero);
 
     let out = m.codifferential_of(&[1.0, 2.0, 3.0], 1);
-    assert_eq!(out.as_slice(), [-3.0f64, -1.0, 0.0].as_slice());
+    let expected = [-20.0 / 7.0, -2.0 / 7.0, 0.0];
+    for (o, e) in out.as_slice().iter().zip(expected) {
+        assert!((o - e).abs() < 1e-14, "{o} vs {e}");
+    }
 }
 
 /// A complex built without coboundary operators has the exterior derivative of its boundary

@@ -79,9 +79,9 @@ fn associated_complex_type_compiles_through_generic_bound() {
     _accepts_paired::<f64, _>(&m);
 }
 
-/// `⋆_k` is `n_k × n_k`, holds one entry per k-cell and nothing off the diagonal, and every entry
-/// is a positive volume ratio.
-fn assert_square_positive_diagonal<M>(metric: &M, complex: &M::Complex)
+/// `⋆_k` is `n_k × n_k`, symmetric and positive on the diagonal, and stores nothing off the
+/// diagonal at a grade outside `coupled`.
+fn assert_square_symmetric_mass<M>(metric: &M, complex: &M::Complex, coupled: &[usize])
 where
     M: HasHodgeStar<f64>,
 {
@@ -96,6 +96,12 @@ where
                 let entry = star.get_value_at(row, col);
                 if row == col {
                     assert!(entry > 0.0, "grade {k}, cell {row}: {entry}");
+                } else if coupled.contains(&k) {
+                    assert_eq!(
+                        entry,
+                        star.get_value_at(col, row),
+                        "grade {k}, ({row}, {col})"
+                    );
                 } else {
                     assert_eq!(entry, 0.0, "grade {k}, ({row}, {col})");
                 }
@@ -105,7 +111,7 @@ where
 }
 
 #[test]
-fn both_backends_vend_a_square_positive_diagonal_per_grade() {
+fn both_backends_vend_a_square_symmetric_mass_per_grade() {
     // Two triangles sharing an edge: 4 vertices, 5 edges, 2 faces, so n_k differs from n_{2-k} and
     // a degree-changing operator would not be square.
     let points = CausalTensor::new(vec![0.0, 0.0, 1.0, 0.0, 0.9, 0.8, 0.1, 0.9], vec![4, 2])
@@ -118,12 +124,12 @@ fn both_backends_vend_a_square_positive_diagonal_per_grade() {
     assert_eq!(counts, [4, 5, 2]);
     // The operators come from the complex's coordinates.
     let regge = ReggeGeometry::new(CausalTensor::new(vec![1.0; 5], vec![5]).expect("per edge"));
-    assert_square_positive_diagonal(&regge, &simplicial);
+    assert_square_symmetric_mass(&regge, &simplicial, &[1]);
 
     // Unequal extents and unequal spacings, one axis open.
     let lattice = LatticeComplex::<3, f64>::new([3, 4, 5], [true, false, true]);
     let cubical = CubicalReggeGeometry::<3, f64>::per_axis([0.5, 2.0, 3.0]);
-    assert_square_positive_diagonal(&cubical, &lattice);
+    assert_square_symmetric_mass(&cubical, &lattice, &[]);
 }
 
 #[test]

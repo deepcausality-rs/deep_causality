@@ -218,7 +218,8 @@ where
     /// 3. No duplicate input points (within `T::epsilon() * max_extent`).
     /// 4. Input points must not all be collinear: some point must lie farther
     ///    from the line through the first two than `T::epsilon() * 100` times
-    ///    the size of the cloud.
+    ///    the size of the cloud. For `BFloat16` the factor is `√ε`, and this
+    ///    holds for the multiples of `ε` below as well.
     ///
     /// Cocircular inputs (e.g. the four corners of the unit square on the
     /// unit circle) are accepted with a deterministic tiebreak: the
@@ -276,7 +277,8 @@ where
                 i, j
             )));
         }
-        let tol = T::epsilon() * lift::<T>(100.0);
+        // √ε is the smaller one for a scalar of few digits, where 100·ε is close to one.
+        let tol = (T::epsilon() * lift::<T>(100.0)).min(T::epsilon().sqrt());
         let extent = largest_extent(coords, n, 2);
         let Some((third, side)) = first_off_line(coords, n, extent, tol) else {
             return Err(TopologyError::PointCloudError(

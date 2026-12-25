@@ -124,7 +124,7 @@ where
     /// The returned `SimplicialComplex<T>` carries the input coordinates as
     /// geometric data for lazy Hodge ⋆ population. The Hodge ⋆ vector is not
     /// built here; the first call to
-    /// [`SimplicialComplex::hodge_star_operators`] performs the lumped-mass
+    /// [`SimplicialComplex::hodge_star_operators`] performs the
     /// build. Topological consumers (clique-complex, Euler characteristic,
     /// persistent homology) that never access the Hodge ⋆ surface succeed on
     /// any input geometry, including geometrically-degenerate clique complexes

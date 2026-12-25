@@ -68,8 +68,10 @@ fn test_exterior_derivative_out_of_bounds() {
 }
 
 // The Whitney masses of the triangle: M_0 = |T| / 3 = 1/6 per vertex, M_2 = 1 / |T| = 2, and
-//     M_1[e_ij] = (|T| / 6) (|grad l_i|^2 + |grad l_j|^2 - grad l_i . grad l_j)
-// with grad l_0 = (-1,-0.5), grad l_1 = (1,-0.5), grad l_2 = (0,1): 13/48, 11/48, 11/48.
+//     M_1[e_ij, e_kl] = I_ik g_jl - I_il g_jk - I_jk g_il + I_jl g_ik,
+// where g_ab = grad l_a . grad l_b and I_ab = |T| (1 + delta_ab) / 12. With grad l_0 = (-1,-0.5),
+// grad l_1 = (1,-0.5), grad l_2 = (0,1), on the edges (01), (02), (12), 48 M_1 is
+//     [[13, 3, -3], [3, 11, 1], [-3, 1, 11]].
 
 #[test]
 fn test_hodge_star_k0() {
@@ -80,7 +82,7 @@ fn test_hodge_star_k0() {
 #[test]
 fn test_hodge_star_k1() {
     let star1 = setup_triangle_manifold().hodge_star(1);
-    assert_close(star1.as_slice(), &[13.0 / 48.0, 22.0 / 48.0, 33.0 / 48.0]);
+    assert_close(star1.as_slice(), &[10.0 / 48.0, 28.0 / 48.0, 32.0 / 48.0]);
 }
 
 #[test]
@@ -91,9 +93,9 @@ fn test_hodge_star_k2() {
 
 #[test]
 fn test_codifferential_of_the_stored_one_form() {
-    // M_1 w = (13, 22, 33)/48, summed into each vertex with the incidence sign and divided by 1/6.
+    // M_1 w = (10, 28, 32)/48, summed into each vertex with the incidence sign and divided by 1/6.
     let delta = setup_triangle_manifold().codifferential(1);
-    assert_close(delta.as_slice(), &[-35.0 / 8.0, -20.0 / 8.0, 55.0 / 8.0]);
+    assert_close(delta.as_slice(), &[-38.0 / 8.0, -22.0 / 8.0, 60.0 / 8.0]);
 }
 
 #[test]
@@ -105,7 +107,9 @@ fn test_hodge_star_out_of_bounds() {
 
 #[test]
 fn test_laplacian_scalar_field_geometric() {
-    // At vertex 0: 6 (13/48 (10 - 20) + 11/48 (10 - 30)) = -175/4, and likewise at the others.
+    // The field is linear with gradient (10, 15), so the value at vertex i is
+    // -|T| grad l_i . (10, 15) / (|T| / 3) with the sign of the positive Laplacian:
+    // 3 (-17.5, 2.5, 15).
     let laplacian = setup_triangle_manifold().laplacian(0);
-    assert_close(laplacian.as_slice(), &[-43.75, 2.5, 41.25]);
+    assert_close(laplacian.as_slice(), &[-52.5, 7.5, 45.0]);
 }
