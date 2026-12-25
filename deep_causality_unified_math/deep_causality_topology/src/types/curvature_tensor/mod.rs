@@ -403,7 +403,15 @@ where
             return zero;
         }
 
-        let Some(metric) = invert_square(inverse_metric, dim) else {
+        // Each axis is rescaled so that the entries of the inverse metric are of order one. K does not
+        // depend on the basis, while a product of three entries `1/r²` underflows `f32` from about
+        // `r = 1e8`. The scales are powers of two, so the rescaling itself does not round.
+        let scales: Vec<T> = inverse_metric.chunks(dim).map(axis_scale).collect();
+        let inverse_metric: Vec<T> = (0..dim * dim)
+            .map(|t| inverse_metric[t] / scales[t / dim] / scales[t % dim])
+            .collect();
+
+        let Some(metric) = invert_square(&inverse_metric, dim) else {
             return <T as Float>::nan();
         };
 
@@ -414,6 +422,11 @@ where
 
         // Helper to get inverse metric component g^{ij}
         let g_inv = |i: usize, j: usize| -> T { inverse_metric[i * dim + j] };
+
+        // R^d_mnp on the rescaled axes
+        let riemann = |d: usize, m: usize, n: usize, p: usize| -> T {
+            self.get(d, m, n, p) * scales[m] * scales[n] / scales[d] * scales[p]
+        };
 
         let total = dim * dim * dim * dim;
         let mut r_up = vec![zero; total];
@@ -428,7 +441,7 @@ where
                             for n in 0..dim {
                                 for p in 0..dim {
                                     // R^d_mnp from stored format
-                                    let r_d_mnp = self.get(d, m, n, p);
+                                    let r_d_mnp = riemann(d, m, n, p);
                                     sum += g_inv(a, m) * g_inv(b, n) * g_inv(c, p) * r_d_mnp;
                                 }
                             }
@@ -447,7 +460,7 @@ where
                     for d in 0..dim {
                         let mut sum = zero;
                         for e in 0..dim {
-                            sum += metric[d * dim + e] * self.get(e, a, b, c);
+                            sum += metric[d * dim + e] * riemann(e, a, b, c);
                         }
                         r_down[idx4(a, b, c, d)] = sum;
                     }
@@ -600,6 +613,30 @@ where
 
         max_violation
     }
+}
+
+/// The power of two `s` with `s² <= m < 4s²` for the largest magnitude `m` of a row, or one where
+/// `m` is zero or not finite.
+fn axis_scale<T>(row: &[T]) -> T
+where
+    T: Field + Copy + PartialOrd + Float + FromPrimitive,
+{
+    let (zero, one, two) = (lift::<T>(0.0), lift::<T>(1.0), lift::<T>(2.0));
+    let largest = row.iter().fold(zero, |max, &x| {
+        let size = Float::abs(x);
+        if size > max { size } else { max }
+    });
+    let mut scale = one;
+    if largest == zero || !Float::is_finite(largest) {
+        return scale;
+    }
+    while largest / scale / scale < one {
+        scale /= two;
+    }
+    while largest / scale / scale >= two * two {
+        scale *= two;
+    }
+    scale
 }
 
 /// Inverts a row-major `dim × dim` matrix by Gauss-Jordan elimination with partial pivoting.

@@ -9,7 +9,9 @@
 //! `R_μν = R^ρ_μρν` is the Ricci tensor and a sphere has positive scalar curvature
 //! (Misner, Thorne & Wheeler, *Gravitation*, 1973, eq. 8.47).
 
+use deep_causality_algebra::Field;
 use deep_causality_metric::Metric;
+use deep_causality_num::{Float, FromPrimitive, lift};
 use deep_causality_tensor::{CausalTensor, Tensor};
 use deep_causality_topology::{CurvatureSymmetry, CurvatureTensor};
 
@@ -695,4 +697,38 @@ fn kretschmann_of_sphere_times_plane_in_a_skewed_basis() {
     );
     let k = t.kretschmann_scalar_with_metric(&inverse);
     assert!((k - 4.0).abs() < 1e-9, "got {k}");
+}
+
+/// `K` of the constant curvature 0.25 on spherical axes at the distance `r`, where the angular
+/// entries of the metric are of order `r²`. The value is `2n(n − 1) / 16 = 1.5` at every distance.
+fn kretschmann_on_spherical_axes<T>(r: f64) -> f64
+where
+    T: Field + Copy + Default + PartialOrd + Float + FromPrimitive + Into<f64>,
+{
+    let metric = [-1.0, 1.0, r * r, 0.5 * r * r];
+    let g = |i: usize, j: usize| if i == j { metric[i] } else { 0.0 };
+    let delta = |i: usize, j: usize| f64::from(u8::from(i == j));
+    let t = CurvatureTensor::<T>::from_generator(
+        4,
+        Metric::Euclidean(4),
+        CurvatureSymmetry::Riemann,
+        |a, b, m, n| lift(0.25 * (delta(a, m) * g(b, n) - delta(a, n) * g(b, m))),
+    );
+    let inverse: Vec<T> = (0..16)
+        .map(|i| lift(if i % 5 == 0 { 1.0 / metric[i / 5] } else { 0.0 }))
+        .collect();
+    t.kretschmann_scalar_with_metric(&inverse).into()
+}
+
+#[test]
+fn kretschmann_on_spherical_axes_does_not_depend_on_distance() {
+    // 1.5e11 m is the distance from the Earth to the Sun.
+    for r in [1e-8, 1.0, 1e8, 1.5e11] {
+        let k = kretschmann_on_spherical_axes::<f32>(r);
+        assert!((k - 1.5).abs() < 1e-6, "f32, r = {r}: {k}");
+    }
+    for r in [1e-60, 1.0, 1e8, 1e60] {
+        let k = kretschmann_on_spherical_axes::<f64>(r);
+        assert!((k - 1.5).abs() < 1e-14, "f64, r = {r}: {k}");
+    }
 }
