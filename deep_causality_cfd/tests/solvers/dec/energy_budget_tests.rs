@@ -10,7 +10,9 @@
 //! and fused-vs-generic agreement. The instability *localization* run is
 //! the `#[ignore]`d probe at the bottom (release, explicit invocation).
 
-use deep_causality_cfd::{DecNsRate, DecNsSolver, VelocityOneForm, dec_kinetic_energy};
+use deep_causality_cfd::{
+    BodyForceOneForm, DecNsRate, DecNsSolver, VelocityOneForm, dec_kinetic_energy,
+};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
     ChainComplex, CubicalReggeGeometry, HodgeDecomposeOptions, LatticeComplex, Manifold,
@@ -203,5 +205,54 @@ fn budget_localizes_the_instability() {
                 break;
             }
         }
+    }
+}
+
+/// Two waves on a torus with unequal spacings, `u = (2 + sin ky, 0)` and `g = (0.5 + sin ky, 0)`, under
+/// viscosity `ν`: the powers are `V(1 + ½)` for the force and `−½ V ν λ` for the viscous term, with
+/// `λ = (2 − 2cos(k dy))/dy²`.
+#[test]
+fn budget_terms_have_their_closed_forms_on_unequal_spacings() {
+    let (shape, dx) = ([4usize, 10usize], [0.5, 0.3]);
+    let lattice = LatticeComplex::<2, f64>::new(shape, [true, true]);
+    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let m =
+        Manifold::from_cubical_with_metric(lattice, data, CubicalReggeGeometry::per_axis(dx), 0);
+    let theta = 2.0 * std::f64::consts::PI / shape[1] as f64;
+    let along_x = |mean: f64| {
+        let edges: Vec<f64> = m
+            .complex()
+            .iter_cells(1)
+            .map(|c| {
+                if c.orientation() == 1 {
+                    dx[0] * (mean + (theta * c.position()[1] as f64).sin())
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let len = edges.len();
+        CausalTensor::new(edges, vec![len]).unwrap()
+    };
+    let force = BodyForceOneForm::new(along_x(0.5), &m).unwrap();
+    let u = VelocityOneForm::new(along_x(2.0), &m).unwrap();
+    let nu = 0.2;
+    let volume = (4.0 * dx[0]) * (10.0 * dx[1]);
+    let lambda = (2.0 - 2.0 * theta.cos()) / (dx[1] * dx[1]);
+    let rate = || DecNsRate::new(&m, nu, Some(&force)).unwrap();
+    for rate in [rate(), rate().with_generic_assembly()] {
+        let b = rate
+            .energy_budget(&u, &HodgeDecomposeOptions::default())
+            .unwrap();
+        assert!((b.body_force() - 1.5 * volume).abs() < 1e-11, "{b:?}");
+        assert!(
+            (b.viscous() + 0.5 * volume * nu * lambda).abs() < 1e-11,
+            "{b:?}"
+        );
+        assert!(b.convective().abs() < 1e-11, "{b:?}");
+        assert!((b.projected() - b.unprojected_sum()).abs() < 1e-10, "{b:?}");
+        let sum = b.convective() + b.viscous() + b.body_force();
+        assert_eq!(b.unprojected_sum(), sum);
     }
 }

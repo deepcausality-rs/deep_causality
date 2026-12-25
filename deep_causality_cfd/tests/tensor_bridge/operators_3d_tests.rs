@@ -184,3 +184,51 @@ fn quantize_3d_rejects_bad_shape() {
     let bad = CausalTensor::new(vec![0.0; 4 * 4 * 3], vec![4, 4, 3]).unwrap();
     assert!(quantize_3d(&bad, &full()).is_err());
 }
+
+#[test]
+fn operators_match_the_stencil_matrix_on_an_unequal_grid() {
+    // Every matrix entry for lx, ly, lz and dx, dy, dz all different: column (a, b, c) is the action on
+    // the unit field there. The divergence takes that unit field on all three components.
+    let (lx, ly, lz) = (1usize, 3usize, 2usize);
+    let (nx, ny, nz) = (1usize << lx, 1usize << ly, 1usize << lz);
+    let (dx, dy, dz) = (0.5f64, 0.2f64, 0.3f64);
+    let t = full();
+    let gx = gradient_x_3d::<f64>(lx, ly, lz, dx, &t).unwrap();
+    let gy = gradient_y_3d::<f64>(lx, ly, lz, dy, &t).unwrap();
+    let gz = gradient_z_3d::<f64>(lx, ly, lz, dz, &t).unwrap();
+    let lap = laplacian_3d::<f64>(lx, ly, lz, dx, dy, dz, &t).unwrap();
+    for col in 0..nx * ny * nz {
+        let (a, b, c) = (col / (ny * nz), (col / nz) % ny, col % nz);
+        let hit = |i: usize, j: usize, k: usize| {
+            f64::from(u8::from(i % nx == a && j % ny == b && k % nz == c))
+        };
+        let e = quantize_3d(&field3d(nx, ny, nz, hit), &t).unwrap();
+        let act = |op: &CausalTensorTrainOperator<f64>| {
+            dequantize_3d(&op.apply(&e, &t).unwrap(), lx, ly, lz).unwrap()
+        };
+        let (cx, cy, cz, cl) = (act(&gx), act(&gy), act(&gz), act(&lap));
+        let div = divergence_3d(&e, &e, &e, &gx, &gy, &gz, &t).unwrap();
+        let div = dequantize_3d(&div, lx, ly, lz).unwrap();
+        for row in 0..nx * ny * nz {
+            let (i, j, k) = (row / (ny * nz), (row / nz) % ny, row % nz);
+            let x = (hit(i + 1, j, k), hit(i + nx - 1, j, k));
+            let y = (hit(i, j + 1, k), hit(i, j + ny - 1, k));
+            let z = (hit(i, j, k + 1), hit(i, j, k + nz - 1));
+            let two = 2.0 * hit(i, j, k);
+            let d = |s: (f64, f64), h: f64| (s.0 - s.1) / (2.0 * h);
+            let d2 = |s: (f64, f64), h: f64| (s.0 + s.1 - two) / (h * h);
+            let (wx, wy, wz) = (d(x, dx), d(y, dy), d(z, dz));
+            let near = |got: f64, want: f64, what: &str| {
+                assert!(
+                    (got - want).abs() < 1e-11,
+                    "{what}[{row},{col}] = {got}, want {want}"
+                );
+            };
+            near(cx.as_slice()[row], wx, "Dx");
+            near(cy.as_slice()[row], wy, "Dy");
+            near(cz.as_slice()[row], wz, "Dz");
+            near(cl.as_slice()[row], d2(x, dx) + d2(y, dy) + d2(z, dz), "L");
+            near(div.as_slice()[row], wx + wy + wz, "div");
+        }
+    }
+}

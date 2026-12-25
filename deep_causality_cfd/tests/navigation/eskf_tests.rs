@@ -8,15 +8,20 @@
 //! shrinks it and pulls the estimate toward the fix, and the closed loop reacquires — the load-bearing
 //! filter behaviour the navigation gate rests on.
 
+use deep_causality_algebra::RealField;
 use deep_causality_cfd::{InsErrorState, NAV_STATES, NavFilter, nav_transition_matrix};
+use deep_causality_num::{Float, Float106, FromPrimitive};
 
 #[test]
 fn f_matrix_matches_propagate() {
     // F·x must equal the state propagation of x (one consistent linearisation for state + covariance).
     let dt = 0.02;
     let f = [3.0, -1.0, 9.81];
-    let x =
-        InsErrorState::from_biases([0.1, -0.2, 0.05], [1e-3, 2e-3, -1e-3]).with_clock(0.3, 4e-9);
+    // Every component is non-zero, so each coupling of the matrix contributes.
+    let x = InsErrorState::from_array([
+        5.0, -3.0, 2.0, 0.4, 0.7, -0.6, 0.01, -0.03, 0.02, 0.1, -0.2, 0.05, 1e-3, 2e-3, -1e-3, 0.3,
+        4e-2,
+    ]);
     let mat = nav_transition_matrix(dt, f);
     let xv = x.to_array();
     let fx: [f64; 17] = core::array::from_fn(|i| (0..17).fold(0.0, |s, j| s + mat[i][j] * xv[j]));
@@ -511,3 +516,217 @@ const EXPECTED_COV00: f64 = {
     let k0 = 4.0 / 5.0;
     ((1.0 - k0) * 4.0) * (1.0 - k0) + (1.0 * k0) * k0
 };
+
+// ── Closed forms ──────────────────────────────────────────────────────────────────────────────────
+
+/// `n` fixes `z_k = k` of a constant scalar with prior `N(0, p0)` and measurement variance `r`.
+/// Returns the estimate and the variance of the measured axis.
+fn fold_constant<R: RealField + FromPrimitive>(p0: f64, r: f64, n: usize) -> (R, R) {
+    let lift = |v: f64| R::from_f64(v).expect("a finite f64 lifts into R");
+    let mut filter = NavFilter::new(InsErrorState::<R>::zero(), [lift(p0); NAV_STATES]).unwrap();
+    let mut h = [R::zero(); NAV_STATES];
+    h[1] = R::one();
+    for k in 1..=n {
+        filter.update_scalar(h, lift(k as f64), lift(r)).unwrap();
+    }
+    (
+        filter.state().position_error()[1],
+        filter.covariance()[1][1],
+    )
+}
+
+#[test]
+fn repeated_fixes_reproduce_the_bayesian_posterior() {
+    // Information adds: p = 1/(1/p0 + n/r) and x = p·Σz/r. With p0 = 4, r = 2, n = 10 and Σz = 55:
+    // p = 1/5.25 = 4/21 and x = 110/21.
+    let (x, p) = fold_constant::<f64>(4.0, 2.0, 10);
+    assert!((x - 110.0 / 21.0).abs() < 1e-13 && (p - 4.0 / 21.0).abs() < 1e-14);
+    let (x, p) = fold_constant::<f32>(4.0, 2.0, 10);
+    assert!((x - 110.0 / 21.0).abs() < 1e-5 && (p - 4.0 / 21.0).abs() < 1e-6);
+    let (x, p) = fold_constant::<Float106>(4.0, 2.0, 10);
+    assert!((x * 21.0 - Float106::from(110.0)).abs() < Float106::from(1e-27));
+    assert!((p * 21.0 - Float106::from(4.0)).abs() < Float106::from(1e-28));
+}
+
+#[test]
+fn a_position_fix_corrects_the_velocity_through_the_cross_covariance() {
+    // One predict of dt from P = diag(0 on position, σ² on velocity) gives P_pp = σ²·dt²,
+    // P_pv = σ²·dt. A fix z with variance r then moves the velocity by σ²·dt·z/(σ²·dt² + r) and
+    // leaves P_vv = σ²·r/(σ²·dt² + r).
+    let (sigma2, dt, r, z) = (9.0, 2.0, 12.0, 4.0);
+    let mut diag = [0.0f64; NAV_STATES];
+    diag[5] = sigma2;
+    let mut filter = NavFilter::new(InsErrorState::<f64>::zero(), diag).unwrap();
+    filter.predict(dt, [0.0; 3], [0.0; NAV_STATES]).unwrap();
+    assert_eq!(filter.covariance()[2][2], 36.0);
+    assert_eq!(filter.covariance()[2][5], 18.0);
+    assert_eq!(filter.covariance()[5][2], 18.0);
+    let mut h = [0.0f64; NAV_STATES];
+    h[2] = 1.0;
+    filter.update_scalar(h, z, r).unwrap();
+    assert!((filter.state().position_error()[2] - 3.0).abs() < 1e-14);
+    assert!((filter.state().velocity_error()[2] - 1.5).abs() < 1e-14);
+    assert!((filter.covariance()[2][2] - 9.0).abs() < 1e-13);
+    assert!((filter.covariance()[2][5] - 4.5).abs() < 1e-13);
+    assert!((filter.covariance()[5][5] - 2.25).abs() < 1e-13);
+}
+
+#[test]
+fn a_fix_far_more_precise_than_the_prior_keeps_its_own_variance() {
+    // p = r/(1 + r) ≈ r for r = 1e-20. The short form P − K·h·P rounds this variance to zero.
+    let mut filter = NavFilter::new(InsErrorState::<f64>::zero(), [1.0; NAV_STATES]).unwrap();
+    let mut h = [0.0f64; NAV_STATES];
+    h[0] = 1.0;
+    filter.update_scalar(h, 0.5, 1e-20).unwrap();
+    let p = filter.covariance()[0][0];
+    assert!((p - 1e-20).abs() < 1e-32, "posterior variance {p}");
+}
+
+#[test]
+fn a_long_aided_run_keeps_the_covariance_symmetric_and_positive() {
+    // 2000 predict steps with a precise fix on each axis. After a fold the matrix is exactly symmetric,
+    // and the LDLᵀ pivots of the matrix scaled to a unit diagonal are positive.
+    let mut diag = [1.0f64; NAV_STATES];
+    diag[..3].fill(2500.0);
+    diag[6..9].fill(1e-6);
+    diag[9..12].fill(1e-4);
+    diag[12..15].fill(1e-10);
+    diag[15] = 1e-10;
+    diag[16] = 1e-14;
+    let q: [f64; NAV_STATES] = core::array::from_fn(|i| 1e-6 * diag[i]);
+    let mut filter = NavFilter::new(InsErrorState::<f64>::zero(), diag).unwrap();
+    for _ in 0..2000 {
+        filter.predict(0.1, [9.81, 0.4, -2.0], q).unwrap();
+        for i in 0..3 {
+            let mut h = [0.0f64; NAV_STATES];
+            h[i] = 1.0;
+            filter.update_scalar(h, 0.0, 1e-4).unwrap();
+        }
+    }
+    let p = filter.covariance();
+    let mut a: Vec<Vec<f64>> = (0..NAV_STATES)
+        .map(|i| {
+            (0..NAV_STATES)
+                .map(|j| {
+                    assert_eq!(p[i][j], p[j][i], "asymmetric at [{i}][{j}]");
+                    p[i][j] / (p[i][i] * p[j][j]).sqrt()
+                })
+                .collect()
+        })
+        .collect();
+    for k in 0..NAV_STATES {
+        let pivot_row = a[k].clone();
+        assert!(pivot_row[k] > 0.0, "pivot {k} is {}", pivot_row[k]);
+        for row in a.iter_mut().skip(k + 1) {
+            let factor = row[k] / pivot_row[k];
+            for (x, y) in row.iter_mut().zip(&pivot_row) {
+                *x -= factor * y;
+            }
+        }
+    }
+}
+
+// ── Refusals ──────────────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn restore_holds_a_small_block_to_its_own_scale() {
+    // Two gyro-bias axes with variance 1e-12 and cross terms ±5e-13: the two halves contradict each
+    // other, whatever the size of the position variance.
+    let mut cov = [[0.0f64; NAV_STATES]; NAV_STATES];
+    for (i, row) in cov.iter_mut().enumerate() {
+        row[i] = if i < 12 { 2500.0 } else { 1e-12 };
+    }
+    cov[12][13] = 5e-13;
+    cov[13][12] = 5e-13;
+    assert!(NavFilter::restore(InsErrorState::<f64>::zero(), cov).is_ok());
+    cov[13][12] = -5e-13;
+    assert!(NavFilter::restore(InsErrorState::<f64>::zero(), cov).is_err());
+    cov[13][12] = 5e-13;
+    // A position/gyro-bias entry is bounded by √(2500·1e-12) = 5e-5, not by the position scale.
+    cov[0][12] = 2.5e-5;
+    cov[12][0] = 2.51e-5;
+    assert!(NavFilter::restore(InsErrorState::<f64>::zero(), cov).is_err());
+}
+
+#[test]
+fn a_non_finite_error_state_is_refused() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        for i in 0..NAV_STATES {
+            let mut x = [0.0f64; NAV_STATES];
+            x[i] = bad;
+            let state = InsErrorState::from_array(x);
+            assert!(NavFilter::new(state, [1.0; NAV_STATES]).is_err());
+            let cov =
+                core::array::from_fn(|r| core::array::from_fn(|c| if r == c { 1.0 } else { 0.0 }));
+            assert!(NavFilter::restore(state, cov).is_err());
+        }
+    }
+}
+
+#[test]
+fn predict_refuses_a_non_finite_specific_force_and_leaves_the_filter_untouched() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        for axis in 0..3 {
+            let mut f = [1.0f64; 3];
+            f[axis] = bad;
+            let mut filter = NavFilter::new(InsErrorState::<f64>::zero(), [4.0; 17]).unwrap();
+            let before = *filter.covariance();
+            assert!(
+                filter.predict(0.1, f, [0.0; 17]).is_err(),
+                "f[{axis}] = {bad}"
+            );
+            assert_eq!(filter.covariance(), &before);
+        }
+    }
+}
+
+#[test]
+fn predict_refuses_a_step_that_overflows_and_leaves_the_filter_untouched() {
+    let state = InsErrorState::<f64>::from_biases([1.0; 3], [0.0; 3]);
+    let mut filter = NavFilter::new(state, [4.0; 17]).unwrap();
+    let before = *filter.covariance();
+    assert!(filter.predict(1e200, [0.0; 3], [0.0; 17]).is_err());
+    assert_eq!(filter.covariance(), &before);
+    assert_eq!(filter.state(), &state);
+}
+
+#[test]
+fn restore_admits_the_rounding_asymmetry_of_a_long_run() {
+    // Fixes with a zero-variance clock and zero-variance biases, then a predict, which does not
+    // symmetrise. The snapshot must restore in both precisions.
+    fn check<R: RealField + FromPrimitive>() {
+        let lift = |v: f64| R::from_f64(v).expect("a finite f64 lifts into R");
+        let mut diag = [R::zero(); NAV_STATES];
+        diag[..3].fill(lift(2500.0));
+        diag[3..6].fill(lift(1.0));
+        diag[6..9].fill(lift(1e-6));
+        let q = diag.map(|d| d * lift(1e-6));
+        let mut filter = NavFilter::new(InsErrorState::<R>::zero(), diag).unwrap();
+        for step in 0..500 {
+            let f = [lift(9.81), lift(0.4), lift(-2.0)];
+            filter.predict(lift(0.1), f, q).unwrap();
+            assert!(
+                NavFilter::restore(*filter.state(), *filter.covariance()).is_ok(),
+                "step {step}"
+            );
+            for i in 0..3 {
+                let mut h = [R::zero(); NAV_STATES];
+                h[i] = R::one();
+                filter.update_scalar(h, R::zero(), lift(1e-2)).unwrap();
+            }
+        }
+    }
+    check::<f32>();
+    check::<f64>();
+}
+
+#[test]
+fn an_exact_measurement_fixes_the_state_and_removes_its_variance() {
+    let mut filter = NavFilter::new(InsErrorState::<f64>::zero(), [4.0; NAV_STATES]).unwrap();
+    let mut h = [0.0f64; NAV_STATES];
+    h[1] = 1.0;
+    filter.update_scalar(h, 3.0, 0.0).unwrap();
+    assert_eq!(filter.state().position_error(), [0.0, 3.0, 0.0]);
+    assert_eq!(filter.covariance()[1][1], 0.0);
+    assert_eq!(filter.covariance()[0][0], 4.0);
+}

@@ -95,3 +95,46 @@ fn bank_correction_value_equality() {
         BankCorrection::NoSafeAction
     );
 }
+
+#[test]
+fn a_nan_reading_command_or_limit_is_a_breach() {
+    use deep_causality_cfd::{CyberneticCorrect, SafetyEnvelope};
+    let nan = f64::NAN;
+    for name in ["heat_flux", "g_load"] {
+        let mut f = field();
+        f.set_scalar(name, vec![1.0, nan, 2.0]);
+        assert!(gate().apply(&ctx(0), &mut f).is_err(), "{name}");
+    }
+    let mut f = field();
+    f.set_control_action(nan);
+    assert!(gate().apply(&ctx(0), &mut f).is_err());
+
+    for envelope in [
+        SafetyEnvelope::new(nan, 12.0, 0.5),
+        SafetyEnvelope::new(1.0e6, nan, 0.5),
+        SafetyEnvelope::new(1.0e6, 12.0, nan),
+        SafetyEnvelope::new(1.0e6, 12.0, -0.5),
+    ] {
+        let mut f = field();
+        f.set_control_action(0.1);
+        let gate = CyberneticCorrect::new(envelope);
+        assert!(gate.apply(&ctx(0), &mut f).is_err(), "{envelope:?}");
+        assert_eq!(f.control_action(), Some(0.1), "no command is emitted");
+    }
+}
+
+#[test]
+fn readings_on_the_ceilings_and_infinite_ceilings_are_admitted() {
+    use deep_causality_cfd::{CyberneticCorrect, SafetyEnvelope};
+    let mut f = field();
+    f.set_scalar("heat_flux", vec![1.0e6]);
+    f.set_scalar("g_load", vec![12.0]);
+    gate().apply(&ctx(0), &mut f).expect("on the ceilings");
+
+    let inf = f64::INFINITY;
+    f.set_control_action(3.0);
+    CyberneticCorrect::new(SafetyEnvelope::new(inf, inf, inf))
+        .apply(&ctx(0), &mut f)
+        .expect("no limits");
+    assert_eq!(f.control_action(), Some(3.0));
+}

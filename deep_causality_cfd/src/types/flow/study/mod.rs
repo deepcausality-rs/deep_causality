@@ -67,7 +67,7 @@ impl StudyDef {
 
     /// Attach a disk audit-log base path (the campaign-level `save_log` verb, before the cases).
     /// The coupled campaign (`march_for`) writes one file per branch under a concurrent fan-out —
-    /// `<base>.sweep-N.<world>.draw-D.log`, each by one thread, flushed stepwise — plus a
+    /// `<base>.sweep-1.case-NN-<world>.draw-D.log`, each by one thread, flushed stepwise — plus a
     /// `<base>.main.log` naming every spawn and rejoin. Without it the run is unchanged.
     #[must_use]
     pub fn save_log(mut self, base_path: impl AsRef<Path>) -> Self {

@@ -60,25 +60,47 @@ fn ramc_closure(post: &PostShockState<f64>) -> Park2tClosure<f64> {
 fn rejects_gamma_at_or_below_one() {
     assert!(FittedNormalShock::<f64>::new(1.0).is_err());
     assert!(FittedNormalShock::<f64>::new(0.9).is_err());
+    assert!(FittedNormalShock::<f64>::new(f64::NAN).is_err());
+    assert!(FittedNormalShock::<f64>::new(f64::INFINITY).is_err());
     assert!(FittedNormalShock::<f64>::new(1.4).is_ok());
 }
 
 #[test]
 fn post_shock_ratios_match_exact_rh() {
-    // Closed-form normal-shock ratios at M = 5, γ = 1.4.
-    let (mach, gamma) = (5.0f64, 1.4f64);
-    let m2 = mach * mach;
-    let rho_ratio_exact = (gamma + 1.0) * m2 / ((gamma - 1.0) * m2 + 2.0);
-    let p_ratio_exact = (2.0 * gamma * m2 - (gamma - 1.0)) / (gamma + 1.0);
-
-    let shock = FittedNormalShock::<f64>::new(gamma).unwrap();
-    let post = shock.post_shock(250.0, 1.0e22, mach).unwrap();
-
-    assert!((post.rho_ratio - rho_ratio_exact).abs() < 1e-10);
-    assert!((post.p_ratio - p_ratio_exact).abs() < 1e-10);
-    assert!((post.u_ratio - 1.0 / rho_ratio_exact).abs() < 1e-12);
-    // Number density scales with the density ratio.
-    assert!((post.n_tot2 - 1.0e22 * rho_ratio_exact).abs() / post.n_tot2 < 1e-12);
+    // Exact normal-shock ratios for γ = 1.4 from the jump conditions, as fractions:
+    // M = 2 gives p₂/p₁ = 9/2, ρ₂/ρ₁ = 8/3, T₂/T₁ = 27/16; M = 5 gives 29, 5 and 29/5.
+    let shock = FittedNormalShock::<f64>::new(1.4).unwrap();
+    for (mach, p, rho, t) in [
+        (2.0, 4.5, 8.0 / 3.0, 1.6875),
+        (5.0, 29.0, 5.0, 5.8),
+        (1.0, 1.0, 1.0, 1.0),
+    ] {
+        let post = shock.post_shock(250.0, 1.0e22, mach).unwrap();
+        assert!(
+            (post.p_ratio - p).abs() < 1e-12,
+            "p at M = {mach}: {}",
+            post.p_ratio
+        );
+        assert!(
+            (post.rho_ratio - rho).abs() < 1e-12,
+            "rho at M = {mach}: {}",
+            post.rho_ratio
+        );
+        assert!(
+            (post.u_ratio - 1.0 / rho).abs() < 1e-12,
+            "u at M = {mach}: {}",
+            post.u_ratio
+        );
+        assert!(
+            (post.t2 / 250.0 - t).abs() < 1e-12,
+            "T at M = {mach}: {}",
+            post.t2
+        );
+        assert!(
+            (post.n_tot2 / (1.0e22 * rho) - 1.0).abs() < 1e-12,
+            "n at M = {mach}"
+        );
+    }
 }
 
 #[test]
@@ -335,6 +357,93 @@ fn a_monatomic_relaxing_species_is_rejected() {
         reduced_mass_amu(M_N_AMU, M_N_AMU, true).is_ok(),
         "a diatomic relaxing species must be accepted"
     );
-    // A non-positive mass is also refused.
-    assert!(reduced_mass_amu(-1.0, 28.0, true).is_err());
+    // N₂–O: 28.014·15.999/44.013 = 10.18326 amu.
+    assert!((reduced_mass_amu(28.014, 15.999, true).unwrap() - 10.183_263_717_5).abs() < 1e-9);
+    // A mass that is not finite and positive is also refused, on either side.
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(
+            reduced_mass_amu(bad, 28.0, true).is_err(),
+            "relaxing mass {bad}"
+        );
+        assert!(
+            reduced_mass_amu(28.0, bad, true).is_err(),
+            "partner mass {bad}"
+        );
+    }
+}
+
+#[test]
+fn the_ionization_lag_follows_the_gupta_rate() {
+    // N + O → NO⁺ + e⁻ (Gupta et al. 1990, NASA RP-1232): k_f = 9.03e9·√T·exp(−32400/T) cm³/(mol·s).
+    // The lag is n_e/n_e,eq = 1 − exp(−k_f·n₂·t), with k_f per particle.
+    let shock = FittedNormalShock::<f64>::new(1.1).unwrap();
+    let post = PostShockState {
+        t2: 8_000.0,
+        n_tot2: 2.0e22,
+        rho_ratio: 5.0,
+        u_ratio: 0.2,
+        p_ratio: 29.0,
+    };
+    let t = 2.0e-3;
+    let k = 9.03e9 * 8_000.0f64.sqrt() * (-32_400.0f64 / 8_000.0).exp() * 1.0e-6 / 6.022_140_76e23;
+    let want = 1.0 - (-k * 2.0e22 * t).exp();
+    assert!(
+        (0.1..0.9).contains(&want),
+        "the lag must be partial here: {want}"
+    );
+    let eq = shock.stagnation_blackout(&post, 9.4e9).unwrap();
+    let lag = shock.stagnation_line_blackout(&post, t, 9.4e9).unwrap();
+    for (a, b) in [
+        (lag.electron_density, eq.electron_density),
+        (lag.ionization_fraction, eq.ionization_fraction),
+    ] {
+        assert!((a / b - want).abs() < 1e-9, "{} vs {want}", a / b);
+    }
+    // ω_p ∝ √n_e, and n_e = α·n.
+    let w = (lag.plasma_frequency / eq.plasma_frequency).powi(2);
+    assert!((w - want).abs() < 1e-9, "{w} vs {want}");
+    assert!((eq.electron_density / (eq.ionization_fraction * 2.0e22) - 1.0).abs() < 1e-12);
+
+    // A vibrational bath already at T₂ leaves √(T_tr·T_ve) = T₂: the one-temperature result.
+    let bath = Park2tClosure {
+        t_ve_initial: 8_000.0,
+        pressure_atm: 0.02,
+        reduced_mass_amu: REDUCED_MASS_AMU,
+        theta_vib: 3_393.0,
+    };
+    let two = shock
+        .stagnation_line_blackout_2t(&post, t, &bath, 9.4e9)
+        .unwrap();
+    assert!((two.electron_density / lag.electron_density - 1.0).abs() < 1e-9);
+
+    // The verdict is a comparison with the band.
+    for (band, dark) in [
+        (0.99 * lag.plasma_frequency, true),
+        (1.01 * lag.plasma_frequency, false),
+    ] {
+        assert_eq!(
+            shock
+                .stagnation_line_blackout(&post, t, band)
+                .unwrap()
+                .blackout,
+            dark
+        );
+    }
+    // The profile peaks at the equilibrium density.
+    let (_, peak) = shock.relaxation_profile_bond(&post, 4, 0.2, &tr()).unwrap();
+    assert!((peak / eq.electron_density - 1.0).abs() < 1e-12);
+
+    for band in [-1.0, f64::NAN, f64::INFINITY] {
+        assert!(shock.stagnation_blackout(&post, band).is_err());
+        assert!(shock.stagnation_line_blackout(&post, t, band).is_err());
+        assert!(
+            shock
+                .stagnation_line_blackout_2t(&post, t, &bath, band)
+                .is_err()
+        );
+    }
+    for bad in [0.0, -0.2, f64::NAN] {
+        assert!(shock.relaxation_profile_bond(&post, 4, bad, &tr()).is_err());
+        assert!(shock.post_shock(250.0, bad, 5.0).is_err());
+    }
 }

@@ -68,8 +68,8 @@ impl<R: CfdScalar> KeyedTable<R> {
     /// Build a table from `(key, columns)` rows in any order. Sorts ascending by key.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] if there are no rows, if any key is not finite, or
-    /// if two rows share a key; [`PhysicsError::DimensionMismatch`] if the rows are not all the same
+    /// [`PhysicsError::PhysicalInvariantBroken`] if there are no rows, if any key or column value is not
+    /// finite, or if two rows share a key; [`PhysicsError::DimensionMismatch`] if the rows are not all the same
     /// width.
     pub fn new(mut rows: Vec<(R, Vec<R>)>) -> Result<Self, PhysicsError> {
         if rows.is_empty() {
@@ -88,6 +88,11 @@ impl<R: CfdScalar> KeyedTable<R> {
                 return Err(PhysicsError::DimensionMismatch(format!(
                     "KeyedTable: every row must have {ncol} columns"
                 )));
+            }
+            if !cols.iter().all(|c| c.is_finite()) {
+                return Err(PhysicsError::PhysicalInvariantBroken(
+                    "KeyedTable: every column value must be finite".into(),
+                ));
             }
         }
         rows.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(core::cmp::Ordering::Equal));
@@ -119,7 +124,10 @@ impl<R: CfdScalar> KeyedTable<R> {
 
     /// Interpolate every column at `key`, bracketing by key value. A `key` at or beyond either end
     /// clamps to that end row with [`KeyedInterpolation::clamped`] set when it is strictly outside
-    /// the tabulated range.
+    /// the tabulated range. A tabulated `key` returns its row's values exactly.
+    ///
+    /// # Panics
+    /// If `key` is NaN.
     pub fn interpolate(&self, key: R) -> KeyedInterpolation<R> {
         let last = self.rows.len() - 1;
         let (first_key, first_vals) = &self.rows[0];
@@ -145,16 +153,19 @@ impl<R: CfdScalar> KeyedTable<R> {
             .rows
             .iter()
             .position(|(k, _)| *k >= key)
-            .expect("an in-range key has an upper bracket");
+            .expect("KeyedTable::interpolate: the key must not be NaN");
         let lower = upper - 1;
         let (klo, vlo) = &self.rows[lower];
         let (khi, vhi) = &self.rows[upper];
-        let t = (key - *klo) / (*khi - *klo);
-        let values = vlo
-            .iter()
-            .zip(vhi)
-            .map(|(a, b)| *a + t * (*b - *a))
-            .collect();
+        let values = if key == *khi {
+            vhi.clone()
+        } else {
+            let t = (key - *klo) / (*khi - *klo);
+            vlo.iter()
+                .zip(vhi)
+                .map(|(a, b)| *a + t * (*b - *a))
+                .collect()
+        };
         KeyedInterpolation {
             values,
             lower,

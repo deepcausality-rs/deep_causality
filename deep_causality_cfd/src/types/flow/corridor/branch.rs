@@ -54,9 +54,7 @@ impl<R: CfdScalar> BranchAccumulator<R> {
     /// Fold one predicted step: the instantaneous wall heat flux, whether comms are denied this
     /// step, and the step size `dt`.
     pub fn observe(&mut self, heat_flux: R, gnss_denied: bool, dt: R) {
-        if heat_flux > self.peak_heat_flux {
-            self.peak_heat_flux = heat_flux;
-        }
+        self.peak_heat_flux = peak(&[self.peak_heat_flux, heat_flux]);
         self.thermal_load += heat_flux * dt;
         if gnss_denied {
             self.blackout_dwell += dt;
@@ -190,8 +188,12 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for BankSteeredLift<R> {
         } else {
             [R::zero(); 3]
         };
+        // The projection of two unit vectors carries roundoff of a few epsilon, so the parallel test
+        // follows the scalar type.
+        let roundoff = R::from_f64(8.0).unwrap_or_else(R::one) * R::epsilon();
+        let parallel = if roundoff > eps { roundoff } else { eps };
         let n_norm = norm3(n_raw);
-        if n_norm <= eps {
+        if n_norm <= parallel {
             // Velocity along the radial: no lift plane, pure drag.
             field.set_aero_force(drag);
             return Ok(());

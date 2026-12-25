@@ -125,3 +125,35 @@ fn overlap_band_conformal_and_direct_agree() {
     // (sanity: KsPropagator builds from the state — a valid bound orbit throughout.)
     assert!(KsPropagator::from_state(r, v, EARTH_GM).is_ok());
 }
+
+#[test]
+fn the_g_load_uses_the_whole_acceleration_vector() {
+    // |(3, −4, 12)| = 13 and GM/r² = 50/25 = 2.
+    let eps: f64 = aero_gravity_ratio([3.0, -4.0, 12.0], 5.0, 50.0).unwrap();
+    assert!((eps - 6.5).abs() < 1e-14, "ε = {eps}");
+}
+
+#[test]
+fn the_g_load_refuses_inputs_without_a_gravity_scale() {
+    let a = [1.0, 0.0, 0.0];
+    for radius in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(
+            aero_gravity_ratio(a, radius, EARTH_GM).is_err(),
+            "r = {radius}"
+        );
+    }
+    for gm in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(aero_gravity_ratio(a, 7.0e6, gm).is_err(), "GM = {gm}");
+    }
+    for bad in [f64::NAN, f64::INFINITY] {
+        assert!(aero_gravity_ratio([0.0, bad, 0.0], 7.0e6, EARTH_GM).is_err());
+    }
+}
+
+#[test]
+fn the_thresholds_themselves_do_not_switch() {
+    let mut sw = RegimeSwitch::new(0.1, 0.5, IntegratorRegime::PerturbedConformal);
+    assert_eq!(sw.select(0.5), IntegratorRegime::PerturbedConformal);
+    let mut sw = RegimeSwitch::new(0.1, 0.5, IntegratorRegime::Direct);
+    assert_eq!(sw.select(0.1), IntegratorRegime::Direct);
+}

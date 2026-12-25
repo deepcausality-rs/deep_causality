@@ -174,3 +174,66 @@ fn an_expired_step_budget_is_a_loud_error() {
         "the error names the budget and the residual: {msg}"
     );
 }
+
+#[test]
+fn an_unchoked_duct_leaves_at_the_isentropic_exit_mach() {
+    // p_b/p₀ = 0.97 is above the choking limit of this nozzle, so the whole duct stays subsonic and
+    // the exit Mach number follows from the pressure ratio alone.
+    let pb = 0.97_f64;
+    let exact = (2.0 / (GAMMA - 1.0) * (pb.powf(-(GAMMA - 1.0) / GAMMA) - 1.0)).sqrt();
+    let error = |cells: usize| {
+        let report = CfdFlow::march(&nozzle(pb, cells, 400_000)).run().unwrap();
+        let mach = report.series("mach_profile").unwrap();
+        assert!(mach.iter().all(|&m| m < 1.0), "no sonic point");
+        assert!(report.series("shock_position").is_none());
+        (mach.last().unwrap() - exact).abs() / exact
+    };
+    let (coarse, fine) = (error(64), error(128));
+    assert!(fine < 0.1 && fine < 0.7 * coarse, "{coarse}, then {fine}");
+}
+
+#[test]
+fn the_thrust_coefficient_converges_to_the_isentropic_value() {
+    // F = ṁ·u_e + (p_e − p_b)·A_e over p₀·A*, with the isentropic exit state of A_e/A* = 2:
+    // ṁ·u_e = ρ_e·u_e²·A_e = γ·M_e²·p_e·A_e.
+    let pb = 0.02;
+    let m = mach_from_area_ratio(2.0, true);
+    let pe = (1.0 + 0.5 * (GAMMA - 1.0) * m * m).powf(-GAMMA / (GAMMA - 1.0));
+    let exact = 2.0 * (GAMMA * m * m * pe + pe - pb);
+    let error = |cells: usize| {
+        let report = CfdFlow::march(&nozzle(pb, cells, 200_000)).run().unwrap();
+        (report.series("thrust_coefficient").unwrap()[0] - exact).abs() / exact
+    };
+    let (coarse, medium, fine) = (error(32), error(64), error(128));
+    assert!(fine < 0.01, "relative error {fine} at 128 cells");
+    for ratio in [coarse / medium, medium / fine] {
+        assert!(
+            (1.5..3.0).contains(&ratio),
+            "first-order convergence: {coarse}, {medium}, {fine}"
+        );
+    }
+}
+
+#[test]
+fn the_mass_flow_is_uniform_along_a_shocked_duct() {
+    // Total enthalpy is constant through the duct and the shock, so T/T₀ follows from the Mach
+    // number alone and ṁ ∝ p·M·A/√T must not vary, away from the smeared shock.
+    let report = CfdFlow::march(&nozzle(0.7, 128, 200_000)).run().unwrap();
+    let shock = report.series("shock_position").unwrap()[0];
+    // Choked mass flow for A* = 1, in the same units.
+    let choked = ((GAMMA + 1.0) / 2.0_f64).powf(-(GAMMA + 1.0) / (2.0 * (GAMMA - 1.0)));
+    for ((x, m), p) in report
+        .series("x")
+        .unwrap()
+        .iter()
+        .zip(report.series("mach_profile").unwrap())
+        .zip(report.series("pressure_profile").unwrap())
+    {
+        if (x - shock).abs() < 0.06 {
+            continue;
+        }
+        let t = 1.0 / (1.0 + 0.5 * (GAMMA - 1.0) * m * m);
+        let flow = p / 101_325.0 * m * area_of(*x) / t.sqrt();
+        assert!((flow / choked - 1.0).abs() < 0.03, "{flow} at x = {x}");
+    }
+}

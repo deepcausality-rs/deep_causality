@@ -27,7 +27,7 @@
 //! There is **no Saha calibration target anywhere in this stage**: the fixed
 //! point is where cited production balances cited loss.
 
-use super::blackout::ler_step;
+use super::blackout::{ler_step, validate_residence_time};
 use super::coupling::{CoupledField, PhysicsStage, StepContext};
 use crate::CfdScalar;
 use alloc::vec::Vec;
@@ -51,6 +51,22 @@ use deep_causality_physics::{
 /// constant); each channel's controlling temperature is computed internally.
 /// Carries `"alpha"` and the two lagged atom-pool fractions
 /// (`"atom_frac_n"`, `"atom_frac_o"`); writes `"n_e"`.
+///
+/// The dissociation equilibrium constants, and with them the backward rates,
+/// are evaluated at the dissociation controlling temperature. RP-1232 eqs.
+/// (6b) and (6c) take the forward rate at that temperature and the backward
+/// rate at the translational temperature.
+///
+/// # Errors
+/// [`PhysicsError`] when a temperature or a density is invalid, a per-cell
+/// field has neither one cell nor the controller's length, or the sheath
+/// residence time is NaN or negative.
+///
+/// # References
+/// * Gupta, Yos, Thompson & Lee, NASA RP-1232 (1990), Table II and eqs. (6b),
+///   (6c) (`papers/gupta_1990_nasa_rp1232.pdf` of `deep_causality_physics`).
+/// * Park, "Nonequilibrium Hypersonic Aerothermodynamics," Wiley (1990): the
+///   two-temperature controlling temperatures.
 #[derive(Debug, Clone, Copy)]
 pub struct FiniteRateIonizationStage<R: CfdScalar> {
     t_ctrl_field: &'static str,
@@ -146,10 +162,10 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for FiniteRateIonizationSt
         let cm3_per_m3 = Self::lift(1.0e6)?;
         let to_conc = avogadro * cm3_per_m3;
         let two = Self::lift(2.0)?;
-        // A frozen-chemistry timescale >> dt: when every rate vanishes the
-        // LER step leaves the carried scalars unchanged.
-        let huge = Self::lift(1.0e30)?;
-        let frozen_tau = ctx.dt() * huge;
+        // The clock of frozen chemistry (1e30 s): when every rate vanishes the
+        // LER step leaves the carried scalars unchanged at every step size.
+        let frozen_tau = Self::lift(1.0e30)?;
+        validate_residence_time(self.sheath_renewal)?;
         let x_n2 = air_n2_mole_fraction::<R>();
         let x_o2 = air_o2_mole_fraction::<R>();
 

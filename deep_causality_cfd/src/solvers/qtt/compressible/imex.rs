@@ -11,7 +11,7 @@
 //!
 //! ```text
 //! A = I − Δt·κ·c²(x)·∂²  =  A₀ + A₁,
-//!   A₀ = I − Δt·κ·c̄²·∂²   (constant-coefficient core — a known low-rank inverse, solved by AMEn)
+//!   A₀ = I − Δt·κ·c̄²·∂²   (constant-coefficient core — closed-form low-rank inverse)
 //!   A₁ = −Δt·κ·(c²−c̄²)·∂²  (variable remainder — a bounded perturbation, lagged explicitly)
 //! ```
 //!
@@ -25,6 +25,11 @@
 //! own explicit CFL bound. Neither is checked here; the caller owns the step size. This is the isolated
 //! 1-D acoustic operator that task 3.1 gates *first*, before the full system coupling in the marcher. The
 //! model equation is `u_t = −a·u_x + κ·c²(x)·u_xx`: explicit advection, split-implicit acoustic/diffusion.
+//!
+//! # References
+//! See `tensor_bridge::acoustic_inverse` for the inverse. The positivity remark cites Zhang, X. & Shu,
+//! C.-W., "On positivity-preserving high order discontinuous Galerkin schemes for compressible Euler
+//! equations on rectangular meshes," J. Comput. Phys. 229(23), 8918–8934 (2010).
 
 use crate::CfdScalar;
 use crate::tensor_bridge::{AcousticCoreInverse, dequantize, gradient, laplacian, quantize};
@@ -67,7 +72,9 @@ where
     /// stiff coefficient `kappa`, fixed timestep `dt`, and a sound-speed-squared field `c2` (length `2^l`).
     ///
     /// # Errors
-    /// [`PhysicsError::DimensionMismatch`] on a wrong-length `c2`; propagates operator / codec / config
+    /// [`PhysicsError::DimensionMismatch`] on a wrong-length `c2`;
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `dt`, `kappa` or any `c2` value is not finite and
+    /// positive, or `advect` is not finite; propagates operator / codec / config
     /// errors.
     pub fn new(
         l: usize,
@@ -83,6 +90,23 @@ where
             return Err(PhysicsError::DimensionMismatch(format!(
                 "c2 length {} does not match grid 2^{l}",
                 c2.len()
+            )));
+        }
+        for (name, v) in [("dt", dt), ("kappa", kappa)] {
+            if !v.is_finite() || v <= R::zero() {
+                return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                    "AcousticImex1d: {name} must be finite and positive, got {v:?}"
+                )));
+            }
+        }
+        if !advect.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                "AcousticImex1d: advection speed must be finite, got {advect:?}"
+            )));
+        }
+        if let Some(v) = c2.iter().find(|v| !v.is_finite() || **v <= R::zero()) {
+            return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                "AcousticImex1d: every c2 value must be finite and positive, got {v:?}"
             )));
         }
         let grad = gradient::<R>(l, dx, &trunc)?;
@@ -174,7 +198,8 @@ where
 /// variant of the marched step, and it is exported so a caller can apply it explicitly.
 ///
 /// # Errors
-/// Propagates codec / rounding errors.
+/// [`PhysicsError::PhysicalInvariantBroken`] if `target` is not finite; propagates codec / rounding
+/// errors.
 pub fn conservation_round<R>(
     u: &CausalTensorTrain<R>,
     target: R,
@@ -183,6 +208,11 @@ pub fn conservation_round<R>(
 where
     R: CfdScalar + ConjugateScalar<Real = R>,
 {
+    if !target.is_finite() {
+        return Err(PhysicsError::PhysicalInvariantBroken(format!(
+            "conservation_round: target total must be finite, got {target:?}"
+        )));
+    }
     let rounded = u.round(trunc)?;
     let dense = dequantize(&rounded)?;
     let n = dense.as_slice().len();
@@ -211,8 +241,11 @@ where
 /// **Not on a shipped path.** No marcher calls this; it is exported and exercised by
 /// `compressible_imex_tests.rs` as a building block.
 ///
+/// The requantization can undershoot `floor` by the truncation tolerance.
+///
 /// # Errors
-/// Propagates codec errors.
+/// [`PhysicsError::PhysicalInvariantBroken`] if `floor` is not finite and positive or the field holds a
+/// non-finite value; propagates codec errors.
 pub fn positivity_floor<R>(
     u: &CausalTensorTrain<R>,
     floor: R,
@@ -221,7 +254,17 @@ pub fn positivity_floor<R>(
 where
     R: CfdScalar + ConjugateScalar<Real = R>,
 {
+    if !floor.is_finite() || floor <= R::zero() {
+        return Err(PhysicsError::PhysicalInvariantBroken(format!(
+            "positivity_floor: floor must be finite and positive, got {floor:?}"
+        )));
+    }
     let dense = dequantize(u)?;
+    if let Some(v) = dense.as_slice().iter().find(|v| !v.is_finite()) {
+        return Err(PhysicsError::PhysicalInvariantBroken(format!(
+            "positivity_floor: field holds the non-finite value {v:?}"
+        )));
+    }
     let clamped: vec::Vec<R> = dense
         .as_slice()
         .iter()

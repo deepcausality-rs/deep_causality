@@ -13,7 +13,7 @@
 //! [`QttMarchConfigBuilder`]; composed and run by [`CfdFlow::march`](crate::CfdFlow).
 
 use crate::CfdScalar;
-use crate::types::flow_config::MarchStop;
+use crate::types::flow_config::{MarchStop, validate};
 use alloc::format;
 use deep_causality_algebra::ConjugateScalar;
 use deep_causality_physics::PhysicsError;
@@ -263,12 +263,13 @@ where
     /// grid must already be set). The fields are stored owned; `build` re-validates their shape.
     ///
     /// # Errors
-    /// [`PhysicsError::DimensionMismatch`] if the grid is not yet set.
+    /// [`PhysicsError::DimensionMismatch`] if the grid is not yet set or its cell count does not fit
+    /// a `usize`.
     pub fn seed_fn<F: Fn(R, R) -> (R, R)>(mut self, f: F) -> Result<Self, PhysicsError> {
         let (lx, ly, dx, dy) = self.grid.ok_or_else(|| {
             PhysicsError::DimensionMismatch("seed_fn requires the grid to be set first".into())
         })?;
-        let (nx, ny) = (1usize << lx, 1usize << ly);
+        let [nx, ny] = validate::grid_extents(lx, ly)?;
         let mut ud = alloc::vec![R::zero(); nx * ny];
         let mut vd = alloc::vec![R::zero(); nx * ny];
         for i in 0..nx {
@@ -308,6 +309,10 @@ where
     /// # Errors
     /// [`PhysicsError::DimensionMismatch`] if the grid, solver, or seed is missing, or if a seed
     /// field's shape does not match the `2^Lx × 2^Ly` grid.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if a spacing, the time step, the penalization or a
+    /// drag reference is not finite and positive, the viscosity is negative or not finite, the
+    /// body's velocity or wall temperature or a seed cell is not finite, or the steady-state
+    /// tolerance is not finite and non-negative.
     pub fn build(self) -> Result<QttMarchConfig<R>, PhysicsError> {
         let (lx, ly, dx, dy) = self
             .grid
@@ -319,7 +324,7 @@ where
             .seed
             .ok_or_else(|| PhysicsError::DimensionMismatch("qtt_march: seed not set".into()))?;
 
-        let want = [1usize << lx, 1usize << ly];
+        let want = validate::grid_extents(lx, ly)?;
         for f in [&u0, &v0] {
             if f.shape() != want {
                 return Err(PhysicsError::DimensionMismatch(format!(
@@ -328,6 +333,29 @@ where
                 )));
             }
         }
+
+        validate::positive("qtt_march: dx", dx)?;
+        validate::positive("qtt_march: dy", dy)?;
+        validate::positive("qtt_march: dt", dt)?;
+        validate::finite("qtt_march: nu", nu)?;
+        if nu < R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                "qtt_march: nu must be non-negative, got {nu:?}"
+            )));
+        }
+        for x in u0.as_slice().iter().chain(v0.as_slice()) {
+            validate::finite("qtt_march: a seed velocity", *x)?;
+        }
+        if let Some(body) = &self.body {
+            validate::finite("qtt_march: the body velocity ubx", body.ubx)?;
+            validate::finite("qtt_march: the body velocity uby", body.uby)?;
+            validate::finite("qtt_march: the wall temperature", body.t_wall)?;
+            validate::positive("qtt_march: eta", body.eta)?;
+            validate::positive("qtt_march: the drag reference speed", body.u_ref)?;
+            validate::positive("qtt_march: the drag reference length", body.d_ref)?;
+        }
+        let stop = self.stop.unwrap_or(MarchStop::Fixed(1));
+        validate::march_stop(&stop)?;
 
         Ok(QttMarchConfig {
             name: self.name,
@@ -340,7 +368,7 @@ where
             trunc,
             u0,
             v0,
-            stop: self.stop.unwrap_or(MarchStop::Fixed(1)),
+            stop,
             observe: self.observe,
             body: self.body,
         })

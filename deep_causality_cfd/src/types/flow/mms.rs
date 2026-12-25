@@ -19,6 +19,11 @@
 //!   so `∂u/∂t = 0`.
 //! - **Compressible** — the Taylor–Green field in its incompressible limit (`∇·τ = ρν∇²u`,
 //!   divergence-free): momentum `∂u/∂t = −2ν u`, continuity `∂ρ/∂t = 0`.
+//!
+//! # References
+//! * G. I. Taylor, "On the decay of vortices in a viscous fluid", *Philosophical Magazine* 46
+//!   (1923) 671–674.
+//! * G. K. Batchelor, *An Introduction to Fluid Dynamics*, Cambridge University Press (1967), §4.2.
 
 use crate::CfdScalar;
 use crate::theories::{
@@ -93,7 +98,8 @@ impl<R: CfdScalar> MmsBuilder<R> {
     /// Assemble and run the verification case.
     ///
     /// # Errors
-    /// Any failure constructing the pointwise quantities or evaluating the regime kernel.
+    /// The Stokes regime with zero viscosity, whose Poiseuille profile is unbounded, and any failure
+    /// constructing the pointwise quantities or evaluating the regime kernel.
     pub fn run(self) -> Result<Report<R>, PhysicsError> {
         MmsCase {
             name: self.name,
@@ -144,6 +150,11 @@ impl<R: CfdScalar> Solver<R> for MmsCase<R> {
                 // ∇²u and ∇p, so the velocity itself is not constructed.
                 let g_press = lift(100.0);
                 let mu = self.rho * self.nu;
+                if mu <= R::zero() {
+                    return Err(PhysicsError::PhysicalInvariantBroken(
+                        "verify_mms: plane Poiseuille flow needs a positive viscosity".into(),
+                    ));
+                }
                 let lap = [R::zero() - g_press / mu, R::zero(), R::zero()];
                 let grad_p = [R::zero() - g_press, R::zero(), R::zero()];
                 let rhs = stokes_momentum_rhs(&lap, &grad_p, &rho, &nu, &body)?.into_inner();
@@ -161,20 +172,9 @@ impl<R: CfdScalar> Solver<R> for MmsCase<R> {
                 let reference = scale(*u.value(), R::zero() - two_nu);
                 report.add_series("mms_error", vec![l2_residual(&rhs, &reference)]);
 
-                // Divergence-free ⇒ continuity RHS = 0.
-                //
-                // `div_u` is the trace of the manufactured Jacobian, not a literal zero. Passed as
-                // `R::zero()` (as it was) the kernel receives zeros for both `∇ρ` and `∇·u`, so the
-                // residual is identically 0 for any implementation linear in those arguments and
-                // the gate on it carried no information about the continuity assembly. Deriving
-                // `∇·u` from `grad_u` makes the zero a *result*: the manufactured field being
-                // divergence-free is what produces it.
-                //
-                // `∇ρ` stays zero because constant density is part of the manufactured solution,
-                // not an assumption about the kernel.
-                //
-                // BREAKING CONDITION: perturb the manufactured Jacobian so its trace is non-zero,
-                // or break `continuity_rhs_kernel`'s `ρ ∇·u` term, and this residual leaves 0.
+                // Divergence-free ⇒ continuity RHS = 0. `∇·u` is the trace of the manufactured
+                // Jacobian, so the zero is a result of the field and not an input. `∇ρ` is zero
+                // because the manufactured density is constant.
                 let j = grad_u.value();
                 let div_u = j[0][0] + j[1][1] + j[2][2];
                 let continuity = compressible_ns_continuity_rhs(&rho, &u, &[R::zero(); 3], div_u);
@@ -190,12 +190,10 @@ impl<R: CfdScalar> Solver<R> for MmsCase<R> {
 /// (`∇p = (ρ/2, ρ/2, 0)`). The single shared sample for the incompressible, Euler, and
 /// compressible references.
 ///
-/// **Two Taylor–Green conventions ship in this crate, and they are the same solution.** This sample
-/// follows `u = sin(x)cos(y)`, `v = −cos(x)sin(y)`, giving `(½, −½)` here. The QTT harness
-/// (`verification/qtt_taylor_green_verification`) follows `u = −cos(x)sin(y)`, `v = sin(x)cos(y)`,
-/// which gives `(−½, ½)` at the same point. The two differ by a **π/2 shift in x and y**; neither is
-/// more correct, and the pressure sign follows whichever velocity convention is chosen, so the
-/// `∇p` above belongs with this form. Compare figures across the two only after accounting for it.
+/// The field is `u = cos(x)sin(y)`, `v = −sin(x)cos(y)` with
+/// `p = −(ρ/4)(cos 2x + cos 2y)`, so `∇p = −ρ(u·∇)u`. The QTT harness
+/// (`verification/qtt_taylor_green_verification`) uses the negated velocity, which is the same flow
+/// shifted by `π` in `x`, with the same pressure.
 fn taylor_green_sample<R: CfdScalar>(
     rho: R,
 ) -> (Velocity3<R>, VelocityGradient<R>, [R; 3], [R; 3]) {

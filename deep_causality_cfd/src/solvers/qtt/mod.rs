@@ -27,6 +27,7 @@ pub use observe::{
     penalization_heat_integral, preserved_drag_fraction, strip_pressure_force,
 };
 
+use self::incompressible_2d::validate_parameters;
 use crate::CfdScalar;
 use crate::tensor_bridge::{dequantize, gradient, laplacian, quantize};
 use crate::traits::Marcher;
@@ -66,8 +67,13 @@ where
     /// Builds the marcher for a periodic `2^L`-point grid of spacing `dx`, advection speed `c`,
     /// diffusivity `nu`, time step `dt`, and the per-step round policy `trunc`.
     ///
+    /// The centered advection term is stable under explicit Euler only with diffusion, for
+    /// `Δt ≤ 2ν/c²`. That bound is not checked.
+    ///
     /// # Errors
-    /// Propagates operator-assembly errors.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `dx` or `dt` is not finite and positive, `c` is not
+    /// finite, `nu` is not finite and non-negative, or `dt` exceeds the diffusive explicit-stability limit
+    /// `dx²/(2ν)`; propagates operator-assembly errors.
     pub fn new(
         l: usize,
         dx: R,
@@ -76,6 +82,19 @@ where
         nu: R,
         trunc: Truncation<R>,
     ) -> Result<Self, PhysicsError> {
+        validate_parameters(&[dx], dt, nu)?;
+        if !c.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                "QTT solver: advection speed c must be finite, got {c:?}"
+            )));
+        }
+        let two = R::one() + R::one();
+        if two * nu * dt > dx * dx {
+            return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                "QTT solver: dt {dt:?} exceeds the diffusive explicit-stability limit dx²/(2·nu) (dx {dx:?}, \
+                 nu {nu:?})"
+            )));
+        }
         let grad = gradient::<R>(l, dx, &trunc)?;
         let lap = laplacian::<R>(l, dx, &trunc)?;
         Ok(Self {

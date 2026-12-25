@@ -234,3 +234,100 @@ fn a_dt_beyond_the_diffusive_limit_is_refused_and_names_it() {
         "the diagnostic must name the diffusive limit and the values: {msg}"
     );
 }
+
+#[test]
+fn rates_match_the_dense_stencil_on_an_unequal_grid() {
+    // lx != ly, dx != dy, and fields without symmetry: every cell of −(u·∇)a + ν∇²a against the dense
+    // periodic stencil, for both velocity components and for a passive scalar.
+    let (lx, ly, dx, dy) = (2usize, 3usize, 0.5f64, 0.3f64);
+    let (nx, ny) = (1usize << lx, 1usize << ly);
+    let (nu, kappa) = (0.05f64, 0.02f64);
+    let trunc = Truncation::<f64>::by_bond(4096).unwrap();
+    let solver = QttIncompressible2d::new(lx, ly, dx, dy, 0.01, nu, trunc).unwrap();
+    let dense = |a: f64, b: f64| -> Vec<f64> {
+        (0..nx * ny)
+            .map(|k| (a * k as f64).sin() + (b * (k * k) as f64).cos())
+            .collect()
+    };
+    let (u, v, s) = (dense(0.7, 0.3), dense(1.3, 0.1), dense(0.4, 0.9));
+    let q = |f: &[f64]| {
+        quantize_2d(
+            &CausalTensor::new(f.to_vec(), vec![nx, ny]).unwrap(),
+            &trunc,
+        )
+        .unwrap()
+    };
+    let (qu, qv, qs) = (q(&u), q(&v), q(&s));
+    let check = |got: &CausalTensorTrain<f64>, a: &[f64], diff: f64, what: &str| {
+        let got = dequantize_2d(got, lx, ly).unwrap();
+        for i in 0..nx {
+            for j in 0..ny {
+                let at = |i: usize, j: usize| a[(i % nx) * ny + j % ny];
+                let (e, w) = (at(i + 1, j), at(i + nx - 1, j));
+                let (n, s) = (at(i, j + 1), at(i, j + ny - 1));
+                let k = i * ny + j;
+                let conv = u[k] * (e - w) / (2.0 * dx) + v[k] * (n - s) / (2.0 * dy);
+                let lap = (e + w - 2.0 * a[k]) / (dx * dx) + (n + s - 2.0 * a[k]) / (dy * dy);
+                let want = diff * lap - conv;
+                let g = got.as_slice()[k];
+                assert!((g - want).abs() < 1e-10, "{what} at {i},{j}: {g} vs {want}");
+            }
+        }
+    };
+    let (ru, rv) = solver.rate_pair(&qu, &qv).unwrap();
+    check(&ru, &u, nu, "u rate");
+    check(&rv, &v, nu, "v rate");
+    check(
+        &solver.scalar_rate(&qs, &qu, &qv, kappa).unwrap(),
+        &s,
+        kappa,
+        "scalar rate",
+    );
+}
+
+#[test]
+fn taylor_green_decays_by_the_discrete_factor_on_a_non_square_grid() {
+    // On the grid the convection of the Taylor–Green vortex is a function of x plus a function of y, a
+    // gradient the projection removes, and the five-point Laplacian has the eigenvalue
+    // −4(1 − cos Δ)/Δ². Each explicit step therefore multiplies the vortex by 1 − 4νΔt(1 − cos Δ)/Δ².
+    let (lx, ly) = (3usize, 4usize);
+    let d = TAU / 8.0;
+    let (nu, dt, steps) = (0.05f64, 0.02f64, 10i32);
+    let trunc = Truncation::<f64>::by_bond(4096).unwrap();
+    let solver = QttIncompressible2d::new(lx, ly, d, d, dt, nu, trunc).unwrap();
+    let mk = |f: fn(f64, f64) -> f64| {
+        let data = (0..128)
+            .map(|k| f((k / 16) as f64 * d, (k % 16) as f64 * d))
+            .collect();
+        CausalTensor::new(data, vec![8, 16]).unwrap()
+    };
+    let (u0, v0) = (mk(tg_u), mk(tg_v));
+    let (u, v) = solver.run(&u0, &v0, steps as usize).unwrap();
+    let g = (1.0 - 4.0 * nu * dt * (1.0 - d.cos()) / (d * d)).powi(steps);
+    for (got, start) in [(u, u0), (v, v0)] {
+        for (a, b) in got.as_slice().iter().zip(start.as_slice()) {
+            assert!((a - g * b).abs() < 1e-11, "{a} vs {}", g * b);
+        }
+    }
+}
+
+#[test]
+fn the_envelope_is_checked_per_parameter() {
+    let t = Truncation::<f64>::by_bond(16).unwrap();
+    let ok = |dx, dy, dt, nu| QttIncompressible2d::<f64>::new(2, 2, dx, dy, dt, nu, t).is_ok();
+    // min(dx, dy)²/(4ν) = 0.25 with either axis the finer one.
+    for (dx, dy) in [(0.5, 1.0), (1.0, 0.5)] {
+        assert!(ok(dx, dy, 0.25, 0.25), "dt at the limit");
+        assert!(!ok(dx, dy, 0.2501, 0.25), "dt beyond the limit");
+        assert!(
+            ok(dx, dy, 10.0, 0.0),
+            "an inviscid solve has no diffusive limit"
+        );
+    }
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(!ok(bad, 0.5, 0.01, 0.1), "dx = {bad}");
+        assert!(!ok(0.5, bad, 0.01, 0.1), "dy = {bad}");
+        assert!(!ok(0.5, 0.5, bad, 0.1), "dt = {bad}");
+    }
+    assert!(!ok(0.5, 0.5, 0.01, f64::NAN), "nu = NaN");
+}

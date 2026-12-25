@@ -4,7 +4,7 @@
  */
 
 use crate::CfdScalar;
-use crate::types::flow_config::Body;
+use crate::types::flow_config::{Body, validate};
 use deep_causality_physics::PhysicsError;
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
@@ -106,11 +106,51 @@ impl<const D: usize, R: CfdScalar> Mesh<D, R> {
         self
     }
 
+    /// Refuse a mesh whose settings describe no geometry: an empty axis, a spacing that is not
+    /// finite and positive, a grading axis outside `0..D` or an amplitude outside `(-1, 1)` (an
+    /// edge length would vanish or turn negative), a body without a finite centre and a positive
+    /// radius, or a merge floor outside `[0, 1]`.
+    fn validate(&self) -> Result<(), PhysicsError> {
+        if self.shape.contains(&0) {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "Mesh: every axis needs at least one cell, got {:?}",
+                self.shape
+            )));
+        }
+        validate::positive("Mesh: the spacing", self.spacing)?;
+        if let Some(Grading::Cosine { axis, amp }) = self.grading {
+            if axis >= D {
+                return Err(PhysicsError::DimensionMismatch(format!(
+                    "Mesh: the grading axis {axis} is outside a {D}-dimensional mesh"
+                )));
+            }
+            if !amp.is_finite() || amp.abs() >= R::one() {
+                return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                    "Mesh: the grading amplitude must lie in (-1, 1), got {amp:?}"
+                )));
+            }
+        }
+        if let Some(body) = &self.body {
+            for x in body.center() {
+                validate::finite("Mesh: a body centre coordinate", x)?;
+            }
+            validate::positive("Mesh: the body radius", body.radius())?;
+            if !(R::zero()..=R::one()).contains(&body.merge_floor_value()) {
+                return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                    "Mesh: the merge floor is a volume fraction in [0, 1], got {:?}",
+                    body.merge_floor_value()
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// Materialize the metric-bearing lattice manifold. Called inside `run`; the
     /// returned manifold is a local that the marcher borrows for the run's duration.
     /// The cut-cell registry (when an immersed body is present) is returned alongside
     /// for the surface-force diagnostics — a `None` for a body-free domain.
     pub(crate) fn materialize(&self) -> Result<Materialized<D, R>, PhysicsError> {
+        self.validate()?;
         let lattice = LatticeComplex::<D, R>::new(self.shape, self.periodic);
         let total: usize = (0..=D).map(|k| lattice.num_cells(k)).sum();
         let data = CausalTensor::new(vec![R::zero(); total], vec![total])
@@ -139,7 +179,9 @@ impl<const D: usize, R: CfdScalar> Mesh<D, R> {
     /// [`MarchConfig::materialize`](crate::MarchConfig::materialize) without a solver case.
     ///
     /// # Errors
-    /// Any failure building the lattice, metric, or cut-cell geometry.
+    /// An empty axis, a non-positive spacing, a grading axis outside the mesh, a grading amplitude
+    /// outside `(-1, 1)`, an invalid body, or any failure building the lattice, metric, or cut-cell
+    /// geometry.
     pub fn manifold(&self) -> Result<Manifold<LatticeComplex<D, R>, R>, PhysicsError> {
         self.materialize().map(|(manifold, _registry)| manifold)
     }
@@ -185,7 +227,11 @@ impl<const D: usize, R: CfdScalar> Mesh<D, R> {
     /// configuring its geometry through `Mesh` otherwise has no way to obtain one. The returned
     /// registry is an owned copy built from the same primitive and merge floor the run uses, so a
     /// caller's diagnostics and the pipeline's observables describe the same body.
+    ///
+    /// # Errors
+    /// As [`manifold`](Self::manifold).
     pub fn cut_registry(&self) -> Result<Option<CutCellRegistry<D, R>>, PhysicsError> {
+        self.validate()?;
         match &self.body {
             Some(body) => {
                 let lattice = LatticeComplex::<D, R>::new(self.shape, self.periodic);

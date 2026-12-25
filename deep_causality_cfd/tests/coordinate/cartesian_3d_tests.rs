@@ -112,3 +112,42 @@ fn generic_consumer_accepts_the_3d_provider() {
     assert_eq!(lattice_size(&cart), n);
     assert_eq!(MetricProvider3d::dims(&cart), (l, l, l));
 }
+
+#[test]
+fn cartesian_identity_3d_uses_each_axis_spacing() {
+    // The centred difference of sin(2πi/N) is cos(2πi/N)·sin(2π/N)/Δ exactly.
+    let l = [3usize, 2, 4];
+    let d = [0.25f64, 0.7, 1.5];
+    let n = l.map(|k| 1usize << k);
+    let m = CartesianIdentity3d::<f64>::new(l[0], l[1], l[2], d[0], d[1], d[2], trunc()).unwrap();
+    let u = m
+        .sample(|x, y, z| (TAU * x).sin() + 2.0 * (TAU * y).sin() + 3.0 * (TAU * z).sin())
+        .unwrap();
+    let (gx, gy, gz) = m.physical_gradient(&u).unwrap();
+    for (axis, train) in [gx, gy, gz].iter().enumerate() {
+        let dense = dequantize_3d(train, l[0], l[1], l[2]).unwrap();
+        let a = TAU / n[axis] as f64;
+        for i in 0..n[0] {
+            for j in 0..n[1] {
+                for k in 0..n[2] {
+                    let c = [i, j, k][axis] as f64;
+                    let exact = (axis + 1) as f64 * (a * c).cos() * a.sin() / d[axis];
+                    let got = dense.as_slice()[(i * n[1] + j) * n[2] + k];
+                    assert!((got - exact).abs() < 1e-8, "axis {axis}: {got} vs {exact}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn cartesian_identity_3d_rejects_a_spacing_that_is_not_finite_and_positive() {
+    for bad in [0.0, -0.1, f64::NAN, f64::INFINITY] {
+        for axis in 0..3 {
+            let mut d = [0.1; 3];
+            d[axis] = bad;
+            let built = CartesianIdentity3d::<f64>::new(2, 2, 2, d[0], d[1], d[2], trunc());
+            assert!(built.is_err(), "axis {axis}, spacing {bad}");
+        }
+    }
+}

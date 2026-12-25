@@ -3,7 +3,11 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_cfd::{dequantize, gradient, laplacian, quantize, shift_minus, shift_plus};
+use deep_causality_algebra::ConjugateScalar;
+use deep_causality_cfd::{
+    CfdScalar, dequantize, gradient, laplacian, quantize, shift_minus, shift_plus,
+};
+use deep_causality_num::{BFloat16, Float106};
 use deep_causality_physics::PhysicsErrorEnum;
 use deep_causality_tensor::{
     CausalTensor, CausalTensorTrainOperator, TensorTrainOperator, Truncation,
@@ -125,5 +129,69 @@ fn gradient_matches_dense_and_annihilates_constant() {
     for (k, &g) in got.iter().enumerate() {
         let want = (u[(k + 1) % n] - u[(k + n - 1) % n]) / (2.0 * dx);
         assert!((g - want).abs() <= 1e-9, "k={k}: {g} vs {want}");
+    }
+}
+
+/// Checks every matrix entry of the 1-D operators against the periodic stencil, for `l = 1..=4`.
+///
+/// Column `j` is the operator applied to the unit vector `e_j`. The stencil entries are summed, so the
+/// wrap-around on the two-point grid, where both neighbours are the same node, is covered.
+fn operators_match_the_stencil_matrix<R>()
+where
+    R: CfdScalar + ConjugateScalar<Real = R>,
+{
+    let f = |x: f64| R::from_f64(x).unwrap();
+    let full = Truncation::<R>::by_bond(4096).unwrap();
+    // Exact in every binary format: 1/(2·dx) = 2, 1/dx² = 16.
+    let dx = f(0.25);
+    let tol = f(16.0 * 64.0) * R::epsilon();
+    for l in 1..=4usize {
+        let n = 1usize << l;
+        let grad = gradient::<R>(l, dx, &full).unwrap();
+        let lap = laplacian::<R>(l, dx, &full).unwrap();
+        for j in 0..n {
+            let mut e = vec![R::zero(); n];
+            e[j] = R::one();
+            let e = quantize(&CausalTensor::new(e, vec![n]).unwrap(), &full).unwrap();
+            let g = dequantize(&grad.apply(&e, &full).unwrap()).unwrap();
+            let d = dequantize(&lap.apply(&e, &full).unwrap()).unwrap();
+            for i in 0..n {
+                let hit = |k: usize| if k % n == j { 1.0 } else { 0.0 };
+                let (up, down) = (hit(i + 1), hit(i + n - 1));
+                let (wg, wd) = (2.0 * (up - down), 16.0 * (up + down - 2.0 * hit(i)));
+                let (gg, gd) = (g.as_slice()[i], d.as_slice()[i]);
+                assert!(
+                    (gg - f(wg)).abs() <= tol,
+                    "l={l} D[{i},{j}] = {gg}, want {wg}"
+                );
+                assert!(
+                    (gd - f(wd)).abs() <= tol,
+                    "l={l} L[{i},{j}] = {gd}, want {wd}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn operators_match_the_stencil_matrix_at_every_precision() {
+    operators_match_the_stencil_matrix::<f64>();
+    operators_match_the_stencil_matrix::<f32>();
+    operators_match_the_stencil_matrix::<Float106>();
+    operators_match_the_stencil_matrix::<BFloat16>();
+}
+
+#[test]
+fn gradient_and_laplacian_reject_a_non_positive_spacing() {
+    for dx in [0.0, -0.5, f64::NAN, f64::INFINITY] {
+        for err in [
+            gradient::<f64>(3, dx, &full()).unwrap_err(),
+            laplacian::<f64>(3, dx, &full()).unwrap_err(),
+        ] {
+            assert!(
+                matches!(err.0, PhysicsErrorEnum::PhysicalInvariantBroken(_)),
+                "dx = {dx}: {err:?}"
+            );
+        }
     }
 }

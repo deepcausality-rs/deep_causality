@@ -10,7 +10,7 @@
 //! `Δx·Δy·Δz`. It represents any geometry (a captured curved shock is high rank — `χ ~ √side` — but
 //! representable), and is the control the fitted 3-D coordinate is measured against.
 
-use super::sample_grid_3d;
+use super::{require_positive, sample_grid_3d};
 use crate::CfdScalar;
 use crate::alias::physical_gradient_3_d::PhysicalGradient3d;
 use crate::tensor_bridge::{gradient_x_3d, gradient_y_3d, gradient_z_3d, quantize_3d};
@@ -44,7 +44,8 @@ where
     /// Build the identity chart on a `2^lx × 2^ly × 2^lz` lattice with physical spacing `(dx, dy, dz)`.
     ///
     /// # Errors
-    /// Propagates operator-assembly / codec errors.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if a spacing is not finite and positive; propagates
+    /// operator-assembly / codec errors.
     pub fn new(
         lx: usize,
         ly: usize,
@@ -54,6 +55,7 @@ where
         dz: R,
         trunc: Truncation<R>,
     ) -> Result<Self, PhysicsError> {
+        require_positive("CartesianIdentity3d", &[("dx", dx), ("dy", dy), ("dz", dz)])?;
         let gx = gradient_x_3d::<R>(lx, ly, lz, dx, &trunc)?;
         let gy = gradient_y_3d::<R>(lx, ly, lz, dy, &trunc)?;
         let gz = gradient_z_3d::<R>(lx, ly, lz, dz, &trunc)?;

@@ -47,9 +47,14 @@ fn run_n_marches_exactly_n_steps() {
     let solver = DecNsSolver::new(&manifold, 0.01, 0.1, None).unwrap();
     let state = tg_state(&solver, &manifold, n);
 
+    let mut stepped = state.clone();
+    for _ in 0..4 {
+        stepped = solver.step(&stepped).unwrap().into_state();
+    }
     let run = solver.run_n(state, 4).unwrap();
     assert_eq!(run.steps(), 4);
     assert!(run.satisfied());
+    assert_eq!(run.state().as_one_form(), stepped.as_one_form());
 }
 
 #[test]

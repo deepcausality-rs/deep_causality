@@ -5,6 +5,7 @@
 
 use crate::CfdScalar;
 use crate::solvers::dec::DecNsSolver;
+use crate::types::flow_config::validate;
 use deep_causality_physics::{PhysicsError, SolenoidalField};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{ChainComplex, LatticeComplex, Manifold};
@@ -16,7 +17,7 @@ use deep_causality_topology::{ChainComplex, LatticeComplex, Manifold};
 pub enum Seed {
     /// Fluid at rest (zero velocity).
     Rest,
-    /// The classic 3D Taylor–Green vortex. Use with a fully periodic cube (`D == 3`).
+    /// The classic 3D Taylor–Green vortex. Requires a fully periodic cube (`D == 3`, equal extents).
     TaylorGreenVortex,
     /// A uniform streamwise free-stream `u = (speed, 0, …)` — the cylinder-wake initial
     /// condition. Combined with an immersed body and inflow/outflow zones it develops the
@@ -68,9 +69,18 @@ impl Seed {
                         "Seed::TaylorGreenVortex requires a 3D periodic cube (D == 3), got D == {D}"
                     )));
                 }
+                // One wavenumber `2π/n` serves all three axes, so the field is periodic only on a cube.
+                let (shape, periodic) = (manifold.complex().shape(), manifold.complex().periodic());
+                if shape.iter().any(|n| *n != shape[0]) || periodic.contains(&false) {
+                    return Err(PhysicsError::DimensionMismatch(format!(
+                        "Seed::TaylorGreenVortex requires a fully periodic cube, got shape \
+                         {shape:?} with periodicity {periodic:?}"
+                    )));
+                }
                 taylor_green_vertex_field::<D, R>(manifold, n0)
             }
             Seed::UniformX { speed } => {
+                validate::finite("Seed::UniformX: the speed", *speed)?;
                 let s = R::from_f64(*speed).expect("the seed speed lifts into every real field");
                 let mut v = vec![R::zero(); D * n0];
                 for chunk in v.as_chunks_mut::<D>().0 {
@@ -93,6 +103,11 @@ impl Seed {
                     return Err(PhysicsError::PhysicalInvariantBroken(format!(
                         "Seed::UniformXPerturbed requires a finite, positive sigma, got {sigma}"
                     )));
+                }
+                validate::finite("Seed::UniformXPerturbed: the speed", *speed)?;
+                validate::finite("Seed::UniformXPerturbed: the amplitude", *amplitude)?;
+                for x in center.iter().take(D) {
+                    validate::finite("Seed::UniformXPerturbed: a centre coordinate", *x)?;
                 }
                 if D < 2 {
                     return Err(PhysicsError::DimensionMismatch(format!(

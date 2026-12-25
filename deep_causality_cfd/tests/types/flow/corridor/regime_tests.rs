@@ -326,3 +326,65 @@ fn the_transition_counter_matches_the_logged_entries() {
         .expect("published");
     assert_eq!(counted, logged as f64);
 }
+
+#[test]
+fn a_nan_flight_scalar_is_refused() {
+    let stage = RegimeClassify::new(1.0, denying_trigger()).with_flight_axes(0.8, 1.2, 10.0);
+    for name in ["mean_free_path", "n_e", "flight_mach", "flight_altitude"] {
+        let mut f = field();
+        f.set_scalar("mean_free_path", vec![1.0e-3]);
+        f.set_scalar("flight_mach", vec![2.0]);
+        f.set_scalar("flight_altitude", vec![1_000.0]);
+        f.set_scalar(name, vec![f64::NAN]);
+        assert!(stage.apply(&ctx(0), &mut f).is_err(), "{name}");
+        assert!(f.regime().is_none(), "{name}");
+    }
+}
+
+#[test]
+fn the_band_edges_belong_to_the_documented_band() {
+    let stage = RegimeClassify::new(1.0, denying_trigger()).with_flight_axes(0.8, 1.2, 10.0);
+    let classify = |kn: f64, mach: f64, altitude: f64| {
+        let mut f = field();
+        f.set_scalar("mean_free_path", vec![kn]);
+        f.set_scalar("flight_mach", vec![mach]);
+        f.set_scalar("flight_altitude", vec![altitude]);
+        stage.apply(&ctx(0), &mut f).expect("applies");
+        let class = f.regime().expect("classified");
+        (class.model, class.mach_regime, class.touchdown)
+    };
+    assert_eq!(
+        classify(0.01, 0.8, 10.0),
+        (GoverningModel::Slip, MachRegime::Subsonic, true)
+    );
+    assert_eq!(
+        classify(0.1, 1.0, 10.001),
+        (GoverningModel::Transitional, MachRegime::Transonic, false)
+    );
+    assert_eq!(
+        classify(10.0, 1.2, 1.0e3),
+        (GoverningModel::FreeMolecular, MachRegime::Supersonic, false)
+    );
+}
+
+#[test]
+fn a_single_live_flight_axis_is_named_in_the_log() {
+    let cases = [
+        ("flight_mach", 1.0, ", transonic / thrust-unknown"),
+        ("flight_mach", 0.5, ", subsonic / thrust-unknown"),
+        ("ignited", 1.0, ", mach-unknown / burn"),
+        ("ignited", 0.0, ", mach-unknown / coast"),
+        (
+            "flight_altitude",
+            5.0,
+            ", mach-unknown / thrust-unknown, touchdown",
+        ),
+    ];
+    for (name, value, phase) in cases {
+        let mut f = field();
+        f.set_scalar("mean_free_path", vec![0.005]);
+        f.set_scalar(name, vec![value]);
+        flight_classifier().apply(&ctx(0), &mut f).expect("applies");
+        assert!(f.log().messages().any(|m| m.contains(phase)), "{phase}");
+    }
+}

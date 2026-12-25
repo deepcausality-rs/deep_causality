@@ -21,14 +21,17 @@
 //!   torus `Δ_dR = −∇²`, so physical diffusion `+κ∇²T` enters as `−κ·Δ_dR T`, exactly as `+ν∇²u`
 //!   enters the momentum rate as `−ν·Δ_dR u♭`.
 //!
-//! Sharing the operators is deliberate. A scalar and a velocity component are then differentiated by
-//! the same code, so a sign or grade error moves both and the momentum path's existing verification
-//! partly covers the scalar too. The audit's §4b records the opposite arrangement as a defect — a gate
-//! that "tests a re-implementation, not the shipped solver" — and a parallel discretisation here is
-//! how that arises.
+//! An open lattice boundary is insulated: no heat crosses it by diffusion. The advective term is second
+//! order in the interior and first order at an open boundary and at the vertex next to it.
 //!
 //! The scalar is **passive**: it reads the velocity and does not feed back. There is no buoyancy term,
 //! so the momentum path is untouched.
+//!
+//! # References
+//! * A. C. Hindmarsh, P. M. Gresho, D. F. Griffiths, "The stability of explicit Euler
+//!   time-integration for certain finite difference approximations of the multi-dimensional
+//!   advection–diffusion equation," International Journal for Numerical Methods in Fluids 4 (1984),
+//!   853–897, for the stability of the explicit step.
 
 use alloc::format;
 use alloc::vec::Vec;
@@ -39,13 +42,13 @@ use deep_causality_topology::{
 };
 
 use crate::solvers::dec::DecNsScalar;
+use crate::solvers::dec::dec_ns_rate::require_positive_edge_masses;
 use deep_causality_physics::PhysicsError;
 
 /// Passive scalar advection–diffusion on a metric-bearing lattice manifold.
 ///
 /// Construction validates the per-step preconditions once — metric present, `κ` finite and
-/// non-negative — matching the DEC family's envelope-validation convention (the audit's §7 records
-/// the QTT family's failure to do the same as a systemic gap).
+/// non-negative.
 #[derive(Debug)]
 pub struct DecScalarRate<'m, const D: usize, R: DecNsScalar> {
     manifold: &'m Manifold<LatticeComplex<D, R>, R>,
@@ -61,7 +64,8 @@ impl<'m, const D: usize, R: DecNsScalar> DecScalarRate<'m, D, R> {
     ///
     /// # Errors
     /// * [`PhysicsError::TopologyError`] when the manifold carries no metric (the interior product
-    ///   and the Laplacian are both metric-dependent).
+    ///   and the Laplacian are both metric-dependent), or when the metric gives an edge outside an
+    ///   immersed solid a mass that is not finite and positive.
     /// * [`PhysicsError::NumericalInstability`] when `kappa` is not finite.
     /// * [`PhysicsError::PhysicalInvariantBroken`] when `kappa` is negative — a negative diffusivity
     ///   is an anti-diffusion that amplifies every mode.
@@ -76,6 +80,7 @@ impl<'m, const D: usize, R: DecNsScalar> DecScalarRate<'m, D, R> {
                     .into(),
             ));
         }
+        require_positive_edge_masses(manifold)?;
         if !kappa.is_finite() {
             return Err(PhysicsError::NumericalInstability(
                 "DecScalarRate: diffusivity must be finite".into(),
@@ -245,9 +250,11 @@ impl<'m, const D: usize, R: DecNsScalar> DecScalarRate<'m, D, R> {
     /// One explicit Euler step of the scalar, with the wall condition re-applied afterwards.
     ///
     /// Explicit Euler is deliberate for a **passive diagnostic** scalar: it keeps this path
-    /// independent of the momentum integrator, so nothing here can perturb the velocity march. The
-    /// stability limit is the usual `dt ≤ dx²/(2Dκ)`; callers marching to steady state for a wall-flux
-    /// measurement are well inside it.
+    /// independent of the momentum integrator, so nothing here can perturb the velocity march.
+    ///
+    /// **`dt` is not checked against the stability limits.** With central differences in space the
+    /// step is stable for `dt ≤ 1 / (2κ Σ_i 1/dx_i²)` and `dt ≤ 2κ / |u|²`. The second limit has no
+    /// solution at `κ = 0`: pure advection grows under this step for every `dt`.
     ///
     /// # Errors
     /// As [`eval`](Self::eval), plus [`PhysicsError::PhysicalInvariantBroken`] when `dt` is not

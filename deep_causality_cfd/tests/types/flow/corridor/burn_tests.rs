@@ -320,3 +320,66 @@ fn a_positive_throttle_below_the_floor_still_clamps_up() {
     burn_gate().apply(&ctx(0), &mut f).expect("gate applies");
     assert_eq!(f.throttle_action(), Some(0.1));
 }
+
+#[test]
+fn a_nan_burn_reading_or_command_is_a_breach() {
+    for name in ["q_inf", "propellant", "descent_rate"] {
+        for ignited in [0.0, 1.0] {
+            let mut f = burn_field();
+            f.set_scalar("ignited", vec![ignited]);
+            f.set_scalar(name, vec![f64::NAN]);
+            f.set_throttle_action(0.5);
+            assert!(
+                burn_gate().apply(&ctx(0), &mut f).is_err(),
+                "{name}, ignited {ignited}"
+            );
+        }
+    }
+    let mut f = burn_field();
+    f.set_throttle_action(f64::NAN);
+    let err = burn_gate().apply(&ctx(0), &mut f).unwrap_err();
+    assert!(format!("{err:?}").contains("not a number"));
+
+    let mut f = burn_field();
+    f.set_scalar("commanded_throttle", vec![f64::NAN]);
+    assert!(burn_gate().apply(&ctx(0), &mut f).is_err());
+}
+
+#[test]
+fn a_nan_burn_limit_is_a_breach() {
+    let nan = f64::NAN;
+    let valid = [0.1, 0.9, 2.0, 1000.0, 5000.0, 10.0, 100.0];
+    for i in 0..valid.len() {
+        let mut a = valid;
+        a[i] = nan;
+        let burn = BurnEnvelope::new(a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
+        let gate = CyberneticCorrect::new(SafetyEnvelope::new(1.0e6, 12.0, 0.5).with_burn(burn))
+            .with_burn_sensing("q_inf", "propellant", "descent_rate", 2000.0, 0.785);
+        let mut f = burn_field();
+        f.set_throttle_action(0.5);
+        assert!(gate.apply(&ctx(0), &mut f).is_err(), "limit {i}");
+    }
+    for (thrust, area) in [(nan, 0.785), (2000.0, nan), (f64::INFINITY, 0.785)] {
+        let burn = BurnEnvelope::new(0.1, 0.9, 2.0, 1000.0, 5000.0, 10.0, 100.0);
+        let gate = CyberneticCorrect::new(SafetyEnvelope::new(1.0e6, 12.0, 0.5).with_burn(burn))
+            .with_burn_sensing("q_inf", "propellant", "descent_rate", thrust, area);
+        let mut f = burn_field();
+        f.set_throttle_action(0.5);
+        assert!(gate.apply(&ctx(0), &mut f).is_err(), "{thrust}, {area}");
+    }
+}
+
+#[test]
+fn the_burn_limits_are_inclusive_and_the_propellant_floor_is_not() {
+    let admitted = |name: &str, value: f64| {
+        let mut f = burn_field();
+        f.set_scalar(name, vec![value]);
+        f.set_throttle_action(0.5);
+        burn_gate().apply(&ctx(0), &mut f).is_ok()
+    };
+    assert!(admitted("q_inf", 1_000.0));
+    assert!(admitted("q_inf", 5_000.0));
+    assert!(admitted("descent_rate", 100.0));
+    assert!(!admitted("propellant", 10.0));
+    assert!(admitted("propellant", 10.001));
+}

@@ -865,3 +865,25 @@ exclude_re = [
 # numbers already below the problem's noise floor, and the question it raises is whether the guard
 # should be there at all -- which is a change to the algorithm, not to the tests, and is left for
 # its own decision rather than made here.
+#
+# `axis_scale` in `types/curvature_tensor/mod.rs` leaves five survivors, and none can change
+# `kretschmann_scalar_with_metric`. `size > max` against `>=` replaces a maximum by an equal value.
+# `||` against `&&` in the early return admits a row that is zero or not finite, whose metric has no
+# inverse: the result is NaN either way. `< one` against `<= one` halves the scale once more, and
+# the second loop doubles it back. `two * two` against `two + two` is the same number, and against
+# `two / two` it gives a scale twice as large. The scale is a power of two and cancels from the
+# invariant, so its exact value only decides how close to one the entries are.
+#
+# Survivors in `deep_causality_cfd` that change nothing, by cause:
+#
+# - A maximum or a clamp taken with `>` against `>=`, or `<` against `<=`, replaces a value by an equal
+#   one: `dec_max_speed`, `dec_divergence_residual`, `max_speed` in `solvers/qtt/observe.rs`,
+#   `positivity_floor`, the step weight in `ForcingRegion::apply`, `sampled_peak` through
+#   `corridor::peak`, `max_abs_diff` in `flow/verify.rs`, and the throttle bounds in
+#   `ThrottleGuidance`.
+# - `two + two` against `two * two` in `acoustic_inverse.rs` is the same number.
+# - `mat_mul` in `navigation/eskf.rs` with a subtraction: the filter multiplies in pairs, so the sign
+#   cancels.
+# - `KeyedTable::is_empty` as `false`: `new` refuses a table without rows.
+# - The order guard in `operator_study.rs`: an error that is zero or infinite is not reachable from a
+#   torus that carries the field.

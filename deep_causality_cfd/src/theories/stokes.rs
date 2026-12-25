@@ -15,6 +15,10 @@
 //! assumption `Re → 0`. The signature therefore takes neither `u` nor
 //! `grad_u`; the type encodes the limit. Errors propagate from
 //! [`pressure_gradient_force_kernel`] when `ρ = 0`.
+//!
+//! # References
+//! * Landau, L. D., & Lifshitz, E. M., "Fluid Mechanics," 2nd ed., Pergamon (1987), §20 (flow with small
+//!   Reynolds numbers).
 
 use deep_causality_algebra::RealField;
 use deep_causality_physics::PhysicsError;
@@ -30,6 +34,9 @@ use deep_causality_physics::{pressure_gradient_force_kernel, viscous_diffusion_k
 /// - `rho`          — fluid density (kg/m³); errors when zero
 /// - `nu`           — kinematic viscosity (m²/s)
 /// - `body_force_per_mass` — body acceleration (m/s²)
+///
+/// # Errors
+/// [`PhysicsError`] if `ρ = 0`, or if the pressure force or the resulting acceleration is not finite.
 pub fn stokes_momentum_rhs<R>(
     laplacian_u: &[R; 3],
     grad_p: &[R; 3],
@@ -44,9 +51,9 @@ where
     let visc = viscous_diffusion_kernel(nu, laplacian_u).into_inner();
     let g = body_force_per_mass.value();
 
-    Ok(AccelerationVector::new_unchecked([
+    AccelerationVector::new([
         press[0] + visc[0] + g[0],
         press[1] + visc[1] + g[1],
         press[2] + visc[2] + g[2],
-    ]))
+    ])
 }

@@ -19,7 +19,7 @@
 //! `λ = 0.2`) reverses the sign of `det`. One sign is therefore a property to be **checked**, not derived.
 //!
 //! So [`BlendedMap::new`] scans `det J_λ` over the closed `(ξ, η)` domain and refuses the map if it is
-//! non-finite, changes sign, or falls below [`DET_FLOOR_FRACTION`] of the geometric scale `dr × span_y`.
+//! non-finite, changes sign, or falls below `DET_FLOOR_FRACTION` of the fan's mean cell scale `dr × r_mid·dθ`.
 //! The shipped blend sweep passes with margin: `qtt_blend_metric` (gate BM-A) measures `min|det J| ≈ 1.5`
 //! against a scale of the same order, about six orders above the floor.
 //!
@@ -34,8 +34,12 @@
 //! Both charts are analytic, so the blended inverse-metric fields are sampled directly (no tensor-train
 //! reciprocal) and carried low-rank, exactly as [`BodyFittedCoordinate`](super::BodyFittedCoordinate) does.
 //! At `λ = 1` this reproduces the `BodyFittedCoordinate` metric identically.
+//!
+//! # References
+//! * Thompson, J. F., Warsi, Z. U. A., & Mastin, C. W., "Numerical Grid Generation: Foundations and
+//!   Applications," North-Holland (1985) (metric and Jacobian of a curvilinear coordinate map).
 
-use super::{MetricProvider, sample_grid};
+use super::{MetricProvider, require_single_cover, sample_grid};
 use crate::CfdScalar;
 use crate::tensor_bridge::{gradient_x, gradient_y, quantize_2d};
 use deep_causality_algebra::ConjugateScalar;
@@ -44,12 +48,12 @@ use deep_causality_tensor::{
     CausalTensorTrain, CausalTensorTrainOperator, TensorTrain, TensorTrainOperator, Truncation,
 };
 
-/// Floor on `|det J|` as a fraction of the geometric scale `dr x span_y`, below which the map is
-/// rejected as near-singular.
+/// Floor on `|det J|` as a fraction of `dr x r_mid*dtheta`, the fan's area per unit computational
+/// square, below which the map is rejected as near-singular.
 ///
-/// Relative, not absolute: `det` is an area ratio, `-dr*span_y` in the Cartesian limit and
-/// `-r*dr*dtheta` in the fitted limit, so an absolute floor would mean different things at different
-/// geometries. The value leaves wide margin against the shipped blend sweep, whose `qtt_blend_metric`
+/// `det` is an area ratio, `-dr*span_y` in the Cartesian limit and `-r*dr*dtheta` in the fitted limit.
+/// The scale uses the arc rather than the chord `span_y`, because the chord vanishes at
+/// `dtheta = 2π`, where the capture rectangle has no width. The value leaves wide margin against the shipped blend sweep, whose `qtt_blend_metric`
 /// measurement records `min|det J| ~ 1.5` against a scale of the same order — i.e. the sweep sits
 /// about six orders above this floor.
 const DET_FLOOR_FRACTION: f64 = 1.0e-6;
@@ -160,7 +164,8 @@ impl<R: CfdScalar> BlendedMapConfigBuilder<R> {
     ///
     /// # Errors
     /// [`PhysicsError::PhysicalInvariantBroken`] when a required section is missing, when `r0`,
-    /// `dr`, or `dtheta` is not finite and positive, or when `lambda` lies outside `[0, 1]`.
+    /// `dr`, or `dtheta` is not finite and positive, when `theta0` is not finite, when `dtheta` exceeds
+    /// one revolution, or when `lambda` lies outside `[0, 1]`.
     pub fn build(self) -> Result<BlendedMapConfig<R>, PhysicsError> {
         let missing = |what: &str| {
             PhysicsError::PhysicalInvariantBroken(format!(
@@ -178,11 +183,7 @@ impl<R: CfdScalar> BlendedMapConfigBuilder<R> {
                 "BlendedMap requires r0 > 0, dr > 0, dtheta > 0".into(),
             ));
         }
-        if !theta0.is_finite() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "BlendedMap requires a finite theta0".into(),
-            ));
-        }
+        require_single_cover("BlendedMap", ("theta0", theta0), ("dtheta", dtheta))?;
         if !lambda.is_finite() || lambda < R::zero() || lambda > R::one() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "BlendedMap requires lambda in [0, 1]".into(),
@@ -237,8 +238,8 @@ where
     /// the two charts are compatibly oriented.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] if `r0`/`dr`/`dtheta` are non-positive or `lambda ∉ [0,1]`;
-    /// propagates codec / operator errors.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `det J_λ` is non-finite, changes sign or falls below
+    /// the floor on the closed domain; propagates codec / operator errors.
     pub fn new(cfg: BlendedMapConfig<R>, trunc: Truncation<R>) -> Result<Self, PhysicsError> {
         let BlendedMapConfig {
             lx,
@@ -269,7 +270,8 @@ where
         let g_eta = gradient_y::<R>(lx, ly, deta, &trunc)?;
 
         // Cartesian-capture rectangle width (the fan chord at mid radius): span_y = 2·(r0+½dr)·sin(½dtheta).
-        let span_y = two * (r0 + half * dr) * (half * dtheta).sin();
+        let r_mid = r0 + half * dr;
+        let span_y = two * r_mid * (half * dtheta).sin();
         let oml = one - lambda;
         // The blended forward Jacobian `(∂x/∂ξ, ∂x/∂η, ∂y/∂ξ, ∂y/∂η)` at computational `(ξ, η)`:
         //   Cartesian: (0, dr, span_y, 0);  fitted: (−r·sinθ·Δθ, cosθ·Δr, r·cosθ·Δθ, sinθ·Δr).
@@ -293,10 +295,7 @@ where
         //
         // The marcher consumes the **inverse** metric, whose entries are `cofactor / det`, so a sign
         // change or a near-zero determinant yields values no downstream consumer can distinguish
-        // from a valid map. This scan was previously absent: the module doc claimed the constructor
-        // "rejects a fold" and that one-signed `det J_λ` holds "by construction", but the support
-        // offered was the `qtt_blend_metric` measurement for one geometry — evidence for that case,
-        // not a property of the inputs this constructor accepts.
+        // from a valid map.
         //
         // The scan covers the **closed** domain `[0,1]²`, one row and column more than the metric
         // trains sample. `sample_grid` forms `ξ = i / nx` for `i` in `0..nx`, so it never evaluates
@@ -315,10 +314,9 @@ where
             .ok_or_else(|| PhysicsError::NumericalInstability("from_usize(nx) failed".into()))?;
         let nyr = R::from_usize(ny)
             .ok_or_else(|| PhysicsError::NumericalInstability("from_usize(ny) failed".into()))?;
-        // `det` is an area ratio — `−dr·span_y` in the Cartesian limit, `−r·dr·dθ` in the fitted
-        // limit — so the floor is relative to that scale. An absolute floor would mean different
-        // things at different geometries.
-        let det_scale = dr * span_y;
+        // The floor is relative to the fan's area per unit computational square (see
+        // `DET_FLOOR_FRACTION`).
+        let det_scale = dr * r_mid * dtheta;
         let det_floor = R::from_f64(DET_FLOOR_FRACTION).unwrap_or_else(R::zero) * det_scale;
         let (mut det_min_abs, mut det_sign_positive) = (None::<R>, None::<bool>);
         for i in 0..=nx {
@@ -359,7 +357,7 @@ where
         {
             return Err(PhysicsError::PhysicalInvariantBroken(format!(
                 "BlendedMap: the map is near-singular — min |det J| is below {DET_FLOOR_FRACTION} \
-                 x the geometric scale (dr x span_y); the inverse metric (cofactor / det) would be \
+                 x the geometric scale (dr x r_mid*dtheta); the inverse metric (cofactor / det) would be \
                  unbounded"
             )));
         }
@@ -424,7 +422,7 @@ where
     }
 
     /// The validity scan's measured `min |det J_λ|` over the closed `(ξ, η)` domain, and the floor
-    /// it was accepted against (`DET_FLOOR_FRACTION` of the geometric scale `dr × span_y`).
+    /// it was accepted against (`DET_FLOOR_FRACTION` of the geometric scale `dr × r_mid·dθ`).
     ///
     /// Exposed so a study reporting the blend's validity margin reads the number the **shipped**
     /// scan measured, rather than recomputing the determinant algebra alongside it. A study that

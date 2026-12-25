@@ -58,7 +58,9 @@ where
     /// explicit-stability limit `2η` (forward Euler on `du/dt = −u/η`), or any base-solver violation
     /// from [`QttIncompressible2d::new`] (spacings, `dt`, `nu`, the diffusive limit). The diagnostic
     /// names the limit and both the configured and the limiting value, as the DEC family's
-    /// `cfl_check` does. Propagates operator-assembly errors.
+    /// `cfl_check` does. Also when a body-velocity component is not finite.
+    /// [`PhysicsError::DimensionMismatch`] if `mask` does not have `lx + ly` cores. Propagates
+    /// operator-assembly errors.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         lx: usize,
@@ -87,6 +89,18 @@ where
             return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
                 "QttImmersed2d: dt {dt:?} exceeds the penalization explicit-stability limit 2·eta \
                  = {pen_limit:?} (eta {eta:?}); forward Euler on du/dt = −u/eta is unstable beyond it"
+            )));
+        }
+        if !ubx.is_finite() || !uby.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                "QttImmersed2d: body velocity must be finite, got ({ubx:?}, {uby:?})"
+            )));
+        }
+        if mask.cores().len() != lx + ly {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "QttImmersed2d: mask has {} cores but the grid quantizes to {}",
+                mask.cores().len(),
+                lx + ly
             )));
         }
         let inner = QttIncompressible2d::new(lx, ly, dx, dy, dt, nu, trunc)?;
@@ -164,7 +178,9 @@ where
     /// constraint). This is the **neutral** thermal seam the Gap-2 reacting energy equation replaces.
     ///
     /// # Errors
-    /// Propagates operator-apply / round errors.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `kappa` is negative, not finite, or beyond the
+    /// diffusive explicit-stability limit `min(dx, dy)² / (4·Δt)`; propagates operator-apply / round
+    /// errors.
     pub fn advance_scalar(
         &self,
         temp: &CausalTensorTrain<R>,
@@ -175,6 +191,7 @@ where
     ) -> Result<CausalTensorTrain<R>, PhysicsError> {
         let t = self.inner.trunc();
         let dt = self.inner.dt();
+        self.inner.check_diffusivity(kappa)?;
         let transport = self.inner.scalar_rate(temp, u, v, kappa)?;
         let rate = transport.add(&self.penalize(temp, t_wall)?)?.round(&t)?;
         Ok(temp.add(&rate.scale(dt))?.round(&t)?)

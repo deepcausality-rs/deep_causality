@@ -32,10 +32,6 @@ use super::dropout_verbosity::DropoutVerbosity;
 #[derive(Debug, Clone, Copy)]
 pub struct UncertainBoundarySource<R> {
     /// The SPRT presence gate's three probabilities, in the caller's scalar.
-    ///
-    /// They were `f64` on a type that is otherwise generic, which meant a `Float106` source stated
-    /// its gate at half its own precision and could not state one at all at a scalar `f64` cannot
-    /// represent. A probability is dimensionless and belongs in the scalar the caller works in.
     threshold: R,
     confidence: R,
     epsilon: R,
@@ -92,36 +88,27 @@ where
         self
     }
 
-    /// Opt into a **Quasi-Monte-Carlo collapse**: a present sample's mean is estimated with
-    /// `Uncertain::expected_value_qmc` (low-discrepancy Sobol + inverse-CDF) instead of the default
-    /// Monte-Carlo `expected_value`, cutting the estimator variance at equal sample count. The
-    /// per-sample Sobol shift is `base_seed.wrapping_add(present.id())` (wrapping addition mod
-    /// 2^64, **not** the conventional XOR digital shift), so every step is an independent,
-    /// reproducible randomized-QMC realization. The presence gate is **unaffected** — it stays on the
-    /// SPRT/Monte-Carlo path (QMC is invalid for the sequential test; see the QMC follow-up note).
+    /// Makes the presence gate reproducible: at each step it draws from
+    /// `base_seed.wrapping_add(step)`.
     ///
-    /// **Each stream element must be a distinct `Uncertain` node; do not clone one across steps.**
-    /// Sampling is memoized per node id, so a cloned node returns the *same* collapsed value at every
-    /// step it appears, silently freezing the boundary instead of drawing a fresh realization. The
-    /// per-sample shift above is keyed on `present.id()` for the same reason: distinct ids are what
-    /// make the per-step realizations independent.
-    ///
-    /// The sensor's value channel must be QMC-eligible (a statically-structured `Uncertain` of at
-    /// most [`MAX_SOBOL_DIM`](deep_causality_uncertain) leaves); otherwise the collapse returns the
-    /// `UncertainError` from `expected_value_qmc`.
-    /// Makes the presence gate reproducible from `base_seed` and the step.
-    ///
-    /// The gate is a sequential probability ratio test, so it draws. Without this the draws come
-    /// from host entropy and a run cannot be replayed; with it, `base_seed` and the step index
-    /// determine every gate decision in the march.
-    ///
-    /// This replaces a process-wide `seed_sampler` call, which set a thread-local slot that any
-    /// other caller on the same thread could displace.
+    /// The gate is a sequential probability ratio test, so it draws; without a seed the draws come
+    /// from host entropy. The seed covers the gate only. The default Monte-Carlo collapse draws from
+    /// entropy, so a run that must replay bit for bit also needs [`Self::with_qmc_collapse`].
     pub fn with_gate_seed(mut self, base_seed: u64) -> Self {
         self.gate_seed = Some(base_seed);
         self
     }
 
+    /// Opt into a **Quasi-Monte-Carlo collapse**: a present sample's mean is estimated with
+    /// `Uncertain::expected_value_qmc` (low-discrepancy Sobol + inverse-CDF) instead of the default
+    /// Monte-Carlo mean, cutting the estimator variance at equal sample count. The Sobol shift of a
+    /// step is `base_seed.wrapping_add(step)`, so every step is an independent, reproducible
+    /// randomized-QMC realization. The presence gate is **unaffected**: it stays on the
+    /// SPRT/Monte-Carlo path, because QMC is invalid for the sequential test.
+    ///
+    /// The sensor's value channel must be QMC-eligible (a statically-structured `Uncertain` of at
+    /// most [`MAX_SOBOL_DIM`](deep_causality_uncertain) leaves); otherwise the collapse returns the
+    /// `UncertainError` from `expected_value_qmc`.
     pub fn with_qmc_collapse(mut self, base_seed: u64) -> Self {
         self.qmc_collapse_seed = Some(base_seed);
         self
@@ -147,11 +134,8 @@ where
     /// updates `last_good` and returns `(value, false)`; on a dropout (presence error or a
     /// non-finite mean) it returns `(last_good, true)` without changing `last_good`.
     ///
-    /// `step` is the index of this sample in the march. It selects the QMC digital shift, so a
-    /// run is reproducible from the configured base seed and the step alone. It replaces the
-    /// `Uncertain` id this used to add, which came from a process-wide allocation counter: the
-    /// shift then depended on how many uncertain values the whole program had built beforehand,
-    /// which is reproducible only for a program that builds nothing else.
+    /// `step` is the index of this sample in the march. It selects the gate's draws and the QMC
+    /// shift when the base seeds are set.
     ///
     /// # Errors
     /// `UncertainError` for a sampling/gate failure that is **not** a presence error (those are

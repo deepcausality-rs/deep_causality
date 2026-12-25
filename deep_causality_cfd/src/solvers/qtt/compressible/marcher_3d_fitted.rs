@@ -28,6 +28,9 @@
 //!
 //! The same caveat governs the non-conservative chain-rule flux form used here; see
 //! [`marcher_2d`](super::marcher_2d) for the conservation discussion, which applies unchanged in 3-D.
+//!
+//! # References
+//! See `marcher_2d`: the fluxes, equation of state and factored implicit step are the same in 3-D.
 
 use super::marcher_3d::{EulerState3d, EulerStateTt3d};
 use crate::CfdScalar;
@@ -67,8 +70,9 @@ where
     /// and reference wave speed `s_ref` (`max(|u|+c)`).
     ///
     /// # Errors
-    /// [`PhysicsError::NumericalInstability`] if `s_ref` is not finite and positive; propagates
-    /// operator-assembly errors.
+    /// [`PhysicsError::NumericalInstability`] if `s_ref` is not finite and positive;
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `gamma` is not finite and greater than 1 or `dt` is not
+    /// finite and positive; propagates operator-assembly errors.
     pub fn new(
         metric: M,
         dx: R,
@@ -77,11 +81,7 @@ where
         s_ref: R,
         trunc: Truncation<R>,
     ) -> Result<Self, PhysicsError> {
-        if !s_ref.is_finite() || s_ref <= R::zero() {
-            return Err(PhysicsError::NumericalInstability(
-                "compressible marcher 3d (fitted): s_ref must be finite and positive".into(),
-            ));
-        }
+        super::require_marcher_parameters(gamma, dt, s_ref)?;
         let (lx, ly, lz) = metric.dims();
         let half = R::from_f64(0.5).unwrap_or_else(R::one);
         let beta = dt * half * s_ref * dx;
@@ -151,11 +151,7 @@ where
             .zip(&u[4])
             .enumerate()
         {
-            if rho <= R::zero() || !rho.is_finite() {
-                return Err(PhysicsError::PhysicalInvariantBroken(
-                    "compressible marcher 3d (fitted): density must stay positive".into(),
-                ));
-            }
+            super::require_positive_density(rho, cell)?;
             let (vx, vy, vz) = (mx / rho, my / rho, mz / rho);
             let mom2 = mx * mx + my * my + mz * mz;
             let p = (self.gamma - R::one()) * (e - half * mom2 / rho);
@@ -193,7 +189,7 @@ where
     /// **physical** gradient), then the implicit acoustic dissipation in closed form `Uⁿ⁺¹ = A₀⁻¹·U*`.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] if density leaves the positive cone; propagates flux /
+    /// [`PhysicsError::PhysicalInvariantBroken`] if density or pressure is not positive; propagates flux /
     /// gradient / inverse-apply / rounding errors.
     pub fn step(&self, u: &EulerStateTt3d<R>) -> Result<EulerStateTt3d<R>, PhysicsError> {
         let dense: [Vec<R>; 5] = [
@@ -235,7 +231,9 @@ where
     /// seen over the march (the rank witness for the forebody gate).
     ///
     /// # Errors
-    /// [`PhysicsError::DimensionMismatch`] on a wrong-length input; propagates step errors.
+    /// [`PhysicsError::DimensionMismatch`] on a wrong-length input; [`PhysicsError::PhysicalInvariantBroken`]
+    /// if any state, the returned one included, has a non-positive density or pressure; propagates step
+    /// errors.
     pub fn run(
         &self,
         state0: &EulerState3d<R>,
@@ -275,6 +273,7 @@ where
             self.decode(&u[3])?,
             self.decode(&u[4])?,
         ];
+        self.flux_and_speed(&out)?;
         Ok((out, peak))
     }
 }
@@ -300,7 +299,8 @@ where
 // ── Res-5 / D9 dynamic marched-rank re-pin (body-fitted shell only) ──────────────────────────────
 
 /// Locate the radial front: the interior `ζ` index of steepest `(ξ, η)`-averaged gradient of a scalar
-/// (density) train. `None` if the grid is too thin (`Nz < 5`).
+/// (density) train. `None` if the grid is too thin (`Nz < 5`), or if the steepest difference is within
+/// `√ε` of the profile's magnitude: a uniform field has no front, only round-off.
 fn front_index_zeta<R>(
     density: &CausalTensorTrain<R>,
     lx: usize,
@@ -324,8 +324,11 @@ where
     if nz < 5 {
         return Ok(None);
     }
+    let scale = prof
+        .iter()
+        .fold(R::zero(), |m, p| if p.abs() > m { p.abs() } else { m });
     let mut kstar = None;
-    let mut best = R::zero() - R::one();
+    let mut best = R::epsilon().sqrt() * scale;
     for k in 2..nz - 2 {
         let g = (prof[k + 1] - prof[k - 1]).abs();
         if g > best {
@@ -379,10 +382,15 @@ where
     /// that keeps the feature coordinate-stationary, applied densely and recompressed — see
     /// `roll_zeta`) and slide the shell's inner radius `r0` so the front's physical radius maps to
     /// that band — rebuilding the fitted metric while reusing the
-    /// invariant acoustic inverse. Returns the final dense state, the peak `max_bond`, and the re-pin count.
+    /// invariant acoustic inverse. A density without a front (see `front_index_zeta`) is not re-pinned.
+    /// Returns the final dense state, the peak `max_bond`, and the re-pin count.
     ///
     /// # Errors
-    /// [`PhysicsError::DimensionMismatch`] on a wrong-length input; propagates step / re-pin errors.
+    /// [`PhysicsError::DimensionMismatch`] on a wrong-length input, or if `target` lies outside the
+    /// interior band `2..Nz−2` the front is searched in (for `Nz ≥ 5`);
+    /// [`PhysicsError::PhysicalInvariantBroken`] if the re-pin would move the inner radius to zero or
+    /// below, or if any state, the returned one included, has a non-positive density or pressure;
+    /// propagates step / re-pin errors.
     pub fn run_repinned(
         mut self,
         state0: &EulerState3d<R>,
@@ -399,6 +407,12 @@ where
                     buf.len()
                 )));
             }
+        }
+        if nz >= 5 && !(2..nz - 2).contains(&target) {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "re-pin target {target} lies outside the interior band 2..{}",
+                nz - 2
+            )));
         }
         let mut u: EulerStateTt3d<R> = [
             self.encode(&state0[0])?,
@@ -420,21 +434,24 @@ where
                     let frac = R::from_f64((kstar as f64 - target as f64) / nz as f64)
                         .unwrap_or_else(R::zero);
                     let new_r0 = self.metric.r0() + frac * self.metric.dr();
-                    if new_r0 > R::zero() {
-                        let coord = BodyFittedCoordinate3d::new(
-                            lx,
-                            ly,
-                            lz,
-                            new_r0,
-                            self.metric.dr(),
-                            self.metric.theta0(),
-                            self.metric.dtheta(),
-                            self.metric.phi0(),
-                            self.metric.dphi(),
-                            self.trunc,
-                        )?;
-                        self = self.with_metric(coord);
+                    if new_r0 <= R::zero() {
+                        return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                            "re-pin from band {kstar} to {target} would move the inner radius to {new_r0:?}"
+                        )));
                     }
+                    let coord = BodyFittedCoordinate3d::new(
+                        lx,
+                        ly,
+                        lz,
+                        new_r0,
+                        self.metric.dr(),
+                        self.metric.theta0(),
+                        self.metric.dtheta(),
+                        self.metric.phi0(),
+                        self.metric.dphi(),
+                        self.trunc,
+                    )?;
+                    self = self.with_metric(coord);
                     n_repin += 1;
                 }
             }
@@ -450,6 +467,7 @@ where
             self.decode(&u[3])?,
             self.decode(&u[4])?,
         ];
+        self.flux_and_speed(&out)?;
         Ok((out, peak, n_repin))
     }
 }

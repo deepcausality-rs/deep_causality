@@ -28,7 +28,7 @@ use crate::CfdScalar;
 use crate::navigation::ReentryNavEngine;
 use crate::solvers::dec::diagnostics::dec_sample_velocity;
 use crate::types::Ambient;
-use crate::types::flow::corridor::RegimeClass;
+use crate::types::flow::corridor::{RegimeClass, peak};
 use deep_causality_core::EffectLog;
 use deep_causality_physics::{PhysicsError, SolenoidalField};
 use deep_causality_topology::{LatticeComplex, Manifold};
@@ -454,18 +454,28 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for ViscosityArrhenius<R> 
         let Some(temp) = field.scalar(self.field) else {
             return Ok(());
         };
-        if temp.is_empty() || self.t_ref <= R::zero() {
+        if temp.is_empty() {
             return Ok(());
+        }
+        if !self.t_ref.is_finite() || self.t_ref <= R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "ViscosityArrhenius: the reference temperature must be finite and positive".into(),
+            ));
         }
         let n = R::from_usize(temp.len()).expect("the cell count lifts into every real field");
         let mean = temp.iter().fold(R::zero(), |acc, &t| acc + t) / n;
-        if mean <= R::zero() {
+        if !mean.is_finite() || mean <= R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
-                "ViscosityArrhenius: mean temperature must be positive".into(),
+                "ViscosityArrhenius: mean temperature must be finite and positive".into(),
             ));
         }
         // ν(T) = ν_ref · exp(β·(T_ref/T − 1)).
         let nu = self.nu_ref * (self.beta * (self.t_ref / mean - R::one())).exp();
+        if !nu.is_finite() || nu < R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "ViscosityArrhenius: the viscosity must be finite and non-negative".into(),
+            ));
+        }
         field.ambient_mut().set_nu(nu);
         Ok(())
     }
@@ -560,10 +570,7 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for AeroForceCoupling<R> {
         let Some(speed) = field.scalar(self.speed_field) else {
             return Ok(());
         };
-        let u_max = speed
-            .iter()
-            .copied()
-            .fold(R::zero(), |a, x| if x > a { x } else { a });
+        let u_max = peak(speed);
         let half = R::from_f64(0.5).unwrap_or_else(R::one);
         let q = half * self.rho_ref * u_max * u_max;
         let a_drag = self.cd_area_over_mass * q;

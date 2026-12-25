@@ -21,9 +21,14 @@
 //! The de-risk harness drives a retro-plume through this seam (mask geometry from the Cordell
 //! analytic plume-boundary kernel, target from the analytic jet state); the M3 production
 //! `PlumeObstruction` stage fills the same seam.
+//!
+//! # References
+//! * Liu, Q. & Vasilyev, O. V., "A Brinkman penalization method for compressible flows in complex
+//!   geometries," J. Comput. Phys. 227(2), 946–966 (2007) — penalization of the compressible system. The
+//!   relaxation toward a full conserved target state is this crate's variant.
 
 use crate::CfdScalar;
-use crate::solvers::qtt::compressible::marcher_2d::EulerStateTt2d;
+use crate::solvers::qtt::compressible::marcher_2d::{EulerStateTt2d, ideal_gas_pressure_2d};
 use deep_causality_algebra::ConjugateScalar;
 use deep_causality_physics::PhysicsError;
 use deep_causality_tensor::{CausalTensorTrain, TensorTrain, Truncation};
@@ -50,8 +55,9 @@ where
     ///
     /// # Errors
     /// [`PhysicsError::PhysicalInvariantBroken`] if `eta` is not finite and positive, if any
-    /// target component is not finite, or if the target density is not positive (the marcher
-    /// rejects a non-positive density the moment it sees one, so a region must not inject it).
+    /// target component is not finite, or if the target density or internal energy `ρE − ½|m|²/ρ` is
+    /// not positive (the marcher rejects a non-positive density or pressure the moment it sees one,
+    /// so a region must not inject it).
     pub fn new(mask: CausalTensorTrain<R>, target: [R; 4], eta: R) -> Result<Self, PhysicsError> {
         if !eta.is_finite() || eta <= R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
@@ -66,6 +72,14 @@ where
         if target[0] <= R::zero() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "ForcingRegion: target density must be positive".into(),
+            ));
+        }
+        let [rho, mx, my, energy] = target;
+        // γ − 1 = 1 leaves the internal energy, which has the sign of the pressure for every γ > 1.
+        let two = R::one() + R::one();
+        if ideal_gas_pressure_2d(rho, mx, my, energy, two) <= R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "ForcingRegion: target internal energy must be positive".into(),
             ));
         }
         Ok(Self { mask, target, eta })
@@ -90,13 +104,18 @@ where
     /// `Uₖ ← Uₖ − w·χ ⊙ (Uₖ − Tₖ)` per conserved component, `w = min(dt/η, 1)`.
     ///
     /// # Errors
-    /// Propagates the Hadamard / add / round errors of the train arithmetic.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `dt` is not finite and positive; propagates the Hadamard / add / round errors of the train arithmetic.
     pub fn apply(
         &self,
         state: &EulerStateTt2d<R>,
         dt: R,
         trunc: &Truncation<R>,
     ) -> Result<EulerStateTt2d<R>, PhysicsError> {
+        if !dt.is_finite() || dt <= R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "ForcingRegion: dt must be finite and positive".into(),
+            ));
+        }
         let ratio = dt / self.eta;
         let w = if ratio < R::one() { ratio } else { R::one() };
         let neg_w = R::zero() - w;

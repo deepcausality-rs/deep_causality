@@ -26,6 +26,8 @@ pub mod inflow_outflow_tests;
 #[cfg(test)]
 pub mod inviscid_invariants_tests;
 #[cfg(test)]
+pub mod open_boundary_tests;
+#[cfg(test)]
 pub mod poiseuille_tests;
 #[cfg(test)]
 pub mod scalar_transport_tests;
@@ -33,17 +35,23 @@ pub mod scalar_transport_tests;
 pub mod shear_layer_tests;
 #[cfg(test)]
 pub mod slip_wall_tests;
+#[cfg(test)]
 pub mod spectral_diffusion_tests;
 #[cfg(test)]
 pub mod step_output_tests;
-mod surface_force_tests;
+#[cfg(test)]
+pub mod surface_force_tests;
 #[cfg(test)]
 pub mod taylor_green_2d_tests;
 #[cfg(test)]
 pub mod taylor_green_3d_tests;
 #[cfg(all(test, feature = "std"))]
+pub mod uncertain_boundary_source_f32_tests;
+#[cfg(all(test, feature = "std"))]
 pub mod uncertain_boundary_source_tests;
 #[cfg(all(test, feature = "std"))]
 pub mod uncertain_inflow_tests;
+#[cfg(test)]
+pub mod unequal_spacing_tests;
 #[cfg(test)]
 pub mod wrappers_tests;

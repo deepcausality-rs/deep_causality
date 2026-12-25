@@ -9,8 +9,9 @@
 //! limit, per-cell evolved inputs, and the renewal toggle.
 
 use deep_causality_cfd::{
-    Ambient, CoupledField, FiniteRateIonizationStage, PhysicsStage, StepContext,
+    Ambient, CfdScalar, CoupledField, FiniteRateIonizationStage, PhysicsStage, StepContext,
 };
+use deep_causality_num::{BFloat16, Float106};
 use deep_causality_physics::{Temperature, park2t_ionization_surrogate_kernel};
 
 fn ctx(step: usize) -> StepContext<'static, 2, f64> {
@@ -262,4 +263,61 @@ fn electron_temperature_field_falls_back_to_the_controller() {
         same.scalar("n_e").unwrap()[0],
         "an absent electron-temperature field means the controller value"
     );
+}
+
+#[test]
+fn a_residence_time_that_is_not_one_is_refused() {
+    for t_res in [f64::NAN, -2.0e-5] {
+        let stage = FiniteRateIonizationStage::new(N_PEAK).with_sheath_renewal(t_res);
+        let mut f = field_at(8_000.0, 7_000.0);
+        assert!(stage.apply(&ctx(1), &mut f).is_err(), "t_res = {t_res}");
+        assert!(f.scalar("n_e").is_none());
+    }
+}
+
+#[test]
+fn an_invalid_density_is_refused() {
+    for n in [f64::NAN, -1.0e22, 0.0] {
+        let mut f = field_at(8_000.0, 7_000.0);
+        let result = FiniteRateIonizationStage::new(n).apply(&ctx(1), &mut f);
+        assert!(result.is_err(), "n = {n}: {:?}", f.scalar("n_e"));
+    }
+}
+
+#[test]
+fn a_zero_step_leaves_a_frozen_cell_unchanged() {
+    // At 1 K every rate vanishes and no time passes.
+    let frozen = StepContext::<2, f64>::qtt(0.0, 1);
+    let mut f = field_at(1.0, 1.0);
+    f.set_scalar("atom_frac_o", vec![0.5]);
+    f.set_scalar("atom_frac_n", vec![0.25]);
+    FiniteRateIonizationStage::new(N_PEAK)
+        .apply(&frozen, &mut f)
+        .expect("applies");
+    assert_eq!(f.scalar("atom_frac_o"), Some(&[0.5][..]));
+    assert_eq!(f.scalar("atom_frac_n"), Some(&[0.25][..]));
+}
+
+/// The renewed electron density of one hot cell in the scalar type `R`, as `f64`.
+fn renewed_density<R: CfdScalar + Into<f64>>() -> f64 {
+    let lift = |x: f64| R::from_f64(x).expect("lifts");
+    let mut f = CoupledField::new(Ambient::new(lift(0.01), R::zero(), None));
+    f.set_scalar("T_tr", vec![lift(9_000.0)]);
+    f.set_scalar("T_ve", vec![lift(7_000.0)]);
+    let stage = FiniteRateIonizationStage::new(lift(N_PEAK)).with_sheath_renewal(lift(2.0e-5));
+    stage
+        .apply(&StepContext::<2, R>::qtt(lift(2.0e-5), 1), &mut f)
+        .expect("applies");
+    f.scalar("n_e").expect("n_e")[0].into()
+}
+
+#[test]
+fn every_scalar_type_agrees_on_the_renewed_density() {
+    let reference = renewed_density::<Float106>();
+    let gap = |x: f64| ((x - reference) / reference).abs();
+    assert!(reference > 0.0);
+    assert!(gap(renewed_density::<f64>()) < 1e-12);
+    assert!(gap(renewed_density::<f32>()) < 1e-4);
+    // BFloat16 carries 8 significant bits and the rate exponents reach -E/T of about 14.
+    assert!(gap(renewed_density::<BFloat16>()) < 0.5);
 }

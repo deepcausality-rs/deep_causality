@@ -25,7 +25,7 @@ use crate::solvers::DecNsConfig;
 use crate::solvers::dec::BoundaryZone;
 use crate::types::flow::PhysicsStage;
 use crate::types::flow_config::march_config::{MarchConfig, MarchStop};
-use crate::types::flow_config::{Mesh, Observe, Seed};
+use crate::types::flow_config::{Mesh, Observe, Seed, validate};
 use deep_causality_physics::PhysicsError;
 
 /// Fluent builder for a [`MarchConfig`]. The boundary-zone tuple `Z` (default `()`) is set via
@@ -164,7 +164,9 @@ impl<const D: usize, R: CfdScalar, Z: BoundaryZone<D, R>, C: PhysicsStage<D, R>>
     ///
     /// # Errors
     /// `PhysicsError::DimensionMismatch` when the mesh is missing;
-    /// `PhysicsError::PhysicalInvariantBroken` when the solver config is missing.
+    /// `PhysicsError::PhysicalInvariantBroken` when the solver config is missing, the steady-state
+    /// tolerance is not finite and non-negative, the drag reference speed is not finite and
+    /// positive, or a coupled scalar is not finite.
     pub fn build(self) -> Result<MarchConfig<D, R, Z, C>, PhysicsError> {
         let mesh = self.mesh.ok_or_else(|| {
             PhysicsError::DimensionMismatch("CfdConfigBuilder::march: a mesh is required".into())
@@ -174,6 +176,13 @@ impl<const D: usize, R: CfdScalar, Z: BoundaryZone<D, R>, C: PhysicsStage<D, R>>
                 "CfdConfigBuilder::march: a solver config is required".into(),
             )
         })?;
+        validate::march_stop(&self.stop)?;
+        if let Some(u_ref) = self.observe.drag {
+            validate::positive("CfdConfigBuilder::march: the drag reference speed", u_ref)?;
+        }
+        for (name, value) in &self.coupled_scalars {
+            validate::finite(&format!("CfdConfigBuilder::march: \"{name}\""), *value)?;
+        }
         Ok(MarchConfig::new(
             self.name,
             mesh,

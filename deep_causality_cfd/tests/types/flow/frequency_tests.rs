@@ -58,3 +58,79 @@ fn frequency_guards_degenerate_inputs() {
     let sine: Vec<f64> = (0..400).map(|i| (0.1 * i as f64).sin()).collect();
     assert_eq!(strouhal_number(&sine, 0.01, 1.0, 0.0), 0.0);
 }
+
+/// `(+, 0, +, −)` touches the mean once and crosses it once per period: a touch is no crossing.
+#[test]
+fn a_sample_on_the_mean_is_a_crossing_only_when_the_sign_changes() {
+    // Mean zero. Period 4 samples, two crossings per period; 5 periods over 19 intervals.
+    let touching: Vec<f64> = [2.0, 0.0, 2.0, -4.0].repeat(5);
+    let expected = 9.0 / 2.0 / 19.0; // 5 downward and 4 upward crossings
+    assert!((dominant_frequency(&touching, 1.0) - expected).abs() < 1e-15);
+
+    // `(+, 0, −, 0)` passes through the mean: the zero sample does not count twice.
+    let through: Vec<f64> = [1.0, 0.0, -1.0, 0.0].repeat(5);
+    assert!((dominant_frequency(&through, 1.0) - expected).abs() < 1e-15);
+}
+
+/// The estimate is within half a period per record of the true tone, at any offset, amplitude,
+/// phase and sampling.
+#[test]
+fn the_estimate_stays_within_its_stated_resolution() {
+    for (f, phase, offset, amplitude) in [
+        (0.2_f64, 0.3, 0.0, 1.0),
+        (1.7, 1.1, 5.0, 1e-3),
+        (3.3, 2.9, -40.0, 1e4),
+    ] {
+        let dt = 0.01;
+        let n = 3001;
+        let signal: Vec<f64> = (0..n)
+            .map(|i| offset + amplitude * (std::f64::consts::TAU * f * i as f64 * dt + phase).sin())
+            .collect();
+        let periods = f * (n - 1) as f64 * dt;
+        let got = dominant_frequency(&signal, dt);
+        assert!(
+            (got - f).abs() / f <= 0.5 / periods + 1e-12,
+            "{got} against {f}"
+        );
+    }
+}
+
+/// A record with a non-finite sample has no frequency; zero would read as "no shedding".
+#[test]
+fn a_non_finite_signal_has_no_frequency() {
+    let mut signal: Vec<f64> = (0..400).map(|i| (0.1 * i as f64).sin()).collect();
+    assert!(strouhal_number(&signal, 0.01, 1.0, 1.0) > 0.0);
+    for bad in [f64::NAN, f64::INFINITY] {
+        signal[7] = bad;
+        assert!(dominant_frequency(&signal, 0.01).is_nan());
+        assert!(strouhal_number(&signal, 0.01, 1.0, 1.0).is_nan());
+    }
+    assert!(dominant_frequency(&[1.0_f64, -1.0, 1.0, -1.0], f64::NAN).is_nan());
+}
+
+/// Three samples are the shortest record with two crossings; a non-positive step has no frequency
+/// even when the signal oscillates.
+#[test]
+fn the_shortest_record_and_a_non_positive_step() {
+    let v = [1.0_f64, -1.0, 1.0];
+    assert_eq!(dominant_frequency(&v, 0.25), 2.0); // one period in 0.5
+    assert_eq!(dominant_frequency(&v, 0.0), 0.0);
+    assert_eq!(dominant_frequency(&v, -0.25), 0.0);
+}
+
+/// The reduction agrees across the scalar types.
+#[test]
+fn the_reduction_is_precision_generic() {
+    fn st<R: deep_causality_cfd::CfdScalar>() -> R {
+        let lift = |x: f64| R::from_f64(x).expect("lifts");
+        let signal: Vec<R> = (0..1001)
+            .map(|i| lift(1.0 + 0.2 * (0.0628 * i as f64 + 0.5).sin()))
+            .collect();
+        strouhal_number(&signal, lift(0.125), lift(0.5), lift(4.0))
+    }
+    // 20 crossings in 125 time units: 0.08 Hz, times 0.5 / 4.
+    assert!((st::<f64>() - 0.01).abs() < 1e-15);
+    assert!((st::<f32>() - 0.01).abs() < 1e-8);
+    let hi = st::<deep_causality_num::Float106>();
+    assert!((f64::from(hi) - 0.01).abs() < 1e-15);
+}

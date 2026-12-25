@@ -61,6 +61,17 @@ impl<const D: usize, R: DecNsScalar> DecNsSolver<'_, D, R> {
 
     /// The shared `t = 0` projection of a seeded edge cochain.
     fn project_seed(&self, edge_form: CausalTensor<R>) -> Result<SolenoidalField<R>, PhysicsError> {
+        // The projection balances the flux it reads on the inflow edges, so they carry the
+        // prescribed value before it runs. It zeroes the wall edges of a moving-wall lift.
+        let len = edge_form.len();
+        let mut edges = edge_form.into_vec();
+        for &(edge, value) in &self.lift {
+            if let Some(slot) = edges.get_mut(edge) {
+                *slot = value;
+            }
+        }
+        let edge_form = CausalTensor::new(edges, alloc::vec![len])
+            .map_err(|e| PhysicsError::DimensionMismatch(format!("seed tensor: {e}")))?;
         let velocity = VelocityOneForm::new(edge_form, self.manifold)?;
         // Wall-bounded lattices seed through the constrained projection
         // (no-slip ∩ divergence-free), so the march starts with exact zeros

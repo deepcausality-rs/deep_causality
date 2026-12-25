@@ -35,10 +35,17 @@ impl<R: CfdScalar, M: Manufactured<R>> VerifyRun<'_, R, M> {
     /// Run the verification: kernel residual at the sample point (+ optional amplitude march).
     ///
     /// The report carries `velocity`, `kernel_dudt`, `exact_dudt`, `mms_error`, and — when an
-    /// amplitude march is configured — `amplitude_final` and `amplitude_exact`.
+    /// amplitude march is configured — `amplitude_final` and `amplitude_exact`. The amplitude
+    /// reference `exp(−2νt)` is the Taylor–Green decay, so the march applies to a manufactured
+    /// solution with that decay rate only.
     ///
     /// # Errors
-    /// Any failure constructing the pointwise quantities or evaluating the regime kernel.
+    /// An amplitude march from a stagnation point, whose zero velocity defines no amplitude, and
+    /// any failure constructing the pointwise quantities or evaluating the regime kernel.
+    ///
+    /// # References
+    /// * G. I. Taylor, "On the decay of vortices in a viscous fluid", *Philosophical Magazine* 46
+    ///   (1923) 671–674.
     pub fn run(self) -> Result<Report<R>, PhysicsError> {
         let config = self.config;
         let sample = config.manufactured.sample(&config.point, config.t);
@@ -82,6 +89,12 @@ impl<R: CfdScalar, M: Manufactured<R>> VerifyRun<'_, R, M> {
             let nu_r = KinematicViscosity::<R>::new_unchecked(lift(nu));
             let body_r = AccelerationVector::<R>::new_unchecked([R::zero(); 3]);
             let u0_sq = u0[0] * u0[0] + u0[1] * u0[1] + u0[2] * u0[2];
+            if u0_sq <= R::zero() {
+                return Err(PhysicsError::PhysicalInvariantBroken(
+                    "verify: the amplitude march needs a sample point with non-zero velocity"
+                        .into(),
+                ));
+            }
 
             let rate = move |a: &R| {
                 let a = *a;
@@ -107,11 +120,16 @@ impl<R: CfdScalar, M: Manufactured<R>> VerifyRun<'_, R, M> {
     }
 }
 
-/// The largest component-wise absolute difference between two vectors.
+/// The largest component-wise absolute difference between two vectors, NaN if any is NaN.
 fn max_abs_diff<R: CfdScalar>(a: &[R; 3], b: &[R; 3]) -> R {
     (0..3)
         .map(|i| (a[i] - b[i]).abs())
-        .fold(R::zero(), |acc, x| if acc > x { acc } else { x })
+        .fold(
+            R::zero(),
+            |acc, x| {
+                if acc.is_nan() || acc > x { acc } else { x }
+            },
+        )
 }
 
 fn scale_3<R: CfdScalar>(v: [R; 3], s: R) -> [R; 3] {

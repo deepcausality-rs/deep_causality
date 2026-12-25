@@ -83,3 +83,92 @@ fn verification_is_precision_generic() {
         .expect("f32 MMS runs");
     assert!(report.series("mms_error").expect("mms_error")[0] < 1e-6);
 }
+
+/// Air and water properties exercise the `1/ρ` and `μ = ρν` factors that `ρ = 1` hides.
+fn every_regime_at<R: deep_causality_cfd::CfdScalar>(tolerance: f64) {
+    let lift = |x: f64| R::from_f64(x).expect("lifts");
+    for (rho, nu) in [(1.225, 1.48e-5), (998.0, 1.0e-6), (0.02, 3.0e-3)] {
+        for regime in [
+            Regime::Incompressible,
+            Regime::Euler,
+            Regime::Stokes,
+            Regime::Compressible,
+        ] {
+            let report = CfdFlow::verify_mms::<R>("fluids")
+                .regime(regime)
+                .viscosity(lift(nu))
+                .density(lift(rho))
+                .run()
+                .expect("runs");
+            // The Stokes balance is between terms of size G/ρ = 100/ρ; the others are O(1).
+            let scale = if regime == Regime::Stokes {
+                100.0 / rho
+            } else {
+                1.0
+            };
+            let err = report.series("mms_error").expect("mms_error")[0];
+            assert!(
+                err <= lift(tolerance * scale),
+                "{regime:?} at rho {rho}: {err}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_regime_verifies_for_real_fluids_at_every_scalar() {
+    every_regime_at::<deep_causality_num::BFloat16>(3e-2);
+    every_regime_at::<f32>(1e-6);
+    every_regime_at::<f64>(1e-14);
+    every_regime_at::<deep_causality_num::Float106>(1e-28);
+}
+
+#[test]
+fn stokes_without_viscosity_is_refused() {
+    let err = CfdFlow::verify_mms::<f64>("inviscid")
+        .regime(Regime::Stokes)
+        .viscosity(0.0)
+        .run()
+        .expect_err("Poiseuille flow needs a viscosity");
+    assert!(err.to_string().contains("positive viscosity"), "{err}");
+}
+
+#[test]
+fn the_residual_is_measured_and_not_a_constant_zero() {
+    // Stokes subtracts `ν·G/(ρν)` from `G/ρ` and the compressible regime divides `ρν` by `ρ` again.
+    // Neither round trip is exact in binary for every (ρ, ν), so over a set of fluids a measured
+    // residual is non-zero somewhere, and it never exceeds a few units in the last place.
+    for regime in [Regime::Stokes, Regime::Compressible] {
+        let mut largest = 0.0_f64;
+        for i in 1..=20 {
+            let (rho, nu) = (0.1 * f64::from(i) + 0.03, 0.07 * f64::from(i) + 0.01);
+            let report = CfdFlow::verify_mms::<f64>("rounding")
+                .regime(regime)
+                .viscosity(nu)
+                .density(rho)
+                .run()
+                .expect("runs");
+            let scale = if regime == Regime::Stokes {
+                100.0 / rho
+            } else {
+                nu
+            };
+            let err = report.series("mms_error").expect("mms_error")[0] / scale;
+            assert!(err < 8.0 * f64::EPSILON, "{regime:?}: {err}");
+            largest = largest.max(err);
+        }
+        assert!(largest > 0.0, "{regime:?} reports no rounding at all");
+    }
+}
+
+#[test]
+fn an_inviscid_taylor_green_vortex_is_steady() {
+    for regime in [Regime::Incompressible, Regime::Compressible] {
+        let report = CfdFlow::verify_mms::<f64>("inviscid")
+            .regime(regime)
+            .viscosity(0.0)
+            .run()
+            .expect("runs");
+        assert_eq!(report.series("mms_error").expect("mms_error")[0], 0.0);
+    }
+}

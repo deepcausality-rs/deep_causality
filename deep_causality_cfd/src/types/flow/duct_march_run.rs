@@ -34,6 +34,12 @@
 //! recovered from `(p₀, T₀)` along the isentrope; the outlet ghost fixes the
 //! static back pressure while the exit is subsonic and extrapolates
 //! everything once it is supersonic.
+//!
+//! # References
+//! * V. V. Rusanov, "The calculation of the interaction of non-stationary shock waves and
+//!   obstacles", *USSR Computational Mathematics and Mathematical Physics* 1 (1962) 304–320 (flux).
+//! * NASA Glenn Research Center, "Rocket Thrust Summary",
+//!   <https://www.grc.nasa.gov/www/k-12/airplane/rktthsum.html> (thrust and area–Mach relation).
 
 use crate::CfdScalar;
 use crate::solvers::ideal_gas_pressure;

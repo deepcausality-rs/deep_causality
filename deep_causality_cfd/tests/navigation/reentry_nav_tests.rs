@@ -375,3 +375,129 @@ fn a_non_finite_fix_is_refused_and_rolls_the_engine_back() {
         "a valid fix still collapses the variance"
     );
 }
+
+// ── Closed forms and conventions ──────────────────────────────────────────────────────────────────
+
+#[test]
+fn the_clock_offset_of_a_circular_orbit_is_three_halves_of_the_potential() {
+    // On a circular orbit v² = GM/r, so dτ/dt − 1 = −(3/2)·GM/(r·c²).
+    // For r = 7000 km that is −9.503 658e-10, or −2.851 097e-7 s in 300 s.
+    let r = 7.0e6;
+    let filter = NavFilter::new(InsErrorState::<f64>::zero(), [1.0; 17]).unwrap();
+    let v = (EARTH_GM / r).sqrt();
+    let mut eng = ReentryNavEngine::new([r, 0.0, 0.0], [0.0, v, 0.0], EARTH_GM, filter);
+    for _ in 0..600 {
+        eng.predict(0.5, [0.0; 3], [0.0; 3], [0.0; 17]).unwrap();
+    }
+    let c = 299_792_458.0f64;
+    let expected = -1.5 * EARTH_GM / (r * c * c) * 300.0;
+    let tau = eng.carried_clock_offset();
+    assert!((tau / expected - 1.0).abs() < 1e-9, "{tau} vs {expected}");
+    assert!((tau + 2.851_097e-7).abs() < 1e-12, "{tau}");
+}
+
+#[test]
+fn successive_body_rates_compose_in_the_body_frame() {
+    // A quarter turn about body z, then one about the new body x: C = Rz·Rx, whose columns are the body
+    // axes in the navigation frame. The quaternion is (½, ½, ½, ½). The reverse order would flip y.
+    let quarter = core::f64::consts::FRAC_PI_2;
+    let mut eng = engine();
+    eng.predict(1.0, [0.0; 3], [0.0, 0.0, quarter], [0.0; 17])
+        .unwrap();
+    eng.predict(0.5, [0.0; 3], [2.0 * quarter, 0.0, 0.0], [0.0; 17])
+        .unwrap();
+    let q = eng.attitude();
+    for part in [q.w, q.x, q.y, q.z] {
+        assert!((part - 0.5).abs() < 1e-14, "{q:?}");
+    }
+}
+
+#[test]
+fn a_fix_injects_position_velocity_and_attitude() {
+    // The three folds are repeated on a copy of the filter, and the estimate they give is applied by
+    // hand: additively to position and velocity, and as a left-multiplied rotation to the attitude.
+    let mut eng = engine();
+    let rate = [0.02, -0.01, 0.03];
+    for _ in 0..20 {
+        eng.predict(1.0, [4.0, -2.0, 1.0], rate, [1.0e-4; 17])
+            .unwrap();
+    }
+    let (p, v, q) = (eng.position(), eng.velocity(), eng.attitude());
+    let offset = [6.0, -3.0, 2.0];
+    let mut filter = eng.filter().clone();
+    for (i, z) in offset.into_iter().enumerate() {
+        let mut h = [0.0; 17];
+        h[i] = 1.0;
+        filter.update_scalar(h, z, 4.0).unwrap();
+    }
+    let est = *filter.state();
+    let fix = core::array::from_fn(|i| p[i] + offset[i]);
+    eng.correct_position(fix, 4.0).unwrap();
+
+    let dpsi = est.attitude_error();
+    assert!(vec_norm(dpsi) > 1e-3, "the fix must observe a tilt");
+    for i in 0..3 {
+        assert!((eng.position()[i] - p[i] - est.position_error()[i]).abs() < 1e-8);
+        assert!((eng.velocity()[i] - v[i] - est.velocity_error()[i]).abs() < 1e-11);
+    }
+    let want = Quaternion::from_axis_angle(dpsi, vec_norm(dpsi)) * q;
+    let got = eng.attitude();
+    for (a, b) in [
+        (got.w, want.w),
+        (got.x, want.x),
+        (got.y, want.y),
+        (got.z, want.z),
+    ] {
+        assert!((a - b).abs() < 1e-13, "{got:?} vs {want:?}");
+    }
+}
+
+#[test]
+fn a_non_finite_angular_rate_is_refused_and_leaves_the_engine_untouched() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        let mut eng = engine();
+        let before = (eng.position(), eng.velocity(), eng.attitude());
+        let covariance = *eng.filter().covariance();
+        let result = eng.predict(1.0, [1.0, 0.0, 0.0], [0.0, bad, 0.0], [0.0; 17]);
+        assert!(result.is_err(), "ω = {bad}");
+        assert_eq!((eng.position(), eng.velocity(), eng.attitude()), before);
+        assert_eq!(eng.filter().covariance(), &covariance);
+    }
+}
+
+#[test]
+fn restore_reproduces_the_engine() {
+    let mut eng = engine();
+    for _ in 0..5 {
+        eng.predict(1.0, [1.0, 2.0, 3.0], [0.01, 0.02, 0.03], [1e-6; 17])
+            .unwrap();
+    }
+    let mut copy = ReentryNavEngine::restore(
+        eng.position(),
+        eng.velocity(),
+        eng.gm(),
+        eng.filter().clone(),
+        eng.attitude(),
+        eng.carried_clock_offset(),
+        eng.elapsed_time(),
+    );
+    for e in [&mut eng, &mut copy] {
+        e.predict(1.0, [1.0, 2.0, 3.0], [0.01, 0.02, 0.03], [1e-6; 17])
+            .unwrap();
+    }
+    assert_eq!(copy.position(), eng.position());
+    assert_eq!(copy.velocity(), eng.velocity());
+    assert_eq!(copy.attitude(), eng.attitude());
+    assert_eq!(copy.filter().covariance(), eng.filter().covariance());
+    assert_eq!(copy.carried_clock_offset(), eng.carried_clock_offset());
+    assert_eq!(copy.elapsed_time(), 6.0);
+}
+
+#[test]
+fn a_nominal_above_escape_speed_is_not_on_the_orbit_manifold() {
+    // At r = 7000 km the escape speed √(2GM/r) is 10 672 m/s.
+    let filter = NavFilter::new(InsErrorState::<f64>::zero(), [1.0; 17]).unwrap();
+    let at = |v| ReentryNavEngine::new([7.0e6, 0.0, 0.0], [0.0, v, 0.0], EARTH_GM, filter.clone());
+    assert!(at(10_600.0).is_on_orbit_manifold());
+    assert!(!at(10_750.0).is_on_orbit_manifold());
+}

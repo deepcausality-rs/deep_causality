@@ -22,7 +22,8 @@
 //! `ImuModel::gyro_bias` is used to sense the angular rate, and it is not applied as a rotation of the
 //! sensed specific force.
 //!
-//! Representative-frame model (Tier-A): no Earth rotation / transport rate; the body→nav DCM is taken as
+//! Representative-frame model (Tier-A): no Earth rotation / transport rate, and no gravity-gradient
+//! coupling from `δp` into `δv̇`; the body→nav DCM is taken as
 //! identity over a step (`C ≈ I`), so the linearised error dynamics are
 //! `δṗ = δv`, `δv̇ = −(f × δψ) − b_a`, `δψ̇ = −b_g`, biases constant (their random walk lives in the
 //! process noise `Q`, not this deterministic step), `δṫ = δf`, `δḟ = 0`.

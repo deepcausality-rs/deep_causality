@@ -4,12 +4,12 @@
  */
 
 //! The 3-D `MetricProvider3d` seam — the three-dimensional sibling of
-//! [`MetricProvider`](MetricProvider) (design D8). A compressible marcher written over
+//! [`MetricProvider`](crate::MetricProvider) (design D8). A compressible marcher written over
 //! `M: MetricProvider3d<R>` consumes only "there is a `2^Lx × 2^Ly × 2^Lz` computational lattice, a way
 //! to sample a field onto it, a physical gradient `(∂/∂x, ∂/∂y, ∂/∂z)`, and a Jacobian volume factor" —
 //! so geometry is **data**, not a code path.
 //!
-//! [`CartesianIdentity3d`](CartesianIdentity3d) is the capture limit (any geometry, but a curved
+//! [`CartesianIdentity3d`](crate::CartesianIdentity3d) is the capture limit (any geometry, but a curved
 //! shock costs `χ ~ √side`); `BodyFittedCoordinate3d` (the reentry forebody shell) is the fitted limit
 //! (`χ ~ O(10)`, resolution-flat) — the mandatory rank lever measured in `studies/qtt_rank_3d`. Static
 //! dispatch only (used as a generic bound; no `dyn`).

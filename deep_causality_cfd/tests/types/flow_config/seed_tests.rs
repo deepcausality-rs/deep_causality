@@ -225,3 +225,68 @@ fn perturbed_seed_rejects_a_nonpositive_width() {
         "a zero-width blob must be rejected, not silently divided by"
     );
 }
+
+// ── Refused seeds ──
+
+fn run_seed<const D: usize>(mesh: Mesh<D, f64>, seed: Seed) -> Result<f64, String> {
+    let config = CfdConfigBuilder::march::<D, f64>("seed-refusal")
+        .mesh(mesh)
+        .solver(
+            CfdConfigBuilder::dec_ns()
+                .viscosity(0.05)
+                .time_step(0.005)
+                .build()
+                .unwrap(),
+        )
+        .seed(seed)
+        .march_for(0)
+        .observe(Observe::default().kinetic_energy())
+        .build()
+        .unwrap();
+    CfdFlow::march(&config)
+        .run_owned()
+        .map(|report| report.series("kinetic_energy").expect("energy")[0])
+        .map_err(|e| format!("{e:?}"))
+}
+
+#[test]
+fn uniform_seed_energy_is_half_the_speed_squared_per_area() {
+    let energy = run_seed(
+        Mesh::<2, f64>::periodic_cube(6),
+        Seed::UniformX { speed: 1.5 },
+    );
+    assert!((energy.unwrap() - 0.5 * 1.5 * 1.5 * 36.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_seed_that_is_not_finite_is_refused_by_name() {
+    let nan = f64::NAN;
+    let blob = |speed: f64, x: f64, amplitude: f64| Seed::UniformXPerturbed {
+        speed,
+        center: [x, 3.0, nan], // the third entry is unused in two dimensions
+        sigma: 0.5,
+        amplitude,
+    };
+    for seed in [
+        Seed::UniformX { speed: nan },
+        Seed::UniformX {
+            speed: f64::INFINITY,
+        },
+        blob(nan, 3.0, 0.1),
+        blob(1.0, nan, 0.1),
+        blob(1.0, 3.0, nan),
+    ] {
+        let err = run_seed(Mesh::<2, f64>::periodic_cube(6), seed).unwrap_err();
+        assert!(err.contains("must be finite"), "{seed:?}: {err}");
+    }
+    assert!(run_seed(Mesh::<2, f64>::periodic_cube(6), blob(1.0, 3.0, 0.1)).is_ok());
+}
+
+#[test]
+fn taylor_green_vortex_requires_a_periodic_cube() {
+    let run = |mesh| run_seed::<3>(mesh, Seed::TaylorGreenVortex);
+    assert!(run(Mesh::new([6, 4, 6], [true; 3])).is_err());
+    assert!(run(Mesh::new([6, 6, 4], [true; 3])).is_err());
+    assert!(run(Mesh::new([6; 3], [true, true, false])).is_err());
+    assert!(run(Mesh::periodic_cube(6)).is_ok());
+}

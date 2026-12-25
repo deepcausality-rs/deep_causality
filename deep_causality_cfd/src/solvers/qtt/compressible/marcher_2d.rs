@@ -31,6 +31,12 @@
 //! solve loses to its residual tolerance, which is why the closed-form inverse, not the AMEn prototype, is
 //! what lets the implicit step land on a captured curved field. Nonlinear flux / EOS are evaluated
 //! pointwise (dequantize → compute → requantize), recompressed each step.
+//!
+//! # References
+//! * Beam, R. M. & Warming, R. F., "An Implicit Finite-Difference Algorithm for Hyperbolic Systems in
+//!   Conservation-Law Form," J. Comput. Phys. 22(1), 87–110 (1976) — the factored implicit operator.
+//! * Toro, E. F., "Riemann Solvers and Numerical Methods for Fluid Dynamics," Springer — the Euler
+//!   fluxes and the ideal-gas equation of state.
 
 use crate::CfdScalar;
 use crate::coordinate::MetricProvider;
@@ -73,9 +79,14 @@ where
     /// reference wave speed `s_ref` (`max(|u|+c)` the flow will see) that sets the implicit acoustic
     /// dissipation `ν̄ = ½·s_ref·Δx`. The closed-form inverse `A₀⁻¹` for `A₀ = I − Δt·ν̄·∇²` is built once.
     ///
+    /// The dissipation acts on the **unit computational square**, with spacings `Δx = 2^{−Lx}` and
+    /// `Δy = 2^{−Ly}` whatever the physical spacing of `metric`. It equals the Lax–Friedrichs dissipation
+    /// of the physical grid only where the domain has unit length along x.
+    ///
     /// # Errors
-    /// [`PhysicsError::NumericalInstability`] if `s_ref` is not finite and positive; propagates
-    /// operator-assembly errors.
+    /// [`PhysicsError::NumericalInstability`] if `s_ref` is not finite and positive;
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `gamma` is not finite and greater than 1 or `dt` is not
+    /// finite and positive; propagates operator-assembly errors.
     pub fn new(
         metric: M,
         gamma: R,
@@ -83,21 +94,17 @@ where
         s_ref: R,
         trunc: Truncation<R>,
     ) -> Result<Self, PhysicsError> {
+        super::require_marcher_parameters(gamma, dt, s_ref)?;
         let (lx, ly) = metric.dims();
-        let nx = 1usize << lx;
-        let h = R::one()
-            / R::from_usize(nx).ok_or_else(|| {
-                PhysicsError::NumericalInstability("R::from_usize(nx) failed".into())
-            })?;
-        if !s_ref.is_finite() || s_ref <= R::zero() {
-            return Err(PhysicsError::NumericalInstability(
-                "compressible marcher: reference wave speed s_ref must be finite and positive"
-                    .into(),
-            ));
-        }
+        let spacing = |l: usize| {
+            R::from_usize(1usize << l)
+                .map(|n| R::one() / n)
+                .ok_or_else(|| PhysicsError::NumericalInstability("R::from_usize failed".into()))
+        };
+        let (h, hy) = (spacing(lx)?, spacing(ly)?);
         let half = R::from_f64(0.5).unwrap_or_else(R::one);
         let beta = dt * half * s_ref * h;
-        let acoustic_inv = AcousticCoreInverse2d::new(lx, ly, h, h, beta, trunc)?;
+        let acoustic_inv = AcousticCoreInverse2d::new(lx, ly, h, hy, beta, trunc)?;
         Ok(Self {
             metric,
             gamma,
@@ -133,11 +140,7 @@ where
         for (cell, (((&rho, &mx), &my), &e)) in
             u[0].iter().zip(&u[1]).zip(&u[2]).zip(&u[3]).enumerate()
         {
-            if rho <= R::zero() || !rho.is_finite() {
-                return Err(PhysicsError::PhysicalInvariantBroken(
-                    "compressible marcher: density must stay positive".into(),
-                ));
-            }
+            super::require_positive_density(rho, cell)?;
             let vx = mx / rho;
             let vy = my / rho;
             // p = (γ−1)(E − ½(ρu²+ρv²)/ρ); reuse the 1-D EOS with the combined momentum magnitude.
@@ -178,7 +181,9 @@ where
     /// seen over the march (the rank witness for the Stage-5 gate).
     ///
     /// # Errors
-    /// [`PhysicsError::DimensionMismatch`] on a wrong-length input; propagates step errors.
+    /// [`PhysicsError::DimensionMismatch`] on a wrong-length input; [`PhysicsError::PhysicalInvariantBroken`]
+    /// if any state, the returned one included, has a non-positive density or pressure; propagates step
+    /// errors.
     pub fn run(
         &self,
         state0: &EulerState2d<R>,
@@ -217,6 +222,7 @@ where
             dequantize_2d(&u[2], self.lx, self.ly)?.as_slice().to_vec(),
             dequantize_2d(&u[3], self.lx, self.ly)?.as_slice().to_vec(),
         ];
+        self.flux_and_speed(&out)?;
         Ok((out, peak))
     }
 
@@ -226,7 +232,7 @@ where
     /// → requantize); `∇·F = ∂ₓF + ∂ᵧG` uses the metric's chain-rule `physical_gradient`.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] if density leaves the positive cone; propagates flux /
+    /// [`PhysicsError::PhysicalInvariantBroken`] if density or pressure is not positive; propagates flux /
     /// gradient / inverse-apply / rounding errors.
     pub fn step(&self, u: &EulerStateTt2d<R>) -> Result<EulerStateTt2d<R>, PhysicsError> {
         let dense: [Vec<R>; 4] = [
@@ -286,6 +292,9 @@ where
 }
 
 /// Ideal-gas pressure `p = (γ−1)(E − ½(ρu²+ρv²)/ρ)` from the 2-D conservative state `(ρ, ρu, ρv, ρE)`.
+///
+/// Performs no validation: `rho = 0` gives a non-finite result, and a state with `E < ½|m|²/ρ` a negative
+/// pressure.
 pub fn ideal_gas_pressure_2d<R: CfdScalar>(rho: R, mx: R, my: R, energy: R, gamma: R) -> R {
     let half = R::from_f64(0.5).unwrap_or_else(R::one);
     (gamma - R::one()) * (energy - half * (mx * mx + my * my) / rho)

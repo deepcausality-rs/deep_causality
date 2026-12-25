@@ -8,11 +8,13 @@
 //! bond, with no iterative solve, and is **free-stream-exact** (`A₀⁻¹·const = const`) — the property an
 //! AMEn-per-step solve loses to its residual tolerance.
 
+use deep_causality_algebra::ConjugateScalar;
 use deep_causality_cfd::{
-    AcousticCoreInverse, AcousticCoreInverse2d, AcousticCoreInverse3d, dequantize, dequantize_2d,
-    dequantize_3d, laplacian_2d, laplacian_3d, quantize, quantize_2d, quantize_3d, shift_minus,
-    shift_plus,
+    AcousticCoreInverse, AcousticCoreInverse2d, AcousticCoreInverse3d, CfdScalar, dequantize,
+    dequantize_2d, dequantize_3d, laplacian_2d, laplacian_3d, quantize, quantize_2d, quantize_3d,
+    shift_minus, shift_plus,
 };
+use deep_causality_num::Float106;
 use deep_causality_tensor::{
     CausalTensor, CausalTensorTrain, CausalTensorTrainOperator, TensorTrainOperator, Truncation,
 };
@@ -96,9 +98,9 @@ fn inverse_is_free_stream_exact() {
 
 #[test]
 fn rho_matches_the_analytic_contracting_root() {
-    // ρ = (1 + 2s − √(1+4s)) / (2s); for s = 8 that is (17 − √33)/16 ≈ 0.7034, and 0 < ρ < 1.
+    // The contracting root of 8ρ² − 17ρ + 8 = 0 (s = 8) is (17 − √33)/16 ≈ 0.7034.
     let inv = AcousticCoreInverse::new_1d(6, S, tr()).unwrap();
-    let expected = (1.0 + 2.0 * S - (1.0 + 4.0 * S).sqrt()) / (2.0 * S);
+    let expected = (17.0 - 33.0f64.sqrt()) / 16.0;
     assert!((inv.rho() - expected).abs() < 1e-12, "rho = {}", inv.rho());
     assert!(inv.rho() > 0.0 && inv.rho() < 1.0, "rho out of (0,1)");
 }
@@ -294,34 +296,6 @@ fn from_shift_pows_rejects_non_positive_or_non_finite_stiffness() {
 }
 
 #[test]
-fn adi_2d_inverse_maps_a_nonuniform_field_finitely() {
-    // Exercise both per-axis apply accumulation loops on a non-uniform field, and confirm the per-axis
-    // contracting root matches the analytic value at the shared stiffness (dx == dy).
-    let (lx, ly) = (3usize, 3usize);
-    let h = 0.25;
-    let beta = 0.5 * h * h;
-    let s = beta / (h * h); // = 0.5
-    let inv = AcousticCoreInverse2d::new(lx, ly, h, h, beta, tr()).unwrap();
-    let expected = (1.0 + 2.0 * s - (1.0 + 4.0 * s).sqrt()) / (2.0 * s);
-    let (nx, ny) = (1usize << lx, 1usize << ly);
-    let mut data = vec![0.0f64; nx * ny];
-    for ix in 0..nx {
-        for iy in 0..ny {
-            data[ix * ny + iy] = (ix as f64 - iy as f64) * 0.1 + 1.0;
-        }
-    }
-    let b = quantize_2d(&CausalTensor::new(data, vec![nx, ny]).unwrap(), &tr()).unwrap();
-    let x = dequantize_2d(&inv.apply(&b).unwrap(), lx, ly).unwrap();
-    for v in x.as_slice() {
-        assert!(v.is_finite(), "2-D inverse produced non-finite output");
-    }
-    assert!(
-        expected > 0.0 && expected < 1.0,
-        "rho out of (0,1): {expected}"
-    );
-}
-
-#[test]
 fn from_shift_pows_rejects_empty_or_mismatched() {
     let sp = vec![shift_plus::<f64>(4).unwrap()];
     let empty: Vec<CausalTensorTrainOperator<f64>> = vec![];
@@ -331,4 +305,127 @@ fn from_shift_pows_rejects_empty_or_mismatched() {
         shift_minus::<f64>(4).unwrap(),
     ];
     assert!(AcousticCoreInverse::from_shift_pows(S, sp, sm, tr()).is_err());
+}
+
+/// On a periodic grid the core `A₀ = I − s·δ²` has the eigenvectors `cos(2πmk/N)` with the eigenvalues
+/// `1 + 4s·sin²(πm/N)`, so the inverse divides each of them by its eigenvalue. Checks that on a sum of
+/// all of them, over stiffness from far below to far above one and from the two-point grid up.
+fn inverse_divides_by_the_fourier_eigenvalue<R>(stiffness: &[f64], tol_factor: f64)
+where
+    R: CfdScalar + ConjugateScalar<Real = R>,
+{
+    let f = |x: f64| R::from_f64(x).unwrap();
+    let full = Truncation::<R>::by_bond(4096).unwrap();
+    for l in [1usize, 2, 5] {
+        let n = 1usize << l;
+        for &s in stiffness {
+            let sum = |eig: &dyn Fn(f64) -> f64| -> Vec<R> {
+                (0..n)
+                    .map(|k| {
+                        f((0..=n / 2)
+                            .map(|m| {
+                                let w = 1.0 / (1.0 + m as f64);
+                                w * (TAU * (m * k) as f64 / n as f64).cos()
+                                    / eig(TAU * m as f64 / (2.0 * n as f64))
+                            })
+                            .sum())
+                    })
+                    .collect()
+            };
+            let b = CausalTensor::new(sum(&|_| 1.0), vec![n]).unwrap();
+            let want = sum(&|h| 1.0 + 4.0 * s * h.sin().powi(2));
+            let inv = AcousticCoreInverse::<R>::new_1d(l, f(s), full).unwrap();
+            let x = dequantize(&inv.apply(&quantize(&b, &full).unwrap()).unwrap()).unwrap();
+            for (k, (&got, &w)) in x.as_slice().iter().zip(&want).enumerate() {
+                assert!(
+                    (got - w).abs() <= f(tol_factor) * R::epsilon(),
+                    "l={l} s={s} k={k}: {got} vs {w}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn inverse_divides_by_the_fourier_eigenvalue_at_every_stiffness() {
+    // At s = 1e-10 (f64) and s = 1e-5 (f32) the textbook root (1 + 2s − √(1+4s))/(2s) cancels.
+    inverse_divides_by_the_fourier_eigenvalue::<f64>(&[1e-10, 1e-4, 0.3, 8.0, 1e4], 2000.0);
+    inverse_divides_by_the_fourier_eigenvalue::<f32>(&[1e-5, 1e-2, 0.3, 8.0, 1e3], 2000.0);
+    // The reference is evaluated in f64, so the tolerance is the f64 round-off in units of ε(Float106).
+    let f64_roundoff = 1e-13 / f64::from(Float106::EPSILON);
+    inverse_divides_by_the_fourier_eigenvalue::<Float106>(&[1e-10, 0.3, 8.0], f64_roundoff);
+}
+
+#[test]
+fn an_overflowing_stiffness_is_rejected() {
+    assert!(AcousticCoreInverse::<f64>::new_1d(3, 1e308, tr()).is_err());
+}
+
+#[test]
+fn adi_inverses_divide_by_the_product_of_the_axis_eigenvalues() {
+    // On cos(ax)·cos(by)·cos(cz) each 1-D factor divides by its own 1 + 4(β/Δ²)·sin²(θ/2). All extents,
+    // all spacings and all wavenumbers differ, so a swapped axis, extent or spacing shows.
+    let (lx, ly, lz) = (2usize, 4usize, 3usize);
+    let (nx, ny, nz) = (1usize << lx, 1usize << ly, 1usize << lz);
+    let (dx, dy, dz, beta) = (0.5f64, 0.2, 0.3, 0.1);
+    let mode = |m: usize, i: usize, n: usize| (TAU * (m * i) as f64 / n as f64).cos();
+    let eig = |m: usize, n: usize, d: f64| {
+        1.0 + 4.0 * beta / (d * d) * (TAU * m as f64 / (2.0 * n as f64)).sin().powi(2)
+    };
+
+    let mut b2 = Vec::new();
+    for i in 0..nx {
+        for j in 0..ny {
+            b2.push(mode(1, i, nx) * mode(3, j, ny));
+        }
+    }
+    let inv = AcousticCoreInverse2d::new(lx, ly, dx, dy, beta, tr()).unwrap();
+    let q = quantize_2d(&CausalTensor::new(b2.clone(), vec![nx, ny]).unwrap(), &tr()).unwrap();
+    let x = dequantize_2d(&inv.apply(&q).unwrap(), lx, ly).unwrap();
+    let gain = eig(1, nx, dx) * eig(3, ny, dy);
+    for (got, b) in x.as_slice().iter().zip(&b2) {
+        assert!((got - b / gain).abs() < 1e-10, "2-D: {got} vs {}", b / gain);
+    }
+
+    let mut b3 = Vec::new();
+    for i in 0..nx {
+        for j in 0..ny {
+            for k in 0..nz {
+                b3.push(mode(1, i, nx) * mode(3, j, ny) * mode(2, k, nz));
+            }
+        }
+    }
+    let inv = AcousticCoreInverse3d::new((lx, ly, lz), (dx, dy, dz), beta, tr()).unwrap();
+    let q = quantize_3d(
+        &CausalTensor::new(b3.clone(), vec![nx, ny, nz]).unwrap(),
+        &tr(),
+    )
+    .unwrap();
+    let x = dequantize_3d(&inv.apply(&q).unwrap(), lx, ly, lz).unwrap();
+    let gain = gain * eig(2, nz, dz);
+    for (got, b) in x.as_slice().iter().zip(&b3) {
+        assert!((got - b / gain).abs() < 1e-10, "3-D: {got} vs {}", b / gain);
+    }
+}
+
+#[test]
+fn adi_inverses_reject_a_negative_or_non_finite_cell_size() {
+    // β/Δ² is positive for Δ < 0, so the sign has to be refused before it is squared away.
+    for bad in [-0.1, 0.0, f64::NAN, f64::INFINITY] {
+        for axis in 0..3 {
+            let mut c = [0.1; 3];
+            c[axis] = bad;
+            let cells = (c[0], c[1], c[2]);
+            assert!(
+                AcousticCoreInverse3d::<f64>::new((2, 2, 2), cells, 0.01, tr()).is_err(),
+                "3-D {c:?}"
+            );
+            if axis < 2 {
+                assert!(
+                    AcousticCoreInverse2d::<f64>::new(2, 2, c[0], c[1], 0.01, tr()).is_err(),
+                    "2-D {c:?}"
+                );
+            }
+        }
+    }
 }

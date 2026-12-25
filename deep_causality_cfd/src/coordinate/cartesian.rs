@@ -10,7 +10,7 @@
 //! for any geometry (a captured shock is high rank, but representable), and is the control the fitted
 //! coordinate is measured against.
 
-use super::sample_grid;
+use super::{require_positive, sample_grid};
 use crate::CfdScalar;
 use crate::tensor_bridge::{gradient_x, gradient_y, quantize_2d};
 use crate::traits::MetricProvider;
@@ -40,7 +40,8 @@ where
     /// Build the identity chart on a `2^lx × 2^ly` lattice with physical spacing `(dx, dy)`.
     ///
     /// # Errors
-    /// Propagates operator-assembly / codec errors.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if a spacing is not finite and positive; propagates
+    /// operator-assembly / codec errors.
     pub fn new(
         lx: usize,
         ly: usize,
@@ -48,6 +49,7 @@ where
         dy: R,
         trunc: Truncation<R>,
     ) -> Result<Self, PhysicsError> {
+        require_positive("CartesianIdentity", &[("dx", dx), ("dy", dy)])?;
         let gx = gradient_x::<R>(lx, ly, dx, &trunc)?;
         let gy = gradient_y::<R>(lx, ly, dy, &trunc)?;
         let cell = dx * dy;

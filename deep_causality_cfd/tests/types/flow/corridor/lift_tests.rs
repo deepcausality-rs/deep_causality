@@ -7,9 +7,10 @@
 
 use super::{ctx, field};
 use deep_causality_cfd::{
-    BankSteeredLift, BranchAccumulator, CoupledField, CyberneticCorrect, PhysicsStage,
-    SafetyEnvelope,
+    Ambient, BankSteeredLift, BranchAccumulator, CfdScalar, CoupledField, CyberneticCorrect,
+    PhysicsStage, SafetyEnvelope, StepContext,
 };
+use deep_causality_num::{BFloat16, Float106};
 
 #[test]
 fn branch_accumulator_folds_peak_load_and_dwell() {
@@ -169,4 +170,71 @@ fn finish_at_derives_the_miss_from_the_terminal_state() {
     assert_eq!(short.miss_distance, 5.0e3);
     assert_eq!(wide.miss_distance, 1.5e4);
     assert!(short.miss_distance != wide.miss_distance);
+}
+
+#[test]
+fn branch_accumulator_carries_a_nan_heat_flux() {
+    let mut acc = BranchAccumulator::<f64>::new(0.0);
+    acc.observe(100.0, false, 0.1);
+    acc.observe(f64::NAN, false, 0.1);
+    acc.observe(200.0, false, 0.1);
+    assert!(acc.finish(0.0).peak_heat_flux.is_nan());
+}
+
+/// The largest lift share of the aero force over velocities along oblique radials, where the lift
+/// plane is undefined and the force must be pure drag.
+fn parallel_flight_lift_share<R: CfdScalar + Into<f64>>() -> f64 {
+    let lift = |x: f64| R::from_f64(x).expect("lifts");
+    let mut worst = 0.0_f64;
+    for k in 1..200 {
+        let k = k as f64;
+        let d = [1.0, 0.37 + 0.013 * k, 0.11 * k];
+        let mut truth: Vec<R> = d.iter().map(|x| lift(x * 6.4e6)).collect();
+        // A power-of-two multiple keeps the velocity parallel to the rounded position.
+        let scale = lift(-(2.0_f64.powi(-12)));
+        let velocity: Vec<R> = truth.iter().map(|x| *x * scale).collect();
+        truth.extend(velocity.iter().copied());
+
+        let mut f = CoupledField::new(Ambient::new(lift(0.01), R::zero(), None));
+        f.set_scalar("speed", vec![lift(100.0)]);
+        f.set_scalar("truth_state", truth);
+        BankSteeredLift::new(R::one(), R::one(), R::one())
+            .apply(&StepContext::<2, R>::qtt(lift(0.1), 1), &mut f)
+            .expect("applies");
+        let a: [f64; 3] = f.aero_force().expect("force").map(Into::into);
+        // Pure drag has the magnitude q = 5000; an orthogonal lift of equal size gives 7071.
+        let magnitude = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+        worst = worst.max((magnitude / 5_000.0 - 1.0).abs());
+    }
+    worst
+}
+
+#[test]
+fn vertical_flight_has_no_lift_plane_in_any_scalar_type() {
+    assert!(parallel_flight_lift_share::<f64>() < 1e-9);
+    assert!(parallel_flight_lift_share::<Float106>() < 1e-9);
+    assert!(parallel_flight_lift_share::<f32>() < 1e-4);
+    assert!(parallel_flight_lift_share::<BFloat16>() < 0.05);
+}
+
+#[test]
+fn a_right_angle_bank_turns_the_lift_across_an_oblique_flight_path() {
+    // v̂ = (3, 6, -2)/7 and r = (2, 3, 6)e6, so v × r points along (42, -22, -3).
+    let mut f = field();
+    f.set_scalar("speed", vec![100.0]);
+    let state = vec![2.0e6, 3.0e6, 6.0e6, 3.0e3, 6.0e3, -2.0e3];
+    f.set_scalar("truth_state", state);
+    f.set_control_action(core::f64::consts::FRAC_PI_2);
+    steered_stage().apply(&ctx(1), &mut f).expect("applies");
+
+    let side = 2257.0_f64.sqrt();
+    let expected = [
+        5000.0 * (42.0 / side - 3.0 / 7.0),
+        5000.0 * (-22.0 / side - 6.0 / 7.0),
+        5000.0 * (-3.0 / side + 2.0 / 7.0),
+    ];
+    let force = f.aero_force().unwrap();
+    for (a, e) in force.iter().zip(expected) {
+        assert!((a - e).abs() < 1e-8, "{force:?} against {expected:?}");
+    }
 }

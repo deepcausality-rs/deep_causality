@@ -17,6 +17,7 @@
 //!   verification benchmark), built on the autodiff bridge.
 
 use crate::CfdScalar;
+use crate::types::flow_config::validate;
 use deep_causality_calculus::{DifferentiableField, DifferentiateFieldExt, Scalar};
 use deep_causality_num_dual::Dual;
 use deep_causality_physics::PhysicsError;
@@ -57,6 +58,10 @@ pub trait Manufactured<R: CfdScalar> {
 /// u =  sin x · cos y · F(t),   v = −cos x · sin y · F(t),   w = 0,
 /// p = (ρ/4)(cos 2x + cos 2y) · F(t)²,   F(t) = exp(−2 ν t).
 /// ```
+///
+/// # References
+/// * G. I. Taylor and A. E. Green, "Mechanism of the production of small eddies from large ones",
+///   Proceedings of the Royal Society A 158:895-921 (1937).
 ///
 /// Its defining property: each velocity component decays as a single exponential, so
 /// `∂u/∂t = −2ν u` — an independent reference for the kernel residual.
@@ -253,13 +258,22 @@ impl<R: CfdScalar, M: Manufactured<R>> VerifyConfigBuilder<R, M> {
     /// Finalize the configuration.
     ///
     /// # Errors
-    /// `PhysicsError::DimensionMismatch` when the sample point was not set.
+    /// `PhysicsError::DimensionMismatch` when the sample point was not set;
+    /// `PhysicsError::PhysicalInvariantBroken` when the sample time or the sample point is not
+    /// finite, or the amplitude-march step is not finite and positive.
     pub fn build(self) -> Result<VerifyConfig<R, M>, PhysicsError> {
         let point = self.point.ok_or_else(|| {
             PhysicsError::DimensionMismatch(
                 "CfdConfigBuilder::verify: a sample point is required".into(),
             )
         })?;
+        for x in point {
+            validate::finite("CfdConfigBuilder::verify: a sample coordinate", x)?;
+        }
+        validate::finite("CfdConfigBuilder::verify: the sample time", self.t)?;
+        if let Some((dt, _)) = self.amplitude_march {
+            validate::positive("CfdConfigBuilder::verify: the amplitude-march step", dt)?;
+        }
         Ok(VerifyConfig {
             name: self.name,
             manufactured: self.manufactured,

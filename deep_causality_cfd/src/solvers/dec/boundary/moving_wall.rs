@@ -14,7 +14,7 @@ use deep_causality_topology::{LatticeComplex, Manifold};
 use crate::solvers::dec::DecNsScalar;
 use deep_causality_physics::PhysicsError;
 
-use super::boundary_zone::BoundaryZone;
+use super::boundary_zone::{BoundaryZone, require_wall_axis};
 
 /// A moving wall: the wall perpendicular to `wall_axis` (the `max_side` face when true, the zero
 /// face otherwise) carries the tangential `velocity`. It contributes the prescribed lift (edge
@@ -60,6 +60,10 @@ impl<const D: usize, R: DecNsScalar> MovingWall<D, R> {
 }
 
 impl<const D: usize, R: DecNsScalar> BoundaryZone<D, R> for MovingWall<D, R> {
+    fn validate(&self, manifold: &Manifold<LatticeComplex<D, R>, R>) -> Result<(), PhysicsError> {
+        require_wall_axis("MovingWall", manifold, self.wall_axis)
+    }
+
     fn collect_lift(
         &self,
         manifold: &Manifold<LatticeComplex<D, R>, R>,

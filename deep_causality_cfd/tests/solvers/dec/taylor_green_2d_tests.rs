@@ -8,9 +8,8 @@
 //!
 //! The kinetic-energy envelope is `E(t) = E(0)·exp(−4νk²t)` for the
 //! single-mode vortex with wavenumber `k = 2π/n` on the unit-spacing
-//! lattice. The Chorin splitting bounds the *temporal* order of the march
-//! at fixed `dt`, so the gate here is **spatial**: the envelope error
-//! against the ladder `n ∈ [8, 16, 32]` at fixed `dt` and horizon, with
+//! lattice. The spatial error dominates at this `dt`, so the gate here is
+//! **spatial**: the envelope error against the ladder `n ∈ [8, 16, 32]` at fixed `dt` and horizon, with
 //! the observed order computed across the full ladder.
 //!
 //! Gates: f64 (and Float106 at the f64 gate) require observed spatial

@@ -12,6 +12,10 @@
 //! recovery-temperature *reconstruction*. The smooth post-shock relaxation zone then drives the reused
 //! Tier-A ionization kernels: Saha/Park-2T ionization → electron density → plasma frequency → blackout.
 //! The gate is the peak electron density / blackout onset against the RAM-C II flight data.
+//!
+//! # References
+//! * Anderson, J. D., "Modern Compressible Flow," 3rd ed., McGraw-Hill (2003) — the normal-shock
+//!   relations.
 
 use crate::CfdScalar;
 use crate::tensor_bridge::quantize;
@@ -100,10 +104,10 @@ const N2_MOLECULAR_MASS_AMU: f64 = 2.0 * N_ATOMIC_MASS_AMU;
 ///
 /// | Pair  | μ (amu) | τ·p (atm·s) |
 /// |-------|---------|-------------|
-/// | N₂–N  | 9.33    | 6.9e-7 (shortest) |
-/// | N₂–O  | 10.18   | 7.5e-7 |
+/// | N₂–N  | 9.34    | 7.2e-7 (shortest) |
+/// | N₂–O  | 10.18   | 7.8e-7 |
 /// | **N₂–N₂** | **14.007** | **1.02e-6 (longest live partner)** |
-/// | N₂–O₂ | 14.93   | 1.08e-6 (O₂ fully dissociated at 8044 K, no population) |
+/// | N₂–O₂ | 14.94   | 1.06e-6 (O₂ fully dissociated at 8044 K, no population) |
 ///
 /// The live partners at this condition are N₂, N and O; O₂ is fully dissociated by ~5000 K, so N₂–O₂,
 /// though heavier, carries no population and is listed only for the `μ`-sensitivity. Among the live
@@ -182,6 +186,26 @@ pub fn reduced_mass_amu(
     Ok(relaxing_mass_amu * partner_mass_amu / (relaxing_mass_amu + partner_mass_amu))
 }
 
+/// Assembles the outcome from the electron density and compares the plasma frequency with `comms_band`.
+fn stagnation_outcome<R: CfdScalar>(
+    n_e: ElectronDensity<R>,
+    ionization_fraction: R,
+    comms_band: R,
+) -> Result<StagnationOutcome<R>, PhysicsError> {
+    if !comms_band.is_finite() || comms_band < R::zero() {
+        return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+            "comms band must be finite and non-negative, got {comms_band:?}"
+        )));
+    }
+    let omega_p = plasma_frequency_kernel(n_e)?;
+    Ok(StagnationOutcome {
+        electron_density: n_e.value(),
+        plasma_frequency: omega_p.value(),
+        ionization_fraction,
+        blackout: omega_p.value() > comms_band,
+    })
+}
+
 /// A fitted normal shock on the stagnation streamline: the exact Rankine–Hugoniot interface (task 4.1).
 pub struct FittedNormalShock<R> {
     gamma: R,
@@ -195,11 +219,11 @@ where
     /// for reacting air narrows the `T₂` over-prediction of the perfect-gas value).
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] if `gamma <= 1`.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `gamma` is not finite and greater than 1.
     pub fn new(gamma: R) -> Result<Self, PhysicsError> {
-        if gamma <= R::one() {
+        if !gamma.is_finite() || gamma <= R::one() {
             return Err(PhysicsError::PhysicalInvariantBroken(
-                "ratio of specific heats must be > 1".into(),
+                "ratio of specific heats must be finite and > 1".into(),
             ));
         }
         Ok(Self { gamma })
@@ -208,13 +232,19 @@ where
     /// The exact RH post-shock state for freestream `(T₁, n₁)` at Mach `mach` (≥ 1).
     ///
     /// # Errors
-    /// Propagates the RH temperature kernel's invariants; numeric-conversion failures.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `n_tot_inf` is not finite and positive; propagates the
+    /// RH temperature kernel's invariants; numeric-conversion failures.
     pub fn post_shock(
         &self,
         t_inf: R,
         n_tot_inf: R,
         mach: R,
     ) -> Result<PostShockState<R>, PhysicsError> {
+        if !n_tot_inf.is_finite() || n_tot_inf <= R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+                "freestream number density must be finite and positive, got {n_tot_inf:?}"
+            )));
+        }
         let g = self.gamma;
         let one = R::one();
         let two = R::from_f64(2.0)
@@ -240,7 +270,8 @@ where
     /// ionization → electron density → plasma frequency → blackout vs the `comms_band` (rad/s).
     ///
     /// # Errors
-    /// Propagates the ionization / electron-density / plasma-frequency kernels.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `comms_band` is not finite and non-negative; propagates
+    /// the ionization / electron-density / plasma-frequency kernels.
     pub fn stagnation_blackout(
         &self,
         post: &PostShockState<R>,
@@ -248,13 +279,7 @@ where
     ) -> Result<StagnationOutcome<R>, PhysicsError> {
         let alpha = park2t_ionization_surrogate_kernel(Temperature::new(post.t2)?, post.n_tot2)?;
         let n_e = electron_density_kernel(alpha, post.n_tot2)?;
-        let omega_p = plasma_frequency_kernel(n_e)?;
-        Ok(StagnationOutcome {
-            electron_density: n_e.value(),
-            plasma_frequency: omega_p.value(),
-            ionization_fraction: alpha.value(),
-            blackout: omega_p.value() > comms_band,
-        })
+        stagnation_outcome(n_e, alpha.value(), comms_band)
     }
 
     /// The **nonequilibrium** stagnation-line blackout (the physically correct peak): ionization lags
@@ -265,7 +290,8 @@ where
     /// [`Self::stagnation_blackout`], toward the RAM-C flight value. `residence_time` is `t_res` (s).
     ///
     /// # Errors
-    /// Propagates the ionization / rate / electron-density / plasma-frequency kernels.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `comms_band` is not finite and non-negative; propagates
+    /// the ionization / rate / electron-density / plasma-frequency kernels.
     pub fn stagnation_line_blackout(
         &self,
         post: &PostShockState<R>,
@@ -293,13 +319,7 @@ where
         let frac = R::one() - (R::zero() - residence_time / tau_ion).exp();
         let alpha = alpha_eq * frac;
         let n_e = ElectronDensity::new(alpha * post.n_tot2)?;
-        let omega_p = plasma_frequency_kernel(n_e)?;
-        Ok(StagnationOutcome {
-            electron_density: n_e.value(),
-            plasma_frequency: omega_p.value(),
-            ionization_fraction: alpha,
-            blackout: omega_p.value() > comms_band,
-        })
+        stagnation_outcome(n_e, alpha, comms_band)
     }
 
     /// The **Park two-temperature** stagnation-line blackout (the chemistry-fidelity upgrade, Gap-3): the
@@ -318,7 +338,8 @@ where
     /// shape as [`Self::stagnation_line_blackout`], plus the controller is recorded in `ionization_fraction`.
     ///
     /// # Errors
-    /// Propagates the vibrational-relaxation / ionization / rate / electron-density / plasma-frequency kernels.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `comms_band` is not finite and non-negative; propagates
+    /// the vibrational-relaxation / ionization / rate / electron-density / plasma-frequency kernels.
     ///
     /// # References
     /// * Park, "Nonequilibrium Hypersonic Aerothermodynamics," Wiley (1990) — the two-temperature model and
@@ -371,13 +392,7 @@ where
         let frac = R::one() - (R::zero() - residence_time / tau_ion).exp();
         let alpha = alpha_eq * frac;
         let n_e = ElectronDensity::new(alpha * post.n_tot2)?;
-        let omega_p = plasma_frequency_kernel(n_e)?;
-        Ok(StagnationOutcome {
-            electron_density: n_e.value(),
-            plasma_frequency: omega_p.value(),
-            ionization_fraction: alpha,
-            blackout: omega_p.value() > comms_band,
-        })
+        stagnation_outcome(n_e, alpha, comms_band)
     }
 
     /// The post-shock ionization relaxation profile `n_e(s) = α_eq·n₂·(1 − e^{−s/L})` along the streamline
@@ -392,7 +407,8 @@ where
     ///   accurate name. To use a physical length, divide it by the physical extent before passing it.
     ///
     /// # Errors
-    /// Propagates the ionization kernel / codec; numeric-conversion failures.
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `relax_length` is not finite and positive; propagates
+    /// the ionization kernel / codec; numeric-conversion failures.
     pub fn relaxation_profile_bond(
         &self,
         post: &PostShockState<R>,
@@ -400,6 +416,11 @@ where
         relax_length: R,
         trunc: &Truncation<R>,
     ) -> Result<(usize, R), PhysicsError> {
+        if !relax_length.is_finite() || relax_length <= R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+                "relaxation length must be finite and positive, got {relax_length:?}"
+            )));
+        }
         let alpha_eq =
             park2t_ionization_surrogate_kernel(Temperature::new(post.t2)?, post.n_tot2)?.value();
         let peak = alpha_eq * post.n_tot2;

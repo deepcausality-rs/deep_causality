@@ -3,17 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! The uncertain boundary source at `f32` — the compile that is the test.
-//!
-//! This crate's uncertain surface used to carry `+ ProbabilisticType` on sixteen bounds, and that
-//! trait was implemented for `f64` and `Float106` and for nothing else. `f32` was therefore not a
-//! scalar the uncertain march could be instantiated at — not because any of the arithmetic below
-//! is hard at `f32`, but because a trait in another crate had no impl for it.
-//!
-//! The bound is gone and the scalar is a parameter, so these instantiate. The assertions that
-//! follow the construction are ordinary, and deliberately so: what is under test is that the code
-//! **exists** at this scalar. A green assertion on a march that could not previously be typed is
-//! the whole of the claim.
+//! The uncertain boundary source and the uncertain inflow zone at `f32`.
 
 use deep_causality_cfd::{DropoutVerbosity, UncertainBoundarySource, UncertainInflowZone};
 use deep_causality_uncertain::{MaybeUncertain, Uncertain};
@@ -68,7 +58,7 @@ fn an_inflow_zone_types_at_f32() {
     let zone: UncertainInflowZone<f32> = UncertainInflowZone::new(1, false, 0, 1.5)
         .with_presence_gate(0.5, 0.9, 0.1, 64)
         .with_collapse_samples(16)
-        .with_verbosity(DropoutVerbosity::Silent);
+        .with_verbosity(DropoutVerbosity::Transitions);
 
     // Constructed and configured at `f32`; the accessors confirm the axes came through unchanged.
     assert_eq!(zone.wall_axis(), 1);

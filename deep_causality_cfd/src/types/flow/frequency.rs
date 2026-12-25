@@ -10,17 +10,30 @@
 //! that signal recovers the dominant shedding frequency without an FFT, which is robust on
 //! the short, evenly-sampled series a march produces. The Strouhal number then follows as
 //! `St = f·L / U`.
+//!
+//! # References
+//! * V. Strouhal, "Ueber eine besondere Art der Tonerregung", *Annalen der Physik* 241(10) (1878)
+//!   216–251.
 
 use crate::CfdScalar;
 
 /// The dominant frequency of an evenly-sampled signal by **mean-crossing counting**:
 /// each pair of consecutive crossings of the signal mean spans one half-period, so
 /// `f = (crossings / 2) / T` with `T = (n − 1)·dt` the record length. Returns `0` when
-/// fewer than two crossings are seen (no detectable oscillation over the record).
+/// fewer than two crossings are seen (no detectable oscillation over the record), when the
+/// signal has fewer than three samples, and when `dt` is not positive. Returns NaN for a signal
+/// with a non-finite sample or a NaN `dt`.
+///
+/// A sample exactly on the mean belongs to the side the signal came from. The count resolves the
+/// record to half a period, so the relative error is bounded by one over twice the number of
+/// periods recorded.
 ///
 /// Robust for the short, low-noise records a march yields; it does not resolve multiple
 /// spectral peaks (a single dominant tone is assumed, as in a clean shedding wake).
 pub fn dominant_frequency<R: CfdScalar>(signal: &[R], dt: R) -> R {
+    if dt.is_nan() || signal.iter().any(|s| !s.is_finite()) {
+        return R::nan();
+    }
     if signal.len() < 3 || dt <= R::zero() {
         return R::zero();
     }
@@ -29,14 +42,16 @@ pub fn dominant_frequency<R: CfdScalar>(signal: &[R], dt: R) -> R {
         / R::from_usize(n).expect("the sample count lifts into every real field");
 
     let mut crossings = 0usize;
-    let mut prev = signal[0] - mean;
-    for &s in &signal[1..] {
+    // The last deviation off the mean; zero until the signal first leaves it.
+    let mut prev = R::zero();
+    for &s in signal {
         let cur = s - mean;
-        // A sign change (strictly across zero) is one mean-crossing.
-        if (prev < R::zero() && cur >= R::zero()) || (prev > R::zero() && cur <= R::zero()) {
+        if (prev < R::zero() && cur > R::zero()) || (prev > R::zero() && cur < R::zero()) {
             crossings += 1;
         }
-        prev = cur;
+        if cur != R::zero() {
+            prev = cur;
+        }
     }
     if crossings < 2 {
         return R::zero();
@@ -50,7 +65,12 @@ pub fn dominant_frequency<R: CfdScalar>(signal: &[R], dt: R) -> R {
 
 /// The Strouhal number `St = f·L / U` of a wake-probe `signal` sampled every `dt`, with
 /// characteristic length `length` (the body diameter) and free-stream speed `u_ref`.
-/// Returns `0` when no oscillation is detected (see [`dominant_frequency`]).
+/// Returns `0` when no oscillation is detected (see [`dominant_frequency`]) or `u_ref` is not
+/// positive, and NaN for a non-finite signal or a NaN argument.
+///
+/// # References
+/// * C. H. K. Williamson, "Vortex Dynamics in the Cylinder Wake", *Annual Review of Fluid
+///   Mechanics* 28 (1996) 477–539.
 pub fn strouhal_number<R: CfdScalar>(signal: &[R], dt: R, length: R, u_ref: R) -> R {
     if u_ref <= R::zero() {
         return R::zero();

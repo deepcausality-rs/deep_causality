@@ -171,12 +171,42 @@ fn arrhenius_edge_cases_leave_viscosity_unchanged() {
     field.set_scalar("temperature", Vec::<f64>::new());
     PhysicsStage::apply(&stage, &ctx, &mut field).expect("empty field");
     assert_eq!(*field.ambient().nu(), 0.05);
+}
 
-    // Non-positive reference temperature → no-op.
-    field.set_scalar("temperature", vec![300.0, 320.0]);
-    let stage_bad_tref = ViscosityArrhenius::new(0.01, 0.0, 0.7);
-    PhysicsStage::apply(&stage_bad_tref, &ctx, &mut field).expect("t_ref <= 0");
-    assert_eq!(*field.ambient().nu(), 0.05);
+#[test]
+fn arrhenius_refuses_settings_that_give_no_viscosity() {
+    let ctx = StepContext::<2, f64>::qtt(0.1, 1);
+    let apply = |stage: ViscosityArrhenius<f64>, t: f64| {
+        let mut field = CoupledField::new(Ambient::new(0.05_f64, 0.0, None));
+        field.set_scalar("temperature", vec![t]);
+        let result = PhysicsStage::apply(&stage, &ctx, &mut field);
+        (result.is_err(), *field.ambient().nu())
+    };
+    for t_ref in [0.0, -300.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            apply(ViscosityArrhenius::new(0.01, t_ref, 0.7), 300.0),
+            (true, 0.05),
+            "t_ref = {t_ref}"
+        );
+    }
+    for nu_ref in [f64::NAN, -0.01] {
+        assert!(apply(ViscosityArrhenius::new(nu_ref, 300.0, 0.7), 300.0).0);
+    }
+    assert!(apply(ViscosityArrhenius::new(0.01, 300.0, 0.7), f64::NAN).0);
+    // At the reference temperature the closure returns the reference viscosity.
+    assert_eq!(
+        apply(ViscosityArrhenius::new(0.01, 300.0, 0.7), 300.0),
+        (false, 0.01)
+    );
+}
+
+#[test]
+fn a_nan_speed_reaches_the_aero_force() {
+    let ctx = StepContext::<2, f64>::qtt(0.1, 1);
+    let mut field = CoupledField::new(Ambient::new(0.01_f64, 0.0, None));
+    field.set_scalar("speed", vec![100.0, f64::NAN, 50.0]);
+    PhysicsStage::apply(&AeroForceCoupling::new(1.0, 1.0), &ctx, &mut field).expect("applies");
+    assert!(field.aero_force().expect("force")[0].is_nan());
 }
 
 #[test]

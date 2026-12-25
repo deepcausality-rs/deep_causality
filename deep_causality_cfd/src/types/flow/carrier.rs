@@ -18,6 +18,7 @@
 use super::blackout::BlackoutTrigger;
 use super::coupling::{CoupledField, PhysicsStage, StepContext};
 use crate::CfdScalar;
+use crate::types::flow::corridor::peak;
 use crate::types::flow::report::ForkSample;
 use crate::types::flow::{ForkEconomics, MarchState, Report};
 use crate::types::flow_config::QttObserve;
@@ -66,6 +67,16 @@ pub trait CoupledCarrier<const D: usize, R: CfdScalar>: Sized {
     /// message is ever reworded, and that sees only the logs a caller happens to render.
     fn rebuilds(&self) -> usize {
         0
+    }
+
+    /// Take over the run-time adaptation of `paused`, the carrier that reached the pause in the
+    /// same world, so the resumed march continues exactly where the paused one stopped. A carrier
+    /// that adapts nothing at run time keeps the no-op default.
+    ///
+    /// # Errors
+    /// Solver-assembly failures.
+    fn resume_adaptation(&mut self, _paused: &Self) -> Result<(), PhysicsError> {
+        Ok(())
     }
 
     /// Advance the marched state one step.
@@ -175,13 +186,10 @@ impl<R: CfdScalar> BlackoutSampler<R> {
     /// its field is absent.
     ///
     /// # Errors
-    /// Trigger evaluation failures.
+    /// A NaN electron density or speed, and trigger evaluation failures.
     pub fn sample(&mut self, field: &CoupledField<R>) -> Result<(), PhysicsError> {
         if let Some(ne) = field.scalar("n_e") {
-            let ne_max = ne
-                .iter()
-                .copied()
-                .fold(R::zero(), |acc, x| if x > acc { x } else { acc });
+            let ne_max = sampled_peak("n_e", ne)?;
             let decision = self.trigger.evaluate(ElectronDensity::new(ne_max)?)?;
             self.ne.push(ne_max);
             self.wp.push(decision.plasma_frequency);
@@ -190,11 +198,7 @@ impl<R: CfdScalar> BlackoutSampler<R> {
             }
         }
         if let Some(speed) = field.scalar("speed") {
-            let peak = speed
-                .iter()
-                .copied()
-                .fold(R::zero(), |acc, x| if x > acc { x } else { acc });
-            self.speed.push(peak);
+            self.speed.push(sampled_peak("speed", speed)?);
         }
         if let Some(q) = field.scalar("heat_flux").and_then(|q| q.first().copied()) {
             self.heat.push(q);
@@ -232,6 +236,17 @@ impl<R: CfdScalar> BlackoutSampler<R> {
         }
         Ok(())
     }
+}
+
+/// The peak of a per-cell field, refusing one that holds a NaN.
+fn sampled_peak<R: CfdScalar>(name: &str, values: &[R]) -> Result<R, PhysicsError> {
+    let peak = peak(values);
+    if peak.is_nan() {
+        return Err(PhysicsError::NumericalInstability(alloc::format!(
+            "blackout sampler: field \"{name}\" contains NaN"
+        )));
+    }
+    Ok(peak)
 }
 
 /// Close a coupled report: fold the blackout series, let the carrier expose its final fields,
@@ -282,8 +297,8 @@ pub struct CoupledLoopSpec<R: CfdScalar, S> {
 }
 
 /// The audit-log sink seam: after each coupled step the driver flushes the field's newly appended
-/// provenance entries here. The no-op [`NoAudit`] is the default — an unaudited run pays nothing
-/// and behaves exactly as before; the std `LogSink` (the `save_log` verb) writes each new entry to
+/// provenance entries here. The no-op [`NoAudit`] is the default: an unaudited run pays nothing
+/// and writes nothing; the std `LogSink` (the `save_log` verb) writes each new entry to
 /// disk the moment it is recorded, so a killed run's file ends at the last step it completed.
 pub trait AuditFlush {
     /// Flush every log entry not yet written. A write failure fails the run: an audited run that
@@ -322,12 +337,22 @@ where
     M: CoupledCarrier<D, R>,
 {
     let mut sampler = BlackoutSampler::new(spec.trigger);
+    // The entries the field already carries (alternation markers, a leg re-seed) come first.
+    audit.flush(field.log())?;
     for s in 0..spec.steps {
-        state = carrier.coupled_step(&state, &mut field, &spec.coupling, spec.kappa, s + 1)?;
-        sampler.sample(&field)?;
-        // Stepwise flush: the field's provenance entries this step land on disk before the next
-        // step begins, so a killed run's audit file ends at the last completed step.
-        audit.flush(field.log())?;
+        let stepped = carrier
+            .coupled_step(&state, &mut field, &spec.coupling, spec.kappa, s + 1)
+            .and_then(|next| sampler.sample(&field).map(|()| next));
+        if let Err(e) = &stepped {
+            field
+                .log_mut()
+                .add_entry(&alloc::format!("march failed at step {}: {e}", s + 1));
+        }
+        // Stepwise flush: this step's provenance entries land on disk before the next step begins,
+        // and those of a failed step before its error is returned.
+        let flushed = audit.flush(field.log());
+        state = stepped?;
+        flushed?;
     }
     finish_report(carrier, cfg, observe, sampler, &state, &field)
 }
@@ -352,6 +377,7 @@ where
 {
     let mut paused_at = 0usize;
     let mut error = None;
+    audit.flush(field.log())?;
     for s in 0..spec.steps {
         match carrier.coupled_step(&state, &mut field, &spec.coupling, spec.kappa, s + 1) {
             Ok(next) => {
@@ -379,7 +405,6 @@ where
             break;
         }
     }
-    let rebuilds = carrier.rebuilds();
     Ok(CarrierPause {
         config: cfg,
         coupling: spec.coupling,
@@ -388,7 +413,7 @@ where
         state: Arc::new(state),
         field: Arc::new(field),
         step: paused_at,
-        rebuilds,
+        carrier,
         error,
     })
 }
@@ -407,7 +432,8 @@ where
     state: Arc<M::State>,
     field: Arc<CoupledField<R>>,
     step: usize,
-    rebuilds: usize,
+    /// The carrier as it stood at the pause, with whatever it adapted at run time.
+    carrier: M,
     error: Option<PhysicsError>,
 }
 
@@ -422,12 +448,16 @@ where
     /// [`load_resume_state`](crate::types::flow::state_snapshot::load_resume_state).
     ///
     /// # Errors
-    /// Packing and file failures surface as physics errors naming the cause.
+    /// The captured step error of an errored pause: its field stopped mid-step and nothing can
+    /// resume from it. Packing and file failures surface as physics errors naming the cause.
     pub fn save_state_snapshot(
         &self,
         path: impl AsRef<std::path::Path>,
         world_fingerprint: &[u8],
     ) -> Result<(), PhysicsError> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
         crate::types::flow::state_snapshot::save_resume_state(
             path,
             self.field(),
@@ -447,16 +477,16 @@ where
         self.step
     }
 
-    /// The captured step error, if the march broke before the predicate fired.
     /// Solver rebuilds the carrier performed over this leg.
     ///
     /// Read this rather than tallying `"carrier rebuilt at step"` substrings in a rendered log: the
     /// count is per-carrier, so it is a **per-leg** number, and a carrier is rebuilt at every leg
     /// boundary.
     pub fn rebuilds(&self) -> usize {
-        self.rebuilds
+        self.carrier.rebuilds()
     }
 
+    /// The captured step error, if the march broke before the predicate fired.
     pub fn error(&self) -> Option<&PhysicsError> {
         self.error.as_ref()
     }
@@ -514,8 +544,11 @@ where
     /// continue the marched trajectory: they share the evolved `Arc<M::State>`. Any quantity
     /// integrated across a `MarchState` seam (heat load, blackout dwell, delta-v) carries the
     /// re-convergence transient.
+    ///
+    /// The state of an errored pause carries the captured error: saving it, or resuming a march
+    /// from it, returns that error.
     pub fn state(&self) -> MarchState<R> {
-        MarchState::at((*self.field).clone(), self.step)
+        MarchState::at((*self.field).clone(), self.step).with_error(self.error.clone())
     }
 
     /// Sample what this fork costs, **once**, before any branch exists.
@@ -654,7 +687,7 @@ where
         );
         let mut report = run_continued_segment(
             self,
-            world,
+            Some(world),
             None,
             branch_state,
             branch_field,
@@ -792,6 +825,10 @@ where
     /// (series per the world's observe opt-ins, final fields, and the branch's full provenance
     /// log — pause history + alternation markers + everything the continued stages append).
     ///
+    /// A fork whose world was not alternated also takes over what the paused carrier adapted at run
+    /// time (its rebuilt acoustic envelope, its inflow, its plume imprint and their budgets), so it
+    /// reproduces the uninterrupted march. An alternated world starts from its own configuration.
+    ///
     /// The first field write performs the branch's single copy-on-write clone; the pause's copy is
     /// untouched, so further forks of the same pause see the identical paused state.
     ///
@@ -802,10 +839,6 @@ where
         if let Some(e) = self.error {
             return Err(e);
         }
-        // Both the alternated override and the pause's own config share `'c`, so this `unwrap_or`
-        // unifies cleanly; the borrowed-world `continue_with` path relaxes that lifetime by calling
-        // `run_continued_segment` with a short-lived world directly.
-        let cfg = self.context_ov.unwrap_or(self.pause.config);
         let alternation_applied = self.alternation_applied;
         // Same record as the `continue_with` path, read off this fork's own shares.
         let economics = ForkEconomics::new(
@@ -815,7 +848,7 @@ where
         );
         let mut report = run_continued_segment(
             self.pause,
-            cfg,
+            self.context_ov,
             self.seed_ov,
             self.state,
             self.field,
@@ -831,13 +864,14 @@ where
 }
 
 /// The continued-march segment shared by [`CarrierFork::continue_march`] (borrowed override world)
-/// and [`CarrierPause::continue_with`] (short-lived owned world). Taking `cfg` as a plain borrow —
-/// decoupled from the pause's `'c` — is exactly what lets a study continue in a world it owns: the
+/// and [`CarrierPause::continue_with`] (short-lived owned world). Taking `alternated` as a plain
+/// borrow — decoupled from the pause's `'c` — is exactly what lets a study continue in a world it owns: the
 /// world is consumed to rebuild the carrier and to name the world in the audit trail, and never
-/// escapes into the returned report.
+/// escapes into the returned report. Without an alternated world the segment stays in the pause's own
+/// and takes over the paused carrier's run-time adaptation.
 fn run_continued_segment<const D: usize, R, S, M>(
     pause: &CarrierPause<'_, R, S, M, D>,
-    cfg: &M::Config,
+    alternated: Option<&M::Config>,
     seed_ov: Option<M::Seed>,
     state: Arc<M::State>,
     field: Arc<CoupledField<R>>,
@@ -849,7 +883,11 @@ where
     S: PhysicsStage<D, R>,
     M: CoupledCarrier<D, R>,
 {
+    let cfg = alternated.unwrap_or(pause.config);
     let mut carrier = M::build(cfg)?;
+    if alternated.is_none() {
+        carrier.resume_adaptation(&pause.carrier)?;
+    }
 
     // Marched state: an alternated snapshot re-encodes; otherwise resume the shared state. The
     // loop below only ever *reads* the current state and replaces the Arc with the freshly

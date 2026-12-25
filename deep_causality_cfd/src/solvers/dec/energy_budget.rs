@@ -33,9 +33,9 @@ pub struct EnergyBudget<R: RealField> {
 }
 
 impl<R: RealField> EnergyBudget<R> {
-    /// `⟨u, −i_u(du♭)⟩_M` — the convective term's energy contribution
-    /// (zero in the continuum; its discrete residue is the aliasing
-    /// diagnostic).
+    /// `⟨u, −½[i_u(du♭) − G*_ω u]⟩_M` — the energy contribution of the
+    /// skew-symmetrized convective term. Zero up to round-off for every
+    /// state.
     pub fn convective(&self) -> R {
         self.convective
     }

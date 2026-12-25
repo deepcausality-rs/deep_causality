@@ -198,3 +198,100 @@ fn grid_getter_returns_two_to_the_l() {
     assert_eq!(imex.grid(), n, "grid() must report 2^l");
     assert_eq!(imex.grid(), 1usize << 5);
 }
+
+#[test]
+fn a_constant_sound_speed_step_divides_by_the_core_eigenvalue() {
+    // For constant c² the lagged remainder is zero and the mode cos(θk) maps to
+    // [cos(θk) + (aΔt/Δx)·sin θ·sin(θk)] / (1 + 4s·sin²(θ/2)), s = Δt·κ·c²/Δx². The explicit control
+    // multiplies by the numerator with −4s·sin²(θ/2) added instead.
+    let (l, dx, a, kappa, dt, c2) = (4usize, 0.5f64, 0.6, 0.8, 0.3, 1.5);
+    let n = 1usize << l;
+    let imex = AcousticImex1d::<f64>::new(l, dx, a, kappa, dt, &vec![c2; n], tr()).unwrap();
+    let theta = TAU * 3.0 / n as f64;
+    let lam = 4.0 * dt * kappa * c2 / (dx * dx) * (theta / 2.0).sin().powi(2);
+    let adv = a * dt / dx * theta.sin();
+    let u0 = enc((0..n).map(|k| (theta * k as f64).cos()).collect());
+    let (im, ex) = (
+        dense(&imex.step(&u0).unwrap()),
+        dense(&imex.explicit_step(&u0).unwrap()),
+    );
+    for k in 0..n {
+        let (s, c) = (theta * k as f64).sin_cos();
+        let wi = (c + adv * s) / (1.0 + lam);
+        let we = c + adv * s - lam * c;
+        assert!(
+            (im[k] - wi).abs() < 1e-9,
+            "implicit k={k}: {} vs {wi}",
+            im[k]
+        );
+        assert!(
+            (ex[k] - we).abs() < 1e-9,
+            "explicit k={k}: {} vs {we}",
+            ex[k]
+        );
+    }
+}
+
+#[test]
+fn a_variable_sound_speed_step_solves_the_split_system() {
+    // A₀uⁿ⁺¹ = uⁿ − Δt·a·∂ₓuⁿ + Δt·κ·(c² − c̄²)·∂²uⁿ, both sides evaluated densely.
+    let (l, dx, a, kappa, dt) = (4usize, 0.5f64, 0.6, 0.8, 0.3);
+    let n = 1usize << l;
+    let (c2, cbar2) = c2_smooth(n);
+    let imex = AcousticImex1d::<f64>::new(l, dx, a, kappa, dt, &c2, tr()).unwrap();
+    let u: Vec<f64> = (0..n).map(|k| (0.9 * (k * k) as f64).sin()).collect();
+    let un = dense(&imex.step(&enc(u.clone())).unwrap());
+    let d1 = |v: &[f64], k: usize| (v[(k + 1) % n] - v[(k + n - 1) % n]) / (2.0 * dx);
+    let d2 = |v: &[f64], k: usize| (v[(k + 1) % n] + v[(k + n - 1) % n] - 2.0 * v[k]) / (dx * dx);
+    for k in 0..n {
+        let lhs = un[k] - dt * kappa * cbar2 * d2(&un, k);
+        let rhs = u[k] - dt * a * d1(&u, k) + dt * kappa * (c2[k] - cbar2) * d2(&u, k);
+        assert!((lhs - rhs).abs() < 1e-8, "k={k}: {lhs} vs {rhs}");
+    }
+}
+
+#[test]
+fn new_rejects_non_physical_parameters() {
+    let new = |a, kappa, dt, c: f64| {
+        AcousticImex1d::<f64>::new(2, 0.5, a, kappa, dt, &[1.0, 1.0, c, 1.0], tr()).is_ok()
+    };
+    assert!(new(-1.0, 1.0, 0.1, 2.0));
+    assert!(!new(f64::NAN, 1.0, 0.1, 2.0));
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(!new(1.0, bad, 0.1, 2.0), "kappa = {bad}");
+        assert!(!new(1.0, 1.0, bad, 2.0), "dt = {bad}");
+        assert!(!new(1.0, 1.0, 0.1, bad), "c2 = {bad}");
+    }
+    // Both signs flipped leave the product Δt·κ·c² positive.
+    assert!(!new(1.0, -1.0, -0.1, 2.0));
+}
+
+#[test]
+fn the_helpers_shift_and_clamp_every_cell() {
+    let u = enc(vec![1.0, 2.0, 3.0, 6.0]);
+    // Total 12 → 20: every cell gains 2.
+    for (g, w) in dense(&conservation_round(&u, 20.0, &tr()).unwrap())
+        .iter()
+        .zip([3.0, 4.0, 5.0, 8.0])
+    {
+        assert!((g - w).abs() < 1e-9, "{g} vs {w}");
+    }
+    for (g, w) in dense(&positivity_floor(&u, 2.5, &tr()).unwrap())
+        .iter()
+        .zip([2.5, 2.5, 3.0, 6.0])
+    {
+        assert!((g - w).abs() < 1e-9, "{g} vs {w}");
+    }
+}
+
+#[test]
+fn the_helpers_reject_non_finite_input() {
+    // A NaN fails `v > floor`, so an unchecked clamp would replace it with the floor.
+    let u = enc(vec![1.0; 4]);
+    let nan = u.scale(f64::NAN);
+    assert!(positivity_floor(&nan, 0.1, &tr()).is_err());
+    for bad in [0.0, -1.0, f64::NAN] {
+        assert!(positivity_floor(&u, bad, &tr()).is_err(), "floor = {bad}");
+    }
+    assert!(conservation_round(&u, f64::NAN, &tr()).is_err());
+}

@@ -72,7 +72,7 @@ where
     /// commanded inputs, e.g. `"commanded_bank"`).
     constants: Vec<(&'static str, R)>,
     /// The world's optional masked forcing region, applied after each marcher step (the de-risk
-    /// plume imprint seam). `None` leaves the march path exactly as it was.
+    /// plume imprint seam). `None` leaves the marcher's step as it is.
     forcing: Option<ForcingRegion<R>>,
     /// The current nondimensional conserved inflow `[ρ̂, m̂x, m̂y, Ê]` the strip enforces.
     inflow: Option<[R; 4]>,
@@ -88,6 +88,16 @@ where
     imprinted_throttle: Option<R>,
     /// Plume re-imprints performed (logged; the spec's `max_refreshes` caps it).
     imprints: usize,
+}
+
+/// The per-cell physical projections of a decoded conserved state.
+struct PhysicalCells<R> {
+    /// Flow speed (m/s).
+    speed: Vec<R>,
+    /// Translational temperature (K).
+    t_tr: Vec<R>,
+    /// Number density (m⁻³).
+    n_tot: Vec<R>,
 }
 
 impl<R> CompressibleCarrier<R>
@@ -114,6 +124,44 @@ where
                 .as_slice()
                 .to_vec(),
         ])
+    }
+
+    /// Decode `state` and take speed, temperature and number density from the equation of state,
+    /// with the pressure floor [`publish_and_transport`](CoupledCarrier::publish_and_transport)
+    /// documents.
+    ///
+    /// # Errors
+    /// A non-finite component or a non-positive density.
+    fn physical_cells(&self, state: &EulerStateTt2d<R>) -> Result<PhysicalCells<R>, PhysicsError> {
+        let dense = self.decode(state)?;
+        let n = dense[0].len();
+        let mut cells = PhysicalCells {
+            speed: Vec::with_capacity(n),
+            t_tr: Vec::with_capacity(n),
+            n_tot: Vec::with_capacity(n),
+        };
+        let half = Self::lift(0.5)?;
+        let tiny = Self::lift(1.0e-12)?;
+        for (((&rho, &mx), &my), &e) in dense[0].iter().zip(&dense[1]).zip(&dense[2]).zip(&dense[3])
+        {
+            if rho <= R::zero() || !rho.is_finite() {
+                return Err(PhysicsError::PhysicalInvariantBroken(
+                    "compressible carrier: density must stay positive".into(),
+                ));
+            }
+            if !(mx.is_finite() && my.is_finite() && e.is_finite()) {
+                return Err(PhysicsError::PhysicalInvariantBroken(
+                    "compressible carrier: momentum and energy must stay finite".into(),
+                ));
+            }
+            let u2 = (mx * mx + my * my) / (rho * rho);
+            let p_hat = (self.gamma - R::one()) * (e - half * rho * u2);
+            let p_hat = if p_hat > tiny { p_hat } else { tiny };
+            cells.speed.push(u2.sqrt() * self.reference.u_ref());
+            cells.t_tr.push((p_hat / rho) * self.reference.t_ref());
+            cells.n_tot.push(rho * self.reference.n_ref());
+        }
+        Ok(cells)
     }
 
     /// Encode four dense conserved components.
@@ -159,6 +207,11 @@ where
             .scalar("commanded_throttle")
             .and_then(|s| s.first().copied())
             .unwrap_or_else(R::zero);
+        if !throttle.is_finite() {
+            return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+                "plume imprint: commanded throttle must be finite at step {step}, got {throttle}"
+            )));
+        }
         let drifted = match self.imprinted_throttle {
             None => throttle > R::zero(),
             Some(prev) => (throttle - prev).abs() > spec.throttle_tolerance,
@@ -204,6 +257,15 @@ where
             pen_m,
             self.imprints,
         ));
+        Ok(())
+    }
+
+    /// Rebuild the marcher at the reference wave speed `s_ref`.
+    fn rebuild_marcher(&mut self, s_ref: R) -> Result<(), PhysicsError> {
+        let metric = CartesianIdentity::new(self.lx, self.ly, self.dx, self.dy, self.trunc)?;
+        self.marcher =
+            CompressibleMarcher2d::new(metric, self.gamma, self.dt_solver, s_ref, self.trunc)?;
+        self.s_ref = s_ref;
         Ok(())
     }
 
@@ -297,6 +359,20 @@ where
         self.dt_flight
     }
 
+    /// Restores the paused acoustic envelope, inflow strip, forcing region and the rebuild and
+    /// imprint counts.
+    fn resume_adaptation(&mut self, paused: &Self) -> Result<(), PhysicsError> {
+        if paused.rebuilds > 0 {
+            self.rebuild_marcher(paused.s_ref)?;
+        }
+        self.rebuilds = paused.rebuilds;
+        self.inflow = paused.inflow;
+        self.forcing = paused.forcing.clone();
+        self.imprinted_throttle = paused.imprinted_throttle;
+        self.imprints = paused.imprints;
+        Ok(())
+    }
+
     /// Follow the descent: sample the atmosphere at the truth vehicle's altitude, take the exact
     /// Rankine-Hugoniot post-shock state at its Mach number, nondimensionalize it into the inflow
     /// strip, publish the flight scalars, and rebuild the solver if the required wave speed
@@ -363,8 +439,8 @@ where
         // against a `(1 + tol)` gate makes it a hysteresis ratchet: each successive rebuild needs
         // roughly `1.44×` further growth at the default tolerance. The nondimensional **density
         // never enters** `s_needed`, so a configuration whose density anchor is wrong is never
-        // corrected here; and because a leg builds a fresh carrier, the envelope resets to the
-        // world's configured value at every boundary and the trigger re-arms at that baseline.
+        // corrected here; and because a leg started from a `MarchState` builds a fresh carrier, the
+        // envelope resets to the world's configured value there and the trigger re-arms at it.
         let s_needed = u_hat + (self.gamma * t_hat).sqrt();
         if s_needed > self.s_ref * (R::one() + schedule.rebuild_tol) {
             // The ratchet bounds the *rate* of rebuilds but states no budget. A leg that needs more
@@ -383,17 +459,15 @@ where
                 )));
             }
             let s_new = s_needed * Self::lift(1.2)?;
-            let metric = CartesianIdentity::new(self.lx, self.ly, self.dx, self.dy, self.trunc)?;
-            self.marcher =
-                CompressibleMarcher2d::new(metric, self.gamma, self.dt_solver, s_new, self.trunc)?;
+            let s_old = self.s_ref;
+            self.rebuild_marcher(s_new)?;
             self.rebuilds += 1;
             field.log_mut().add_entry(&alloc::format!(
                 "carrier rebuilt at step {step}: s_ref {} -> {} (rebuild {})",
-                self.s_ref,
+                s_old,
                 s_new,
                 self.rebuilds,
             ));
-            self.s_ref = s_new;
         }
         Ok(())
     }
@@ -414,58 +488,40 @@ where
     /// carried scalar is relaxed in place by the coupling on this carrier (no train transport),
     /// so `kappa` is unused.
     ///
-    /// **Two departures from the plain equation of state.** A non-positive or non-finite density is
-    /// **rejected**: the method returns `PhysicalInvariantBroken` rather than publishing a field
-    /// derived from it. The nondimensional pressure is **floored**, not rejected. The computed
-    /// `p̂ = (γ−1)·(Ê − ½·ρ̂·|û|²)` is replaced by `1e-12` whenever it does not exceed that value,
-    /// which happens exactly when a cell's internal energy has gone non-positive
-    /// (`Ê ≤ ½·ρ̂·|û|²`), and `T̂ = p̂/ρ̂` is taken from the floored value. Such a cell publishes
-    /// `T_tr = 1e-12·t_ref/ρ̂` and the matching `pressure_atm`: a small positive temperature that
-    /// reads downstream as a cold cell rather than an invalid one. A Park ionization surrogate fed
-    /// that temperature returns a near-zero ionization fraction, so a broken energy budget can
-    /// present as a benign "no plasma" result.
+    /// **Two departures from the plain equation of state.** A non-finite component or a non-positive
+    /// density is **rejected** with `PhysicalInvariantBroken`. The nondimensional pressure is
+    /// **floored**, not rejected: `p̂ = (γ−1)·(Ê − ½·ρ̂·|û|²)` is replaced by `1e-12` whenever it does
+    /// not exceed that value, which happens when a cell's internal energy is non-positive. Such a
+    /// cell publishes `T_tr = 1e-12·t_ref/ρ̂` and the matching `pressure_atm`: a small positive
+    /// temperature that reads downstream as a cold cell. A Park ionization surrogate fed that
+    /// temperature returns a near-zero ionization fraction, so a broken energy budget can present as
+    /// a "no plasma" result.
     ///
     /// The floor's activation count is **not** recorded: not in the log, not as a `Report` series.
-    /// A consumer cannot distinguish a clean solve from a floored one from the published fields.
-    /// `1e-12` is a bare literal on a nondimensional quantity, so what it means physically depends
-    /// on the caller's [`ReferenceScales`].
+    /// `1e-12` applies to a nondimensional quantity, so its physical value depends on the caller's
+    /// [`ReferenceScales`].
+    ///
+    /// # References
+    /// * R. J. LeVeque, *Finite Volume Methods for Hyperbolic Problems*, Cambridge University Press
+    ///   (2002), ch. 14 (Euler equations, ideal-gas equation of state).
     fn publish_and_transport(
         &self,
         state: &Self::State,
         field: &mut CoupledField<R>,
         _kappa: R,
     ) -> Result<(), PhysicsError> {
-        let dense = self.decode(state)?;
-        let n = dense[0].len();
-        let mut speed = Vec::with_capacity(n);
-        let mut t_tr = Vec::with_capacity(n);
-        let mut n_tot = Vec::with_capacity(n);
-        let mut p_atm = Vec::with_capacity(n);
-        let half = Self::lift(0.5)?;
+        let cells = self.physical_cells(state)?;
         let kb = Self::lift(BOLTZMANN_CONSTANT)?;
         let atm = Self::lift(101_325.0)?;
-        let tiny = Self::lift(1.0e-12)?;
-        for (((&rho, &mx), &my), &e) in dense[0].iter().zip(&dense[1]).zip(&dense[2]).zip(&dense[3])
-        {
-            if rho <= R::zero() || !rho.is_finite() {
-                return Err(PhysicsError::PhysicalInvariantBroken(
-                    "compressible carrier: density must stay positive".into(),
-                ));
-            }
-            let u2 = (mx * mx + my * my) / (rho * rho);
-            let p_hat = (self.gamma - R::one()) * (e - half * rho * u2);
-            let p_hat = if p_hat > tiny { p_hat } else { tiny };
-            let t_hat = p_hat / rho;
-            let t_phys = t_hat * self.reference.t_ref();
-            let n_phys = rho * self.reference.n_ref();
-            speed.push(u2.sqrt() * self.reference.u_ref());
-            t_tr.push(t_phys);
-            n_tot.push(n_phys);
-            p_atm.push(n_phys * kb * t_phys / atm);
-        }
-        field.set_scalar("speed", speed);
-        field.set_scalar("T_tr", t_tr);
-        field.set_scalar("n_tot", n_tot);
+        let p_atm = cells
+            .n_tot
+            .iter()
+            .zip(&cells.t_tr)
+            .map(|(&n, &t)| n * kb * t / atm)
+            .collect();
+        field.set_scalar("speed", cells.speed);
+        field.set_scalar("T_tr", cells.t_tr);
+        field.set_scalar("n_tot", cells.n_tot);
         field.set_scalar("pressure_atm", p_atm);
         Ok(())
     }
@@ -479,34 +535,15 @@ where
     /// Final fields: the evolved translational temperature as the primary field, plus the final
     /// density and speed series.
     ///
-    /// The same `1e-12` nondimensional pressure floor as
-    /// [`publish_and_transport`](Self::publish_and_transport) applies here, with the same trigger
-    /// (`Ê ≤ ½·ρ̂·|û|²`, a non-positive internal energy) and the same consequence: `final_field`
-    /// then carries a floor artifact, not an equation-of-state temperature, and nothing in the
-    /// `Report` says which. Unlike the publish path, `finish` performs **no** density check. It
-    /// normally runs on a state the preceding step already published, which is where positivity is
-    /// enforced; a zero-step march is the exception, since no step ran and the seed reaches `finish`
-    /// unchecked.
+    /// The checks and the `1e-12` nondimensional pressure floor of
+    /// [`publish_and_transport`](Self::publish_and_transport) apply here too: a floored cell's
+    /// `final_field` value is a floor artifact, not an equation-of-state temperature, and nothing in
+    /// the `Report` says which.
     fn finish(&self, state: &Self::State, report: &mut Report<R>) -> Result<(), PhysicsError> {
-        let dense = self.decode(state)?;
-        let n = dense[0].len();
-        let mut t_tr = Vec::with_capacity(n);
-        let mut n_tot = Vec::with_capacity(n);
-        let mut speed = Vec::with_capacity(n);
-        let half = Self::lift(0.5)?;
-        let tiny = Self::lift(1.0e-12)?;
-        for (((&rho, &mx), &my), &e) in dense[0].iter().zip(&dense[1]).zip(&dense[2]).zip(&dense[3])
-        {
-            let u2 = (mx * mx + my * my) / (rho * rho);
-            let p_hat = (self.gamma - R::one()) * (e - half * rho * u2);
-            let p_hat = if p_hat > tiny { p_hat } else { tiny };
-            t_tr.push((p_hat / rho) * self.reference.t_ref());
-            n_tot.push(rho * self.reference.n_ref());
-            speed.push(u2.sqrt() * self.reference.u_ref());
-        }
-        report.set_final_field(t_tr);
-        report.add_series("final_n_tot", n_tot);
-        report.add_series("final_speed", speed);
+        let cells = self.physical_cells(state)?;
+        report.set_final_field(cells.t_tr);
+        report.add_series("final_n_tot", cells.n_tot);
+        report.add_series("final_speed", cells.speed);
         Ok(())
     }
 
@@ -656,6 +693,7 @@ where
         let observe = self.observe_ov.unwrap_or(cfg.observe);
         let stop = self.stop_ov.unwrap_or(cfg.stop);
 
+        let alternated = self.context_ov.is_some();
         let mut carrier = CompressibleCarrier::build(cfg)?;
         let state = match self.seed_ov {
             Some(seed) => carrier.encode_seed(&seed)?,
@@ -682,9 +720,11 @@ where
         #[cfg(feature = "std")]
         if let Some(path) = self.sink_path {
             let mut sink = crate::types::flow::LogSink::create(path)?;
-            return run_coupled_driver(&mut carrier, cfg, spec, field, state, &observe, &mut sink);
+            let report =
+                run_coupled_driver(&mut carrier, cfg, spec, field, state, &observe, &mut sink)?;
+            return Ok(report.with_context_alternation(alternated));
         }
-        run_coupled_driver(
+        let report = run_coupled_driver(
             &mut carrier,
             cfg,
             spec,
@@ -692,7 +732,8 @@ where
             state,
             &observe,
             &mut crate::types::flow::carrier::NoAudit,
-        )
+        )?;
+        Ok(report.with_context_alternation(alternated))
     }
 
     /// March the coupled loop **until a predicate pauses it** (or the horizon is exhausted),

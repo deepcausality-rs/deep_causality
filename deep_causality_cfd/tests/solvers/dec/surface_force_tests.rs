@@ -108,6 +108,24 @@ fn pressure_force_on_a_cylinder_is_consistent_3d() {
     );
 }
 
+/// Two walls of an open patch, `(0.6, 0.8)·0.5` and `(0, -1)·0.25`, add up to `(0.3, 0.15)`.
+#[test]
+fn the_area_vector_of_an_open_patch_is_the_sum_of_its_walls() {
+    let wall = |area, normal| CutFaceFragment::new(area, normal, [0.5, 0.5], SourceGeometry::Plane);
+    let mut registry = CutCellRegistry::<2, f64>::new();
+    registry.insert(
+        0,
+        CutCell::cut(1.0, 0.5, [[0.5; 2]; 2], vec![wall(0.5, [0.6, 0.8])]),
+    );
+    registry.insert(
+        1,
+        CutCell::cut(1.0, 0.5, [[0.5; 2]; 2], vec![wall(0.25, [0.0, -1.0])]),
+    );
+    let area = fragment_area_vector(&registry);
+    assert!((area[0] - 0.3).abs() < 1e-15, "{area:?}");
+    assert!((area[1] - 0.15).abs() < 1e-15, "{area:?}");
+}
+
 /// A no-slip linear shear `u = (a·(y − y_wall), 0)` over a flat plate (half-space solid `y ≤ y_wall`,
 /// outward normal `(0, 1)`, the plate at rest so `u = 0` at the wall) has the exact wall traction
 /// `τ·n = (μ·a, 0)` per unit area, so the net viscous force is `F = (μ·a·A, 0)` with `A` the total
@@ -514,4 +532,179 @@ fn a_lattice_without_cells_carries_no_force() {
         let flux = wall_heat_flux(&m, &registry, &empty(), 1.0, 1.0).unwrap();
         assert_eq!(flux, 0.0, "{shape:?}");
     }
+}
+
+/// One planar wall fragment of `area` in a 3D box with unequal spacings, facing `side` along `axis`,
+/// at the middle of the cell it sits in.
+fn wall_in_a_box(
+    axis: usize,
+    side: f64,
+    area: f64,
+    wall: [f64; 3],
+) -> (
+    Manifold<LatticeComplex<3, f64>, f64>,
+    CutCellRegistry<3, f64>,
+) {
+    let lattice = LatticeComplex::<3, f64>::new([6, 7, 8], [false; 3]);
+    let mut normal = [0.0; 3];
+    // Not unit length: the traction uses the direction only.
+    normal[axis] = side * 2.0;
+    let fragment = CutFaceFragment::new(area, normal, wall, SourceGeometry::Plane);
+    let mut registry = CutCellRegistry::new();
+    registry.insert(0, CutCell::cut(1.0, 0.5, [[1.0; 2]; 3], vec![fragment]));
+    let total: usize = (0..=3).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let metric = CubicalReggeGeometry::per_axis(BOX_DX);
+    (
+        Manifold::from_cubical_with_metric(lattice, data, metric, 0),
+        registry,
+    )
+}
+
+const BOX_DX: [f64; 3] = [0.5, 0.4, 0.25];
+
+/// `u = d·g` with `d` the distance from a wall along each axis and side in turn, and `g` with a
+/// wall-normal part: the traction is `μ(g + n(g·n))`.
+#[test]
+fn the_wall_traction_holds_for_every_wall_direction_in_3d() {
+    let (mu, area, g) = (0.3, 0.7, [1.0, -2.0, 0.5]);
+    // Off the vertices, in the middle of the box.
+    let wall = [1.25, 1.2, 0.875];
+    for axis in 0..3 {
+        for side in [1.0, -1.0] {
+            let (m, registry) = wall_in_a_box(axis, side, area, wall);
+            // The field vanishes on the wall's far side, as inside a body.
+            let vertex: Vec<f64> = m
+                .complex()
+                .iter_cells(0)
+                .flat_map(|v| {
+                    let d = side * (v.position()[axis] as f64 * BOX_DX[axis] - wall[axis]);
+                    g.map(|c| c * d)
+                })
+                .collect();
+            let len = vertex.len();
+            let u = m
+                .de_rham(&CausalTensor::new(vertex, vec![len]).unwrap())
+                .unwrap();
+            let force = viscous_surface_force(&m, &registry, &u, mu).unwrap();
+            for c in 0..3 {
+                let normal_part = if c == axis { g[axis] } else { 0.0 };
+                let expected = mu * area * (g[c] + normal_part);
+                assert!(
+                    (force[c] - expected).abs() < 1e-12,
+                    "axis {axis}, side {side}, component {c}: {} expected {expected}",
+                    force[c]
+                );
+            }
+        }
+    }
+}
+
+/// A linear temperature gives `q = −k·A·∂T/∂n` for every wall direction in 3D.
+#[test]
+fn fouriers_law_holds_for_every_wall_direction_in_3d() {
+    let (k, area, t_wall, gradient) = (0.6, 0.7, 5.0, [2.0, -3.0, 4.0]);
+    let wall = [1.25, 1.2, 0.875];
+    for axis in 0..3 {
+        for side in [1.0, -1.0] {
+            let (m, registry) = wall_in_a_box(axis, side, area, wall);
+            let t: Vec<f64> = m
+                .complex()
+                .iter_cells(0)
+                .map(|v| {
+                    t_wall
+                        + (0..3)
+                            .map(|a| gradient[a] * (v.position()[a] as f64 * BOX_DX[a] - wall[a]))
+                            .sum::<f64>()
+                })
+                .collect();
+            let len = t.len();
+            let t = CausalTensor::new(t, vec![len]).unwrap();
+            let q = wall_heat_flux(&m, &registry, &t, t_wall, k).unwrap();
+            let expected = -k * area * side * gradient[axis];
+            assert!(
+                (q - expected).abs() < 1e-12,
+                "axis {axis}, side {side}: {q}, expected {expected}"
+            );
+        }
+    }
+}
+
+/// A wall whose sample falls beyond the low edge of an open box reads the same as its mirror image
+/// beyond the high edge.
+#[test]
+fn a_wall_at_the_low_edge_mirrors_a_wall_at_the_high_edge() {
+    for (axis, extent) in [(0, 2.5), (1, 2.4), (2, 1.75)] {
+        let loads = |side: f64| {
+            let offset = 0.3 * BOX_DX[axis];
+            let mut wall = [1.25, 1.2, 0.875];
+            wall[axis] = if side < 0.0 { offset } else { extent - offset };
+            let (m, registry) = wall_in_a_box(axis, side, 1.0, wall);
+            let n1 = m.complex().num_cells(1);
+            let transverse = 1u32 << ((axis + 1) % 3);
+            let u: Vec<f64> = m
+                .complex()
+                .iter_cells(1)
+                .map(|c| {
+                    if c.orientation() == transverse {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                })
+                .collect();
+            let u = CausalTensor::new(u, vec![n1]).unwrap();
+            let n0 = m.complex().num_cells(0);
+            let t = CausalTensor::new(vec![3.0; n0], vec![n0]).unwrap();
+            (
+                viscous_surface_force(&m, &registry, &u, 0.1).unwrap()[(axis + 1) % 3],
+                wall_heat_flux(&m, &registry, &t, 1.0, 0.5).unwrap(),
+            )
+        };
+        let (low, high) = (loads(-1.0), loads(1.0));
+        assert!(
+            (low.0 - high.0).abs() < 1e-12,
+            "axis {axis}: force {low:?} {high:?}"
+        );
+        assert!(
+            (low.1 - high.1).abs() < 1e-12,
+            "axis {axis}: flux {low:?} {high:?}"
+        );
+        assert!(high.0 > 0.0 && high.1 < 0.0, "axis {axis}: {high:?}");
+    }
+}
+
+/// A transport coefficient must be finite and non-negative, and a fragment must have a finite place.
+#[test]
+fn surface_integrals_refuse_malformed_coefficients_and_walls() {
+    let (m, registry) = wall_in_a_box(0, 1.0, 1.0, [1.25, 1.2, 0.875]);
+    let u = CausalTensor::new(
+        vec![0.1; m.complex().num_cells(1)],
+        vec![m.complex().num_cells(1)],
+    )
+    .unwrap();
+    let t = CausalTensor::new(
+        vec![3.0; m.complex().num_cells(0)],
+        vec![m.complex().num_cells(0)],
+    )
+    .unwrap();
+    for bad in [f64::NAN, f64::INFINITY, -0.1] {
+        assert!(
+            viscous_surface_force(&m, &registry, &u, bad).is_err(),
+            "{bad}"
+        );
+        assert!(
+            wall_heat_flux(&m, &registry, &t, 1.0, bad).is_err(),
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        viscous_surface_force(&m, &registry, &u, 0.0).unwrap(),
+        [0.0; 3]
+    );
+    assert_eq!(wall_heat_flux(&m, &registry, &t, 1.0, 0.0).unwrap(), 0.0);
+
+    let (m, lost) = wall_in_a_box(0, 1.0, 1.0, [f64::NAN, 1.2, 0.875]);
+    assert!(viscous_surface_force(&m, &lost, &u, 0.1).is_err());
+    assert!(wall_heat_flux(&m, &lost, &t, 1.0, 0.1).is_err());
 }

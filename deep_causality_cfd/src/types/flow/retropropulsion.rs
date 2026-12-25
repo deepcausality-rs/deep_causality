@@ -72,12 +72,6 @@ impl<R: CfdScalar> PropulsionStub<R> {
             s_ref,
         }
     }
-
-    /// The commanded throttle for this step: the guidance-written throttle channel if set, else the
-    /// world-published `"commanded_throttle"` scalar's first cell, else `None`.
-    fn commanded_throttle(&self, field: &CoupledField<R>) -> Option<R> {
-        commanded_throttle(field)
-    }
 }
 
 /// The preserved-drag fraction the A0 correlation applied this step.
@@ -101,10 +95,54 @@ fn commanded_throttle<R: CfdScalar>(field: &CoupledField<R>) -> Option<R> {
 
 /// The active-path throttle for a propulsion stage: `Some(θ)` when a strictly positive throttle is
 /// commanded, `None` when the stage must stay inert (the zero-throttle bit-identity contract).
-fn active_throttle<R: CfdScalar>(field: &CoupledField<R>) -> Option<R> {
+///
+/// # Errors
+/// [`PhysicsError::PhysicalInvariantBroken`] when the commanded throttle is NaN.
+fn active_throttle<R: CfdScalar>(
+    field: &CoupledField<R>,
+    stage: &str,
+) -> Result<Option<R>, PhysicsError> {
     match commanded_throttle(field) {
-        Some(t) if t > R::zero() => Some(t),
-        _ => None,
+        Some(t) if t.is_nan() => Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+            "{stage}: the commanded throttle is not a number"
+        ))),
+        Some(t) if t > R::zero() => Ok(Some(t)),
+        _ => Ok(None),
+    }
+}
+
+/// Burn the propellant mass `dm`: deplete `"propellant"` where the world carries it, reduce
+/// `"mass"`, and set `"ignited"`.
+///
+/// # Errors
+/// [`PhysicsError::PhysicalInvariantBroken`] when the carried propellant is less than `dm`. The
+/// field is unchanged in that case.
+fn burn_propellant<R: CfdScalar>(
+    field: &mut CoupledField<R>,
+    dm: R,
+    stage: &str,
+) -> Result<(), PhysicsError> {
+    if let Some(p0) = field.scalar_mut("propellant").and_then(|p| p.first_mut()) {
+        let remaining = *p0 - dm;
+        if remaining.is_nan() || remaining < R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+                "{stage}: the step burns {dm:?} kg of propellant and {p0:?} kg are carried"
+            )));
+        }
+        *p0 = remaining;
+    }
+    if let Some(m0) = field.scalar_mut("mass").and_then(|m| m.first_mut()) {
+        *m0 -= dm;
+    }
+    field.set_scalar("ignited", Vec::from([R::one()]));
+    Ok(())
+}
+
+/// Withdraw a published plume geometry, logging `reason` when there was one.
+fn stand_down_geometry<R: CfdScalar>(field: &mut CoupledField<R>, reason: &str) {
+    if field.take_scalar("plume_max_radius").is_some() {
+        let _ = field.take_scalar("plume_penetration");
+        field.log_mut().add_entry(reason);
     }
 }
 
@@ -119,7 +157,7 @@ fn active_throttle<R: CfdScalar>(field: &CoupledField<R>) -> Option<R> {
 ///
 /// # Errors
 /// [`PhysicsError::PhysicalInvariantBroken`] if the truth state is absent, short, or carries a
-/// zero-magnitude velocity — thrust cannot be aimed without a direction to aim it against.
+/// zero-magnitude or non-finite velocity — thrust cannot be aimed without a direction to aim it against.
 fn flight_velocity_unit<R: CfdScalar>(
     field: &CoupledField<R>,
     stage: &str,
@@ -136,9 +174,9 @@ fn flight_velocity_unit<R: CfdScalar>(
     }
     let v = [truth[3], truth[4], truth[5]];
     let mag = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if mag <= R::zero() {
+    if !mag.is_finite() || mag <= R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
-            "{stage}: cannot resolve a flight direction from a zero-magnitude velocity"
+            "{stage}: cannot resolve a flight direction from a zero-magnitude or non-finite velocity"
         )));
     }
     Ok([v[0] / mag, v[1] / mag, v[2] / mag])
@@ -147,7 +185,7 @@ fn flight_velocity_unit<R: CfdScalar>(
 /// The carried vehicle mass under an active throttle.
 ///
 /// # Errors
-/// [`PhysicsError::PhysicalInvariantBroken`] if the `"mass"` scalar is absent or non-positive — a
+/// [`PhysicsError::PhysicalInvariantBroken`] if the `"mass"` scalar is absent, not finite or not positive — a
 /// mis-seeded burn world fails loudly rather than dividing by a missing mass.
 fn carried_mass<R: CfdScalar>(field: &CoupledField<R>, stage: &str) -> Result<R, PhysicsError> {
     let mass = field
@@ -158,9 +196,9 @@ fn carried_mass<R: CfdScalar>(field: &CoupledField<R>, stage: &str) -> Result<R,
                 "{stage}: active throttle requires a carried \"mass\" scalar"
             ))
         })?;
-    if mass <= R::zero() {
+    if !mass.is_finite() || mass <= R::zero() {
         return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
-            "{stage}: carried mass must be positive under active throttle"
+            "{stage}: carried mass must be finite and positive under active throttle"
         )));
     }
     Ok(mass)
@@ -173,41 +211,14 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for PropulsionStub<R> {
         field: &mut CoupledField<R>,
     ) -> Result<(), PhysicsError> {
         // Inert unless a positive throttle is commanded — touch nothing (the bit-identity contract).
-        let throttle = match self.commanded_throttle(field) {
-            Some(t) if t > R::zero() => t,
-            _ => return Ok(()),
+        let Some(throttle) = active_throttle(field, "PropulsionStub")? else {
+            return Ok(());
         };
         let thrust = throttle * self.thrust;
 
         // Carried mass is required to form the thrust acceleration; the contract rides it on the field.
-        let mass = field
-            .scalar("mass")
-            .and_then(|s| s.first().copied())
-            .ok_or_else(|| {
-                PhysicsError::PhysicalInvariantBroken(
-                    "PropulsionStub: active throttle requires a carried \"mass\" scalar".into(),
-                )
-            })?;
-        if mass <= R::zero() {
-            return Err(PhysicsError::PhysicalInvariantBroken(
-                "PropulsionStub: carried mass must be positive under active throttle".into(),
-            ));
-        }
-
-        // Propellant / mass depletion at ṁ from the specific-impulse kernel.
+        let mass = carried_mass(field, "PropulsionStub")?;
         let mdot = propellant_mass_flow_kernel(Force::new(thrust)?, self.isp)?.value();
-        let dm = mdot * ctx.dt();
-        if let Some(p) = field.scalar_mut("propellant")
-            && let Some(p0) = p.first_mut()
-        {
-            *p0 -= dm;
-        }
-        if let Some(m) = field.scalar_mut("mass")
-            && let Some(m0) = m.first_mut()
-        {
-            *m0 -= dm;
-        }
-        field.set_scalar("ignited", Vec::from([R::one()]));
 
         // A0 drag decrement: scale the axial drag on the channel by the preserved-drag fraction,
         // then add the retro-thrust acceleration `−T/m` along the motion axis (+x).
@@ -217,6 +228,9 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for PropulsionStub<R> {
             Area::new(self.s_ref)?,
         )?;
         let fraction = srp_preserved_drag_fraction_kernel(c_t)?;
+
+        // Every fallible kernel has run, so a refused step leaves the field unchanged.
+        burn_propellant(field, mdot * ctx.dt(), "PropulsionStub")?;
         let axial_drag = field.aero_force().unwrap_or([R::zero(); 3])[0];
         let decrement = (fraction - R::one()) * axial_drag;
         let a_thrust = thrust / mass;
@@ -271,31 +285,20 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for RetroThrust<R> {
         ctx: &StepContext<'_, D, R>,
         field: &mut CoupledField<R>,
     ) -> Result<(), PhysicsError> {
-        let Some(throttle) = active_throttle(field) else {
+        let Some(throttle) = active_throttle(field, "RetroThrust")? else {
             return Ok(());
         };
         let thrust = throttle * self.thrust;
         let mass = carried_mass(field, "RetroThrust")?;
-
-        // Propellant / mass depletion at ṁ from the specific-impulse kernel.
         let mdot = propellant_mass_flow_kernel(Force::new(thrust)?, self.isp)?.value();
-        let dm = mdot * ctx.dt();
-        if let Some(p) = field.scalar_mut("propellant")
-            && let Some(p0) = p.first_mut()
-        {
-            *p0 -= dm;
-        }
-        if let Some(m) = field.scalar_mut("mass")
-            && let Some(m0) = m.first_mut()
-        {
-            *m0 -= dm;
-        }
-        field.set_scalar("ignited", Vec::from([R::one()]));
 
         // Retro-thrust acceleration along −v̂, composed onto (never over) the lift vector. The
         // direction comes from the carried flight velocity, not from a fixed axis: a retro burn
         // that does not oppose the velocity is not a retro burn.
         let v_hat = flight_velocity_unit(field, "RetroThrust")?;
+
+        // Every fallible input has resolved, so a refused step leaves the field unchanged.
+        burn_propellant(field, mdot * ctx.dt(), "RetroThrust")?;
         let a_thrust = thrust / mass;
         field.add_aero_force([
             R::zero() - a_thrust * v_hat[0],
@@ -499,7 +502,8 @@ impl<R: CfdScalar> PlumeNozzle<R> {
 /// the forcing region from these scalars behind its own opt-in. The published geometry never alters
 /// the force-channel decrement.
 ///
-/// The stage is **strictly inert at throttle ≤ 0** (or absent). Thrust is not this stage's concern —
+/// The stage is **strictly inert at throttle ≤ 0** (or absent), apart from withdrawing the scalars
+/// it published while burning. Thrust is not this stage's concern —
 /// [`RetroThrust`] owns it.
 #[derive(Debug, Clone, Copy)]
 pub struct PlumeObstruction<R: CfdScalar> {
@@ -619,7 +623,7 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for PlumeObstruction<R> {
         _ctx: &StepContext<'_, D, R>,
         field: &mut CoupledField<R>,
     ) -> Result<(), PhysicsError> {
-        let Some(throttle) = active_throttle(field) else {
+        let Some(throttle) = active_throttle(field, "PlumeObstruction")? else {
             // Inert at zero throttle — but a *stale* fraction is not inertness. A world that was
             // burning and then shut down would otherwise carry its last decrement forward, and a
             // consumer reading it would report a plume that is no longer there. Taking the scalar is
@@ -629,6 +633,10 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for PlumeObstruction<R> {
                     "SRP drag closure inert: no throttle commanded, no decrement applied",
                 );
             }
+            stand_down_geometry(
+                field,
+                "plume geometry stood down: no throttle commanded, no boundary published",
+            );
             return Ok(());
         };
 
@@ -644,9 +652,20 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for PlumeObstruction<R> {
                      no decrement applied",
                 );
             }
-            return Ok(());
+        } else {
+            self.apply_drag_decrement(field, throttle)?;
         }
+        self.publish_geometry(field, throttle)
+    }
+}
 
+impl<R: CfdScalar> PlumeObstruction<R> {
+    /// Scale the along-velocity force by the preserved-drag fraction and publish the fraction.
+    fn apply_drag_decrement(
+        &self,
+        field: &mut CoupledField<R>,
+        throttle: R,
+    ) -> Result<(), PhysicsError> {
         let thrust = throttle * self.thrust;
 
         // ── The A0 drag decrement: the committed drag authority. ──
@@ -687,16 +706,22 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for PlumeObstruction<R> {
         let scale = (fraction - R::one()) * axial_drag;
         field.add_aero_force([scale * v_hat[0], scale * v_hat[1], scale * v_hat[2]]);
         field.set_scalar(PRESERVED_DRAG_FRACTION_FIELD, Vec::from([fraction]));
+        Ok(())
+    }
 
-        // ── Optional state-realism geometry for the carrier's re-imprint reader. ──
+    /// Publish the plume geometry the carrier's re-imprint reader consumes, inside the geometry
+    /// model's own Mach band.
+    fn publish_geometry(
+        &self,
+        field: &mut CoupledField<R>,
+        throttle: R,
+    ) -> Result<(), PhysicsError> {
         if !self.geometry_applies(field) {
-            if field.take_scalar("plume_max_radius").is_some() {
-                let _ = field.take_scalar("plume_penetration");
-                field.log_mut().add_entry(
-                    "plume geometry stood down: flight Mach outside the Cordell-Braun validated \
-                     envelope, no boundary published",
-                );
-            }
+            stand_down_geometry(
+                field,
+                "plume geometry stood down: flight Mach outside the Cordell-Braun validated \
+                 envelope, no boundary published",
+            );
             return Ok(());
         }
         if let Some(n) = self.nozzle {

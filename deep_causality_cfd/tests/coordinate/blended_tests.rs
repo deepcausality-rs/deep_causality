@@ -7,9 +7,11 @@
 //! `λ = 1` reproduces the body-fitted metric exactly; `λ = 0` is the Cartesian-capture rectangle; the
 //! sweep is a genuine **rank dial** for a fixed physical shock (gate BM-B), free-stream-exact throughout.
 
+use deep_causality_algebra::ConjugateScalar;
 use deep_causality_cfd::{
-    BlendedMap, BlendedMapConfig, BodyFittedCoordinate, MetricProvider, dequantize_2d,
+    BlendedMap, BlendedMapConfig, BodyFittedCoordinate, CfdScalar, MetricProvider, dequantize_2d,
 };
+use deep_causality_num::{Float106, ToPrimitive};
 use deep_causality_tensor::Truncation;
 
 const PI: f64 = core::f64::consts::PI;
@@ -312,5 +314,157 @@ fn the_validity_scan_covers_the_closed_domain() {
             BlendedMap::new(cfg(l, 0.1, 5.0, 5.0, LAMBDA_NEAR_SINGULAR), tr()).is_err(),
             "the near-singular map must be refused at lx = ly = {l}"
         );
+    }
+}
+
+// --- Metric against the position map ---------------------------------------------------------------
+
+/// Largest interior error of `∇x = (1, 0)` and `∇y = (0, 1)` for the chart's own position map on a
+/// `2^lx × 2^(lx+1)` lattice. One row is skipped at every edge, where the periodic stencil wraps.
+fn position_gradient_error<R>(lx: usize, lambda: f64, tol: f64) -> f64
+where
+    R: CfdScalar + ConjugateScalar<Real = R> + ToPrimitive,
+{
+    let ly = lx + 1;
+    let lift = |v: f64| R::from_f64(v).expect("a finite f64 lifts into R");
+    let config = BlendedMapConfig::builder()
+        .lattice(lx, ly)
+        .radial_range(lift(0.8), lift(1.5))
+        .angular_range(lift(-0.6), lift(1.2))
+        .lambda(lift(lambda))
+        .build()
+        .expect("valid fan");
+    let map = BlendedMap::new(config, Truncation::by_tol(lift(tol)).unwrap()).unwrap();
+    let x = map.sample(|xi, eta| map.position(xi, eta).0).unwrap();
+    let y = map.sample(|xi, eta| map.position(xi, eta).1).unwrap();
+    let (xx, xy) = map.physical_gradient(&x).unwrap();
+    let (yx, yy) = map.physical_gradient(&y).unwrap();
+    let (nx, ny) = (1usize << lx, 1usize << ly);
+    let mut worst = 0.0f64;
+    for (train, exact) in [(xx, 1.0), (xy, 0.0), (yx, 0.0), (yy, 1.0)] {
+        let dense = dequantize_2d(&train, lx, ly).unwrap();
+        for i in 1..nx - 1 {
+            for j in 1..ny - 1 {
+                let v = dense.as_slice()[i * ny + j]
+                    .to_f64()
+                    .expect("a finite value converts to f64");
+                worst = worst.max((v - exact).abs());
+            }
+        }
+    }
+    worst
+}
+
+#[test]
+fn the_metric_inverts_the_position_map_to_second_order_at_every_blend() {
+    // The gradient of the physical coordinates is the identity for any chart. This pins all four
+    // inverse-metric entries and their signs, on a lattice with unequal mode counts.
+    for lambda in [0.0, 0.3, 0.7, 1.0] {
+        let e: Vec<f64> = [3, 4, 5]
+            .iter()
+            .map(|&l| position_gradient_error::<f64>(l, lambda, 1e-10))
+            .collect();
+        if lambda == 0.0 {
+            // The rectangle is affine, so the centred difference is exact.
+            assert!(e[2] < 1e-7, "affine chart: {e:?}");
+            continue;
+        }
+        for w in e.windows(2) {
+            let order = (w[0] / w[1]).log2();
+            assert!((order - 2.0).abs() < 0.2, "λ = {lambda}: order {order}");
+        }
+    }
+}
+
+#[test]
+fn the_metric_inverts_the_position_map_in_every_scalar_type() {
+    // At l = 4 the truncation error of the centred difference dominates the rounding of each type, so
+    // the three runs agree.
+    let f64_err = position_gradient_error::<f64>(4, 0.6, 1e-10);
+    let f32_err = position_gradient_error::<f32>(4, 0.6, 1e-5);
+    let f106_err = position_gradient_error::<Float106>(4, 0.6, 1e-20);
+    assert!(f64_err < 0.02, "f64: {f64_err}");
+    assert!((f32_err - f64_err).abs() < 1e-3, "f32: {f32_err}");
+    assert!((f106_err - f64_err).abs() < 1e-7, "Float106: {f106_err}");
+}
+
+#[test]
+fn the_volume_factor_is_the_area_ratio_of_the_position_map() {
+    // |J| from the train against the cross product of centred differences of `position`.
+    let (lx, ly, h) = (3usize, 4usize, 1e-5);
+    for lambda in [0.0, 0.4, 1.0] {
+        let config = BlendedMapConfig::builder()
+            .lattice(lx, ly)
+            .radial_range(0.8, 1.5)
+            .angular_range(-0.6, 1.2)
+            .lambda(lambda)
+            .build()
+            .unwrap();
+        let map = BlendedMap::new(config, tr()).unwrap();
+        let jac = dequantize_2d(map.jacobian(), lx, ly).unwrap();
+        let (nx, ny) = (1usize << lx, 1usize << ly);
+        for i in 0..nx {
+            for j in 0..ny {
+                let (xi, eta) = (i as f64 / nx as f64, j as f64 / ny as f64);
+                let (a, b) = (map.position(xi + h, eta), map.position(xi - h, eta));
+                let (c, d) = (map.position(xi, eta + h), map.position(xi, eta - h));
+                let cross = (a.0 - b.0) * (c.1 - d.1) - (a.1 - b.1) * (c.0 - d.0);
+                let area = cross.abs() / (4.0 * h * h);
+                let got = jac.as_slice()[i * ny + j];
+                assert!((got - area).abs() < 1e-6, "λ = {lambda}: {got} vs {area}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_determinant_margin_matches_both_limits() {
+    // r ∈ [0.5, 2.5], Δθ = 1.2: |det J| is dr·span_y on the rectangle and smallest at r0 on the fan,
+    // with span_y = 2·1.5·sin(0.6) = 1.693 927 420 185 106. The floor is 1e-6·dr·r_mid·Δθ = 3.6e-6.
+    let span_y = 1.693_927_420_185_106;
+    let (min, floor) = BlendedMap::new(cfg(4, 0.5, 2.0, 1.2, 0.0), tr())
+        .unwrap()
+        .det_margin();
+    assert!((min - 2.0 * span_y).abs() < 1e-12, "rectangle: {min}");
+    assert!((floor - 3.6e-6).abs() < 1e-18, "floor: {floor}");
+    let (min, floor) = BlendedMap::new(cfg(4, 0.5, 2.0, 1.2, 1.0), tr())
+        .unwrap()
+        .det_margin();
+    assert!((min - 0.5 * 2.0 * 1.2).abs() < 1e-12, "fan: {min}");
+    assert!((floor - 3.6e-6).abs() < 1e-18, "floor: {floor}");
+}
+
+#[test]
+fn a_full_annulus_has_no_capture_rectangle() {
+    // At Δθ = 2π the chord at mid radius vanishes, so the λ = 0 rectangle has no width.
+    let Err(err) = BlendedMap::new(cfg(4, 1.0, 1.0, 2.0 * PI, 0.0), tr()) else {
+        panic!("a rectangle without width must not construct");
+    };
+    assert!(format!("{err}").contains("near-singular"), "got: {err}");
+    // The fitted limit does not use the rectangle.
+    assert!(BlendedMap::new(cfg(4, 1.0, 1.0, 2.0 * PI, 1.0), tr()).is_ok());
+}
+
+#[test]
+fn a_fan_wider_than_one_revolution_is_rejected() {
+    for lambda in [0.0, 1.0] {
+        let built = BlendedMapConfig::builder()
+            .lattice(4, 4)
+            .radial_range(1.0, 1.0)
+            .angular_range(0.0, 2.1 * PI)
+            .lambda(lambda)
+            .build();
+        assert!(built.is_err(), "λ = {lambda}");
+    }
+}
+
+#[test]
+fn the_capture_rectangle_is_centred_on_the_axis() {
+    // r ∈ [0.5, 2.5], Δθ = 1.2: the rectangle spans x ∈ [0.5, 2.5] and y ∈ ±1.5·sin(0.6).
+    let map = BlendedMap::new(cfg(4, 0.5, 2.0, 1.2, 0.0), tr()).unwrap();
+    let half_width = 0.846_963_710_092_553;
+    for (xi, y) in [(0.0, -half_width), (0.5, 0.0), (1.0, half_width)] {
+        let (x, got) = map.position(xi, 0.25);
+        assert!((x - 1.0).abs() < 1e-14 && (got - y).abs() < 1e-14, "{got}");
     }
 }

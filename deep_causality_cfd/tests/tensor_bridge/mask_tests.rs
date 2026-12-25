@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_cfd::{body_mask_2d, dequantize_2d, plume_mask_2d, quantize_2d};
+use deep_causality_cfd::{body_mask_2d, dequantize_2d, mask_from_fn, plume_mask_2d, quantize_2d};
 use deep_causality_tensor::Truncation;
 
 const TAU: f64 = core::f64::consts::TAU;
@@ -265,4 +265,113 @@ fn a_grossly_out_of_range_mask_is_rejected() {
     // A valid in-range mask still constructs.
     let ok = deep_causality_cfd::mask_from_fn::<f64, _>(4, 4, 1.0, 1.0, |_x, _y| 0.5, &tr);
     assert!(ok.is_ok(), "an in-range mask must construct");
+}
+
+/// `½(1 − tanh 1)`: the smoothed indicator one smoothing length outside the surface.
+const ONE_DELTA_OUT: f64 = 0.119_202_922_022_117_56;
+
+#[test]
+fn mask_values_follow_the_distance_on_an_unequal_grid() {
+    // lx != ly and dy = 2·dx. The distances below are exact node distances with δ = 1, so the values are
+    // ½ on the surface and ½(1 ∓ tanh 1) one δ outside and inside.
+    let trunc = Truncation::<f64>::by_bond(4096).unwrap();
+    let (lx, ly, dx, dy) = (4usize, 3usize, 1.0f64, 2.0f64);
+    let body = body_mask_2d(lx, ly, dx, dy, 8.0, 8.0, 3.0, 1.0, &trunc).unwrap();
+    // Semi-axes 4 along x and 2 along y: the level set (‖·‖ − 1)·min(a, b) reaches 1 at x = 6, y = 3.
+    let plume = plume_mask_2d(lx, ly, dx, dy, 8.0, 8.0, 4.0, 2.0, 1.0, &trunc).unwrap();
+    // The same ellipse turned: the smaller semi-axis is now the length.
+    let turned = plume_mask_2d(lx, ly, dx, dy, 8.0, 8.0, 2.0, 4.0, 1.0, &trunc).unwrap();
+    let ny = 1usize << ly;
+    let check =
+        |train: &deep_causality_tensor::CausalTensorTrain<f64>, x: usize, y: usize, want: f64| {
+            let got: f64 = dequantize_2d(train, lx, ly).unwrap().as_slice()[x * ny + y / 2];
+            assert!((got - want).abs() < 1e-9, "at ({x}, {y}): {got} vs {want}");
+        };
+    for (x, y, want) in [
+        (11, 8, 0.5),
+        (5, 8, 0.5),
+        (12, 8, ONE_DELTA_OUT),
+        (10, 8, 1.0 - ONE_DELTA_OUT),
+        (8, 12, ONE_DELTA_OUT),
+        (8, 10, 1.0 - ONE_DELTA_OUT),
+    ] {
+        check(&body, x, y, want);
+    }
+    for (x, y, want) in [
+        (12, 8, 0.5),
+        (14, 8, ONE_DELTA_OUT),
+        (8, 10, 0.5),
+        (8, 6, 0.5),
+        // (8, 12) lies at twice the semi-axis, two δ outside: ½(1 − tanh 2).
+        (8, 12, 0.017_986_209_962_091_56),
+    ] {
+        check(&plume, x, y, want);
+    }
+    for (x, y, want) in [
+        (10, 8, 0.5),
+        (11, 8, ONE_DELTA_OUT),
+        (8, 12, 0.5),
+        (8, 14, ONE_DELTA_OUT),
+    ] {
+        check(&turned, x, y, want);
+    }
+}
+
+#[test]
+fn a_non_finite_mask_value_is_rejected() {
+    let trunc = Truncation::<f64>::by_bond(16).unwrap();
+    for bad in [f64::NAN, f64::INFINITY] {
+        let m = mask_from_fn(
+            2,
+            2,
+            1.0,
+            1.0,
+            |x, _| if x > 2.0 { bad } else { 0.5 },
+            &trunc,
+        );
+        assert!(m.is_err(), "a mask holding {bad} must be refused");
+    }
+}
+
+#[test]
+fn non_positive_mask_lengths_are_rejected() {
+    let t = Truncation::<f64>::by_bond(16).unwrap();
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        // dx, dy, radius, smoothing.
+        for k in 0..4 {
+            let mut p = [1.0; 4];
+            p[k] = bad;
+            let m = body_mask_2d(2, 2, p[0], p[1], 2.0, 2.0, p[2], p[3], &t);
+            assert!(m.is_err(), "body {p:?}");
+        }
+        // half_length, max_radius, smoothing.
+        for k in 0..3 {
+            let mut p = [1.0; 3];
+            p[k] = bad;
+            let m = plume_mask_2d(2, 2, 1.0, 1.0, 2.0, 2.0, p[0], p[1], p[2], &t);
+            assert!(m.is_err(), "plume {p:?}");
+        }
+    }
+}
+
+#[test]
+fn an_excursion_below_the_gross_threshold_is_clamped() {
+    // 5 % of the range separates truncation noise from a wrong mask, on both sides.
+    let t = Truncation::<f64>::by_bond(16).unwrap();
+    for (value, want) in [
+        (-0.04, Some(0.0)),
+        (1.04, Some(1.0)),
+        (-0.06, None),
+        (1.06, None),
+    ] {
+        match (mask_from_fn(2, 2, 1.0, 1.0, |_, _| value, &t), want) {
+            (Ok(m), Some(w)) => {
+                for v in dequantize_2d(&m, 2, 2).unwrap().as_slice() {
+                    assert!((v - w).abs() < 1e-12, "{value} must clamp to {w}, got {v}");
+                }
+            }
+            (Err(_), None) => {}
+            (r, _) => panic!("{value}: accepted = {}", r.is_ok()),
+        }
+    }
 }

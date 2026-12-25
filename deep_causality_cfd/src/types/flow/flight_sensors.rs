@@ -118,6 +118,12 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for FlightSensors<R> {
         _ctx: &StepContext<'_, D, R>,
         field: &mut CoupledField<R>,
     ) -> Result<(), PhysicsError> {
+        if !self.mean_molecular_mass.is_finite() || self.mean_molecular_mass <= R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "FlightSensors: the mean molecular mass must be finite and positive".into(),
+            ));
+        }
+
         // ── q∞ = ½·(n∞·m̄)·V², from the carrier's published freestream. ──
         let n_inf = field
             .scalar(self.density_field)

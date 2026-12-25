@@ -9,13 +9,12 @@
 use crate::CfdScalar;
 use deep_causality_haft::{CyberneticLoop, HKT5Unbound};
 
-/// The optional powered-descent axes of a [`SafetyEnvelope`] (change
-/// `plasma-retropropulsion-cfd-contracts`, capability `powered-descent-envelope`). Present only for a
+/// The optional powered-descent axes of a [`SafetyEnvelope`]. Present only for a
 /// burn-phase world; absent (`SafetyEnvelope::burn == None`) for the corridor, where the gate
-/// behaves exactly as before. Carries the throttle floor/ceiling, the maximum thrust coefficient
+/// enforces no burn axis. Carries the throttle floor/ceiling, the maximum thrust coefficient
 /// `max_ct` (the *dynamic* throttle cap — the admissible ceiling is the static ceiling min'd with
 /// the throttle at which `C_T = T/(q∞·S_ref)` reaches `max_ct`), the ignition dynamic-pressure
-/// window `[q_min, q_max]` (stored for M4's ignition-corridor commit, not enforced by the gate),
+/// window `[q_min, q_max]` (enforced by the gate on the step that lights the engine),
 /// the propellant floor, and the maximum descent rate.
 #[derive(Debug, Clone, Copy)]
 pub struct BurnEnvelope<R: CfdScalar> {
@@ -25,9 +24,9 @@ pub struct BurnEnvelope<R: CfdScalar> {
     pub throttle_ceiling: R,
     /// Maximum admissible thrust coefficient `C_T` (the dynamic, q-dependent throttle cap).
     pub max_ct: R,
-    /// Ignition dynamic-pressure window lower bound (Pa) — stored for M4, not gated here.
+    /// Ignition dynamic-pressure window lower bound (Pa), inclusive.
     pub q_min: R,
-    /// Ignition dynamic-pressure window upper bound (Pa) — stored for M4, not gated here.
+    /// Ignition dynamic-pressure window upper bound (Pa), inclusive.
     pub q_max: R,
     /// Minimum admissible propellant mass (kg); a positive throttle at or below it is a breach.
     pub propellant_floor: R,
@@ -42,7 +41,7 @@ pub struct BurnEnvelope<R: CfdScalar> {
 }
 
 impl<R: CfdScalar> BurnEnvelope<R> {
-    /// A burn envelope with all six powered-descent axes.
+    /// A burn envelope with all seven powered-descent limits.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         throttle_floor: R,

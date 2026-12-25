@@ -13,7 +13,7 @@ use deep_causality_topology::{LatticeComplex, Manifold};
 use crate::solvers::dec::DecNsScalar;
 use deep_causality_physics::PhysicsError;
 
-use super::boundary_zone::BoundaryZone;
+use super::boundary_zone::{BoundaryZone, require_wall_axis};
 
 /// An inflow boundary: the face perpendicular to `wall_axis` (the `max_side` face when true, the
 /// zero face otherwise) carries a prescribed **wall-normal** velocity `speed`. It contributes the
@@ -21,10 +21,12 @@ use super::boundary_zone::BoundaryZone;
 /// counted in the open-boundary projection — and the lift that sets that value. Requires a
 /// matching [`Outflow`](super::outflow::Outflow) reference to balance the net flux.
 ///
-/// **The `Outflow` requirement is not checked at configuration time.** `with_zones` does not reject a
-/// zone set that prescribes inflow edges without supplying any reference vertex. Without a reference the
-/// open-boundary projection has no pressure gauge, so the failure surfaces later as a non-converging or
-/// meaningless solve rather than as a rejected configuration. Pair every `Inflow` with an `Outflow`.
+/// **The `Outflow` requirement is not checked at configuration time.** `with_zones` accepts a zone set
+/// that prescribes inflow edges without any reference vertex; the first open-boundary projection, the
+/// one that seeds the march, returns the error. Pair every `Inflow` with an `Outflow`.
+///
+/// The inflow holds its value where the face meets one no-slip side wall. On the line where two
+/// no-slip side walls meet (3D) the wall value holds, because no free edge could carry the flux on.
 #[derive(Debug, Clone, Copy)]
 pub struct Inflow<const D: usize, R: DecNsScalar> {
     wall_axis: usize,
@@ -67,6 +69,10 @@ impl<const D: usize, R: DecNsScalar> Inflow<D, R> {
 }
 
 impl<const D: usize, R: DecNsScalar> BoundaryZone<D, R> for Inflow<D, R> {
+    fn validate(&self, manifold: &Manifold<LatticeComplex<D, R>, R>) -> Result<(), PhysicsError> {
+        require_wall_axis("Inflow", manifold, self.wall_axis)
+    }
+
     fn collect_lift(
         &self,
         manifold: &Manifold<LatticeComplex<D, R>, R>,

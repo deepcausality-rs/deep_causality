@@ -154,6 +154,17 @@ struct CommitSense<R: CfdScalar> {
 /// stages compose earlier, per the force-channel ordering contract, so they realize the throttle the
 /// gate clamped on the **previous** step — a one-step actuation lag inherited from the bank channel,
 /// which behaves identically.
+///
+/// # Errors
+/// A committed step returns [`PhysicsError::PhysicalInvariantBroken`] when the published
+/// `"commanded_throttle"` is NaN, or, without one, when the flight speed, the altitude or the mass
+/// is absent or not finite, the mass or the thrust is not positive, or the altitude is not above
+/// the surface.
+///
+/// # References
+/// * J. S. Meditch, "On the problem of optimal thrust programming for a lunar soft landing", IEEE
+///   Transactions on Automatic Control 9(4):477-484 (1964): the null-then-maximum thrust structure
+///   of the stopping burn.
 #[derive(Debug, Clone, Copy)]
 pub struct ThrottleGuidance<R: CfdScalar> {
     thrust: R,
@@ -294,18 +305,18 @@ impl<R: CfdScalar> ThrottleGuidance<R> {
     /// Evaluate the four corridor conditions against this step's published sensing.
     ///
     /// Returns the sensed values on success, `None` when any condition fails or its scalar is
-    /// absent — an absent sensor is a condition not met, never a condition waived.
+    /// absent or NaN — an absent sensor is a condition not met, never a condition waived.
     fn corridor_holds(&self, field: &CoupledField<R>) -> Option<CommitSense<R>> {
         let c = self.corridor?;
         let first = |name: &str| field.scalar(name).and_then(|s| s.first().copied());
 
         let mach = first(self.mach_field)?;
-        if mach < c.mach_min || mach > c.mach_max {
+        if !(c.mach_min..=c.mach_max).contains(&mach) {
             return None;
         }
 
         let q_inf = first(self.q_field)?;
-        if q_inf < c.q_min || q_inf > c.q_max {
+        if !(c.q_min..=c.q_max).contains(&q_inf) {
             return None;
         }
 
@@ -322,8 +333,9 @@ impl<R: CfdScalar> ThrottleGuidance<R> {
         if variance < R::zero() {
             return None;
         }
+        // A NaN variance or margin lies in no range, so it admits no commit.
         let sigma_m = variance.sqrt();
-        if sigma_m > c.margin_m {
+        if !(R::zero()..=c.margin_m).contains(&sigma_m) {
             return None;
         }
 
@@ -386,6 +398,11 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for ThrottleGuidance<R> {
                 .scalar(COMMANDED_THROTTLE_FIELD)
                 .and_then(|s| s.first().copied())
             {
+                if published.is_nan() {
+                    return Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+                        "ThrottleGuidance: the published \"{COMMANDED_THROTTLE_FIELD}\" is not a number"
+                    )));
+                }
                 let bounded = if published < R::zero() {
                     R::zero()
                 } else if published > R::one() {
@@ -396,23 +413,33 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for ThrottleGuidance<R> {
                 field.set_throttle_action(bounded);
                 return Ok(());
             }
-            let speed = field
-                .scalar(self.speed_field)
-                .and_then(|s| s.first().copied())
-                .unwrap_or_else(R::zero);
-            let altitude = field
-                .scalar(self.altitude_field)
-                .and_then(|s| s.first().copied())
-                .unwrap_or_else(R::zero);
-            let mass = field
-                .scalar(self.mass_field)
-                .and_then(|s| s.first().copied())
-                .ok_or_else(|| {
-                    PhysicsError::PhysicalInvariantBroken(
-                        "ThrottleGuidance: a committed burn requires a carried \"mass\" scalar"
-                            .into(),
-                    )
-                })?;
+            let sensed = |name: &str| {
+                let value = field.scalar(name).and_then(|s| s.first().copied());
+                match value {
+                    Some(x) if x.is_finite() => Ok(x),
+                    _ => Err(PhysicsError::PhysicalInvariantBroken(alloc::format!(
+                        "ThrottleGuidance: a committed burn requires a finite \"{name}\" scalar"
+                    ))),
+                }
+            };
+            let speed = sensed(self.speed_field)?;
+            let altitude = sensed(self.altitude_field)?;
+            let mass = sensed(self.mass_field)?;
+            if mass <= R::zero() {
+                return Err(PhysicsError::PhysicalInvariantBroken(
+                    "ThrottleGuidance: the carried mass must be positive".into(),
+                ));
+            }
+            if !self.thrust.is_finite() || self.thrust <= R::zero() {
+                return Err(PhysicsError::PhysicalInvariantBroken(
+                    "ThrottleGuidance: full-throttle thrust must be finite and positive".into(),
+                ));
+            }
+            if !self.target_altitude.is_finite() {
+                return Err(PhysicsError::PhysicalInvariantBroken(
+                    "ThrottleGuidance: the target altitude must be finite".into(),
+                ));
+            }
 
             // ── The coast leg of the stopping burn: null thrust until the ignition altitude. ──
             //
@@ -476,7 +503,7 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for ThrottleGuidance<R> {
                 // At or below the commanded target plane but still above the surface: the burn has
                 // arrived. Balance weight and settle rather than driving the closed form through a
                 // singularity that is not physically present here.
-                self.gravity
+                Acceleration::new(self.gravity)?.value()
             } else {
                 // Ground contact is a different situation entirely, and stays the kernel's
                 // singularity: a guidance asked to command a burn from at or below the surface has
@@ -490,11 +517,6 @@ impl<const D: usize, R: CfdScalar> PhysicsStage<D, R> for ThrottleGuidance<R> {
                 .value()
             };
 
-            if self.thrust <= R::zero() {
-                return Err(PhysicsError::PhysicalInvariantBroken(
-                    "ThrottleGuidance: full-throttle thrust must be positive".into(),
-                ));
-            }
             // The crate's linear convention, inverted: T = θ·T₁ ⇒ θ = m·a_cmd / T₁.
             let raw = mass * a_cmd / self.thrust;
             if raw < R::zero() {

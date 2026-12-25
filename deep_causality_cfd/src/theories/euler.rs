@@ -14,6 +14,9 @@
 //! No viscosity input: the viscous diffusion term `ν ∇²u` is identically zero
 //! in this regime, so the signature omits both `ν` and `∇²u`. Errors propagate
 //! from [`pressure_gradient_force_kernel`] when `ρ = 0`.
+//!
+//! # References
+//! * Batchelor, G. K., "An Introduction to Fluid Dynamics," Cambridge University Press (1967), Ch. 3.
 
 use deep_causality_algebra::RealField;
 use deep_causality_physics::PhysicsError;
@@ -29,6 +32,9 @@ use deep_causality_physics::{convective_acceleration_kernel, pressure_gradient_f
 /// - `grad_p`       — pressure gradient (Pa/m)
 /// - `rho`          — fluid density (kg/m³); errors when zero
 /// - `body_force_per_mass` — body acceleration (m/s²)
+///
+/// # Errors
+/// [`PhysicsError`] if `ρ = 0`, or if the pressure force or the resulting acceleration is not finite.
 pub fn euler_momentum_rhs<R>(
     u: &Velocity3<R>,
     grad_u: &VelocityGradient<R>,
@@ -43,9 +49,9 @@ where
     let press = pressure_gradient_force_kernel(rho, grad_p)?.into_inner();
     let g = body_force_per_mass.value();
 
-    Ok(AccelerationVector::new_unchecked([
+    AccelerationVector::new([
         -conv[0] + press[0] + g[0],
         -conv[1] + press[1] + g[1],
         -conv[2] + press[2] + g[2],
-    ]))
+    ])
 }

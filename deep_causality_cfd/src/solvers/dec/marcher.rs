@@ -21,12 +21,28 @@ impl<'m, const D: usize, R: CfdScalar> Marcher<R> for DecNsSolver<'m, D, R> {
     /// Advance one projected step. The ambient `ν` is applied to the rate before the
     /// step (between-step write; the four RK4 stages then read it). With a constant
     /// ambient this reproduces the construction-fixed march bit-for-bit.
+    ///
+    /// # Errors
+    /// * `PhysicsError::NumericalInstability` when the ambient `ν` is not finite.
+    /// * `PhysicsError::PhysicalInvariantBroken` when the ambient `ν` is negative.
+    /// * As [`DecNsSolver::step`].
     fn advance(
         &self,
         state: &SolenoidalField<R>,
         ambient: &Ambient<R>,
     ) -> Result<StepOutput<R>, PhysicsError> {
-        self.rate().set_nu(*ambient.nu());
+        let nu = *ambient.nu();
+        if !nu.is_finite() {
+            return Err(PhysicsError::NumericalInstability(
+                "DecNsSolver: the ambient viscosity must be finite".into(),
+            ));
+        }
+        if nu < R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "DecNsSolver: the ambient viscosity cannot be negative".into(),
+            ));
+        }
+        self.rate().set_nu(nu);
         self.step(state)
     }
 }

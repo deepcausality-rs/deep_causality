@@ -15,6 +15,9 @@
 //! This is the Cartesian-capture 3-D marcher (the §0 operators + §2–4 flux/EOS machinery in 3-D). The
 //! body-fitted 3-D coordinate that bounds the forebody bond (§1 generalized to 3-D) rides the same
 //! `MetricProvider` seam and is the remaining Stage-6 piece; the **wake** is out of scope (turbulence).
+//!
+//! # References
+//! See `marcher_2d`: the fluxes, equation of state and factored implicit step are the same in 3-D.
 
 use crate::CfdScalar;
 use crate::tensor_bridge::{
@@ -63,8 +66,9 @@ where
     /// that sets the implicit acoustic dissipation `ν̄ = ½·s_ref·dx`.
     ///
     /// # Errors
-    /// [`PhysicsError::NumericalInstability`] if `s_ref` is not finite and positive; propagates
-    /// operator-assembly errors.
+    /// [`PhysicsError::NumericalInstability`] if `s_ref` is not finite and positive;
+    /// [`PhysicsError::PhysicalInvariantBroken`] if `gamma` is not finite and greater than 1 or `dt` is not
+    /// finite and positive; propagates operator-assembly errors.
     pub fn new(
         dims: (usize, usize, usize),
         dx: R,
@@ -73,13 +77,8 @@ where
         s_ref: R,
         trunc: Truncation<R>,
     ) -> Result<Self, PhysicsError> {
+        super::require_marcher_parameters(gamma, dt, s_ref)?;
         let (lx, ly, lz) = dims;
-        if !s_ref.is_finite() || s_ref <= R::zero() {
-            return Err(PhysicsError::NumericalInstability(
-                "compressible marcher 3d: reference wave speed s_ref must be finite and positive"
-                    .into(),
-            ));
-        }
         let grad_x = gradient_x_3d::<R>(lx, ly, lz, dx, &trunc)?;
         let grad_y = gradient_y_3d::<R>(lx, ly, lz, dx, &trunc)?;
         let grad_z = gradient_z_3d::<R>(lx, ly, lz, dx, &trunc)?;
@@ -129,11 +128,7 @@ where
             .zip(&u[4])
             .enumerate()
         {
-            if rho <= R::zero() || !rho.is_finite() {
-                return Err(PhysicsError::PhysicalInvariantBroken(
-                    "compressible marcher 3d: density must stay positive".into(),
-                ));
-            }
+            super::require_positive_density(rho, cell)?;
             let vx = mx / rho;
             let vy = my / rho;
             let vz = mz / rho;
@@ -181,7 +176,9 @@ where
     /// seen over the march (the rank witness for the forebody gate).
     ///
     /// # Errors
-    /// [`PhysicsError::DimensionMismatch`] on a wrong-length input; propagates step errors.
+    /// [`PhysicsError::DimensionMismatch`] on a wrong-length input; [`PhysicsError::PhysicalInvariantBroken`]
+    /// if any state, the returned one included, has a non-positive density or pressure; propagates step
+    /// errors.
     pub fn run(
         &self,
         state0: &EulerState3d<R>,
@@ -221,6 +218,7 @@ where
             self.decode(&u[3])?,
             self.decode(&u[4])?,
         ];
+        self.flux_and_speed(&out)?;
         Ok((out, peak))
     }
 
@@ -234,7 +232,7 @@ where
     /// implicit acoustic dissipation in closed form `Uⁿ⁺¹ = A₀⁻¹·U*`.
     ///
     /// # Errors
-    /// [`PhysicsError::PhysicalInvariantBroken`] if density leaves the positive cone; propagates flux /
+    /// [`PhysicsError::PhysicalInvariantBroken`] if density or pressure is not positive; propagates flux /
     /// gradient / inverse-apply / rounding errors.
     pub fn step(&self, u: &EulerStateTt3d<R>) -> Result<EulerStateTt3d<R>, PhysicsError> {
         let dense: [Vec<R>; 5] = [

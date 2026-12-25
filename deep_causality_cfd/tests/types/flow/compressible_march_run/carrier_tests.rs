@@ -8,9 +8,12 @@
 
 use super::{GAMMA_EFF, REFERENCE, budgeted_world, field_at_61km, world};
 use deep_causality_cfd::{
-    Ambient, BlackoutTrigger, CfdConfigBuilder, CfdFlow, CoupledField, MarchStop, QttObserve,
+    Ambient, BlackoutTrigger, CfdConfigBuilder, CfdFlow, CoupledField, MarchStop, PhysicsStage,
+    QttObserve, StepContext,
 };
-use deep_causality_tensor::Truncation;
+use deep_causality_core::AlternatableState;
+use deep_causality_physics::PhysicsError;
+use deep_causality_tensor::{CausalTensor, Truncation};
 
 #[test]
 fn coupled_run_publishes_evolved_projections() {
@@ -44,25 +47,46 @@ fn coupled_run_publishes_evolved_projections() {
 
 #[test]
 fn inflow_strip_holds_the_rh_post_shock_state() {
-    let cfg = world("strip", 3.0, 4);
-    let pause = CfdFlow::march(&cfg)
-        .run_until(
-            (),
-            field_at_61km(),
-            BlackoutTrigger::new(1.0e9),
-            0.0,
-            |_, _| false,
-        )
-        .unwrap();
+    // A layer seeded at the Rankine-Hugoniot state behind a normal shock at the flight condition is
+    // uniform and stationary, so any other state on the strip would show up in the marched cells.
+    let (t1, n1, speed) = (250.0, 1.3e21, 7_650.0);
+    let m2 = (speed / 317.0_f64).powi(2);
+    let rho_ratio = (GAMMA_EFF + 1.0) * m2 / ((GAMMA_EFF - 1.0) * m2 + 2.0);
+    let p_ratio = (2.0 * GAMMA_EFF * m2 - (GAMMA_EFF - 1.0)) / (GAMMA_EFF + 1.0);
+    let post = [t1 * p_ratio / rho_ratio, n1 * rho_ratio, speed / rho_ratio];
 
-    // At Mach 24.1 with gamma_eff = 1.1 the RH jump lands T2 near the reference anchor, so the
-    // strip's published temperature sits near t_ref (the layer downstream may differ).
-    let t_tr = pause.field().scalar("T_tr").expect("T_tr");
-    let strip_cell = t_tr[0]; // first column, first row
-    assert!(
-        (strip_cell - 7_500.0).abs() / 7_500.0 < 0.15,
-        "strip holds the post-shock temperature: {strip_cell}"
+    let (t_hat, rho_hat, u_hat) = (
+        post[0] / REFERENCE.0,
+        post[1] / REFERENCE.1,
+        post[2] / REFERENCE.2,
     );
+    let e_hat = rho_hat * t_hat / (GAMMA_EFF - 1.0) + 0.5 * rho_hat * u_hat * u_hat;
+    let run = |cell: [f64; 4]| {
+        CfdFlow::march(&world("strip", 3.0, 4))
+            .alternate_state(uniform_seed(cell))
+            .run_coupled((), field_at_61km(), BlackoutTrigger::new(1.0e9), 0.0)
+            .unwrap()
+    };
+    let report = run([rho_hat, rho_hat * u_hat, 0.0, e_hat]);
+    for (name, want) in [
+        ("final_T_tr", post[0]),
+        ("final_n_tot", post[1]),
+        ("final_speed", post[2]),
+    ] {
+        for &got in report.series(name).unwrap() {
+            assert!((got / want - 1.0).abs() < 1e-9, "{name}: {got}, {want}");
+        }
+    }
+
+    // Control: a layer seeded 10 % denser is pulled towards the strip.
+    let denser = run([1.1 * rho_hat, 1.1 * rho_hat * u_hat, 0.0, 1.1 * e_hat]);
+    let n_tot = denser.series("final_n_tot").unwrap();
+    assert!(
+        (n_tot[0] / post[1] - 1.0).abs() < 0.05,
+        "strip {}",
+        n_tot[0]
+    );
+    assert!(n_tot[40] / post[1] > 1.05, "far layer {}", n_tot[40]);
 }
 
 #[test]
@@ -269,4 +293,69 @@ fn the_re_seed_entry_leaves_the_existing_message_texts_alone() {
         .unwrap();
     let log = format!("{}", first.field().log());
     assert!(log.contains("carrier rebuilt at step"), "log: {log}");
+}
+
+/// Publishes one named field with a NaN ahead of a finite cell.
+struct PublishNan(&'static str);
+
+impl PhysicsStage<2, f64> for PublishNan {
+    fn apply(
+        &self,
+        _ctx: &StepContext<'_, 2, f64>,
+        field: &mut CoupledField<f64>,
+    ) -> Result<(), PhysicsError> {
+        field.set_scalar(self.0, vec![1.0, f64::NAN, 2.0]);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_nan_observable_fails_the_run_instead_of_reading_as_no_blackout() {
+    let cfg = world("nan_observable", 3.0, 2);
+    for name in ["n_e", "speed"] {
+        let err = CfdFlow::march(&cfg)
+            .run_coupled(
+                PublishNan(name),
+                field_at_61km(),
+                BlackoutTrigger::new(1.0e9),
+                0.0,
+            )
+            .expect_err("a NaN peak is not a sample");
+        assert!(err.to_string().contains(name), "{err}");
+    }
+}
+
+/// A uniform conserved seed `[ρ̂, m̂x, m̂y, Ê]` on the 8×8 grid of `world`.
+fn uniform_seed(cell: [f64; 4]) -> [CausalTensor<f64>; 4] {
+    cell.map(|v| CausalTensor::new(vec![v; 64], vec![8, 8]).unwrap())
+}
+
+#[test]
+fn a_zero_step_march_checks_its_seed_like_a_stepped_one() {
+    let cfg = world("zero_step", 3.0, 0);
+    let run = |cell: [f64; 4]| {
+        CfdFlow::march(&cfg)
+            .alternate_state(uniform_seed(cell))
+            .run_coupled((), field_at_61km(), BlackoutTrigger::new(1.0e9), 0.0)
+    };
+    // ρ̂ = 2, û = (3, 4)/2, p̂ = (γ−1)(Ê − ½ρ̂|û|²) = 0.1·(10 − 6.25) = 0.375, T̂ = 0.1875.
+    let report = run([2.0, 3.0, 4.0, 10.0]).unwrap();
+    let near = |got: f64, want: f64| (got - want).abs() < 1e-9 * want;
+    assert!(near(report.final_field().unwrap()[17], 0.1875 * 8_044.0));
+    assert!(near(report.series("final_speed").unwrap()[17], 2.5 * 376.0));
+    assert!(near(
+        report.series("final_n_tot").unwrap()[17],
+        2.0 * 2.645e22
+    ));
+
+    for rho in [-1.0, 0.0] {
+        assert!(run([rho, 0.0, 0.0, 10.0]).is_err(), "density {rho}");
+    }
+    // One non-finite component is enough, whichever it is.
+    for k in 1..4 {
+        let mut cell = [2.0, 3.0, 4.0, 10.0];
+        cell[k] = f64::NAN;
+        let err = run(cell).expect_err("a NaN component");
+        assert!(err.to_string().contains("finite"), "component {k}: {err}");
+    }
 }

@@ -352,8 +352,10 @@ crates directly, because this crate's signatures expose their types without re-e
 - `deep_causality_algebra` and `deep_causality_num` for `Real` and `FromPrimitive`, two of the
   traits behind the `CfdScalar` bound, needed to call scalar methods in generic code.
 
-The plasma-blackout examples also use `deep_causality_physics`, through the shared stages in
-`../examples/avionics_examples/src/shared/`.
+The plasma-blackout examples and their shared stages in `../examples/avionics_examples/src/shared/`
+also use `deep_causality_physics` for constants and kernels, `deep_causality_file` for the error type
+of the trace writers, `deep_causality_linear` for a vector norm, and `deep_causality_stats` for the
+ensemble mean and deviation.
 
 ## License
 

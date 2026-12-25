@@ -118,3 +118,116 @@ fn test_verify_amplitude_march_matches_analytic_decay() {
         "march {a_final} vs exact {a_exact}"
     );
 }
+
+/// A spec whose fields the test sets: `velocity` at the sample point and the claimed derivative.
+struct FixedSpec {
+    velocity: [f64; 3],
+    claimed: [f64; 3],
+}
+impl Manufactured<f64> for FixedSpec {
+    fn sample(&self, _p: &[f64; 3], _t: f64) -> ManufacturedSample<f64> {
+        ManufacturedSample {
+            velocity: self.velocity,
+            velocity_jacobian: [[0.0; 3]; 3],
+            velocity_laplacian: [0.0; 3],
+            pressure_gradient: [0.0; 3],
+            exact_time_derivative: self.claimed,
+        }
+    }
+    fn density(&self) -> f64 {
+        RHO
+    }
+    fn viscosity(&self) -> f64 {
+        NU
+    }
+}
+
+#[test]
+fn a_nan_component_reaches_the_reported_error() {
+    // Uniform flow: the kernel returns zero, so the error is the largest claimed component.
+    for (claimed, want) in [
+        ([0.0, -3.0, 2.0], 3.0),
+        ([f64::NAN, 0.0, 0.0], f64::NAN),
+        ([1.0, f64::NAN, 0.0], f64::NAN),
+        ([0.0, 0.0, f64::NAN], f64::NAN),
+    ] {
+        let spec = FixedSpec {
+            velocity: [1.0, 0.0, 0.0],
+            claimed,
+        };
+        let config = CfdConfigBuilder::verify::<f64, _>("nan", spec)
+            .sample_at([0.0; 3], 0.0)
+            .build()
+            .unwrap();
+        let report = CfdFlow::verify(&config).run().unwrap();
+        let err = report.series("mms_error").unwrap()[0];
+        assert!(err == want || (err.is_nan() && want.is_nan()), "{err}");
+    }
+}
+
+#[test]
+fn an_amplitude_march_from_a_stagnation_point_is_refused() {
+    let spec = FixedSpec {
+        velocity: [0.0; 3],
+        claimed: [0.0; 3],
+    };
+    let config = CfdConfigBuilder::verify::<f64, _>("stagnation", spec)
+        .sample_at([0.0; 3], 0.0)
+        .amplitude_march(0.01, 5)
+        .build()
+        .unwrap();
+    let err = CfdFlow::verify(&config).run().expect_err("no amplitude");
+    assert!(err.to_string().contains("non-zero velocity"), "{err}");
+}
+
+#[test]
+fn the_amplitude_march_is_fourth_order() {
+    // RK4 on a' = −2νa: halving the step divides the error by about 16.
+    let error = |steps: usize| {
+        let config = CfdConfigBuilder::verify::<f64, _>("order", TaylorGreen::new(0.5, 1.3))
+            .sample_at([1.0, 0.5, 0.0], 0.0)
+            .amplitude_march(1.0 / steps as f64, steps)
+            .build()
+            .unwrap();
+        let report = CfdFlow::verify(&config).run().unwrap();
+        (report.series("amplitude_final").unwrap()[0] - (-1.0_f64).exp()).abs()
+    };
+    let ratio = error(8) / error(16);
+    assert!((14.0..19.0).contains(&ratio), "ratio {ratio}");
+}
+
+/// A decaying flow with all three velocity components: `∇²u = −2u`, and a pressure gradient that
+/// balances the convection `u_z ∂u_x/∂z`.
+struct ThreeComponentDecay;
+impl Manufactured<f64> for ThreeComponentDecay {
+    fn sample(&self, _p: &[f64; 3], _t: f64) -> ManufacturedSample<f64> {
+        let velocity = [1.0, -2.0, 3.0];
+        ManufacturedSample {
+            velocity,
+            velocity_jacobian: [[0.0, 0.0, 0.5], [0.0; 3], [0.0; 3]],
+            velocity_laplacian: velocity.map(|u| -2.0 * u),
+            pressure_gradient: [-RHO * velocity[2] * 0.5, 0.0, 0.0],
+            exact_time_derivative: velocity.map(|u| -2.0 * NU * u),
+        }
+    }
+    fn density(&self) -> f64 {
+        RHO
+    }
+    fn viscosity(&self) -> f64 {
+        NU
+    }
+}
+
+#[test]
+fn the_amplitude_march_projects_onto_every_velocity_component() {
+    let config = CfdConfigBuilder::verify::<f64, _>("three", ThreeComponentDecay)
+        .sample_at([0.0; 3], 0.0)
+        .amplitude_march(0.01, 250)
+        .build()
+        .unwrap();
+    let report = CfdFlow::verify(&config).run().unwrap();
+    // t = 2.5, so a = exp(−2·0.1·2.5).
+    let exact = (-0.5_f64).exp();
+    assert!((report.series("amplitude_exact").unwrap()[0] - exact).abs() < 1e-14);
+    assert!((report.series("amplitude_final").unwrap()[0] - exact).abs() < 1e-11);
+}

@@ -85,10 +85,11 @@ impl<R: RealField + FromPrimitive> ReentryNavEngine<R> {
     /// leaves identity when [`correct_position`](Self::correct_position) injects a fix's `δψ`.
     ///
     /// # Errors
-    /// Propagates KS-propagation / clock-kernel failures (the half-kicked state must stay bound) and a
-    /// refusal from [`NavFilter::predict`] (a non-positive/non-finite `dt`, a negative process-noise
-    /// entry). The step is **atomic**: every fallible stage runs against locals and nothing is written
-    /// back until all of them have succeeded, so a refused predict leaves the attitude, the nominal
+    /// [`PhysicsError::PhysicalInvariantBroken`] on a non-finite `angular_rate`. Propagates
+    /// KS-propagation / clock-kernel failures (the half-kicked state must stay bound) and a refusal from
+    /// [`NavFilter::predict`] (a non-positive/non-finite `dt`, a negative process-noise entry).
+    /// The step is **atomic**: every fallible stage runs against locals and nothing is written back until
+    /// all of them have succeeded, so a refused predict leaves the attitude, the nominal
     /// position/velocity, the filter, the carried clock and the elapsed time exactly as they were. A
     /// caller may therefore retry the same step without double-integrating the gyro — the failure mode
     /// an "integrate the attitude first, then propagate" ordering would produce.
@@ -99,6 +100,11 @@ impl<R: RealField + FromPrimitive> ReentryNavEngine<R> {
         angular_rate: [R; 3],
         process_noise: [R; 17],
     ) -> Result<(), PhysicsError> {
+        if !angular_rate.iter().all(|w| w.is_finite()) {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "navigation predict needs a finite angular rate".into(),
+            ));
+        }
         // Integrate the nominal attitude into a *local*: q ← normalize(q ⊗ Δq),
         // Δq = from_axis_angle(ω̂, |ω̂|·dt). A zero rate yields the identity rotor (from_axis_angle
         // returns identity for a zero-length axis), so a non-rotating vehicle leaves the nominal exactly
@@ -238,9 +244,7 @@ impl<R: RealField + FromPrimitive> ReentryNavEngine<R> {
     }
 }
 
-/// The Euclidean norm of a 3-vector, in the scaled form (`unified-math-next` task 6.7).
-///
-/// It was `(x² + y² + z²).sqrt()`, which overflows where the answer does not.
+/// The Euclidean norm of a 3-vector, in the scaled form.
 fn norm<R: RealField>(v: [R; 3]) -> R {
     vector_norm_l2(&v)
 }

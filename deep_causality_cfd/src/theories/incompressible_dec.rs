@@ -47,12 +47,22 @@ impl<'m, const D: usize, R: CfdScalar> FluidTheory<R> for DecIncompressible<'m, 
     /// **Only `ν` is taken from the ambient.** `g♭` is the body force fixed on the rate kernel at
     /// construction; `Ambient::set_body_force` is **not** consulted here, so a coupling stage that drives
     /// the ambient body force will not change what this rate returns. See `Ambient::set_body_force`.
+    ///
+    /// # Errors
+    /// [`PhysicsError::PhysicalInvariantBroken`] if the ambient `ν` is negative or not finite, in which
+    /// case the rate keeps its previous `ν`; propagates a failure of the projection.
     fn rate(
         &self,
         state: &VelocityOneForm<R>,
         ambient: &Ambient<R>,
     ) -> Result<VelocityOneForm<R>, PhysicsError> {
-        self.rate.set_nu(*ambient.nu());
+        let nu = *ambient.nu();
+        if !nu.is_finite() || nu < R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(
+                "DecIncompressible: the ambient viscosity must be finite and non-negative".into(),
+            ));
+        }
+        self.rate.set_nu(nu);
         self.rate.eval_projected(state, &self.opts)
     }
 }

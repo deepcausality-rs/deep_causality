@@ -170,3 +170,55 @@ fn the_input_names_follow_the_configuration() {
     assert!(field.scalar("q_inf").is_some());
     assert!((field.scalar("descent_rate").unwrap()[0] - 30.0).abs() < 1e-9);
 }
+
+fn apply_to(stage: FlightSensors<f64>, fields: &[(&str, f64)]) -> Option<CoupledField<f64>> {
+    let mut field = CoupledField::new(Ambient::new(0.01_f64, 0.0, None));
+    for (name, value) in fields {
+        field.set_scalar(*name, vec![*value]);
+    }
+    PhysicsStage::<2, f64>::apply(&stage, &StepContext::qtt(DT, 1), &mut field)
+        .ok()
+        .map(|()| field)
+}
+
+#[test]
+fn the_ambient_pressure_is_the_ideal_gas_law() {
+    // The Loschmidt constant (CODATA 2018): 2.686 780 111e25 m^-3 at 273.15 K and 101 325 Pa.
+    let inputs = [
+        ("freestream_n", 2.686_780_111e25),
+        ("freestream_temperature", 273.15),
+    ];
+    let field = apply_to(FlightSensors::new(M_BAR), &inputs).expect("applies");
+    let p = field.scalar("p_inf").expect("p_inf")[0];
+    assert!((p - 101_325.0).abs() < 1e-3, "{p}");
+    assert!(field.scalar("q_inf").is_none(), "no speed, no q");
+
+    let renamed = FlightSensors::new(M_BAR)
+        .with_pressure_field("ambient")
+        .with_temperature_field("t");
+    let field = apply_to(renamed, &[("freestream_n", 1.0e25), ("t", 300.0)]).expect("applies");
+    assert!(field.scalar("ambient").is_some() && field.scalar("p_inf").is_none());
+}
+
+#[test]
+fn an_unusable_molecular_mass_is_refused() {
+    for mass in [0.0, -M_BAR, f64::NAN, f64::INFINITY] {
+        let inputs = [("freestream_n", N_INF), ("flight_speed", SPEED)];
+        assert!(
+            apply_to(FlightSensors::new(mass), &inputs).is_none(),
+            "mass = {mass}"
+        );
+    }
+}
+
+#[test]
+fn the_descent_rate_is_the_radial_speed_of_an_oblique_state() {
+    // Up is (2, 3, 6)/7: 70 m/s straight down plus a tangential (30, -20, 0) m/s.
+    let mut field = CoupledField::new(Ambient::new(0.01_f64, 0.0, None));
+    let state = vec![2.0e6, 3.0e6, 6.0e6, 10.0, -50.0, -60.0];
+    field.set_scalar("truth_state", state);
+    let ctx = StepContext::<2, f64>::qtt(DT, 1);
+    FlightSensors::new(M_BAR).apply(&ctx, &mut field).unwrap();
+    let rate = field.scalar("descent_rate").unwrap()[0];
+    assert!((rate - 70.0).abs() < 1e-9, "{rate}");
+}

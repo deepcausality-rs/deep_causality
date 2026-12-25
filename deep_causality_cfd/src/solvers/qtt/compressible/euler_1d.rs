@@ -21,6 +21,13 @@
 //! that of a global Lax–Friedrichs flux. The nonlinear flux / EOS are evaluated pointwise (dequantize →
 //! compute → requantize) — exact for the Sod gate; the rank-preserving TT-cross (`apply_nonlinear`)
 //! form is the large-`L` upgrade.
+//!
+//! # References
+//! * Rusanov, V. V., "The calculation of the interaction of non-stationary shock waves and obstacles,"
+//!   USSR Comput. Math. Math. Phys. 1(2), 304–320 (1962) — the scalar-dissipation flux.
+//! * Toro, E. F., "Riemann Solvers and Numerical Methods for Fluid Dynamics," Springer.
+//! * Sod, G. A., "A survey of several finite difference methods for systems of nonlinear hyperbolic
+//!   conservation laws," J. Comput. Phys. 27(1), 1–31 (1978) — the shock-tube gate.
 
 use crate::CfdScalar;
 use crate::tensor_bridge::{dequantize, gradient, laplacian, quantize};
@@ -34,6 +41,9 @@ use deep_causality_tensor::{
 };
 
 /// Ideal-gas pressure `p = (γ−1)(E − ½ρu²) = (γ−1)(E − ½m²/ρ)` from the conservative state.
+///
+/// Performs no validation: `rho = 0` gives a non-finite result, and a state with `E < ½m²/ρ` a negative
+/// pressure.
 pub fn ideal_gas_pressure<R: CfdScalar>(rho: R, mom: R, energy: R, gamma: R) -> R {
     let half = R::from_f64(0.5).unwrap_or_else(R::one);
     (gamma - R::one()) * (energy - half * mom * mom / rho)
@@ -122,11 +132,7 @@ where
         let mut s_max = R::zero();
         for i in 0..n {
             let r = rho[i];
-            if r <= R::zero() || !r.is_finite() {
-                return Err(PhysicsError::PhysicalInvariantBroken(
-                    "compressible Euler: density must stay positive".into(),
-                ));
-            }
+            super::require_positive_density(r, i)?;
             let u = mom[i] / r;
             let p = ideal_gas_pressure(r, mom[i], energy[i], self.gamma);
             // Reject a non-hyperbolic state before it enters the flux (shared guard, all four
@@ -163,9 +169,18 @@ where
     /// Returns the dense `(ρ, ρu, ρE)`.
     ///
     /// # Errors
-    /// [`PhysicsError::DimensionMismatch`] on a wrong-length input; propagates step errors; positivity
-    /// failure if the density goes non-positive.
+    /// * [`PhysicsError::DimensionMismatch`] on a wrong-length input.
+    /// * [`PhysicsError::PhysicalInvariantBroken`] if `t_final` is not finite and non-negative, or if any
+    ///   state, the returned one included, has a non-positive density or pressure.
+    /// * [`PhysicsError::NumericalInstability`] if the CFL step no longer advances the time at the working
+    ///   precision, or if `t_final` is not reached within 1 000 000 steps.
+    /// * Propagates step errors.
     pub fn run(&self, state0: &EulerState<R>, t_final: R) -> Result<EulerState<R>, PhysicsError> {
+        if !t_final.is_finite() || t_final < R::zero() {
+            return Err(PhysicsError::PhysicalInvariantBroken(format!(
+                "CompressibleEuler1d: t_final must be finite and non-negative, got {t_final:?}"
+            )));
+        }
         let n = 1usize << self.l;
         for buf in [&state0.0, &state0.1, &state0.2] {
             if buf.len() != n {
@@ -187,7 +202,12 @@ where
         let mut t = R::zero();
         let mut guard = 0usize;
         let max_steps = 1_000_000usize;
-        while t < t_final && guard < max_steps {
+        while t < t_final {
+            if guard == max_steps {
+                return Err(PhysicsError::NumericalInstability(format!(
+                    "compressible Euler: t_final {t_final:?} not reached after {max_steps} steps (t = {t:?})"
+                )));
+            }
             guard += 1;
             let rd = dequantize(&rho)?;
             let md = dequantize(&mom)?;
@@ -203,6 +223,11 @@ where
             if t + dt > t_final {
                 dt = t_final - t;
             }
+            if t + dt <= t {
+                return Err(PhysicsError::NumericalInstability(format!(
+                    "compressible Euler: CFL step {dt:?} does not advance the time {t:?}"
+                )));
+            }
             let diss = half * s_max * self.dx;
             let f1t = to_tt(&f1)?;
             let f2t = to_tt(&f2)?;
@@ -212,11 +237,13 @@ where
             energy = self.update_component(&energy, &f3t, dt, diss)?;
             t += dt;
         }
-        Ok((
+        let out = (
             dequantize(&rho)?.as_slice().to_vec(),
             dequantize(&mom)?.as_slice().to_vec(),
             dequantize(&energy)?.as_slice().to_vec(),
-        ))
+        );
+        self.flux_and_speed(&out.0, &out.1, &out.2)?;
+        Ok(out)
     }
 
     /// The ratio of specific heats.

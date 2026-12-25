@@ -751,3 +751,174 @@ fn nozzle_getters_report_what_was_supplied() {
     assert_eq!(n.cone_length(), a.8);
     assert_eq!(n.gamma_inf(), a.9);
 }
+
+// ── Refused steps and withdrawn scalars ──
+
+fn qtt_ctx() -> StepContext<'static, 2, f64> {
+    StepContext::<2, f64>::qtt(DT, 1)
+}
+
+/// Every channel a propulsion stage may write.
+fn propulsion_state(f: &CoupledField<f64>) -> (Option<[f64; 3]>, Vec<Option<Vec<f64>>>) {
+    let read = |name: &str| f.scalar(name).map(<[f64]>::to_vec);
+    (
+        f.aero_force(),
+        ["mass", "propellant", "ignited"].map(read).to_vec(),
+    )
+}
+
+#[test]
+fn retro_thrust_follows_the_rocket_equations() {
+    // T = 0.5 * 2000 N on 1000 kg decelerates by 1 m/s^2; the propellant flow is T / (Isp g0) with
+    // the standard gravity 9.80665 m/s^2.
+    let mut f = powered_field();
+    f.set_throttle_action(0.5);
+    RetroThrust::new(THRUST, ISP)
+        .apply(&qtt_ctx(), &mut f)
+        .expect("applies");
+    let force = f.aero_force().expect("force");
+    assert!((force[0] - -6.0).abs() < 1e-12 && force[1] == 1.0);
+    let burnt = 1_000.0 / (250.0 * 9.80665) * DT;
+    assert!((200.0 - f.scalar("propellant").unwrap()[0] - burnt).abs() < 1e-12);
+    assert!((1_000.0 - f.scalar("mass").unwrap()[0] - burnt).abs() < 1e-12);
+}
+
+#[test]
+fn a_nan_throttle_is_refused_by_every_propulsion_stage() {
+    let nan_field = || {
+        let mut f = powered_field();
+        f.set_throttle_action(f64::NAN);
+        f
+    };
+    let ctx = qtt_ctx();
+    assert!(
+        PropulsionStub::new(THRUST, ISP, Q_INF, S_REF)
+            .apply(&ctx, &mut nan_field())
+            .is_err()
+    );
+    assert!(
+        RetroThrust::new(THRUST, ISP)
+            .apply(&ctx, &mut nan_field())
+            .is_err()
+    );
+    assert!(
+        PlumeObstruction::new(THRUST, S_REF)
+            .apply(&ctx, &mut nan_field())
+            .is_err()
+    );
+}
+
+#[test]
+fn a_refused_burn_leaves_the_field_unchanged() {
+    let ctx = qtt_ctx();
+    let nan = f64::NAN;
+    // Each defect with whether the fixed-axis stub, which reads no truth state, refuses it too.
+    let defects: [(&str, Vec<f64>, bool); 6] = [
+        ("truth_state", vec![6.4e6, 0.0, 0.0, 0.0, 0.0, 0.0], false),
+        ("truth_state", vec![6.4e6, 0.0, 0.0, nan, 0.0, 0.0], false),
+        ("truth_state", vec![6.4e6, 0.0, 0.0], false),
+        ("mass", vec![nan], true),
+        ("propellant", vec![1.0e-3], true), // less than the step burns
+        ("propellant", vec![nan], true),
+    ];
+    for (name, cells, stub_refuses) in defects {
+        let mut f = powered_field();
+        f.set_throttle_action(1.0);
+        f.set_scalar(name, cells);
+        let before = format!("{:?}", propulsion_state(&f));
+
+        assert!(
+            RetroThrust::new(THRUST, ISP).apply(&ctx, &mut f).is_err(),
+            "{name}"
+        );
+        assert_eq!(format!("{:?}", propulsion_state(&f)), before, "{name}");
+        if stub_refuses {
+            let stub = PropulsionStub::new(THRUST, ISP, Q_INF, S_REF);
+            assert!(stub.apply(&ctx, &mut f).is_err(), "{name}");
+            assert_eq!(format!("{:?}", propulsion_state(&f)), before, "{name}");
+        }
+    }
+    // The stub's own normalization is refused before it burns propellant.
+    let mut f = powered_field();
+    f.set_throttle_action(1.0);
+    let before = propulsion_state(&f);
+    let stub = PropulsionStub::new(THRUST, ISP, 0.0, S_REF);
+    assert!(stub.apply(&ctx, &mut f).is_err());
+    assert_eq!(propulsion_state(&f), before);
+}
+
+#[test]
+fn the_plume_geometry_is_withdrawn_at_shutdown() {
+    let ctx = qtt_ctx();
+    let stage = PlumeObstruction::new(THRUST, S_REF).with_plume_geometry(nozzle());
+    let mut f = powered_field();
+    f.set_throttle_action(0.5);
+    stage.apply(&ctx, &mut f).expect("burning");
+    assert!(f.scalar("plume_max_radius").is_some());
+
+    f.set_throttle_action(0.0);
+    stage.apply(&ctx, &mut f).expect("shut down");
+    assert!(f.scalar("plume_max_radius").is_none());
+    assert!(f.scalar("plume_penetration").is_none());
+}
+
+#[test]
+fn the_geometry_band_is_independent_of_the_drag_band() {
+    // At Mach 2.5 the drag correlation stands down and the plume-boundary model applies.
+    let ctx = qtt_ctx();
+    let stage = PlumeObstruction::new(THRUST, S_REF)
+        .with_mach_band(0.4, 2.0)
+        .with_geometry_mach_band(2.0, 4.0)
+        .with_plume_geometry(nozzle());
+    let mut f = powered_field();
+    f.set_scalar("flight_mach", vec![2.5]);
+    f.set_throttle_action(0.5);
+    stage.apply(&ctx, &mut f).expect("applies");
+    assert!(f.scalar("plume_max_radius").is_some());
+    assert!(f.scalar(PRESERVED_DRAG_FRACTION_FIELD).is_none());
+    assert_eq!(f.aero_force(), Some([-5.0, 1.0, 0.0]), "no decrement");
+
+    // Below Mach 2 the geometry is withdrawn and the decrement applies.
+    f.set_scalar("flight_mach", vec![1.5]);
+    stage.apply(&ctx, &mut f).expect("applies");
+    assert!(f.scalar("plume_max_radius").is_none());
+    assert!(f.scalar(PRESERVED_DRAG_FRACTION_FIELD).is_some());
+}
+
+// ── An oblique flight direction, v̂ = (2, 3, 6)/7 ──
+
+fn close(actual: [f64; 3], expected: [f64; 3]) {
+    for (a, e) in actual.iter().zip(expected) {
+        assert!((a - e).abs() < 1e-9, "{actual:?} against {expected:?}");
+    }
+}
+
+#[test]
+fn retro_thrust_opposes_an_oblique_velocity() {
+    let mut field = powered_field();
+    field.set_aero_force([0.0; 3]);
+    field.set_scalar("truth_state", vec![6.4e6, 0.0, 0.0, 200.0, 300.0, 600.0]);
+    field.set_throttle_action(1.0);
+    RetroThrust::new(THRUST, ISP)
+        .apply(&qtt_ctx(), &mut field)
+        .expect("applies");
+    // T/m = 2 m/s^2.
+    let expected = [-4.0 / 7.0, -6.0 / 7.0, -12.0 / 7.0];
+    close(field.aero_force().unwrap(), expected);
+}
+
+#[test]
+fn the_drag_decrement_spares_the_force_across_an_oblique_velocity() {
+    // Drag -(2, 3, 6) along the flight path plus lift (3, -2, 0) across it.
+    let mut field = powered_field();
+    field.set_aero_force([1.0, -5.0, -6.0]);
+    field.set_scalar("truth_state", vec![6.4e6, 0.0, 0.0, 200.0, 300.0, 600.0]);
+    field.set_throttle_action(0.5);
+    PlumeObstruction::new(THRUST, S_REF)
+        .apply(&qtt_ctx(), &mut field)
+        .expect("applies");
+    let kept = field.scalar(PRESERVED_DRAG_FRACTION_FIELD).unwrap()[0];
+    assert!(kept < 1.0, "{kept}");
+    let expected = [3.0 - 2.0 * kept, -2.0 - 3.0 * kept, -6.0 * kept];
+    close(field.aero_force().unwrap(), expected);
+}

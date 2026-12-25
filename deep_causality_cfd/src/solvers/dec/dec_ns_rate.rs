@@ -11,8 +11,7 @@
 //! `conv' = ½[G_ω u − G*_ω u]` with `G_ω : x ↦ i_x du♭` (so `G_ω u = i_u(du♭)`)
 //! and `G*_ω` its M-adjoint, giving `⟨u, conv'⟩_M = 0` identically. The
 //! uncorrected Lamb gather `i_u(du♭)` alone injects energy in under-resolved
-//! turbulent regimes (measured 2026-06-12; see the fix-dec-convective-instability
-//! change). Both the fused and generic assemblies march this skew form; the raw
+//! turbulent regimes. Both the fused and generic assemblies march this skew form; the raw
 //! gather is not a marched or exposed surface.
 //!
 //! The projector sits **inside** the rate (the governing equation of
@@ -31,8 +30,8 @@ use deep_causality_num::FromPrimitive;
 use deep_causality_tensor::CausalTensor;
 
 use deep_causality_topology::{
-    ChainComplex, DecStencilTables, HodgeDecomposeOptions, LatticeComplex, LerayProjection,
-    Manifold,
+    ChainComplex, DecStencilTables, HasHodgeStar, HodgeDecomposeOptions, LatticeComplex,
+    LerayProjection, Manifold,
 };
 
 use crate::solvers::dec::DecNsScalar;
@@ -42,7 +41,7 @@ use deep_causality_physics::PhysicsError;
 use deep_causality_physics::VelocityOneForm;
 
 /// The rate field `u♭ ↦ −½[i_u(du♭) − G*_ω u] − ν Δ_dR u♭ + g♭` on a
-/// metric-bearing periodic lattice manifold. The convective term is the
+/// metric-bearing lattice manifold, periodic or wall-bounded. The convective term is the
 /// skew-symmetrized `conv' = ½[G_ω u − G*_ω u]` (the dec-ns-stability fix;
 /// see the module doc), not the raw Lamb gather `i_u(du♭)`.
 ///
@@ -103,19 +102,8 @@ pub struct DecNsRate<'m, const D: usize, R: DecNsScalar> {
     /// Empty on closed domains.
     reference_vertices: alloc::vec::Vec<usize>,
     /// Constrained edges supplied by a boundary-zone set through
-    /// `BoundaryZone::collect_constrained_edges`. Empty unless a zone implements that hook — no
-    /// shipped zone does, so every current case is bit-unchanged.
-    ///
-    /// **The justification originally given for wiring this hook was wrong and is corrected here.**
-    /// It cited `aperture-resolved-noslip` as the capability that would supply zone constraints. That
-    /// capability is *already implemented and is the default* (`NoSlipConstraint::new(.., true)`),
-    /// and it supplies its constraints through `CutCellRegistry::cut_face_constraints` in
-    /// `no_slip.rs` — not through this hook. So the seam has no known consumer today.
-    ///
-    /// It is kept rather than removed because the composition is **union**, which is idempotent and
-    /// therefore cannot disagree with the structural set, and because the hook is behaviourally
-    /// covered by tests. But it is an extension point without a claimed user, and should be removed
-    /// if none appears — not defended by citing a capability that solved the problem elsewhere.
+    /// `BoundaryZone::collect_constrained_edges`. Empty unless a zone implements that hook; no
+    /// shipped zone does.
     zone_constrained: alloc::vec::Vec<usize>,
     /// The per-stage rate constraint set `no_slip ∪ inflow ∪ zone_constrained` (the rate is pinned
     /// to zero on all three). Equals `no_slip.edges()` on closed domains with no zone-supplied
@@ -158,6 +146,44 @@ struct RateWorkspace<R> {
     adj_sw: Vec<R>,
 }
 
+/// Rejects a metric whose grade-1 Hodge star gives an edge a mass that is not finite and positive:
+/// the operators divide by it. An edge of an immersed solid is exempt, because a dry interior edge
+/// has zero dual mass and the constraint removes its row.
+pub(in crate::solvers::dec) fn require_positive_edge_masses<const D: usize, R: DecNsScalar>(
+    manifold: &Manifold<LatticeComplex<D, R>, R>,
+) -> Result<(), PhysicsError> {
+    let complex = manifold.complex();
+    let metric = manifold.metric().ok_or_else(|| {
+        PhysicsError::TopologyError("the edge masses require a metric-bearing manifold".into())
+    })?;
+    // Sorted by edge index.
+    let immersed = metric
+        .cut_registry()
+        .map(|r| r.solid_incident_edges(complex))
+        .unwrap_or_default();
+    let star = metric
+        .hodge_star_matrix(complex, 1)
+        .map_err(|e| PhysicsError::TopologyError(format!("hodge star (grade 1): {e}")))?;
+    for i in 0..complex.num_cells(1) {
+        if immersed.binary_search(&i).is_ok() {
+            continue;
+        }
+        let mut diag = R::zero();
+        for e in star.row_indices()[i]..star.row_indices()[i + 1] {
+            if star.col_indices()[e] == i {
+                diag = star.values()[e];
+            }
+        }
+        if !diag.is_finite() || diag <= R::zero() {
+            return Err(PhysicsError::TopologyError(format!(
+                "free edges require the boundary-corrected Hodge star with strictly positive \
+                 masses; edge {i} has mass {diag}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
     /// Builds the rate field, validating every per-step precondition once.
     ///
@@ -166,7 +192,9 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
     ///   edge count does not match the lattice.
     /// * `PhysicsError::PhysicalInvariantBroken` when `ν` is negative.
     /// * `PhysicsError::NumericalInstability` when `ν` is not finite.
-    /// * `PhysicsError::TopologyError` when the manifold carries no metric.
+    /// * `PhysicsError::TopologyError` when the manifold carries no metric, or
+    ///   when the metric gives an edge outside an immersed solid a mass that is
+    ///   not finite and positive.
     pub fn new(
         manifold: &'m Manifold<LatticeComplex<D, R>, R>,
         nu: R,
@@ -200,10 +228,7 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
         let n1 = complex.num_cells(1);
 
         // The constrained-edge set: wall-tangential edges plus, when the geometry carries a
-        // cut-cell registry, the immersed body's no-slip / no-penetration edges (B4). Built
-        // here (ahead of the operator setup) because the star-positivity acceptance below
-        // exempts constrained edges — an edge buried in an immersed solid legitimately has
-        // zero dual mass and is removed from the dynamics by the constraint.
+        // cut-cell registry, the immersed body's no-slip / no-penetration edges.
         let cut_registry = manifold.metric().and_then(|m| m.cut_registry());
         // Aperture-resolved immersed no-slip by default (auto-on when the body has Cut cells);
         // `set_staircase_noslip` flips to the staircase set for the validation comparison.
@@ -230,45 +255,7 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
             }
         }
 
-        // The grade-1 star must vend strictly positive, finite masses on every edge that is
-        // not buried in an immersed solid — the operational form of "carries the
-        // boundary-corrected star" the constrained projection's masked CG normal form
-        // requires. Wall-tangential edges keep their positivity contract (a degenerate metric
-        // is still rejected); only **immersed-solid** edges are exempt, because a dry
-        // interior-body edge legitimately has zero dual mass and the masked CG drops its row.
-        // Runs whenever there is a wall or an immersed body.
-        if any_wall || cut_registry.is_some() {
-            use deep_causality_topology::HasHodgeStar;
-            let immersed: alloc::vec::Vec<usize> = cut_registry
-                .map(|r| r.solid_incident_edges(complex))
-                .unwrap_or_default();
-            let metric = manifold
-                .metric()
-                // Coverage exemption: metric presence checked above.
-                .expect("metric presence checked above");
-            let star = metric
-                .hodge_star_matrix(complex, 1)
-                .map_err(|e| PhysicsError::TopologyError(format!("hodge star (grade 1): {e}")))?;
-            for i in 0..n1 {
-                // Immersed-solid edges (sorted) are exempt — zero dual mass is expected and
-                // their masked-CG rows are dropped. Wall edges remain checked.
-                if immersed.binary_search(&i).is_ok() {
-                    continue;
-                }
-                let mut diag = R::zero();
-                for e in star.row_indices()[i]..star.row_indices()[i + 1] {
-                    if star.col_indices()[e] == i {
-                        diag = star.values()[e];
-                    }
-                }
-                if !diag.is_finite() || diag <= R::zero() {
-                    return Err(PhysicsError::TopologyError(format!(
-                        "DecNsRate: free edges require the boundary-corrected Hodge star with \
-                         strictly positive masses; edge {i} has mass {diag}"
-                    )));
-                }
-            }
-        }
+        require_positive_edge_masses(manifold)?;
 
         let body_force = match body_force {
             Some(g) => {
@@ -338,8 +325,8 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
 
     /// Attaches an open-boundary specification: `inflow` edges carry a prescribed Dirichlet
     /// velocity (rate pinned to zero per stage; flux counted in the velocity re-entry), and
-    /// `reference` vertices are the outflow pressure reference. Idempotently recomputes the
-    /// per-stage rate constraint `no_slip ∪ inflow`.
+    /// `reference` vertices are the outflow pressure reference. The inflow edges leave the no-slip
+    /// set, and the per-stage rate constraint is recomputed.
     pub(in crate::solvers::dec) fn set_open_boundary(
         &mut self,
         inflow: alloc::vec::Vec<usize>,
@@ -352,6 +339,10 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
         reference.sort_unstable();
         reference.dedup();
 
+        // The inflow holds its value where its face meets a no-slip wall. The projection counts
+        // the flux of a prescribed edge and zeroes a no-slip edge, so an edge in both sets would
+        // leave its flux out of the balance.
+        self.no_slip.remove_edges(&inflow);
         self.inflow_edges = inflow;
         self.reference_vertices = reference;
         self.recompute_rate_constrained();
@@ -370,7 +361,8 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
     /// Switch the immersed body to the **staircase** no-slip (drop the aperture-resolved cut-face
     /// rows, pin the full solid-incident edge ring) — the validation-comparison / fallback path. The
     /// geometry (cut volumes, apertures, cut star) is unchanged; only the no-slip mechanism flips.
-    /// A no-op when there is no immersed body or no `Cut` cells.
+    /// The set is rebuilt from the lattice and the body, so edges released by `apply_slip` or
+    /// `set_open_boundary` are pinned again.
     pub(in crate::solvers::dec) fn set_staircase_noslip(&mut self) {
         let complex = self.manifold.complex();
         let cut_registry = self.manifold.metric().and_then(|m| m.cut_registry());
@@ -488,13 +480,16 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
     /// (see the type doc). One gauge-fixed CG solve per evaluation.
     ///
     /// # Errors
-    /// `PhysicsError::TopologyError` when the projection CG does not
-    /// converge within the supplied budget.
+    /// * `PhysicsError::DimensionMismatch` when `u` does not carry one
+    ///   coefficient per edge of this lattice.
+    /// * `PhysicsError::TopologyError` when the projection CG does not
+    ///   converge within the supplied budget.
     pub fn eval_projected(
         &self,
         u: &VelocityOneForm<R>,
         opts: &HodgeDecomposeOptions<R>,
     ) -> Result<VelocityOneForm<R>, PhysicsError> {
+        self.check_edge_count(u)?;
         let raw = self.eval_unprojected(u);
         let projection = self.project_raw(&raw, opts)?;
         let (projected, _potential) = projection.into_parts();
@@ -509,10 +504,23 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
         u: &VelocityOneForm<R>,
         opts: &HodgeDecomposeOptions<R>,
     ) -> Result<(VelocityOneForm<R>, CausalTensor<R>), PhysicsError> {
+        self.check_edge_count(u)?;
         let raw = self.eval_unprojected(u);
         let projection = self.project_raw(&raw, opts)?;
         let (projected, potential) = projection.into_parts();
         Ok((VelocityOneForm::from_raw(projected), potential))
+    }
+
+    /// Rejects a state seeded on another lattice.
+    fn check_edge_count(&self, u: &VelocityOneForm<R>) -> Result<(), PhysicsError> {
+        if u.len() != self.n1 {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "DecNsRate: the state carries {} edge coefficients, the lattice has {}",
+                u.len(),
+                self.n1
+            )));
+        }
+        Ok(())
     }
 
     /// The per-term energy budget of this rate at state `u` (the
@@ -524,13 +532,16 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
     /// budget can discriminate between the two strategies.
     ///
     /// # Errors
-    /// `PhysicsError::TopologyError` when the projection solve does not
-    /// converge within the supplied budget.
+    /// * `PhysicsError::DimensionMismatch` when `u` does not carry one
+    ///   coefficient per edge of this lattice.
+    /// * `PhysicsError::TopologyError` when the projection solve does not
+    ///   converge within the supplied budget.
     pub fn energy_budget(
         &self,
         u: &VelocityOneForm<R>,
         opts: &HodgeDecomposeOptions<R>,
     ) -> Result<super::energy_budget::EnergyBudget<R>, PhysicsError> {
+        self.check_edge_count(u)?;
         let u_slice = u.as_tensor().as_slice();
 
         // Per-term vectors through the configured assembly. `conv` is the
@@ -655,8 +666,11 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
     /// `⟨u, conv'⟩_M = 0` identically, and the continuum antisymmetry
     /// `ω(x, w) = −ω(w, x)` makes the skew part full-strength consistent
     /// — the uncorrected gather alone injects energy in under-resolved
-    /// turbulent regimes (measured 2026-06-12; see the
-    /// fix-dec-convective-instability change).
+    /// turbulent regimes.
+    ///
+    /// The term is second order in the interior and first order on the
+    /// wall-normal edges of a free-slip or outflow face where the vorticity
+    /// varies along the face.
     fn fill_convective_skew_fused(
         tables: &DecStencilTables<R>,
         ws: &mut RateWorkspace<R>,
@@ -758,10 +772,14 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
     /// skew-symmetrized one the marching rate uses (see the type doc), here
     /// without the projector.
     ///
-    /// Infallible by the construction-time validation; see the type doc.
+    /// Infallible for a state of this lattice, by the construction-time
+    /// validation; see the type doc.
     /// This is the cross-validation surface (the pointwise oracle has no
     /// projector) and the pressure diagnostic's input — not the marching
     /// rate.
+    ///
+    /// # Panics
+    /// When `u` does not carry one coefficient per edge of this lattice.
     pub fn eval_unprojected(&self, u: &VelocityOneForm<R>) -> VelocityOneForm<R> {
         debug_assert_eq!(
             u.len(),
