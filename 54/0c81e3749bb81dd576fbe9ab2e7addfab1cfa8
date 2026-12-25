@@ -1,0 +1,37 @@
+README.md
+  s_98a5bd66dd13a5::t_a2cd07cd144e9f 152
+deep_causality_core/src/types/causal_effect_propagation_process/hkt.rs
+  s_98a5bd66dd13a5::t_25db50cee63cbf 73-76
+deep_causality_core/src/types/effect_log/log_effect.rs
+  s_98a5bd66dd13a5::t_f423c0dc5872b7 159
+deep_causality_core/src/types/effect_log/log_entry.rs
+  s_98a5bd66dd13a5::t_4eedcaf963b36c 14,19,21,28-29,39
+deep_causality_core/src/types/propagating_process/hkt.rs
+  s_98a5bd66dd13a5::t_f38ab3c252bab7 59-62
+deep_causality_core/tests/types/effect_log/effect_log_tests.rs
+  s_98a5bd66dd13a5::t_ebc85ac6b03c0b 46-53
+deep_causality_data_structures/README.md
+  s_98a5bd66dd13a5::t_2c01b50ecb40e7 56-61
+lean/THEOREM_MAP.md
+  s_98a5bd66dd13a5::t_5b7e8b3c18d421 56
+website/web/src/content/blog/en/the-grid-type.md
+  s_98a5bd66dd13a5::t_934eb9580610e3 50-51
+website/web/src/pages/overview/dynamic-context.astro
+  s_98a5bd66dd13a5::t_f2aa7b6f4e2287 80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "540c81e3749bb81dd576fbe9ab2e7addfab1cfa8",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
