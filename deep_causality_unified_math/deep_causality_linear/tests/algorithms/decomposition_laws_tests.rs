@@ -19,7 +19,7 @@ use deep_causality_linear::{
     DenseMatrix, DenseVector, LinearError, LinearErrorEnum, MatrixView, Truncation, cholesky,
     eigen_hermitian, qr, solve_least_squares, svd_sorted, svd_truncated,
 };
-use deep_causality_num::{Float106, FromPrimitive, Zero};
+use deep_causality_num::{BFloat16, Float106, FromPrimitive, Zero};
 use deep_causality_num_complex::Complex;
 
 // =============================================================================
@@ -611,4 +611,54 @@ fn test_least_squares_is_homogeneous_at_scales_whose_squares_are_out_of_range() 
             assert!((got - want).abs() < 1e-9, "s = 2^{s}, t = 2^{t}: {got}");
         }
     }
+}
+
+// =============================================================================
+// Entries whose reciprocal is not finite
+// =============================================================================
+
+/// The largest power of two whose reciprocal is not finite.
+fn without_reciprocal<R: Working>() -> R {
+    let two = R::one() + R::one();
+    let mut x = R::one();
+    while (R::one() / x).is_finite() {
+        x /= two;
+    }
+    assert!(x > R::zero(), "the scalar has no such value");
+    x
+}
+
+/// `tiny` is the first pivot of the QR, and the off-diagonal of the first pair the eigensolver
+/// visits, next to entries of order one.
+fn check_tiny_entries<S: ConjugateScalar<Real: Debug> + Debug>(what: &str, tiny: S) {
+    let (o, z) = (S::one(), S::zero());
+    let two = o + o;
+    check_qr(what, &[tiny, o, o, two, two, o], 3, 2);
+    check_svd(what, &[tiny, o, o, two, two, o], 3, 2);
+    check_eigen(
+        what,
+        &[two, tiny, o, tiny.conjugate(), o, z, o, z, two + o],
+        3,
+    );
+}
+
+fn check_tiny_real<T: Working>(what: &str) {
+    let tiny = without_reciprocal::<T>();
+    check_tiny_entries(what, tiny);
+    check_tiny_entries(what, -tiny);
+}
+
+#[test]
+fn test_an_entry_without_a_finite_reciprocal_decomposes() {
+    check_tiny_real::<f32>("f32");
+    check_tiny_real::<f64>("f64");
+    check_tiny_real::<BFloat16>("BFloat16");
+    check_tiny_real::<Float106>("Float106");
+}
+
+#[test]
+fn test_a_complex_entry_without_a_finite_reciprocal_decomposes() {
+    let tiny = without_reciprocal::<f64>();
+    check_tiny_entries("real part", Complex::new(tiny, 0.0));
+    check_tiny_entries("imaginary part", Complex::new(0.0, -tiny));
 }
