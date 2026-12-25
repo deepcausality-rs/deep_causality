@@ -38,6 +38,8 @@ use deep_causality_topology::MixedGraph;
 ///   columns.
 /// * [`BrcdErrorEnum::EmptyData`] if there are fewer than two rows (a sample
 ///   covariance needs at least two observations).
+/// * [`BrcdErrorEnum::NonFiniteInput`] if a cell is NaN or infinite.
+/// * [`BrcdErrorEnum::Overflow`] if a variance leaves the range of `T`.
 /// * any error propagated from scoring, the order search, or the CPDAG build.
 pub fn boss_learn<T>(
     data: &CausalTensor<T>,
@@ -56,6 +58,10 @@ where
     if n < 2 {
         // A sample covariance (ddof = 1) needs at least two observations.
         return Err(BrcdError(BrcdErrorEnum::EmptyData));
+    }
+
+    if data.as_slice().iter().any(|v| !v.is_finite()) {
+        return Err(BrcdError(BrcdErrorEnum::NonFiniteInput));
     }
 
     let cov = data

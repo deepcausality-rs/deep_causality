@@ -21,4 +21,6 @@ mod surd_reference_tests;
 #[cfg(test)]
 mod surd_result_tests;
 #[cfg(test)]
+mod surd_scalar_and_input_tests;
+#[cfg(test)]
 mod surd_zero_target_entropy_tests;

@@ -14,8 +14,8 @@ fn continuous_sets_the_continuous_family_defaults() {
     assert_eq!(c.node_transform, Transform::None);
     assert!(!c.transform_parents);
     assert_eq!(c.num_root_causes, 1);
-    assert!(c.ridge > 0.0);
-    assert!(c.alpha_star > 0.0);
+    assert_eq!(c.ridge, 1e-4);
+    assert_eq!(c.alpha_star, 5.0);
 }
 
 #[test]

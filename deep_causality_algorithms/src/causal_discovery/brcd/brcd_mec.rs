@@ -65,7 +65,8 @@ pub const MEC_ENUM_BOUND: usize = 100_000;
 /// orientation count; an arcs-only (fully directed) acyclic graph has size `1`.
 ///
 /// # Errors
-/// * [`BrcdErrorEnum::NotACpdag`] if any edge is bidirected or partially oriented.
+/// * [`BrcdErrorEnum::NotACpdag`] if any edge is bidirected or partially oriented, or a chain
+///   component is not chordal.
 /// * [`BrcdErrorEnum::NotAcyclic`] if the arc projection contains a cycle.
 /// * [`BrcdErrorEnum::ClassTooLarge`] if the class exceeds [`MEC_ENUM_BOUND`].
 pub fn mec_size<N>(graph: &MixedGraph<N>) -> Result<usize, BrcdError> {

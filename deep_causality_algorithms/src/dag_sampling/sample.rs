@@ -44,10 +44,10 @@
 //! counter uses (instantiates at `f64` and `deep_causality_num::Float106`).
 //! Randomness is a generic `R: Rng` from `deep_causality_rand` (no external
 //! `rand`). The reference's `BigUint` alias table — which relies on
-//! `gen_biguint_below` for an O(1) exact draw — is replaced by an exact
+//! `gen_biguint_below` for an O(1) exact draw — is replaced by an
 //! **inverse-CDF (cumulative weight) draw** over the `T` weights: the selection
-//! probabilities are exactly proportional to the integer AMO sub-counts; only the
-//! single uniform variate is an `f64`, which does not bias which member is drawn.
+//! probabilities are proportional to the AMO sub-counts, to the precision of `T`
+//! and of the `f64` variate.
 //!
 //! ## Preconditions
 //!
@@ -55,9 +55,7 @@
 //! edge is a directed arc or an undirected edge, the arc projection is acyclic,
 //! and each chain component is chordal. Violations yield [`BrcdError`]
 //! ([`NotACpdag`](BrcdErrorEnum::NotACpdag) / [`NotAcyclic`](BrcdErrorEnum::NotAcyclic)).
-//! Chordality of a chain component is not separately checked; a non-chordal
-//! component yields a wrong sample or a panic, exactly as documented for the
-//! reference and the counter.
+//! A chain component that is not chordal is refused as [`NotACpdag`](BrcdErrorEnum::NotACpdag).
 
 use crate::causal_discovery::brcd::brcd_error::{BrcdError, BrcdErrorEnum};
 use crate::dag_sampling::chordal::mcs;
@@ -198,6 +196,11 @@ impl<T: RealField + FromPrimitive> ComponentSampler<T> {
             choices,
             forbidden_sets,
         }
+    }
+
+    /// The AMO count of the component: the total weight of the whole-tree flower.
+    fn count(&self) -> T {
+        self.choices[self.choices.len() - 1].total
     }
 
     /// Computes (and memoizes) the AMO count for one flower `subproblem`, and as a
@@ -524,6 +527,7 @@ fn shuffle<R: Rng>(slice: &mut [usize], rng: &mut R) {
 /// * [`BrcdErrorEnum::NotACpdag`] if any edge is bidirected or partially oriented, or a chain
 ///   component is not chordal.
 /// * [`BrcdErrorEnum::NotAcyclic`] if the arc projection contains a cycle.
+/// * [`BrcdErrorEnum::Overflow`] if the size of a component's class leaves the range of `T`.
 pub fn sample_dag<T, N, R>(graph: &MixedGraph<N>, rng: &mut R) -> Result<MixedGraph<N>, BrcdError>
 where
     T: RealField + FromPrimitive,
@@ -538,6 +542,9 @@ where
         // renumbered to a dense `0..k` range; `local_to_global` maps back.
         let (g, local_to_global) = component.to_internal_graph();
         let sampler = ComponentSampler::<T>::init(&g);
+        if !sampler.count().is_finite() {
+            return Err(BrcdError(BrcdErrorEnum::Overflow));
+        }
         let ordering = sampler.sample_ordering(rng);
 
         // Inverse ordering: position of each local vertex in the sampled order.
@@ -584,7 +591,7 @@ where
 /// which is all `representative_dag` promises.
 ///
 /// # Errors
-/// As [`sample_dag`].
+/// [`BrcdErrorEnum::NotACpdag`] and [`BrcdErrorEnum::NotAcyclic`], as [`sample_dag`].
 ///
 /// # Preconditions
 /// As [`sample_dag`].

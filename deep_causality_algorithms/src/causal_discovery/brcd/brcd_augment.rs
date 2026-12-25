@@ -96,7 +96,7 @@ pub fn get_configurations_multi<N: Clone>(
 /// Returns the structural F-node-augmented graph for one completed configuration:
 /// a copy of `config` (its arcs and any remaining undirected edges) with a new
 /// `FNODE` vertex (index `config.num_vertices()`) and a directed arc
-/// `FNODE → root` for every `root` in `roots`. The payload is dropped (the
+/// `FNODE → root` for every distinct `root` in `roots`. The payload is dropped (the
 /// augmented graph is used only for Markov-equivalence-class sizing/sampling).
 ///
 /// # Errors
@@ -121,7 +121,7 @@ pub fn augmented_graph<N>(
             .expect("copying a canonical edge into a fresh graph cannot conflict");
     }
     // FNODE → each root.
-    for &root in roots {
+    for root in roots.iter().copied().collect::<BTreeSet<usize>>() {
         aug.add_arc(fnode, root)
             .expect("FNODE → root is a fresh edge to a new vertex");
     }

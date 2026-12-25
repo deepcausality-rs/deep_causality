@@ -35,7 +35,7 @@ use crate::brcd::brcd_dirichlet::dirichlet_logdensity;
 use crate::brcd::brcd_error::{BrcdError, BrcdErrorEnum};
 use crate::brcd::brcd_gaussian::{GaussianFamilyConfig, gaussian_family_logdensity};
 use crate::brcd::brcd_mapconfig::find_map_configs;
-use crate::brcd::brcd_project::{transpose, transpose_int};
+use crate::brcd::brcd_project::{build_discrete, columns_of, shape_2d, transpose, transpose_int};
 use crate::brcd::brcd_result::BrcdResult;
 use crate::dag_sampling::{mec_size, representative_dag, sample_dag};
 use deep_causality_algebra::RealField;
@@ -62,7 +62,9 @@ use rayon::prelude::*;
 /// # Errors
 /// * [`BrcdErrorEnum::DimensionMismatch`] if the datasets/graph disagree on
 ///   `num_vars`, the tensors are not 2-D, or `k` is not in `1..=num_vars`.
-/// * [`BrcdErrorEnum::EmptyData`] if there are no rows.
+/// * [`BrcdErrorEnum::EmptyData`] if either dataset has no rows.
+/// * [`BrcdErrorEnum::NonFiniteInput`] if a cell of continuous data is NaN or infinite.
+/// * [`BrcdErrorEnum::StateOutOfRange`] if a cell of discrete data is not a state.
 /// * any error from CPDAG learning, configuration enumeration, MEC sizing, or
 ///   family scoring.
 pub fn brcd_run<T, N>(
@@ -102,13 +104,18 @@ where
     if num_vars != num_vars2 || cpdag.num_vertices() != num_vars {
         return Err(BrcdError(BrcdErrorEnum::DimensionMismatch));
     }
-    let n_total = n_normal + n_anom;
-    if n_total == 0 {
+    if n_normal == 0 || n_anom == 0 {
         return Err(BrcdError(BrcdErrorEnum::EmptyData));
     }
+    let n_total = n_normal + n_anom;
     let k = config.num_root_causes;
     if k == 0 || k > num_vars {
         return Err(BrcdError(BrcdErrorEnum::DimensionMismatch));
+    }
+
+    let non_finite = |t: &CausalTensor<T>| t.as_slice().iter().any(|v| !v.is_finite());
+    if config.family == FamilyKind::Continuous && (non_finite(normal) || non_finite(anomalous)) {
+        return Err(BrcdError(BrcdErrorEnum::NonFiniteInput));
     }
 
     let fnode_idx = num_vars;
@@ -147,10 +154,11 @@ where
     // with `2^{du}` (config enumeration) and with the candidate count, so it is the
     // dominant cost — and the candidates are fully independent. Each candidate gets
     // its own deterministically-derived RNG seed (`candidate_seed`), so the result is
-    // identical regardless of evaluation order: the sampled member's likelihood is
-    // Markov-equivalence-invariant, hence which member is drawn never changes a
-    // candidate's score. Under the `parallel` feature the candidate map runs across
-    // CPU cores via `rayon` (this is where parallelism actually pays off — see
+    // identical regardless of evaluation order. The seed selects the member drawn from
+    // each class. The members of a class do not score every row alike, so the posterior
+    // varies slightly with the seed.
+    // Under the `parallel` feature the candidate map runs across CPU cores via
+    // `rayon` (this is where parallelism actually pays off — see
     // `brcd_mapconfig`/the eval harness); otherwise it is a plain sequential map.
     // `None` marks a candidate with no valid configuration (scored as −∞).
     #[cfg(feature = "parallel")]
@@ -269,10 +277,10 @@ where
     N: Clone + MaybeParallel,
 {
     // Strategy branch. `Full` (default) enumerates every valid cut configuration
-    // exactly (`2^{du}`). `MapPrune` replaces that with the `O(du)` greedy finder,
-    // whose config weight reuses the SAME production family scoring (`config_weight`
-    // → `ScoreCtx::score`) so the pruned ranking is consistent with Phases 2/3. The
-    // downstream tail (`augmented_graph`/`mec_size`/`sample_dag`) is identical.
+    // exactly (`2^{du}`). `MapPrune` replaces that with the greedy finder, whose
+    // config weight reuses the family scoring of Phase 2 (`config_weight` →
+    // `ScoreCtx::score`). The downstream tail (`augmented_graph`/`mec_size`/
+    // `sample_dag`) is identical.
     let configs: Vec<MixedGraph<N>> = match config.config_strategy {
         ConfigStrategy::Full => get_configurations_multi(cpdag, combo)?,
         ConfigStrategy::MapPrune => {
@@ -289,12 +297,14 @@ where
     for cfg in &configs {
         let aug = augmented_graph(cfg, combo)?;
         // Polynomial-time Clique-Picking MEC sizing + uniform sampling
-        // (`dag_sampling`). The MEC size is exact; the sampled member's likelihood
-        // is Markov-equivalence-invariant, so the ranking is preserved.
+        // (`dag_sampling`).
         sizes.push(mec_size::<T, ()>(&aug)?);
         dags.push(sample_dag::<T, (), _>(&aug, &mut rng)?);
     }
     let total = sizes.iter().fold(T::zero(), |a, &s| a + s);
+    if !total.is_finite() {
+        return Err(BrcdError(BrcdErrorEnum::Overflow));
+    }
     let tiny = from_f64::<T>(1e-300);
     let log_p_g: Vec<T> = sizes.iter().map(|&s| (s / total + tiny).ln()).collect();
     Ok(Some((dags, log_p_g)))
@@ -343,10 +353,9 @@ where
 ///
 /// The per-family log-likelihood is computed by [`ScoreCtx::score`] — the **exact**
 /// production scoring used in Phases 2/3 (`gaussian_family_logdensity` /
-/// `dirichlet_logdensity`) — so the finder's ranking is consistent with the full
-/// posterior. The representative DAG is used (not the RNG sampler) because the
-/// likelihood is Markov-equivalence-invariant and the finder must not perturb the
-/// candidate-by-candidate RNG stream that the Phase-1 tail threads.
+/// `dirichlet_logdensity`). The class size enters once here and once per row in the
+/// full posterior. The representative DAG is used (not the RNG sampler), so the
+/// weight does not depend on the seed.
 fn config_weight<T, N>(
     config: &MixedGraph<N>,
     combo: &[usize],
@@ -422,14 +431,6 @@ impl<T: RealField + FromPrimitive> ScoreCtx<'_, T> {
 
 // --- helpers ----------------------------------------------------------------
 
-/// Returns `(rows, cols)` for a 2-D tensor, else `DimensionMismatch`.
-fn shape_2d<T>(t: &CausalTensor<T>) -> Result<(usize, usize), BrcdError> {
-    match t.shape() {
-        [rows, cols] => Ok((*rows, *cols)),
-        _ => Err(BrcdError(BrcdErrorEnum::DimensionMismatch)),
-    }
-}
-
 /// Builds the `num_vars + 1` joint columns: each variable's normal-then-anomalous
 /// values, with the `FNODE` indicator column (`0.0` normal, `1.0` anomalous) last.
 fn joint_columns<T: RealField + FromPrimitive>(
@@ -439,50 +440,14 @@ fn joint_columns<T: RealField + FromPrimitive>(
     n_normal: usize,
     n_anom: usize,
 ) -> Vec<Vec<T>> {
-    let nd = normal.as_slice();
-    let ad = anomalous.as_slice();
-    let mut cols = Vec::with_capacity(num_vars + 1);
-    for j in 0..num_vars {
-        let mut col = Vec::with_capacity(n_normal + n_anom);
-        for i in 0..n_normal {
-            col.push(nd[i * num_vars + j]);
-        }
-        for i in 0..n_anom {
-            col.push(ad[i * num_vars + j]);
-        }
-        cols.push(col);
+    let mut cols = columns_of(normal, n_normal, num_vars);
+    for (col, rest) in cols.iter_mut().zip(columns_of(anomalous, n_anom, num_vars)) {
+        col.extend(rest);
     }
     let mut f = vec![T::zero(); n_normal];
     f.extend(std::iter::repeat_n(T::one(), n_anom));
     cols.push(f);
     cols
-}
-
-/// Rounds each column to non-negative integer states and infers each column's
-/// cardinality `K = max_state + 1`.
-fn build_discrete<T: RealField + FromPrimitive + ToPrimitive>(
-    columns: &[Vec<T>],
-) -> Result<(Vec<Vec<usize>>, Vec<usize>), BrcdError> {
-    let mut ints = Vec::with_capacity(columns.len());
-    let mut cards = Vec::with_capacity(columns.len());
-    for col in columns {
-        let mut ic = Vec::with_capacity(col.len());
-        let mut max_state = 0usize;
-        for &v in col {
-            let rounded = v.round();
-            if rounded < T::zero() {
-                return Err(BrcdError(BrcdErrorEnum::StateOutOfRange));
-            }
-            let s = rounded
-                .to_usize()
-                .ok_or(BrcdError(BrcdErrorEnum::StateOutOfRange))?;
-            max_state = max_state.max(s);
-            ic.push(s);
-        }
-        ints.push(ic);
-        cards.push(max_state + 1);
-    }
-    Ok((ints, cards))
 }
 
 /// All `k`-subsets of `0..n` in ascending lexicographic order (matching

@@ -11,4 +11,6 @@ mod mrmr_error_tests;
 #[cfg(test)]
 mod mrmr_generic_bound_tests;
 #[cfg(test)]
+mod mrmr_laws_tests;
+#[cfg(test)]
 mod mrmr_result_tests;

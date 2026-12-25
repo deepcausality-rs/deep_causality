@@ -9,24 +9,18 @@
 //! of the undirected edges **incident on the candidate set** — a space of size
 //! `2^{du}` (before validity filtering), where `du` is the number of incident
 //! undirected edges. [`get_configurations_multi`](crate::brcd::brcd_augment::get_configurations_multi)
-//! enumerates them all; this module finds, in `O(du)` configuration evaluations,
-//! the **dominant** configuration (the MAP cut) plus the small frontier of valid
-//! configurations a greedy coordinate walk visits.
+//! enumerates them all; this module climbs, in `O(du)` configuration evaluations
+//! per step, to a configuration that no single flip improves, and returns it with
+//! the other valid configurations the walk visits.
 //!
-//! The finder is a faithful port of the `valid_start` / `greedy` / `evaluate`
-//! prototype in `verification/brcd/brcd_heuristic_mapconfig.rs`, but it reuses the
-//! **production** config-weight function (a config's representative-DAG data
-//! log-likelihood plus `ln(mec_size)`) passed in by the driver, so the finder's
-//! ranking is consistent with the scoring in BRCD Phase 2/3.
-//!
-//! A configuration's weight is
+//! The driver passes the weight of a configuration:
 //!
 //! ```text
 //! w(config) = Σ_node logL(node | parents in the representative DAG over the data) + ln(mec_size(config))
 //! ```
 //!
-//! identical to the per-candidate term the full path assembles. The finder picks
-//! the argmax over an `O(du)` walk instead of an exhaustive `2^{du}` scan.
+//! The family likelihoods are those of BRCD Phase 2/3. The class size enters once
+//! here, and once per row in the mixture that Phase 3 assembles.
 //!
 //! For `du == 0` (a fully-directed candidate) the finder returns exactly the one
 //! valid configuration, so [`ConfigStrategy::MapPrune`](crate::brcd::ConfigStrategy::MapPrune)
@@ -36,6 +30,7 @@
 use crate::brcd::brcd_augment::incident_undirected_edges;
 use crate::brcd::brcd_error::{BrcdError, BrcdErrorEnum};
 use crate::brcd::brcd_validity::{baseline_parents, is_valid_configuration};
+use crate::dag_sampling::representative_dag;
 use deep_causality_algebra::RealField;
 use deep_causality_topology::MixedGraph;
 use std::collections::{BTreeMap, BTreeSet};
@@ -128,8 +123,9 @@ where
         Ok(Some(w))
     }
 
-    /// A valid starting orientation: all-out (bits 0), all-in (all set), then the
-    /// first valid single-bit flip from all-out. `None` if none is valid.
+    /// A valid starting orientation: all bits clear, all bits set, the first valid
+    /// single bit, then the orientation in a member of the equivalence class of the
+    /// CPDAG, which is valid for every CPDAG. `None` if `cpdag` has no member.
     fn valid_start(
         &self,
         du: usize,
@@ -148,19 +144,27 @@ where
                 return Ok(Some((bits, w)));
             }
         }
-        Ok(None)
+        let Ok(member) = representative_dag(self.cpdag) else {
+            return Ok(None);
+        };
+        let bits = self
+            .incident
+            .iter()
+            .enumerate()
+            .filter(|&(_, &(a, b))| member.parents(a).contains(&b))
+            .fold(0usize, |bits, (i, _)| bits | (1usize << i));
+        Ok(self.eval(bits, visited, evals)?.map(|w| (bits, w)))
     }
 }
 
-/// Finds the MAP cut configuration of `targets` against `cpdag` in `O(du)`
-/// configuration evaluations, returning the dominant configuration plus the
-/// frontier of valid configurations visited by the greedy coordinate walk.
+/// Climbs to a cut configuration of `targets` against `cpdag` that no single flip
+/// improves, in `O(du)` configuration evaluations per step, and returns it with the
+/// other valid configurations the walk visits.
 ///
-/// `weight` scores one Meek-completed configuration to its real-valued weight —
-/// the driver passes a closure that reuses production family scoring so the
-/// finder's ranking matches BRCD Phase 2/3. Higher is better.
+/// `weight` scores one Meek-completed configuration. Higher is better.
 ///
-/// The returned configurations are ranked best-first; `configs[0]` is the MAP cut.
+/// The returned configurations are ranked best-first. `configs[0]` is a local
+/// maximum of `weight`, and not always the global one.
 /// The list is deduplicated by orientation (a config re-visited across the walk is
 /// scored once). For `du == 0` exactly one configuration is returned (matching
 /// [`get_configurations_multi`](crate::brcd::brcd_augment::get_configurations_multi)
@@ -231,10 +235,8 @@ where
     };
 
     // Hill-climb: repeatedly take the best improving single-bit flip until none
-    // improves. Each pass is `O(du)` evaluations; the weight is bounded above by
-    // the (finite) MAP weight and strictly increases each accepted step, so the
-    // walk converges in `O(du)` passes — `O(du²)` evaluations worst case, near
-    // `O(du)` in practice.
+    // improves. Each pass is `O(du)` evaluations. The weight strictly increases with
+    // each accepted step, so no orientation recurs and the walk ends.
     loop {
         let mut best: Option<(usize, T)> = None;
         for j in 0..du {
@@ -256,7 +258,7 @@ where
         }
     }
 
-    // Rank the visited valid configs best-first; the MAP cut is first. The cache
+    // Rank the visited valid configs best-first. The cache
     // also holds the memoized invalid orientations (`None`), which are dropped here.
     let mut ranked: Vec<(usize, T)> = visited
         .into_iter()
