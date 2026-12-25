@@ -1,0 +1,28 @@
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor_network/causal_tensor_train/construct/cross.rs
+  s_98a5bd66dd13a5::t_3879717e2d29b2 37
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/causal_tensor_train_ops_tests.rs
+  s_98a5bd66dd13a5::t_3879717e2d29b2 7-8,291-403,442-443
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor_network/causal_tensor_train/api/norm.rs
+  s_98a5bd66dd13a5::t_3879717e2d29b2 1-192
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor_network/causal_tensor_train/api/mod.rs
+  s_98a5bd66dd13a5::t_3879717e2d29b2 22,53,55-69,71-87,89-109,330-333,336-340,352-354
+  s_98a5bd66dd13a5::t_daeae602942924 21
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/causal_tensor_train_scalar_tests.rs
+  s_98a5bd66dd13a5::t_3879717e2d29b2 76-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "30243deffeee01a56e3cc37b3790c0812e234b61",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
