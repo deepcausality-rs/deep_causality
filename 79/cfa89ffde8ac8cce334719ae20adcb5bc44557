@@ -1,0 +1,355 @@
+.cargo/mutants.toml
+  s_98a5bd66dd13a5::t_aff29c330f164f 868-889
+deep_causality_cfd/README.md
+  s_98a5bd66dd13a5::t_0cda7f54a0188a 355-358
+deep_causality_cfd/src/coordinate/blended.rs
+  s_98a5bd66dd13a5::t_b10f9a0ca3c847 22,37-40,42,51-52,54-56,167-168,186,241-242,273-274,298,317-319,360,425
+deep_causality_cfd/src/coordinate/body_fitted_3d.rs
+  s_98a5bd66dd13a5::t_936abff86e9149 27-30,32,81-83,97-103
+deep_causality_cfd/src/coordinate/cartesian.rs
+  s_98a5bd66dd13a5::t_1c163f98447931 13,43-44,52
+deep_causality_cfd/src/coordinate/cartesian_3d.rs
+  s_98a5bd66dd13a5::t_4b2b4cc73a929c 13,47-48,58
+deep_causality_cfd/src/coordinate/mod.rs
+  s_98a5bd66dd13a5::t_bd6717491d3236 26-29,78-114,183-184,194-196
+deep_causality_cfd/src/navigation/eskf.rs
+  s_98a5bd66dd13a5::t_28245dd5de76a2 19-22,108-112,130-138,142-143,153-160,178-180,183,204,216,220,222,239-243,253-254,260-268,285,374-375,382
+deep_causality_cfd/src/navigation/ins_error_state.rs
+  s_98a5bd66dd13a5::t_0e1c0fb06c53ac 25-26
+deep_causality_cfd/src/navigation/reentry_nav.rs
+  s_98a5bd66dd13a5::t_5ae44244beb3f3 88-92,103-107,247
+deep_causality_cfd/src/navigation/regime_switch.rs
+  s_98a5bd66dd13a5::t_674567e1049666 18-21,38-40,56-67
+deep_causality_cfd/src/solvers/dec/boundary/body_force_zone.rs
+  s_98a5bd66dd13a5::t_5694d62a8cd909 8-9,11,14,45-55
+deep_causality_cfd/src/solvers/dec/boundary/boundary_zone.rs
+  s_98a5bd66dd13a5::t_09338a519b5af8 8,14,35-36,49-57,68-69,110-111,120-133,143-147
+deep_causality_cfd/src/solvers/dec/boundary/inflow.rs
+  s_98a5bd66dd13a5::t_ef9c88864d500a 16,24-29,72-75
+deep_causality_cfd/src/solvers/dec/boundary/moving_wall.rs
+  s_98a5bd66dd13a5::t_8daaf47169df91 17,63-66
+deep_causality_cfd/src/solvers/dec/boundary/outflow.rs
+  s_98a5bd66dd13a5::t_f4f6704a47ea58 16,53-56,80-82
+deep_causality_cfd/src/solvers/dec/boundary/slip_wall.rs
+  s_98a5bd66dd13a5::t_601e4e2c2e4827 16,49-52
+deep_causality_cfd/src/solvers/dec/dec_ns_rate.rs
+  s_98a5bd66dd13a5::t_ade36e6c0ba6ea 14,33-34,44,105-106,149-186,195-197,231,258,328-329,342-345,364-365,483-486,492,507,514-525,535-538,544,669-673,775-776,780-782
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/mod.rs
+  s_98a5bd66dd13a5::t_1bb1edaeface05 6,18-20,27,43,45-46,125-127,137,162-184,197-205,215-230,239-243,285-287,290,293-297,299-301,323-327
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/seed.rs
+  s_98a5bd66dd13a5::t_43da2aecb60432 64-74
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/step.rs
+  s_98a5bd66dd13a5::t_d8d1abb8d4468f 50-53
+deep_causality_cfd/src/solvers/dec/diagnostics.rs
+  s_98a5bd66dd13a5::t_69a7bfe7d047ca 14-19,27,127-130,142-146,157-159,162-164,178-179,186-187,194-201
+deep_causality_cfd/src/solvers/dec/energy_budget.rs
+  s_98a5bd66dd13a5::t_ea181e504cef45 36-38
+deep_causality_cfd/src/solvers/dec/marcher.rs
+  s_98a5bd66dd13a5::t_016e6862d2d999 24-28,34-45
+deep_causality_cfd/src/solvers/dec/mod.rs
+  s_98a5bd66dd13a5::t_71c4b1a4a7c879 70-86
+deep_causality_cfd/src/solvers/dec/scalar_transport.rs
+  s_98a5bd66dd13a5::t_b00ddd13ca5b3a 24-25,29-34,45,51,67-68,83,253-257
+deep_causality_cfd/src/solvers/dec/surface_force.rs
+  s_98a5bd66dd13a5::t_5f32fbeeeede0c 15-21,24,27-29,76-90,122-123,133,143,153,155-157,166,174-176,178-179,181-183,187-191,195-202,206-217,219-235,238-254,257-262,267,269-270,276,281-283,325-326,336-337,339,376,378-379,383-384,391-395,402,404-425,427-435
+deep_causality_cfd/src/solvers/dec/uncertain_inflow/uncertain_boundary_source.rs
+  s_98a5bd66dd13a5::t_9b6d8b3f0c6435 91-92,94-96,102-111,137-138
+deep_causality_cfd/src/solvers/dec/uncertain_inflow/uncertain_inflow_zone.rs
+  s_98a5bd66dd13a5::t_7b6c589c212ccc 77-78,84-85
+deep_causality_cfd/src/solvers/qtt/compressible/euler_1d.rs
+  s_98a5bd66dd13a5::t_8ffaf558b0b603 24-30,44-46,135,172-177,179-183,205-210,226-230,240,244-246
+deep_causality_cfd/src/solvers/qtt/compressible/fitting.rs
+  s_98a5bd66dd13a5::t_cfb052c7aba855 15-18,107-108,110,189-208,222,224,226,235-236,243-247,273-274,282,293-294,322,341-342,395,410-411,419-423
+deep_causality_cfd/src/solvers/qtt/compressible/forcing.rs
+  s_98a5bd66dd13a5::t_9ee38f11b3b320 24-28,31,58-60,77-84,107,114-118
+deep_causality_cfd/src/solvers/qtt/compressible/imex.rs
+  s_98a5bd66dd13a5::t_3a4d25d094c22c 14,28-32,75-77,95-111,201-202,211-215,244-245,247-248,257-261,263-267
+deep_causality_cfd/src/solvers/qtt/compressible/marcher_2d.rs
+  s_98a5bd66dd13a5::t_7119131545bf21 34-39,82-85,87-89,97,99-104,107,143,184-186,225,235,295-297
+deep_causality_cfd/src/solvers/qtt/compressible/marcher_3d.rs
+  s_98a5bd66dd13a5::t_78e8d76e586b61 18-20,69-71,80,131,179-181,221,235
+deep_causality_cfd/src/solvers/qtt/compressible/marcher_3d_fitted.rs
+  s_98a5bd66dd13a5::t_e63521af7b91bc 31-33,73-75,84,154,192,234-236,276,302-303,327-329,331,385-386,389-393,411-416,437-440,442-454,470
+deep_causality_cfd/src/solvers/qtt/compressible/mod.rs
+  s_98a5bd66dd13a5::t_fc708412471648 39-40,56-100
+deep_causality_cfd/src/solvers/qtt/immersed_2d.rs
+  s_98a5bd66dd13a5::t_e5657b5407fa90 61-63,94-105,181-183,194
+deep_causality_cfd/src/solvers/qtt/incompressible_2d.rs
+  s_98a5bd66dd13a5::t_b949cb7ec69d08 7-12,39-40,77-78,94-98,239,242-244,248,250,260,263-282
+deep_causality_cfd/src/solvers/qtt/mod.rs
+  s_98a5bd66dd13a5::t_fcd09881a81d9c 30,70-72,74-76,85-97
+deep_causality_cfd/src/solvers/qtt/observe.rs
+  s_98a5bd66dd13a5::t_621262e1f91236 13-17,20-22,24,38-39,44-50,57,66-67,84-91,137-138,151,176,198,204,206-209,223-224,235-239,295-296,312-316
+deep_causality_cfd/src/tensor_bridge/acoustic_inverse.rs
+  s_98a5bd66dd13a5::t_6006d572a78295 17,19-20,25,27,29,34-36,41-48,69,87,109,124-127,132-134,136-137,141,144-145,155,180-189,227,303
+deep_causality_cfd/src/tensor_bridge/mask.rs
+  s_98a5bd66dd13a5::t_3a3d4d3a0b72ef 19-23,66-67,86-90,120-131,137-139,152,182-183,201-205,231-232,249
+deep_causality_cfd/src/tensor_bridge/operators.rs
+  s_98a5bd66dd13a5::t_25a0e1531cbb55 17-26,101-102,105,114,126-127,136
+deep_causality_cfd/src/tensor_bridge/projection.rs
+  s_98a5bd66dd13a5::t_b5ea92256932f3 14-17
+deep_causality_cfd/src/theories/compressible_ns.rs
+  s_98a5bd66dd13a5::t_0208cb56c4cb06 13,36-40,52,72-74,94,98,105-106
+deep_causality_cfd/src/theories/euler.rs
+  s_98a5bd66dd13a5::t_977423bdeadaa2 17-19,35-37,52,56
+deep_causality_cfd/src/theories/incompressible_dec.rs
+  s_98a5bd66dd13a5::t_da8c8c238117a8 50-53,59-65
+deep_causality_cfd/src/theories/incompressible_ns.rs
+  s_98a5bd66dd13a5::t_77f286bf467856 22-24,48-50,68,72
+deep_causality_cfd/src/theories/mod.rs
+  s_98a5bd66dd13a5::t_4cbc8835e3bf4e 12-13
+deep_causality_cfd/src/theories/stokes.rs
+  s_98a5bd66dd13a5::t_fca99aa5aec0ae 18-21,37-39,54,58
+deep_causality_cfd/src/traits/metric_provider.rs
+  s_98a5bd66dd13a5::t_a016c5ec2f463f 11
+deep_causality_cfd/src/traits/metric_provider_3d.rs
+  s_98a5bd66dd13a5::t_531a51aa0d91cc 7,12
+deep_causality_cfd/src/traits/solver.rs
+  s_98a5bd66dd13a5::t_a8997faa4fc323 10-13
+deep_causality_cfd/src/types/flow/blackout.rs
+  s_98a5bd66dd13a5::t_f5c05e0741c151 49-58,121-122,366-370,490-498,532-534,536-540
+deep_causality_cfd/src/types/flow/carrier.rs
+  s_98a5bd66dd13a5::t_ef11f7eaea3837 21,72-81,189,192,201,241-251,300-301,340-341,343-355,380,416,435-436,451-452,458-460,486,489,547-549,551,690,828-831,851,867-868,870-871,874,886,888-890
+deep_causality_cfd/src/types/flow/compressible_march_run.rs
+  s_98a5bd66dd13a5::t_17b0317fed4b8e 75,93-102,129-166,210-214,263-271,362-375,442-443,462-463,467,491-498,501-506,513,516-524,538-541,543-546,696,723-725,727,735-736
+deep_causality_cfd/src/types/flow/corridor/branch.rs
+  s_98a5bd66dd13a5::t_472d1a5230c33f 57,191-194,196
+deep_causality_cfd/src/types/flow/corridor/envelope.rs
+  s_98a5bd66dd13a5::t_be8ed8735581a9 12,14,17,27,29,44
+deep_causality_cfd/src/types/flow/corridor/gate.rs
+  s_98a5bd66dd13a5::t_7a7171d512fbb6 26-28,128-130,178,200-201,219-220,235-236,263,282-290,293-295,312-317
+deep_causality_cfd/src/types/flow/corridor/mod.rs
+  s_98a5bd66dd13a5::t_20342fbb9e37e3 49-50,54,59-60
+deep_causality_cfd/src/types/flow/corridor/regime.rs
+  s_98a5bd66dd13a5::t_7939a6c8d504ae 233-236,238,244,246-249,255,274-277,279,281,284-295,339,341
+deep_causality_cfd/src/types/flow/corridor/trajectory_nav.rs
+  s_98a5bd66dd13a5::t_b490b8e4256045 10-11,33-34,72-88,128,131-136,145-147
+deep_causality_cfd/src/types/flow/coupled_march.rs
+  s_98a5bd66dd13a5::t_ef5820c348bf3e 92-93,96,118,131,147-148,161-162,167-169,182-183,185-187,195-196,198-200
+deep_causality_cfd/src/types/flow/coupling.rs
+  s_98a5bd66dd13a5::t_05800fbdb6193d 31,457,460-464,467,469,474-478,573
+deep_causality_cfd/src/types/flow/duct_march_run.rs
+  s_98a5bd66dd13a5::t_95698d5d331775 37-42
+deep_causality_cfd/src/types/flow/finite_rate_ionization.rs
+  s_98a5bd66dd13a5::t_6fcd68d28cb91a 30,54-69,165-168
+deep_causality_cfd/src/types/flow/flight_sensors.rs
+  s_98a5bd66dd13a5::t_7bcc95c9d35f23 121-126
+deep_causality_cfd/src/types/flow/frequency.rs
+  s_98a5bd66dd13a5::t_c1be99c41459fa 13-16,23-29,34-36,45-47,49,52-54,68-73
+deep_causality_cfd/src/types/flow/march_run.rs
+  s_98a5bd66dd13a5::t_e78270e5e89719 506,518-521,562,581-583
+deep_causality_cfd/src/types/flow/march_state.rs
+  s_98a5bd66dd13a5::t_081a8baf30dd5c 10,17-20,35-36,42,47-63,87-88,94-96,103-104,110
+deep_causality_cfd/src/types/flow/mms.rs
+  s_98a5bd66dd13a5::t_97317f36efb001 22-26,101-102,153-157,175-177,193-196
+deep_causality_cfd/src/types/flow/operator_study.rs
+  s_98a5bd66dd13a5::t_b6a7bb418ddb41 11-12,75-78,107-112,115-121,124-130,186,196
+deep_causality_cfd/src/types/flow/qtt_march_run.rs
+  s_98a5bd66dd13a5::t_de18846c939a90 226-227,407,424,437-438,508,577
+deep_causality_cfd/src/types/flow/report.rs
+  s_98a5bd66dd13a5::t_2515170b15ba32 64-65,172-180,185
+deep_causality_cfd/src/types/flow/retropropulsion.rs
+  s_98a5bd66dd13a5::t_4b9f8373c875db 98-104,106-145,160,177,179,188,199,201,214-215,220,231-233,288,299-301,505-506,626,636-639,655-656,658-660,662-668,709-710,712-718,720-724
+deep_causality_cfd/src/types/flow/state_snapshot.rs
+  s_98a5bd66dd13a5::t_81ff9cacaaef76 19-20,46,48-49,100-132,326-328,338,345,354,358,384,397,426,437,443-444,494-495,507,510-511,513,517,520,522,524,536
+deep_causality_cfd/src/types/flow/study/mod.rs
+  s_98a5bd66dd13a5::t_7774eec18d00ed 70
+deep_causality_cfd/src/types/flow/study/origin_fork.rs
+  s_98a5bd66dd13a5::t_4fe2f4fe92716f 18,178-179,205,209-214,221-227,229-235,237-249
+deep_causality_cfd/src/types/flow/throttle_guidance.rs
+  s_98a5bd66dd13a5::t_02aa7494db2ef0 157-167,308,314,319,336,338,401-405,416-442,506
+deep_causality_cfd/src/types/flow/verify.rs
+  s_98a5bd66dd13a5::t_0366eb750faac3 38-40,43-48,92-97,123,127-132
+deep_causality_cfd/src/types/flow_config/compressible_march_config.rs
+  s_98a5bd66dd13a5::t_10a70765c37049 20,142-156,473-474,530-532,540-545,566-569,577-585,648-653,659-695,704,707-708,711
+deep_causality_cfd/src/types/flow_config/manufactured.rs
+  s_98a5bd66dd13a5::t_bad2db4854ca2b 20,62-65,261-263,270-276
+deep_causality_cfd/src/types/flow_config/march_builder.rs
+  s_98a5bd66dd13a5::t_74a69cf4f48fc5 28,167-169,179-185
+deep_causality_cfd/src/types/flow_config/mesh.rs
+  s_98a5bd66dd13a5::t_72f83d690f8851 7,109-147,153,182-184,230-232,234
+deep_causality_cfd/src/types/flow_config/mod.rs
+  s_98a5bd66dd13a5::t_a73d5e9481cc32 27
+deep_causality_cfd/src/types/flow_config/qtt_march_config.rs
+  s_98a5bd66dd13a5::t_52253f8573d44f 16,266-267,272,312-315,327,337-359,371
+deep_causality_cfd/src/types/flow_config/seed.rs
+  s_98a5bd66dd13a5::t_3913262ff1130e 8,20,72-79,83,107-111
+deep_causality_cfd/src/types/flow_config/validate.rs
+  s_98a5bd66dd13a5::t_56479cb0592c06 1-58
+deep_causality_cfd/src/types/keyed_table.rs
+  s_98a5bd66dd13a5::t_c1c04bcb7aa2b3 71-72,92-96,127-130,156,160-168
+deep_causality_cfd/src/types/mod.rs
+  s_98a5bd66dd13a5::t_8f8138a0980e3a 6
+deep_causality_cfd/tests/coordinate/blended_tests.rs
+  s_98a5bd66dd13a5::t_a321f75e7d97ab 10,12,14,319-470
+deep_causality_cfd/tests/coordinate/body_fitted_3d_tests.rs
+  s_98a5bd66dd13a5::t_56fc8137193bb1 134-207
+deep_causality_cfd/tests/coordinate/body_fitted_tests.rs
+  s_98a5bd66dd13a5::t_e18ad0bbd627a9 171-235
+deep_causality_cfd/tests/coordinate/cartesian_3d_tests.rs
+  s_98a5bd66dd13a5::t_95a29e230c749f 115-153
+deep_causality_cfd/tests/coordinate/metric_provider_tests.rs
+  s_98a5bd66dd13a5::t_14b517a72371ce 123-154
+deep_causality_cfd/tests/navigation/closed_loop_tests.rs
+  s_98a5bd66dd13a5::t_0e05e01b1dd967 126-149
+deep_causality_cfd/tests/navigation/eskf_tests.rs
+  s_98a5bd66dd13a5::t_d7b654f563b613 11,13,20-24,519-732
+deep_causality_cfd/tests/navigation/ins_error_state_tests.rs
+  s_98a5bd66dd13a5::t_ad7601fb2ba0f9 96-145
+deep_causality_cfd/tests/navigation/nav_sensors_tests.rs
+  s_98a5bd66dd13a5::t_cb7cebd954f0e4 48-53
+deep_causality_cfd/tests/navigation/reentry_nav_tests.rs
+  s_98a5bd66dd13a5::t_072a7f81c80feb 378-503
+deep_causality_cfd/tests/navigation/regime_switch_tests.rs
+  s_98a5bd66dd13a5::t_06b85935e5d521 128-159
+deep_causality_cfd/tests/solvers/dec/dec_ns_solver/run_tests.rs
+  s_98a5bd66dd13a5::t_2425b095a13404 50-53,57
+deep_causality_cfd/tests/solvers/dec/dec_ns_solver/step_tests.rs
+  s_98a5bd66dd13a5::t_0f4d9fc0316a6c 11,219-294
+deep_causality_cfd/tests/solvers/dec/dec_ns_solver/wall_bounded_tests.rs
+  s_98a5bd66dd13a5::t_dc966069bc359c 100,102-114
+deep_causality_cfd/tests/solvers/dec/diagnostics_tests.rs
+  s_98a5bd66dd13a5::t_1c8ef4361498fc 13-14,16,101-102,104-115,130-131,203-455
+deep_causality_cfd/tests/solvers/dec/energy_budget_tests.rs
+  s_98a5bd66dd13a5::t_49d2499b411ef5 13-15,210-258
+deep_causality_cfd/tests/solvers/dec/mod.rs
+  s_98a5bd66dd13a5::t_92d05073342cd5 29-30,38,42-43,49-50,55-56
+deep_causality_cfd/tests/solvers/dec/open_boundary_tests.rs
+  s_98a5bd66dd13a5::t_a17c704e2f09f6 1-406
+deep_causality_cfd/tests/solvers/dec/scalar_transport_tests.rs
+  s_98a5bd66dd13a5::t_cee496214bb577 281-452
+deep_causality_cfd/tests/solvers/dec/surface_force_tests.rs
+  s_98a5bd66dd13a5::t_cdd0b58d1019d2 111-128,536-710
+deep_causality_cfd/tests/solvers/dec/taylor_green_2d_tests.rs
+  s_98a5bd66dd13a5::t_2f3eacd68a22fe 11-12
+deep_causality_cfd/tests/solvers/dec/uncertain_boundary_source_f32_tests.rs
+  s_98a5bd66dd13a5::t_a4aebb702344b6 6,61
+deep_causality_cfd/tests/solvers/dec/uncertain_boundary_source_tests.rs
+  s_98a5bd66dd13a5::t_578411b7da645d 106,162-202
+deep_causality_cfd/tests/solvers/dec/unequal_spacing_tests.rs
+  s_98a5bd66dd13a5::t_c97fc2a0371af2 1-191
+deep_causality_cfd/tests/solvers/dec/wrappers_tests.rs
+  s_98a5bd66dd13a5::t_f1c5dea956fbbb 51-52,69-70
+deep_causality_cfd/tests/solvers/dec_config/dec_config_tests.rs
+  s_98a5bd66dd13a5::t_6de86b284e97e2 10,140-178
+deep_causality_cfd/tests/solvers/qtt/compressible_fitting_tests.rs
+  s_98a5bd66dd13a5::t_8547ceb30d3944 63-64,70-103,360-448
+deep_causality_cfd/tests/solvers/qtt/compressible_forcing_tests.rs
+  s_98a5bd66dd13a5::t_ae5e5b3eb94efa 129-156
+deep_causality_cfd/tests/solvers/qtt/compressible_imex_tests.rs
+  s_98a5bd66dd13a5::t_004f55c912d39f 201-297
+deep_causality_cfd/tests/solvers/qtt/compressible_marcher2d_tests.rs
+  s_98a5bd66dd13a5::t_165a0b20454a8d 296-475
+deep_causality_cfd/tests/solvers/qtt/compressible_marcher3d_fitted_tests.rs
+  s_98a5bd66dd13a5::t_94c661a8dffa40 188-190,218,438-521
+deep_causality_cfd/tests/solvers/qtt/compressible_marcher3d_tests.rs
+  s_98a5bd66dd13a5::t_cba8ad90f76dd0 11-12,197-364
+deep_causality_cfd/tests/solvers/qtt/compressible_tests.rs
+  s_98a5bd66dd13a5::t_552e39f5870964 7,10,264-419
+deep_causality_cfd/tests/solvers/qtt/immersed_2d_tests.rs
+  s_98a5bd66dd13a5::t_fed2076eaba7d1 334-400
+deep_causality_cfd/tests/solvers/qtt/incompressible_2d_tests.rs
+  s_98a5bd66dd13a5::t_2c4600f32a8031 237-333
+deep_causality_cfd/tests/solvers/qtt/observe_tests.rs
+  s_98a5bd66dd13a5::t_223adf9736321b 10,67-76,86-87,241-333
+deep_causality_cfd/tests/solvers/qtt/qtt_linear_tests.rs
+  s_98a5bd66dd13a5::t_2047fa13d17006 108-150
+deep_causality_cfd/tests/tensor_bridge/acoustic_inverse_tests.rs
+  s_98a5bd66dd13a5::t_5178fc04ab7b77 11,13-15,17,101,103,309-431
+deep_causality_cfd/tests/tensor_bridge/codec_tests.rs
+  s_98a5bd66dd13a5::t_b8b5a34efbca04 6-8,85-117
+deep_causality_cfd/tests/tensor_bridge/mask_tests.rs
+  s_98a5bd66dd13a5::t_d77d920edda0cd 6,269-377
+deep_causality_cfd/tests/tensor_bridge/operators_2d_tests.rs
+  s_98a5bd66dd13a5::t_678b2d7c5e6034 102-141
+deep_causality_cfd/tests/tensor_bridge/operators_3d_tests.rs
+  s_98a5bd66dd13a5::t_58389f5cadaa4a 187-234
+deep_causality_cfd/tests/tensor_bridge/operators_tests.rs
+  s_98a5bd66dd13a5::t_52d79569cf9ee7 6-10,134-197
+deep_causality_cfd/tests/tensor_bridge/projection_tests.rs
+  s_98a5bd66dd13a5::t_c88caaee99ac7a 105-130,132-147,149-178,180-186
+deep_causality_cfd/tests/theories/incompressible_dec_tests.rs
+  s_98a5bd66dd13a5::t_2f43403b0a91e5 69-114
+deep_causality_cfd/tests/theories/wrappers_tests.rs
+  s_98a5bd66dd13a5::t_fb0d78d2bedaab 10,12-14,16-18,130-278
+deep_causality_cfd/tests/types/ambient_tests.rs
+  s_98a5bd66dd13a5::t_1441ec1ef83d52 10-12,45-66
+deep_causality_cfd/tests/types/flow/blackout_tests.rs
+  s_98a5bd66dd13a5::t_71db5d1308ce75 38-44,149-150,152,155-156,569-674
+deep_causality_cfd/tests/types/flow/compressible_march_run/audit_tests.rs
+  s_98a5bd66dd13a5::t_d9245b0b656c7b 9,11-12,276-357
+deep_causality_cfd/tests/types/flow/compressible_march_run/carrier_tests.rs
+  s_98a5bd66dd13a5::t_4f1419c49189d0 11-12,14-16,50-56,58-83,85-87,89,297-361
+deep_causality_cfd/tests/types/flow/compressible_march_run/fork_tests.rs
+  s_98a5bd66dd13a5::t_6fa46002867673 9-12,14-15,352-489
+deep_causality_cfd/tests/types/flow/compressible_march_run/imprint_tests.rs
+  s_98a5bd66dd13a5::t_1c95a64a444f39 48,52,71-73,155-203
+deep_causality_cfd/tests/types/flow/compressible_march_run/study_tests.rs
+  s_98a5bd66dd13a5::t_160c17ab2f8ca5 205-243
+deep_causality_cfd/tests/types/flow/corridor/burn_tests.rs
+  s_98a5bd66dd13a5::t_2b490e2fe0e458 323-385
+deep_causality_cfd/tests/types/flow/corridor/gate_tests.rs
+  s_98a5bd66dd13a5::t_9258e3a02f901f 98-140
+deep_causality_cfd/tests/types/flow/corridor/lift_tests.rs
+  s_98a5bd66dd13a5::t_d2d2cc351386d1 10-11,13,174-240
+deep_causality_cfd/tests/types/flow/corridor/navigation_tests.rs
+  s_98a5bd66dd13a5::t_f05e803f9e5d3e 272-290
+deep_causality_cfd/tests/types/flow/corridor/regime_tests.rs
+  s_98a5bd66dd13a5::t_7ab5d0d8dbeef7 329-390
+deep_causality_cfd/tests/types/flow/coupling_tests.rs
+  s_98a5bd66dd13a5::t_54d4f43eee36e8 174,176-209
+deep_causality_cfd/tests/types/flow/duct_march_tests.rs
+  s_98a5bd66dd13a5::t_70902d2eea2f59 177-239
+deep_causality_cfd/tests/types/flow/finite_rate_ionization_tests.rs
+  s_98a5bd66dd13a5::t_815c6a57ea0aa1 12,14,267-323
+deep_causality_cfd/tests/types/flow/flight_sensors_tests.rs
+  s_98a5bd66dd13a5::t_c1b4c2ded169e4 173-224
+deep_causality_cfd/tests/types/flow/frequency_tests.rs
+  s_98a5bd66dd13a5::t_267daf92e2b54b 61-136
+deep_causality_cfd/tests/types/flow/march_run_tests.rs
+  s_98a5bd66dd13a5::t_3a7ab51c7da1db 11-13,243-325
+deep_causality_cfd/tests/types/flow/mms_tests.rs
+  s_98a5bd66dd13a5::t_5a53c4a33dbb1b 86-174
+deep_causality_cfd/tests/types/flow/operator_study_tests.rs
+  s_98a5bd66dd13a5::t_f6fe4ebf51691b 49-97
+deep_causality_cfd/tests/types/flow/qtt_march_pause_tests.rs
+  s_98a5bd66dd13a5::t_68b62e7c11b531 248-303
+deep_causality_cfd/tests/types/flow/retropropulsion_tests.rs
+  s_98a5bd66dd13a5::t_de38ff92bc138d 754-924
+deep_causality_cfd/tests/types/flow/state_snapshot_tests.rs
+  s_98a5bd66dd13a5::t_daafe27efc21b7 18,295-420
+deep_causality_cfd/tests/types/flow/throttle_guidance_tests.rs
+  s_98a5bd66dd13a5::t_09dd9b7a7dd972 517-666
+deep_causality_cfd/tests/types/flow/verify_tests.rs
+  s_98a5bd66dd13a5::t_ea409467ffbc00 121-233
+deep_causality_cfd/tests/types/flow_config/compressible_march_config_tests.rs
+  s_98a5bd66dd13a5::t_f78df549b8388b 228-321
+deep_causality_cfd/tests/types/flow_config/manufactured_tests.rs
+  s_98a5bd66dd13a5::t_24e486c68b14e9 154-170
+deep_causality_cfd/tests/types/flow_config/march_builder_tests.rs
+  s_98a5bd66dd13a5::t_4334456c0c06fb 9,42-70
+deep_causality_cfd/tests/types/flow_config/mesh_tests.rs
+  s_98a5bd66dd13a5::t_8fe2a4bc1c842d 44-45,58-71,131-185
+deep_causality_cfd/tests/types/flow_config/qtt_march_config_tests.rs
+  s_98a5bd66dd13a5::t_fc7df602e9624d 7,186-248
+deep_causality_cfd/tests/types/flow_config/seed_tests.rs
+  s_98a5bd66dd13a5::t_20dd376f250d1e 228-292
+deep_causality_cfd/tests/types/keyed_table_tests.rs
+  s_98a5bd66dd13a5::t_963653e513ff7b 11-12,128-179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "79cfa89ffde8ac8cce334719ae20adcb5bc44557",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
