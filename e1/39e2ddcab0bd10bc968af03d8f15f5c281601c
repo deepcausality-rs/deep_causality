@@ -1,0 +1,39 @@
+deep_causality_unified_math/deep_causality_num_complex/tests/complex/quaternion_number/analytic_tests.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 13,721-820
+  s_98a5bd66dd13a5::t_8777fb080b0778 821-822
+deep_causality_unified_math/deep_causality_num_complex/tests/complex/complex_number/extreme_magnitude_tests.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 218-228
+deep_causality_unified_math/deep_causality_num_complex/tests/complex/quaternion_number/algebra_law_tests.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 186-206
+deep_causality_unified_math/deep_causality_num_complex/src/complex/quaternion_number/ops.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 237-246,254-283,301,306,311,355
+deep_causality_unified_math/deep_causality_num_complex/tests/complex/octonion_number/algebra_law_tests.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 270-286
+deep_causality_unified_math/deep_causality_num_complex/src/complex/octonion_number/arithmetic.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 445
+deep_causality_unified_math/deep_causality_num_complex/src/complex/octonion_number/ops_shared.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 44-45,52-53
+  s_98a5bd66dd13a5::t_da66b24c9dcf0c 54-55
+deep_causality_unified_math/deep_causality_num_complex/src/complex/scaling.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 80-81,83-88,102-120,123-141,143
+deep_causality_unified_math/deep_causality_num_complex/src/complex/quaternion_number/arithmetic.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 120-125
+deep_causality_unified_math/deep_causality_num_complex/src/complex/complex_number/arithmetic.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e139e2ddcab0bd10bc968af03d8f15f5c281601c",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
