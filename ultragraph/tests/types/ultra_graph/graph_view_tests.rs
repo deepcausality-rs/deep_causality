@@ -392,3 +392,45 @@ fn test_dynamic_graph_debug_output() {
         "UltraGraphContainer { state: Dynamic(DynamicGraph { nodes: [Some(7)], edges: [[]], root_index: None, live_edges: 0 }) }"
     );
 }
+
+/// A graph with no live node is empty in both states, whatever root `from_parts` was given.
+#[test]
+fn test_is_empty_ignores_a_root_that_holds_no_node() {
+    let g: DynamicGraph<u8, ()> = DynamicGraph::from_parts((vec![None], vec![vec![]], Some(0)));
+    assert!(g.is_empty());
+    assert!(g.freeze().is_empty());
+}
+
+/// The two storage types report their own state; the container answers from its variant.
+#[test]
+fn test_the_storage_types_report_whether_they_are_frozen() {
+    let dynamic: DynamicGraph<u8, ()> = DynamicGraph::new();
+    assert!(!dynamic.is_frozen());
+    let frozen = dynamic.freeze();
+    assert!(frozen.is_frozen());
+    assert!(!frozen.unfreeze().is_frozen());
+}
+
+/// The frozen form depends on the edges and not on the order they were added in: both adjacency
+/// directions are sorted by position, then key. `Debug` prints both.
+#[test]
+fn test_the_frozen_form_does_not_depend_on_the_insertion_order() {
+    let edge = |target, kind| (target, Keyed { kind, weight: 7 });
+    let frozen = |list: Vec<(usize, Keyed)>| {
+        let edges = vec![list, vec![], vec![]];
+        format!(
+            "{:?}",
+            DynamicGraph::from_parts((vec![Some(0u8); 3], edges, None)).freeze()
+        )
+    };
+    let mut list = vec![
+        edge(1, Kind::A),
+        edge(1, Kind::B),
+        edge(2, Kind::A),
+        edge(2, Kind::B),
+    ];
+    let ascending = frozen(list.clone());
+    list.reverse();
+    let descending = frozen(list);
+    assert_eq!(ascending, descending);
+}

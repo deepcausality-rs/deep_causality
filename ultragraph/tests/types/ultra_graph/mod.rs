@@ -18,6 +18,8 @@ mod graph_algo_bridges_tests;
 #[cfg(test)]
 mod graph_algo_centrality_tests;
 #[cfg(test)]
+mod graph_algo_oracle_tests;
+#[cfg(test)]
 mod graph_algo_pathfinder_tests;
 #[cfg(test)]
 mod graph_algo_structural_tests;
