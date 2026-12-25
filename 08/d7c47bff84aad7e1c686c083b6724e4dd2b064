@@ -1,0 +1,40 @@
+deep_causality_unified_math/deep_causality_stats/tests/errors/stats_error_tests.rs
+  s_98a5bd66dd13a5::t_3879717e2d29b2 17,39-42,92-94
+  s_98a5bd66dd13a5::t_cb6e2cf0feda4f 95
+deep_causality_algorithms/tests/causal_discovery/brcd/gaussian_tests.rs
+  s_98a5bd66dd13a5::t_3879717e2d29b2 103-115
+deep_causality_algorithms/tests/causal_discovery/brcd/error_tests.rs
+  s_98a5bd66dd13a5::t_3879717e2d29b2 19
+deep_causality_physics/tests/error/physics_error_tests.rs
+  s_98a5bd66dd13a5::t_3879717e2d29b2 261-268
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/ridge_tests.rs
+  s_98a5bd66dd13a5::t_3879717e2d29b2 1778,1794-1819
+  s_98a5bd66dd13a5::t_ee94eed89f1fc4 1820
+deep_causality_unified_math/deep_causality_stats/src/errors/stats_error/mod.rs
+  s_98a5bd66dd13a5::t_3879717e2d29b2 16,35-37,92-98,141
+deep_causality_unified_math/deep_causality_stats/src/algorithms/ridge.rs
+  s_98a5bd66dd13a5::t_3879717e2d29b2 20-25,32-40,157-158,181,235-238,308-309,323
+deep_causality_algorithms/src/causal_discovery/brcd/brcd_error.rs
+  s_98a5bd66dd13a5::t_3879717e2d29b2 45-47,93-94
+  s_98a5bd66dd13a5::t_e41a70133380d7 95
+deep_causality_unified_math/deep_causality_stats/README.md
+  s_98a5bd66dd13a5::t_3879717e2d29b2 124
+deep_causality_algorithms/src/causal_discovery/brcd/brcd_gaussian.rs
+  s_98a5bd66dd13a5::t_3879717e2d29b2 97-99,136-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "08d7c47bff84aad7e1c686c083b6724e4dd2b064",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
