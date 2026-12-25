@@ -44,7 +44,7 @@ pub(crate) fn twiddle<R: FftScalar>(k: usize, n: usize) -> Complex<R> {
 }
 
 /// `a·b mod n`, formed in 64 bits, or in 128 where the product does not fit: that of two indices
-/// passes a 32-bit `usize` at a length of 65 536 and a `u64` at `2³²`.
+/// below `n` fits a `u32` up to `n = 65 536` and a `u64` up to `n = 2³²`.
 pub(crate) fn mul_mod(a: usize, b: usize, n: usize) -> usize {
     match (a as u64).checked_mul(b as u64) {
         Some(product) => (product % n as u64) as usize,
