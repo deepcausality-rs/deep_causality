@@ -3,13 +3,13 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! Staged builder for [`SurdLoaderConfig`]. The five required fields are
+//! Staged builder for [`SurdLoaderConfig`]. The six required fields are
 //! sequential stages; the optional `exclude_indices` / `csv` and `build()` live on
 //! the final ready stage. The pipeline precision `T` is pinned at
 //! `build_surd_config::<T>()` and threaded through the stages.
 
 use crate::types::cdl_config_builder::check_file_exists;
-use crate::{CdlError, CsvConfig, SurdAnalyzeConfig, SurdLoaderConfig};
+use crate::{CdlError, CsvConfig, PreprocessError, SurdAnalyzeConfig, SurdLoaderConfig};
 use deep_causality_algorithms::surd::MaxOrder;
 use std::marker::PhantomData;
 
@@ -41,7 +41,8 @@ pub struct SurdConfigNeedsTarget<T> {
 }
 
 impl<T> SurdConfigNeedsTarget<T> {
-    /// Sets the target column index (required).
+    /// Sets the target column index (required). It counts the columns of the loaded table, which
+    /// lacks the excluded ones.
     pub fn with_target_index(self, target_index: usize) -> SurdConfigNeedsNumFeatures<T> {
         SurdConfigNeedsNumFeatures {
             path: self.path,
@@ -60,8 +61,8 @@ pub struct SurdConfigNeedsNumFeatures<T> {
 
 impl<T> SurdConfigNeedsNumFeatures<T> {
     /// Sets the number of features MRMR selects (required).
-    pub fn with_num_features(self, num_features: usize) -> SurdConfigNeedsMaxOrder<T> {
-        SurdConfigNeedsMaxOrder {
+    pub fn with_num_features(self, num_features: usize) -> SurdConfigNeedsNumBins<T> {
+        SurdConfigNeedsNumBins {
             path: self.path,
             target_index: self.target_index,
             num_features,
@@ -70,11 +71,38 @@ impl<T> SurdConfigNeedsNumFeatures<T> {
     }
 }
 
-/// Stage 3: needs the SURD max interaction order.
+/// Stage 3: needs the number of bins.
+pub struct SurdConfigNeedsNumBins<T> {
+    path: String,
+    target_index: usize,
+    num_features: usize,
+    _precision: PhantomData<T>,
+}
+
+impl<T> SurdConfigNeedsNumBins<T> {
+    /// Sets the largest number of states per column in the SURD step (required, at least two).
+    ///
+    /// The target and each selected feature with more distinct values are divided into this many
+    /// bins of equal width; a column with fewer keeps its values. The table that SURD decomposes
+    /// has up to `num_bins^(num_features + 1)` cells, so the data should have many times as many
+    /// rows.
+    pub fn with_num_bins(self, num_bins: usize) -> SurdConfigNeedsMaxOrder<T> {
+        SurdConfigNeedsMaxOrder {
+            path: self.path,
+            target_index: self.target_index,
+            num_features: self.num_features,
+            num_bins,
+            _precision: PhantomData,
+        }
+    }
+}
+
+/// Stage 4: needs the SURD max interaction order.
 pub struct SurdConfigNeedsMaxOrder<T> {
     path: String,
     target_index: usize,
     num_features: usize,
+    num_bins: usize,
     _precision: PhantomData<T>,
 }
 
@@ -85,17 +113,19 @@ impl<T> SurdConfigNeedsMaxOrder<T> {
             path: self.path,
             target_index: self.target_index,
             num_features: self.num_features,
+            num_bins: self.num_bins,
             max_order,
             _precision: PhantomData,
         }
     }
 }
 
-/// Stage 4: needs the SURD analysis thresholds.
+/// Stage 5: needs the SURD analysis thresholds.
 pub struct SurdConfigNeedsAnalyze<T> {
     path: String,
     target_index: usize,
     num_features: usize,
+    num_bins: usize,
     max_order: MaxOrder,
     _precision: PhantomData<T>,
 }
@@ -107,6 +137,7 @@ impl<T> SurdConfigNeedsAnalyze<T> {
             path: self.path,
             target_index: self.target_index,
             num_features: self.num_features,
+            num_bins: self.num_bins,
             max_order: self.max_order,
             analyze,
             exclude_indices: Vec::new(),
@@ -121,6 +152,7 @@ pub struct SurdConfigReady<T> {
     path: String,
     target_index: usize,
     num_features: usize,
+    num_bins: usize,
     max_order: MaxOrder,
     analyze: SurdAnalyzeConfig,
     exclude_indices: Vec<usize>,
@@ -144,14 +176,21 @@ impl<T> SurdConfigReady<T> {
     /// Builds the [`SurdLoaderConfig`], verifying the dataset file exists.
     ///
     /// # Errors
-    /// [`CdlError::ReadDataError`] if the dataset file is missing.
+    /// [`CdlError::ReadDataError`] if the dataset file is missing;
+    /// [`CdlError::PreprocessError`] if the number of bins is less than two.
     pub fn build(self) -> Result<SurdLoaderConfig<T>, CdlError> {
         check_file_exists(&self.path)?;
+        if self.num_bins < 2 {
+            return Err(CdlError::PreprocessError(PreprocessError::ConfigError(
+                format!("SURD needs at least two bins, got {}", self.num_bins),
+            )));
+        }
         Ok(SurdLoaderConfig::new(
             self.path,
             self.target_index,
             self.exclude_indices,
             self.num_features,
+            self.num_bins,
             self.max_order,
             self.analyze,
             self.csv,

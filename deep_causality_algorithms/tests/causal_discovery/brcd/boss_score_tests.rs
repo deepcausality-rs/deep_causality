@@ -3,6 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use deep_causality_algorithms::brcd::BrcdError;
 use deep_causality_algorithms::brcd::{BicScorer, BossConfig, BrcdErrorEnum, family_bic};
 use deep_causality_tensor::{CausalTensor, CausalTensorStatsExt};
 
@@ -33,30 +34,29 @@ fn xy_data() -> (CausalTensor<f64>, usize) {
     (data_from_columns(&[&x, &y]), x.len())
 }
 
+/// y = 2 + 3x + e with e = (1, −1, −1, 1), which is orthogonal to 1 and to x. The sample variance
+/// of y is 49/3, and that of the residuals is 4/3.
+fn line_data() -> CausalTensor<f64> {
+    data_from_columns(&[&[0.0, 1.0, 2.0, 3.0], &[3.0, 4.0, 7.0, 12.0]])
+}
+
 #[test]
 fn no_parent_score_matches_the_closed_form() {
-    let (data, n) = xy_data();
-    let cov = data.sample_covariance().unwrap();
-
-    // σ² for the no-parent case is the marginal variance cov[1,1].
-    let var = cov.conditional_variance(1, &[], RIDGE).unwrap();
-    let expected = -0.5 * (n as f64) * var.ln() - 0.5 * (n as f64).ln() * 1.0 * LAMBDA;
-
-    let got = family_bic(&cov, n, 1, &[], RIDGE, LAMBDA).unwrap();
-    approx(got, expected);
+    let cov = line_data().sample_covariance().unwrap();
+    // n = 4, |PA| + 1 = 1.
+    let expected = -2.0 * (49.0_f64 / 3.0).ln() - 0.5 * 4.0_f64.ln() * LAMBDA;
+    approx(
+        family_bic(&cov, 4, 1, &[], RIDGE, LAMBDA).unwrap(),
+        expected,
+    );
 }
 
 #[test]
 fn parented_score_matches_the_closed_form() {
-    let (data, n) = xy_data();
-    let cov = data.sample_covariance().unwrap();
-
-    let var = cov.conditional_variance(1, &[0], RIDGE).unwrap();
-    // Penalty multiplies (|PA| + 1) = 2.
-    let expected = -0.5 * (n as f64) * var.ln() - 0.5 * (n as f64).ln() * 2.0 * LAMBDA;
-
-    let got = family_bic(&cov, n, 1, &[0], RIDGE, LAMBDA).unwrap();
-    approx(got, expected);
+    let cov = line_data().sample_covariance().unwrap();
+    // n = 4, |PA| + 1 = 2, no penalty on the regression.
+    let expected = -2.0 * (4.0_f64 / 3.0).ln() - 4.0_f64.ln() * LAMBDA;
+    approx(family_bic(&cov, 4, 1, &[0], 0.0, LAMBDA).unwrap(), expected);
 }
 
 #[test]
@@ -97,7 +97,8 @@ fn zero_variance_column_is_floored_not_infinite() {
     let cov = data.sample_covariance().unwrap();
 
     let score = family_bic(&cov, constant.len(), 0, &[], RIDGE, LAMBDA).unwrap();
-    assert!(score.is_finite() && !score.is_nan(), "got {score}");
+    // n = 6 and σ² = 1e-12.
+    approx(score, -3.0 * 1e-12_f64.ln() - 0.5 * 6.0_f64.ln() * LAMBDA);
 }
 
 #[test]
@@ -178,5 +179,18 @@ fn scorer_rejects_zero_samples() {
     match BicScorer::new(&cov, 0, &cfg) {
         Err(e) => assert_eq!(*e.kind(), BrcdErrorEnum::EmptyData),
         Ok(_) => panic!("expected empty-data error"),
+    }
+}
+
+/// A covariance that is not finite has no score; the variance floor is for a vanishing variance.
+#[test]
+fn a_non_finite_variance_is_an_error_and_not_the_best_score() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        let cov = CausalTensor::from_slice(&[bad, 0.0, 0.0, 1.0], &[2, 2]);
+        assert_eq!(
+            family_bic(&cov, 4, 0, &[], RIDGE, LAMBDA).err(),
+            Some(BrcdError(BrcdErrorEnum::Overflow))
+        );
+        assert!(family_bic(&cov, 4, 1, &[], RIDGE, LAMBDA).is_ok());
     }
 }

@@ -31,7 +31,7 @@ fn test_failed_to_add_edge() {
     );
     assert_eq!(
         format!("{}", error),
-        "Edge from 1 to 2 could not be created; a node may not exist or the edge already exists."
+        "Edge from 1 to 2 could not be created; at least one of the two nodes does not exist."
     );
     let cloned_error = error.clone();
     assert_eq!(error, cloned_error);

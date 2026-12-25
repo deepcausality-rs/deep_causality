@@ -4,6 +4,7 @@
  */
 
 use deep_causality_algorithms::brcd::brcd_error::{BrcdError, BrcdErrorEnum};
+use deep_causality_algorithms::brcd::brcd_gate::{GateConfig, fit_logistic_gate};
 use deep_causality_algorithms::brcd::brcd_gaussian::{
     GaussianFamilyConfig, RIDGE_DEFAULT, Transform, effective_transform, fit_ridge,
     gaussian_family_logdensity, gaussian_single_expert_logdensity, transform_and_jacobian,
@@ -198,20 +199,16 @@ fn parentless_density_matches_closed_form() {
 }
 
 #[test]
-fn parented_density_recovers_a_sharp_line() {
-    // y = 2 + 3x exactly → near-zero residuals, tiny σ², very high density,
-    // ~equal across rows.
-    let y = vec![2.0, 5.0, 8.0, 11.0];
+fn parented_density_matches_the_least_squares_closed_form() {
+    // y = 2 + 3x + e with e = (1, −1, −1, 1), which is orthogonal to 1 and to x. Least squares
+    // therefore returns 2 + 3x, and σ² = Σe² / (4 − 2) = 2. Every squared residual is 1.
+    let y = [3.0, 4.0, 7.0, 12.0];
     let parents = vec![vec![0.0], vec![1.0], vec![2.0], vec![3.0]];
-    let out = gaussian_single_expert_logdensity(&y, &parents, Transform::None, ridge()).unwrap();
-    assert!(out.iter().all(|v| v.is_finite()));
-    assert!(
-        out.iter().all(|&v| v > 5.0),
-        "density should be sharp: {out:?}"
-    );
-    let spread =
-        out.iter().cloned().fold(f64::MIN, f64::max) - out.iter().cloned().fold(f64::MAX, f64::min);
-    assert!(spread < 1.0, "rows should be ~equal, spread {spread}");
+    let out = gaussian_single_expert_logdensity(&y, &parents, Transform::None, 0.0).unwrap();
+    let expect = -0.5 * (LN_2PI + 2.0_f64.ln() + 0.5);
+    for (i, v) in out.iter().enumerate() {
+        assert!((v - expect).abs() < 1e-9, "row {i}: {v} vs {expect}");
+    }
 }
 
 #[test]
@@ -234,11 +231,23 @@ fn log_transform_applies_the_jacobian() {
 }
 
 #[test]
-fn auto_downgrade_keeps_density_finite() {
-    // log requested but a zero is present → downgrades to log1p, no domain error.
-    let y = vec![0.0, 1.0, 3.0];
-    let out = gaussian_single_expert_logdensity(&y, &[], Transform::Log, ridge()).unwrap();
-    assert!(out.iter().all(|v| v.is_finite()));
+fn a_zero_value_downgrades_log_to_log1p() {
+    // z = ln(1 + y) = (0, ln 2, 2 ln 2): mean ln 2, variance ln²2, squared standard scores
+    // (1, 0, 1). The Jacobian of ln(1 + y) contributes −z.
+    let ln2 = 2.0_f64.ln();
+    let y = [0.0, 1.0, 3.0];
+    let expect = |score2: f64, z: f64| -0.5 * (LN_2PI + 2.0 * ln2.ln() + score2) - z;
+    let want = [expect(1.0, 0.0), expect(0.0, ln2), expect(1.0, 2.0 * ln2)];
+    let config = GaussianFamilyConfig {
+        transform: Transform::Log,
+        ..GaussianFamilyConfig::default()
+    };
+    let single = gaussian_single_expert_logdensity(&y, &[], Transform::Log, ridge()).unwrap();
+    let family = gaussian_family_logdensity(&y, &[], None, false, &config).unwrap();
+    for i in 0..3 {
+        assert!((single[i] - want[i]).abs() < 1e-12, "row {i}: {single:?}");
+        assert!((family[i] - want[i]).abs() < 1e-12, "row {i}: {family:?}");
+    }
 }
 
 #[test]
@@ -292,6 +301,69 @@ fn density_agrees_at_f32_and_f64() {
     assert!((o32[1] - (-0.5 * LN_2PI as f32)).abs() < 1e-4);
 }
 
+/// `ln(1 + x)` sends `−1` to `−∞`, so no density exists there.
+#[test]
+fn log1p_refuses_minus_one() {
+    let refused = Some(BrcdError(BrcdErrorEnum::InvalidTransformDomain));
+    assert_eq!(
+        transform_and_jacobian(-1.0_f64, Transform::Log1p).err(),
+        refused
+    );
+    for transform in [Transform::Log, Transform::Log1p] {
+        let out = gaussian_single_expert_logdensity(&[-1.0, 0.0, 1.0], &[], transform, ridge());
+        assert_eq!(out.err(), refused);
+    }
+}
+
+/// For small `x`, `ln(1 + x) = x − x²/2 + O(x³)`.
+#[test]
+fn log1p_keeps_the_digits_of_a_small_argument() {
+    for x in [1e-10_f64, -1e-10, 3e-9, 1e-17] {
+        let (z, j) = transform_and_jacobian(x, Transform::Log1p).unwrap();
+        assert!((z - (x - 0.5 * x * x)).abs() <= 1e-15 * x.abs(), "{x}: {z}");
+        assert_eq!(j, -z);
+    }
+}
+
+/// The variance of `±1e200` leaves `f64`. Every branch without a regression reports it, as the
+/// regression branches do.
+#[test]
+fn an_overflowing_sample_variance_is_an_error() {
+    let overflow = Some(BrcdError(BrcdErrorEnum::Overflow));
+    let y = [1e200, -1e200, 3e200, 1.0, 2.0, 3.0];
+    let f = [true, true, true, false, false, false];
+    let config = GaussianFamilyConfig::<f64>::default();
+    assert_eq!(
+        gaussian_single_expert_logdensity(&y, &[], Transform::None, ridge()).err(),
+        overflow
+    );
+    for (f, f_is_parent) in [(None, false), (Some(&f[..]), true), (Some(&f[..]), false)] {
+        assert_eq!(
+            gaussian_family_logdensity(&y, &[], f, f_is_parent, &config).err(),
+            overflow
+        );
+    }
+}
+
+/// A penalty that is not a number is refused rather than answered with the constant mean.
+#[test]
+fn a_non_finite_ridge_is_an_error() {
+    let y = [1.0, 2.0, 3.5, 4.0];
+    let x: Vec<Vec<f64>> = (1..=4).map(|i| vec![f64::from(i)]).collect();
+    for bad in [f64::NAN, f64::INFINITY] {
+        let refused = Some(BrcdError(BrcdErrorEnum::NonFiniteInput));
+        let config = GaussianFamilyConfig {
+            ridge: bad,
+            ..GaussianFamilyConfig::default()
+        };
+        assert_eq!(fit_ridge(&x, &y, bad).err(), refused);
+        assert_eq!(
+            gaussian_family_logdensity(&y, &x, None, false, &config).err(),
+            refused
+        );
+    }
+}
+
 // --- the mixture reduction --------------------------------------------------
 
 #[test]
@@ -336,36 +408,41 @@ fn a_mixture_of_two_identical_experts_is_that_expert_whatever_the_gate_says() {
 }
 
 #[test]
-fn the_mixture_lies_above_both_of_its_components() {
-    // The general bound, on data where the two regimes genuinely differ so the components are not
-    // equal: `log(e^a + e^b)` is strictly greater than either of `a` and `b`, and at most `ln 2`
-    // above the larger. An implementation returning the maximum sits exactly on the lower bound,
-    // and one returning a component sits below it.
-    let node = vec![1.0_f64, 2.0, 3.0, 4.0, 40.0, 51.0, 62.0, 73.0];
-    let parents = vec![
-        vec![0.0_f64],
-        vec![1.0],
-        vec![2.0],
-        vec![3.0],
-        vec![0.0],
-        vec![1.0],
-        vec![2.0],
-        vec![3.0],
-    ];
+fn the_mixture_weighs_each_expert_by_the_gate() {
+    // Regime 0: y = 2 + 3x + e, regime 1: y = 20 − x + 2e, with e = (1, −1, −1, 1) orthogonal to 1
+    // and to x. Without a penalty the experts are those lines with σ² = 4/2 = 2 and 16/2 = 8.
+    let x = [0.0_f64, 1.0, 2.0, 3.0, 1.0, 2.0, 3.0, 4.0];
+    let node = [3.0, 4.0, 7.0, 12.0, 21.0, 16.0, 15.0, 18.0];
     let f = [false, false, false, false, true, true, true, true];
-    let config = GaussianFamilyConfig::<f64>::default();
+    let parents: Vec<Vec<f64>> = x.iter().map(|&v| vec![v]).collect();
+    let config = GaussianFamilyConfig {
+        ridge: 0.0,
+        ..GaussianFamilyConfig::default()
+    };
+    let gate = fit_logistic_gate(&parents, &f, &GateConfig::default()).unwrap();
+    let normal =
+        |r: f64, var: f64| (-0.5 * r * r / var).exp() / (2.0 * std::f64::consts::PI * var).sqrt();
 
-    let mixture = gaussian_family_logdensity(&node, &parents, Some(&f), false, &config).unwrap();
-    let per_regime = gaussian_family_logdensity(&node, &parents, Some(&f), true, &config).unwrap();
-
-    // Each row's own-regime component, weighted by the gate, is a lower bound on the mixture only
-    // after the log-weight is applied — so the checkable statement is that the mixture is finite
-    // and never exceeds the unweighted own-regime density, which the log-weights make impossible.
-    for (i, (m, r)) in mixture.iter().zip(per_regime.iter()).enumerate() {
-        assert!(m.is_finite(), "row {i} is not finite: {m}");
+    let out = gaussian_family_logdensity(&node, &parents, Some(&f), false, &config).unwrap();
+    for i in 0..x.len() {
+        let pi = gate.predict_proba(&parents[i]);
+        let expect = ((1.0 - pi) * normal(node[i] - (2.0 + 3.0 * x[i]), 2.0)
+            + pi * normal(node[i] - (20.0 - x[i]), 8.0))
+        .ln();
         assert!(
-            *m <= *r + 1e-9,
-            "row {i}: the gate-weighted mixture {m} cannot exceed the own-regime density {r}"
+            (out[i] - expect).abs() < 1e-9,
+            "row {i}: {} vs {expect}",
+            out[i]
         );
     }
+}
+
+/// An infinite value makes the mean infinite. Its own residual is `∞ − ∞`, that of a finite row is
+/// infinite.
+#[test]
+fn an_infinite_value_leaves_every_row_non_finite() {
+    let node = [f64::INFINITY, 1.0, 2.0];
+    let out = gaussian_single_expert_logdensity(&node, &[], Transform::None, ridge()).unwrap();
+    assert!(out[0].is_nan(), "{out:?}");
+    assert_eq!(out[1..], [f64::NEG_INFINITY; 2]);
 }

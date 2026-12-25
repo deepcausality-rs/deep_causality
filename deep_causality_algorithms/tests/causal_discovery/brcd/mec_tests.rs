@@ -10,6 +10,7 @@ use deep_causality_algorithms::brcd::brcd_mec::{
 use deep_causality_rand::Xoshiro256;
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::MixedGraph;
+use std::collections::BTreeMap;
 
 fn graph(n: usize) -> MixedGraph<()> {
     let data = CausalTensor::new(vec![(); n], vec![n]).unwrap();
@@ -68,15 +69,20 @@ fn undirected_triangle_has_class_size_six() {
     assert_eq!(mec_size(&g), Ok(6));
 }
 
+/// The collider 0 → 2 ← 1 next to the path 3 — 4 — 5. The arcs are compelled and the path has three
+/// members.
+fn collider_and_path() -> MixedGraph<()> {
+    let mut g = graph(6);
+    g.add_arc(0, 2).unwrap();
+    g.add_arc(1, 2).unwrap();
+    g.add_undirected(3, 4).unwrap();
+    g.add_undirected(4, 5).unwrap();
+    g
+}
+
 #[test]
-fn arcs_times_undirected_component_multiplies() {
-    // Compelled arc 0 → 1 plus an undirected path 1 — 2 — 3 (class 3).
-    // Components orient independently of the arc, so the class size is 1 × 3 = 3.
-    let mut g = graph(4);
-    g.add_arc(0, 1).unwrap();
-    g.add_undirected(1, 2).unwrap();
-    g.add_undirected(2, 3).unwrap();
-    assert_eq!(mec_size(&g), Ok(3));
+fn compelled_arcs_contribute_a_factor_of_one() {
+    assert_eq!(mec_size(&collider_and_path()), Ok(3));
 }
 
 #[test]
@@ -102,18 +108,12 @@ fn representative_of_dag_is_the_input() {
 
 #[test]
 fn representative_of_cpdag_is_a_valid_member() {
-    // 0 → 1, 1 — 2 — 3: the representative orients the component into a DAG and
-    // keeps the compelled arc.
-    let mut g = graph(4);
-    g.add_arc(0, 1).unwrap();
-    g.add_undirected(1, 2).unwrap();
-    g.add_undirected(2, 3).unwrap();
-    let rep = representative_dag(&g).unwrap();
+    let rep = representative_dag(&collider_and_path()).unwrap();
     assert!(is_fully_directed_dag(&rep));
-    // The compelled arc is preserved.
-    assert!(rep.arcs().contains(&(0, 1)));
-    // No collider at 2 (a moral orientation): at most one parent of 2.
-    assert!(rep.parents(2).len() <= 1);
+    assert_eq!(rep.num_edges(), 4);
+    assert_eq!(rep.parents(2), vec![0, 1]);
+    // No collider at 4.
+    assert!(rep.parents(4).len() <= 1);
 }
 
 // --- uniform sampling -------------------------------------------------------
@@ -148,21 +148,20 @@ fn every_sample_is_a_valid_moral_member() {
 }
 
 #[test]
-fn sampling_covers_the_whole_class() {
-    // The three members of 0 — 1 — 2 are all reachable; over enough draws each
-    // appears at least once.
+fn sampling_is_uniform_over_the_class() {
+    // The three members of 0 — 1 — 2, 1000 expected draws each with standard deviation √(3000·2/9).
     let mut g = graph(3);
     g.add_undirected(0, 1).unwrap();
     g.add_undirected(1, 2).unwrap();
 
     let mut rng = Xoshiro256::from_seed(123);
-    let mut seen: std::collections::BTreeSet<Vec<(usize, usize)>> =
-        std::collections::BTreeSet::new();
-    for _ in 0..200 {
+    let mut seen: BTreeMap<Vec<(usize, usize)>, usize> = BTreeMap::new();
+    for _ in 0..3000 {
         let s = mec_sample_dag(&g, &mut rng).unwrap();
-        seen.insert(s.arcs());
+        *seen.entry(s.arcs()).or_default() += 1;
     }
-    assert_eq!(seen.len(), 3, "all three class members should be sampled");
+    assert_eq!(seen.len(), 3, "{seen:?}");
+    assert!(seen.values().all(|&c| c.abs_diff(1000) < 130), "{seen:?}");
 }
 
 // --- error paths ------------------------------------------------------------

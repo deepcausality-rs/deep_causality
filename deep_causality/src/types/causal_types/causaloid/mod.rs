@@ -30,6 +30,7 @@ mod display;
 mod getters;
 mod identifiable;
 mod part_eq;
+mod replace_context;
 
 /// Type alias for a vector of `Causaloid`s.
 ///

@@ -206,3 +206,50 @@ fn test_outranks_selects_the_same_winner_in_every_comparison_order() {
         .unwrap();
     assert_eq!(right, (2, 2.0));
 }
+
+#[test]
+fn f_statistic_of_an_imperfect_correlation() {
+    // x = 1..5 and y = (1, 3, 2, 5, 4): Σdxdy = 8 and Σdx² = Σdy² = 10, so r = 4/5 and
+    // F = 3 * 0.64 / 0.36 = 16/3.
+    let data = vec![1.0, 1.0, 2.0, 3.0, 3.0, 2.0, 4.0, 5.0, 5.0, 4.0];
+    let tensor = CausalTensor::new(data, vec![5, 2]).unwrap();
+    let f = mrmr_utils::f_statistic(&tensor, 0, 1).unwrap();
+    assert!((f - 16.0 / 3.0).abs() < 1e-12, "{f}");
+}
+
+/// `x` counts up and `y` follows it with a period-four disturbance of size `d`, which is
+/// orthogonal to a constant and to `x`. Then `1 - r² = q / (1 + q)` with
+/// `q = 12 d² / (rows² - 1)`, and `F = (rows - 2) / q`.
+fn f_of_a_disturbed_line(rows: u32, d: f64) -> f64 {
+    let data = (0..rows)
+        .flat_map(|i| {
+            let x = f64::from(i);
+            [x, x + d * [1.0, -1.0, -1.0, 1.0][i as usize % 4]]
+        })
+        .collect();
+    let tensor = CausalTensor::new(data, vec![rows as usize, 2]).unwrap();
+    mrmr_utils::f_statistic(&tensor, 0, 1).unwrap()
+}
+
+#[test]
+fn f_statistic_of_a_perfect_correlation_exceeds_every_imperfect_one() {
+    // The gap q is 3.0e-8, 1.9e-9 and 1.2e-9. The last two give an F above 1e12.
+    let f = [0.2, 0.05, 0.04].map(|d| {
+        let q = 12.0 * d * d / (4000.0 * 4000.0 - 1.0);
+        let f = f_of_a_disturbed_line(4000, d);
+        assert!((f * q / 3998.0 - 1.0).abs() < 1e-6, "{f}");
+        f
+    });
+    let perfect = f_of_a_disturbed_line(4000, 0.0);
+    assert!((perfect / 4e12 - 1.0).abs() < 1e-12, "{perfect}");
+    assert!(f[0] < f[1] && f[1] < f[2] && f[2] < perfect, "{f:?}");
+}
+
+#[test]
+fn f_statistic_treats_a_correlation_below_1e_9_from_one_as_perfect() {
+    // Over 40 rows, 1 - r² = 12 d² / 1599: 7.5e-10 is perfect, 3.0e-9 is not.
+    assert_eq!(f_of_a_disturbed_line(40, 3.162_277_66e-4), 1e12);
+    let f = f_of_a_disturbed_line(40, 6.324_555_32e-4);
+    let q = 12.0 * 4e-7 / 1599.0;
+    assert!((f * q / 38.0 - 1.0).abs() < 1e-5, "{f}");
+}

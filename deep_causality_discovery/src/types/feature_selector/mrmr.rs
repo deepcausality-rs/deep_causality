@@ -26,29 +26,28 @@ where
     ) -> Result<CausalTensor<Option<T>>, FeatureSelectError> {
         let FeatureSelectorConfig::Mrmr(mrmr_config) = config;
 
-        // Pass reference to tensor
-        let selected_indices_res = Self::select_indices(&tensor, mrmr_config)?;
-        // Convert to Vec for iteration if MrmrResult doesn't implement IntoIterator directly or we want simple logic
-        // Assuming MrmrResult is iterable or we can access its contents.
-        // It likely has .iter().
-        let selected_indices: Vec<(usize, f64)> = selected_indices_res.iter().copied().collect();
-
-        let shape = tensor.shape();
-        let n_rows = shape[0];
-        let mut new_data = Vec::with_capacity(n_rows * selected_indices.len());
-        let new_shape = vec![n_rows, selected_indices.len()];
-
-        for i in 0..n_rows {
-            for &(col_idx, _score) in &selected_indices {
-                let value = tensor.get(&[i, col_idx]).ok_or({
-                    FeatureSelectError::TensorError(CausalTensorError::AxisOutOfBounds)
-                })?;
-                new_data.push(*value);
-            }
-        }
-
-        Ok(CausalTensor::new(new_data, new_shape)?)
+        let selection = Self::select_indices(&tensor, mrmr_config)?;
+        retain_selected(&tensor, &selection)
     }
+}
+
+/// Copies the selected columns of a 2-D tensor, in selection order.
+pub(crate) fn retain_selected<T: Copy>(
+    tensor: &CausalTensor<Option<T>>,
+    selection: &MrmrResult,
+) -> Result<CausalTensor<Option<T>>, FeatureSelectError> {
+    let n_rows = tensor.shape()[0];
+    let mut data = Vec::with_capacity(n_rows * selection.len());
+    for row in 0..n_rows {
+        for &(col, _score) in selection {
+            data.push(
+                *tensor
+                    .get(&[row, col])
+                    .ok_or(CausalTensorError::AxisOutOfBounds)?,
+            );
+        }
+    }
+    Ok(CausalTensor::new(data, vec![n_rows, selection.len()])?)
 }
 
 impl MrmrFeatureSelector {

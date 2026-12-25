@@ -29,8 +29,9 @@ where
     ///
     /// * `incoming_effect` - A `PropagatingEffect` to be passed to each `MonadicCausable` item.
     /// * `logic` - The `AggregateLogic` (e.g., `All`, `Any`, `None`, `Some(k)`) that defines how the results are combined.
-    /// * `threshold_value` - An optional `NumericalValue` used for comparisons (e.g., converting a probability to a boolean).
-    ///   It is required for some aggregation strategies.
+    /// * `threshold_value` - The probability above which an item counts as active under `Some(k)`.
+    ///   `f64` items use 0.5 when it is `None`, `UncertainBool` items require it in every mode, and
+    ///   `bool` items ignore it.
     ///
     /// # Returns
     ///

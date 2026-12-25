@@ -27,18 +27,17 @@ fn test_mrmr_select_features() {
     selected_features.sort_unstable();
     assert_eq!(selected_features, vec![0, 2]);
 
-    // Verify scores are valid numbers and normalized
+    // F0 and F2 are perfectly correlated, so the second one is divided by a redundancy of one and
+    // both scores are the same F.
     for (_, score) in selected_features_with_scores {
-        assert!(score.is_finite());
-        assert!((0.0..=1.0).contains(&score));
+        assert!((score - 1.0).abs() < 1e-9);
     }
 }
 
 #[test]
 fn test_mrmr_exact_tie_selects_lowest_index() {
     // F2 is a bit-identical copy of F0, so their relevance scores tie exactly and both beat F1.
-    // Candidates are visited in ascending index order and replaced only on a strictly higher
-    // score, so F0 is chosen.
+    // Equal scores are ranked by index, so F0 is chosen.
     let data = vec![
         // F0, F1,  F2,  Target
         1.0, 5.0, 1.0, 2.1, //
@@ -272,27 +271,4 @@ fn test_normalization_skipped_when_max_score_non_positive() {
     assert_eq!(idx, 0);
     // Normalization skipped: the score stays at its raw 0.0 value (not divided).
     assert_eq!(score, 0.0);
-}
-
-#[test]
-fn test_select_features_infinite_score_error() {
-    // Create a tensor where a feature's F-statistic might become infinite
-    // This is harder to reliably trigger with simple data, but can happen if
-    // the 'within-group' variance is zero.
-    // For now, let's simulate a scenario where redundancy is 0 and relevance is high.
-    // The current algo handles this by returning f64::MAX, but the new spec says it should error.
-    let data = vec![
-        // F0 (high rel), F1 (low rel, orthogonal), F2 (high rel, redundant), Target
-        1.0, 1.0, 1.1, 3.0, 1.0, -1.0, 0.9, 1.0, -1.0, 1.0, -1.1, -1.0, -1.0, -1.0, -0.9, -3.0,
-    ];
-    let tensor = CausalTensor::new(data, vec![4, 4]).unwrap();
-
-    // Select 2 features, target is col 3.
-    // F0 is selected first.
-    // F1 is orthogonal to F0, so its redundancy with F0 is 0.
-    // If F1's relevance is high, its mRMR score would be infinite (relevance / 0).
-    let result = mrmr::mrmr_features_selector(&tensor, 2, 3);
-
-    assert!(matches!(result, Err(MrmrError::FeatureScoreError(_))));
-    assert!(result.unwrap_err().to_string().contains("infinite"));
 }

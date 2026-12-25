@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use ultragraph::UltraGraphWeighted;
+use ultragraph::{GraphError, GraphMut, GraphView, UltraGraphWeighted};
 
 use crate::{CausalGraph, IdentificationValue};
 
@@ -66,5 +66,33 @@ impl<T: Clone> CausaloidGraph<T> {
             id,
             graph: UltraGraphWeighted::with_capacity(capacity, None),
         }
+    }
+
+    /// Returns a copy of the graph with `f` applied to every node. The indices, the edges, the
+    /// root and the frozen state are those of this graph.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error of `f`.
+    pub(crate) fn try_map_nodes<F>(&self, f: F) -> Result<Self, GraphError>
+    where
+        F: Fn(&T) -> Result<T, GraphError>,
+    {
+        let mut graph = self.graph.clone();
+        graph.unfreeze();
+
+        let bound = self.graph.get_last_index().map_or(0, |last| last + 1);
+        for index in 0..bound {
+            // The index of a removed node holds none.
+            if let Some(node) = self.graph.get_node(index) {
+                graph.update_node(index, f(node)?)?;
+            }
+        }
+
+        if self.graph.is_frozen() {
+            graph.freeze();
+        }
+
+        Ok(Self { id: self.id, graph })
     }
 }

@@ -794,6 +794,37 @@ fn test_relabeling_the_sources_relabels_the_result() {
     }
 }
 
+#[test]
+fn test_permuting_three_sources_permutes_the_keys() {
+    // Source `v` of the table is source `image[v]` of the permuted view.
+    let shape = [3, 2, 4, 3];
+    let image = [0, 2, 3, 1];
+    let table = positive_table(&shape, 14);
+    let direct = CausalTensor::new(table, shape.to_vec()).unwrap();
+    // Axis 1 of the view is axis 3 of the table, axis 2 is axis 1, axis 3 is axis 2.
+    let view = direct.permute_axes(&[0, 3, 1, 2]).unwrap();
+    assert_eq!(view.shape(), &[3, 3, 2, 4]);
+
+    let original = surd_states(&direct, MaxOrder::Max).unwrap();
+    let permuted = surd_states(&view, MaxOrder::Max).unwrap();
+    assert!((original.info_leak() - permuted.info_leak()).abs() < TOLERANCE);
+    let mut keys_moved = 0;
+    for (left, right) in [
+        (original.mutual_info(), permuted.mutual_info()),
+        (original.redundant_info(), permuted.redundant_info()),
+        (original.synergistic_info(), permuted.synergistic_info()),
+    ] {
+        assert_eq!(left.len(), right.len());
+        for (key, value) in left {
+            let mut moved: Vec<usize> = key.iter().map(|&v| image[v]).collect();
+            moved.sort_unstable();
+            assert!((value - right[&moved]).abs() < TOLERANCE, "{key:?}");
+            keys_moved += usize::from(moved != *key);
+        }
+    }
+    assert!(keys_moved >= 6, "only {keys_moved} keys moved");
+}
+
 // ---------------------------------------------------------------------------
 // Option variant
 // ---------------------------------------------------------------------------

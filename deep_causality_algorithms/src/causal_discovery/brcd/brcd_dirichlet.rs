@@ -54,9 +54,9 @@ pub fn dirichlet_logdensity<T: RealField + FromPrimitive>(
         return Err(BrcdError(BrcdErrorEnum::ZeroCardinality));
     }
     // A non-positive concentration makes α₀ = α*/K ≤ 0, so the first row of each
-    // parent group scores 0/0 (NaN) or ln of a negative ratio; reject it up front
-    // rather than emitting non-finite log-likelihoods.
-    if alpha_star <= T::zero() {
+    // parent group scores 0/0 (NaN) or ln of a negative ratio; an infinite one
+    // scores ∞/∞. Reject both up front.
+    if !(alpha_star.is_finite() && alpha_star > T::zero()) {
         return Err(BrcdError(BrcdErrorEnum::NonPositiveConcentration));
     }
     let p = parents.first().map_or(0, Vec::len);
@@ -69,21 +69,21 @@ pub fn dirichlet_logdensity<T: RealField + FromPrimitive>(
 
     let alpha0 = alpha_star / from_usize::<T>(cardinality);
 
-    // One running stream per parent configuration: (per-state counts, total).
-    let mut streams: BTreeMap<Vec<usize>, (Vec<usize>, usize)> = BTreeMap::new();
+    // One running stream per parent configuration: (counts of the states
+    // seen so far, total).
+    let mut streams: BTreeMap<Vec<usize>, (BTreeMap<usize, usize>, usize)> = BTreeMap::new();
     let mut out = Vec::with_capacity(n);
 
     for (i, &x) in node.iter().enumerate() {
         let key = parents.get(i).cloned().unwrap_or_default();
-        let (counts, total) = streams
-            .entry(key)
-            .or_insert_with(|| (vec![0usize; cardinality], 0usize));
+        let (counts, total) = streams.entry(key).or_default();
+        let count = counts.entry(x).or_default();
 
-        let num = from_usize::<T>(counts[x]) + alpha0;
+        let num = from_usize::<T>(*count) + alpha0;
         let den = from_usize::<T>(*total) + alpha_star;
         out.push((num / den).ln());
 
-        counts[x] += 1;
+        *count += 1;
         *total += 1;
     }
 

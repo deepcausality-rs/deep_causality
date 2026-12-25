@@ -28,7 +28,10 @@ use rayon::prelude::*;
 /// (martínezsánchez2025). Equation numbers below refer to its Supplementary Materials.
 ///
 /// The algorithm is generic over the precision type `T: RealField`, so it runs at any
-/// supported precision (`f32`, `f64`, `Float106`, …) without code change.
+/// supported precision (`f32`, `f64`, `Float106`, …) without code change. The increment of a
+/// target state `t` counts as zero and is left out of the result when it is below `1e-14` bits, or
+/// below 16 epsilons of `T` times `p(t)` where that is larger: `1.9e-6 p(t)` bits for `f32` and
+/// `0.125 p(t)` bits for `BFloat16`.
 ///
 /// The algorithm follows these main steps:
 /// 1.  **Pre-processing**: The input table is normalized to sum to one.
@@ -79,6 +82,13 @@ use rayon::prelude::*;
 /// A `Result` containing a `SurdResult` struct with the full decomposition, including
 /// separate causal (positive) and non-causal (negative) state-dependent maps.
 ///
+/// # Errors
+/// * `EmptyTensor` - the table has no cells.
+/// * `InvalidParameter` - the table has no target axis, an axis has more than `1 / epsilon`
+///   states (128 for `BFloat16`, about 8.4 million for `f32`), a cell is negative or not finite,
+///   the cells sum past the range of `T`, or `max_order` does not fit the number of sources.
+/// * `InvalidOperation` - the cells sum to less than `1e-14`.
+///
 /// # Examples
 ///
 /// ```
@@ -117,17 +127,10 @@ where
         return Err(CausalTensorError::EmptyTensor);
     }
 
-    let zero = T::zero();
-    let one = T::one();
-    let eps = <T as FromPrimitive>::from_f64(1e-14).expect("1e-14 is representable in RealField");
-
     // --- 1. Pre-processing: Normalize the probability distribution ---
     // `ravel` reads through the strides, so a permuted view keeps its axes.
+    let total_sum = surd_utils::table_mass(p_raw)?;
     let mut p_data = p_raw.clone().ravel().into_vec();
-    let total_sum: T = p_data.iter().copied().fold(zero, |acc, v| acc + v);
-    if total_sum.abs() < eps {
-        return Err(CausalTensorError::InvalidOperation);
-    }
     p_data.iter_mut().for_each(|x| *x /= total_sum);
     let p = CausalTensor::new(p_data, p_raw.shape().to_vec())?;
 
@@ -140,11 +143,7 @@ where
     let h = surd_utils::entropy_nvars(&p, &[0])?;
     let hc = surd_utils::cond_entropy(&p, &[0], &agent_indices)?;
 
-    let info_leak = if h > eps {
-        (hc / h).clamp(zero, one)
-    } else {
-        zero
-    };
+    let info_leak = surd_utils::leak_fraction(h, hc, &surd_utils::marginal(&p, &[0])?);
 
     surd_decompose(&p, k, info_leak)
 }
@@ -175,37 +174,24 @@ where
         combs.extend(combinations_for_i);
     }
 
-    let p_s = p.sum_axes(&agent_indices)?;
+    let p_s = surd_utils::marginal(p, &[0])?;
     let p_sources = p.sum_axes(&[0])?;
     let mut is_map: BTreeMap<Vec<usize>, CausalTensor<T>> = BTreeMap::new();
     // p(T | j) for every combination j, shape [n_target_states, ...states of j].
     let mut cond_map: BTreeMap<Vec<usize>, CausalTensor<T>> = BTreeMap::new();
     for j_comb in &combs {
-        let noj: Vec<usize> = agent_indices
-            .iter()
-            .filter(|&ax| !j_comb.contains(ax))
-            .cloned()
-            .collect();
-
         // p(T, j) - marginal distribution of target and the current combination of sources
-        let p_as = if noj.is_empty() {
-            p.clone() // Workaround for CausalTensor::sum_axes(&[]) returning scalar
-        } else {
-            p.sum_axes(&noj)?
-        };
+        let mut target_and_j = vec![0];
+        target_and_j.extend_from_slice(j_comb);
+        let p_as = surd_utils::marginal(p, &target_and_j)?;
 
         // p(j) - marginal distribution of the current combination of sources
-        let noj_mapped: Vec<usize> = noj.iter().map(|ax| ax - 1).collect();
-
-        let p_j = if noj_mapped.is_empty() {
-            p_sources.clone() // Workaround for CausalTensor::sum_axes(&[]) returning scalar
-        } else {
-            p_sources.sum_axes(&noj_mapped)?
-        };
+        let j_mapped: Vec<usize> = j_comb.iter().map(|ax| ax - 1).collect();
+        let p_j = surd_utils::marginal(&p_sources, &j_mapped)?;
 
         // p(T | j) = p(T, j) / p(j). The source axes are the trailing axes of p(T, j), so
         // trailing-aligned broadcasting pairs p(j) with them.
-        let p_s_a = p_as.safe_div(&p_j)?;
+        let p_s_a = surd_utils::div_or_zero(&p_as, &p_j)?;
 
         // p(T) as [n_target_states, 1, ..., 1]: broadcasting aligns trailing axes, so the
         // target axis has to be named explicitly to divide and subtract along axis 0.
@@ -216,7 +202,7 @@ where
         let p_s_reshaped = p_s.reshape(&broadcast_shape)?;
 
         // p(j | T) = p(T, j) / p(T)
-        let p_a_s = p_as.safe_div(&p_s_reshaped)?;
+        let p_a_s = surd_utils::div_or_zero(&p_as, &p_s_reshaped)?;
 
         // surd_log2 returns 0.0 for inputs of 0.0, preventing NaN and Inf.
         let log_diff = p_s_a.surd_log2()? - p_s_reshaped.surd_log2()?;
@@ -224,9 +210,7 @@ where
 
         // Sum over agent dimensions corresponding to j_comb.
         // The specific_info_map has shape [n_target_states, agent_dim1, agent_dim2, ...]
-        // The dimensions corresponding to the variables in j_comb are now re-indexed from 1.
-        let dims_to_sum_for_j_comb: Vec<usize> = (1..=j_comb.len()).collect();
-        let sum_axes = specific_info_map.sum_axes(&dims_to_sum_for_j_comb)?;
+        let sum_axes = surd_utils::marginal(&specific_info_map, &[0])?;
 
         let ravel = sum_axes.ravel();
         is_map.insert(j_comb.clone(), ravel);
@@ -396,22 +380,24 @@ where
     T: RealField + FromPrimitive + Default + Send + Sync,
 {
     let zero = T::zero();
+    let p_target = p_s.as_slice()[t];
     // Numerical-zero floor for classifying information increments. The `info`
     // values are differenced `log2`-derived sums: under native f64 an exactly-zero
-    // increment lands within 1e-14, so the tight floor correctly drops it. Miri
-    // intentionally perturbs `log2` by a few ULP, drifting those zero increments
-    // up to ~1e-13 and past the tight floor, which would misclassify them into a
-    // state map. Relax the floor under Miri only; native precision is unchanged.
+    // increment lands within 1e-14, so the tight floor correctly drops it. For a
+    // coarser scalar the floor follows its epsilon and `p(t)`, which weights the
+    // increment. Miri intentionally perturbs `log2` by a few ULP, drifting those
+    // zero increments up to ~1e-13 and past the tight floor, which would misclassify
+    // them into a state map. Relax the floor under Miri only; native precision is
+    // unchanged.
     #[cfg(not(miri))]
-    let eps = <T as FromPrimitive>::from_f64(1e-14).expect("1e-14 is representable in RealField");
+    let eps = surd_utils::resolution(1e-14, p_target);
     #[cfg(miri)]
-    let eps = <T as FromPrimitive>::from_f64(1e-9).expect("1e-9 is representable in RealField");
+    let eps = surd_utils::resolution(1e-9, p_target);
 
     // Resolution at which specific informations are ranked. Differences below
     // `rank_tol` are treated as ties (see `arg_sort_stable`), making the
     // redundant→unique→synergistic ordering invariant to sub-resolution noise.
-    let rank_tol =
-        <T as FromPrimitive>::from_f64(1e-9).expect("1e-9 is representable in RealField");
+    let rank_tol = surd_utils::resolution(1e-9, T::one());
 
     let mut i_r = BTreeMap::new();
     let mut i_s = BTreeMap::new();
@@ -469,7 +455,6 @@ where
     let mut red_vars: Vec<usize> = (1..=n_vars).collect();
 
     for (i, ll) in final_lab.iter().enumerate() {
-        let p_target = p_s.as_slice()[t];
         let info = di_values[i] * p_target;
 
         let red_key = red_vars.clone();

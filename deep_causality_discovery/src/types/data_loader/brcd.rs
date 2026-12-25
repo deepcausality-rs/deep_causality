@@ -30,6 +30,8 @@ impl BrcdDataLoader {
     /// * [`BrcdLoadError::DataLoading`] if either dataset fails to load.
     /// * [`BrcdLoadError::DimensionMismatch`] if a dataset is not 2-D, the two
     ///   datasets disagree on variable count, or the CPDAG's vertex count differs.
+    /// * [`BrcdLoadError::Tensor`] if a dataset holds a missing or infinite value, or
+    ///   one outside the range of `T`.
     /// * [`BrcdLoadError::Cpdag`] if the CPDAG file fails to load or parse.
     /// * [`BrcdLoadError::Learning`] if learning or persisting a cached CPDAG fails.
     pub(crate) fn load<T: Precision>(
@@ -87,7 +89,8 @@ impl BrcdDataLoader {
 }
 
 /// Loads a single dense matrix file into the pipeline precision `T`, validating
-/// that it is a 2-D matrix.
+/// that it is a 2-D matrix of finite values. BRCD has no cleaning stage, so a
+/// missing value is refused here.
 fn load_matrix<T: Precision>(
     path: &str,
     csv: &CsvConfig,
@@ -101,5 +104,13 @@ fn load_matrix<T: Precision>(
             raw.shape()
         )));
     }
-    Ok(cast_loaded_tensor::<T>(raw))
+    if let Some(i) = raw.as_slice().iter().position(|v| !v.is_finite()) {
+        let width = raw.shape()[1];
+        return Err(BrcdLoadError::Tensor(format!(
+            "dataset '{path}' holds a missing or infinite value in data row {}, loaded column {}",
+            i / width,
+            i % width
+        )));
+    }
+    cast_loaded_tensor::<T>(raw).map_err(BrcdLoadError::Tensor)
 }

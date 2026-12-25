@@ -18,7 +18,8 @@ pub enum BrcdLoadError {
     /// datasets have different variable counts, or the CPDAG's vertex count does
     /// not equal the variable count.
     DimensionMismatch(String),
-    /// Casting or constructing a tensor at the pipeline precision failed.
+    /// Casting or constructing a tensor at the pipeline precision failed, or a
+    /// dataset holds a missing or infinite value.
     Tensor(String),
     /// Learning the CPDAG via BOSS, or persisting it to the keyed cache
     /// (CSV or key sidecar), failed.

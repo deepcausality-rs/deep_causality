@@ -3,12 +3,20 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_algorithms::brcd::{
-    BootstrapConfig, BrcdConfig, BrcdErrorEnum, brcd_run_bootstrap,
+use deep_causality_algorithms::brcd::brcd_dirichlet::dirichlet_logdensity;
+use deep_causality_algorithms::brcd::brcd_gaussian::{
+    GaussianFamilyConfig, gaussian_family_logdensity,
 };
-use deep_causality_rand::{Distribution, Xoshiro256};
+use deep_causality_algorithms::brcd::brcd_mec::representative_dag;
+use deep_causality_algorithms::brcd::{
+    BootstrapConfig, BossConfig, BrcdConfig, BrcdErrorEnum, boss_learn, brcd_run,
+    brcd_run_bootstrap,
+};
+use deep_causality_algorithms::dag_sampling::sample_dag;
+use deep_causality_rand::{Distribution, Rng, Xoshiro256};
 use deep_causality_stats::Normal;
 use deep_causality_tensor::CausalTensor;
+use deep_causality_topology::MixedGraph;
 
 /// Linear-Gaussian chain X → Y → Z; `y_intercept` perturbs p(Y | X).
 fn chain_data(n: usize, y_intercept: f64, seed: u64) -> CausalTensor<f64> {
@@ -77,18 +85,26 @@ fn returns_a_normalized_marginal_ranking() {
 }
 
 #[test]
-fn single_sample_single_cpdag_is_a_normalized_ranking() {
-    // B = 1, k = 1: one CPDAG with weight 1 → the marginal is exactly that
-    // CPDAG's normalized per-candidate posterior.
+fn a_single_cpdag_gives_its_normalized_posterior() {
+    // B = 1, k = 1: one CPDAG with weight 1. On this data it is the chain X — Y — Z, so the marginal
+    // is the posterior of `brcd_run` on that graph, divided by its sum.
     let normal = chain_data(150, 0.0, 11);
-    let anomalous = chain_data(150, 4.0, 12);
+    let anomalous = chain_data(150, 0.4, 12);
     let config = BrcdConfig::continuous(3);
-    let boot = BootstrapConfig::new(1, 1);
+    let result =
+        brcd_run_bootstrap(&normal, &anomalous, &config, &BootstrapConfig::new(1, 1)).unwrap();
 
-    let result = brcd_run_bootstrap(&normal, &anomalous, &config, &boot).unwrap();
-    let sum: f64 = result.posterior().iter().sum();
-    assert!((sum - 1.0).abs() < 1e-9);
-    assert_eq!(result.ranks().len(), 3);
+    let mut chain =
+        MixedGraph::new(3, CausalTensor::new(vec![(); 3], vec![3]).unwrap(), 0).unwrap();
+    chain.add_undirected(0, 1).unwrap();
+    chain.add_undirected(1, 2).unwrap();
+    let single = brcd_run(&normal, &anomalous, Some(&chain), &config).unwrap();
+    let sum: f64 = single.posterior().iter().sum();
+
+    assert_eq!(result.ranks(), single.ranks());
+    for (p, q) in result.posterior().iter().zip(single.posterior()) {
+        assert!((p - q / sum).abs() < 1e-12, "{p} vs {}", q / sum);
+    }
 }
 
 #[test]
@@ -280,4 +296,194 @@ fn one_dimensional_data_is_a_dimension_mismatch() {
     )
     .unwrap_err();
     assert_eq!(*err.kind(), BrcdErrorEnum::DimensionMismatch);
+}
+
+/// Rows with a weak dependence of the second column on the first and of the third on the second, so
+/// that resamples of them learn different graphs.
+fn weak_chain(n: usize, shift: f64, seed: u64) -> CausalTensor<f64> {
+    let mut rng = Xoshiro256::from_seed(seed);
+    let dist = Normal::new(0.0_f64, 1.0).unwrap();
+    let mut data = Vec::with_capacity(n * 3);
+    for _ in 0..n {
+        let x = dist.sample(&mut rng);
+        let y = shift + 0.6 * x + dist.sample(&mut rng);
+        let z = 0.6 * y + dist.sample(&mut rng);
+        data.extend([x, y, z]);
+    }
+    CausalTensor::new(data, vec![n, 3]).unwrap()
+}
+
+/// A learned graph, the number of resamples that gave it, and the rows of the first of them.
+type SeenGraph = (MixedGraph<()>, usize, Vec<f64>);
+
+/// The distinct graphs learned from `samples` resamples of `normal`, most frequent first.
+fn resampled_graphs(
+    normal: &CausalTensor<f64>,
+    n: usize,
+    samples: usize,
+    rng: &mut Xoshiro256,
+) -> Vec<SeenGraph> {
+    let mut seen: Vec<SeenGraph> = Vec::new();
+    for _ in 0..samples {
+        let flat: Vec<f64> = (0..n)
+            .flat_map(|_| {
+                let r = rng.random_range(0..n);
+                normal.as_slice()[r * 3..r * 3 + 3].to_vec()
+            })
+            .collect();
+        let sample = CausalTensor::new(flat.clone(), vec![n, 3]).unwrap();
+        let graph = boss_learn(&sample, &BossConfig::with_seed(5)).unwrap();
+        match seen.iter_mut().find(|(g, _, _)| g.edges() == graph.edges()) {
+            Some((_, count, _)) => *count += 1,
+            None => seen.push((graph, 1, flat)),
+        }
+    }
+    seen.sort_by_key(|(_, count, _)| std::cmp::Reverse(*count));
+    seen
+}
+
+/// Asserts that the bootstrap result is the mean of the normalized posteriors of the `kept` graphs
+/// under the normalized weights `exp(log_weights)`.
+fn assert_marginal(
+    normal: &CausalTensor<f64>,
+    anomalous: &CausalTensor<f64>,
+    config: &BrcdConfig<f64>,
+    samples: usize,
+    kept: &[SeenGraph],
+    log_weights: &[f64],
+) {
+    let max = log_weights
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max);
+    let weights: Vec<f64> = log_weights.iter().map(|w| (w - max).exp()).collect();
+    let weight_sum: f64 = weights.iter().sum();
+    assert!(
+        weights.iter().filter(|w| **w / weight_sum > 1e-3).count() > 1,
+        "one graph dominates: {weights:?}"
+    );
+
+    let mut expected = [0.0; 3];
+    for ((graph, _, _), w) in kept.iter().zip(&weights) {
+        let single = brcd_run(normal, anomalous, Some(graph), config).unwrap();
+        let sum: f64 = single.posterior().iter().sum();
+        for (cand, p) in single.ranks().iter().zip(single.posterior()) {
+            expected[cand[0]] += w / weight_sum * p / sum;
+        }
+    }
+
+    let bootstrap = BootstrapConfig::new(samples, kept.len());
+    let result = brcd_run_bootstrap(normal, anomalous, config, &bootstrap).unwrap();
+    for (cand, p) in result.ranks().iter().zip(result.posterior()) {
+        let expect = expected[cand[0]];
+        assert!((p - expect).abs() < 1e-9, "{cand:?}: {p} vs {expect}");
+    }
+}
+
+/// A kept graph `C`, seen `count` times, weighs `p(D|C) · (1/k) / (count/Σcount)`. The result is the
+/// mean of the normalized posteriors under the normalized weights.
+#[test]
+fn the_marginal_weighs_each_graph_by_likelihood_over_frequency() {
+    let (n, samples, top_k) = (12, 12, 3);
+    let normal = weak_chain(n, 0.0, 404);
+    let anomalous = weak_chain(n, 0.5, 402);
+    let mut config = BrcdConfig::continuous(5);
+    // Without a penalty all members of a class have the same likelihood, so any of them serves.
+    config.ridge = 0.0;
+    let family = GaussianFamilyConfig {
+        ridge: 0.0,
+        ..GaussianFamilyConfig::default()
+    };
+
+    let mut rng = Xoshiro256::from_seed(5);
+    let mut seen = resampled_graphs(&normal, n, samples, &mut rng);
+    assert!(seen.len() > top_k, "{} graphs", seen.len());
+    seen.truncate(top_k);
+    assert!(seen[0].1 > seen[top_k - 1].1, "the counts differ");
+    let kept: usize = seen.iter().map(|(_, count, _)| count).sum();
+
+    let log_weights: Vec<f64> = seen
+        .iter()
+        .map(|(graph, count, flat)| {
+            let dag = representative_dag(graph).unwrap();
+            let log_lik: f64 = (0..3)
+                .map(|v| {
+                    let y: Vec<f64> = flat.chunks(3).map(|r| r[v]).collect();
+                    let parents = dag.parents(v);
+                    let x: Vec<Vec<f64>> = if parents.is_empty() {
+                        Vec::new()
+                    } else {
+                        flat.chunks(3)
+                            .map(|r| parents.iter().map(|&p| r[p]).collect())
+                            .collect()
+                    };
+                    gaussian_family_logdensity(&y, &x, None, false, &family)
+                        .unwrap()
+                        .iter()
+                        .sum::<f64>()
+                })
+                .sum();
+            log_lik - (top_k as f64).ln() - (*count as f64 / kept as f64).ln()
+        })
+        .collect();
+    assert_marginal(&normal, &anomalous, &config, samples, &seen, &log_weights);
+}
+
+/// The discrete family uses the same weight, with the Dirichlet likelihood of the resample.
+#[test]
+fn the_discrete_marginal_weighs_each_graph_by_likelihood_over_frequency() {
+    let (n, samples, top_k) = (12, 12, 3);
+    let normal = discrete_chain(n, 0.0, 404);
+    let anomalous = discrete_chain(n, 0.5, 402);
+    let config = BrcdConfig::discrete(5);
+
+    // The members of a class differ slightly in this likelihood, so the test draws the same ones.
+    let log_lik = |dag: &MixedGraph<()>, flat: &[f64]| -> f64 {
+        let column = |v: usize| flat.chunks(3).map(|r| r[v] as usize).collect::<Vec<_>>();
+        (0..3)
+            .map(|v| {
+                let node = column(v);
+                let parents = dag.parents(v);
+                let rows: Vec<Vec<usize>> = if parents.is_empty() {
+                    Vec::new()
+                } else {
+                    flat.chunks(3)
+                        .map(|r| parents.iter().map(|&p| r[p] as usize).collect())
+                        .collect()
+                };
+                let states = node.iter().max().unwrap() + 1;
+                dirichlet_logdensity(&node, &rows, states, config.alpha_star)
+                    .unwrap()
+                    .iter()
+                    .sum::<f64>()
+            })
+            .sum()
+    };
+
+    let mut rng = Xoshiro256::from_seed(5);
+    let mut seen = resampled_graphs(&normal, n, samples, &mut rng);
+    seen.truncate(top_k);
+
+    let logs: Vec<f64> = seen
+        .iter()
+        .map(|(graph, count, flat)| {
+            let dag = sample_dag::<f64, (), _>(graph, &mut rng).unwrap();
+            log_lik(&dag, flat) - (*count as f64).ln()
+        })
+        .collect();
+    assert_marginal(&normal, &anomalous, &config, samples, &seen, &logs);
+}
+
+/// Two rows are enough for a covariance.
+#[test]
+fn two_normal_rows_are_accepted() {
+    let normal = chain_data(2, 0.0, 411);
+    let anomalous = chain_data(20, 4.0, 412);
+    let result = brcd_run_bootstrap(
+        &normal,
+        &anomalous,
+        &BrcdConfig::continuous(0),
+        &BootstrapConfig::new(2, 1),
+    );
+    assert_eq!(result.unwrap().ranks().len(), 3);
 }

@@ -28,11 +28,10 @@
 //! — see *Exactness ceiling of the count type* below); it is validated to match the
 //! enumerator exactly on every class small enough for the enumerator to handle.
 //!
-//! ## Counting only (for now)
+//! ## Counting and sampling
 //!
-//! This is the **counting** path of Clique-Picking. The module is structured so a
-//! uniform AMO sampler (the other half of the reference) can be added later
-//! against the same internal clique-tree machinery without reshaping this code.
+//! [`mec_size`] counts the class. [`sample_dag`] draws a uniform member of it over
+//! the same clique-tree machinery.
 //!
 //! ## Generic count type
 //!
@@ -54,9 +53,17 @@
 //!
 //! ## Precondition
 //!
-//! The undirected part of the input is **assumed** to be a valid CPDAG's chain
-//! structure: each connected component chordal. This is not checked (mirroring
-//! `brcd_mec`'s documented precondition); an invalid input may give a wrong count.
+//! The input is a CPDAG. [`mec_size`], [`sample_dag`] and [`representative_dag`]
+//! refuse a component that is not chordal and a cycle of arcs. They do not check
+//! that the arcs are closed under the Meek rules, and an input that is not closed
+//! gives a wrong count. [`count_amos`] and [`count_chordal`] check nothing.
+//!
+//! ## Range
+//!
+//! A clique on `n` vertices has `n!` orientations, which exceeds `f64` from `n = 171`
+//! and `f32` from `n = 35`. [`mec_size`] and [`sample_dag`] then return
+//! [`BrcdErrorEnum::Overflow`]; [`count_amos`] and [`count_chordal`] return a value
+//! that is not finite.
 
 mod chordal;
 mod clique_tree;
@@ -64,6 +71,8 @@ mod combinatorics;
 mod count;
 mod graph;
 mod index_set;
+#[cfg(test)]
+mod index_set_tests;
 mod lazy_tokens;
 mod memoization;
 mod sample;
@@ -73,7 +82,7 @@ pub use count::{count_amos, count_chordal};
 pub use graph::Graph;
 pub use sample::{representative_dag, sample_dag};
 
-use crate::causal_discovery::brcd::brcd_error::BrcdError;
+use crate::causal_discovery::brcd::brcd_error::{BrcdError, BrcdErrorEnum};
 use crate::dag_sampling::graph::Graph as InternalGraph;
 use crate::dag_sampling::sample::validate_cpdag;
 use deep_causality_algebra::RealField;
@@ -105,6 +114,7 @@ use deep_causality_topology::MixedGraph;
 /// * [`BrcdErrorEnum::NotACpdag`] if any edge is bidirected or partially oriented, or a chain
 ///   component is not chordal. The count is defined only on chordal components.
 /// * [`BrcdErrorEnum::NotAcyclic`] if the arc projection contains a cycle.
+/// * [`BrcdErrorEnum::Overflow`] if the count leaves the range of `T`.
 pub fn mec_size<T: RealField + FromPrimitive, N>(graph: &MixedGraph<N>) -> Result<T, BrcdError> {
     validate_cpdag(graph)?;
     let n = graph.num_vertices();
@@ -113,5 +123,9 @@ pub fn mec_size<T: RealField + FromPrimitive, N>(graph: &MixedGraph<N>) -> Resul
     // product — matching brcd_mec, which simply skips them.
     let edges: Vec<(usize, usize)> = graph.undirected_edges();
     let g = InternalGraph::from_edge_list(edges, n);
-    Ok(count_chordal::<T>(&g))
+    let count = count_chordal::<T>(&g);
+    if !count.is_finite() {
+        return Err(BrcdError(BrcdErrorEnum::Overflow));
+    }
+    Ok(count)
 }

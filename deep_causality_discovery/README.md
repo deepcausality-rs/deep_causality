@@ -47,7 +47,7 @@ finalize tail. Calling a BRCD stage on a SURD pipeline (or the reverse) does not
 once all are set), and `build()` checks that the referenced files exist:
 
 * `CdlConfigBuilder::build_surd_config::<T>()` → `SurdLoaderConfig<T>`: the dataset path, target index, MRMR feature
-  count, max interaction order, and analysis thresholds (optional: exclude indices, CSV options).
+  count, number of bins, max interaction order, and analysis thresholds (optional: exclude indices, CSV options).
 * `CdlConfigBuilder::build_brcd_config()` → `BrcdLoaderConfig<T>`: the normal-dataset path, anomalous-dataset path, and
   the reused algorithm `BrcdConfig<T>` (optional: CPDAG path, CSV options). No CPDAG path means the structure is learned
   via BOSS.
@@ -86,6 +86,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_path("./data.csv")
         .with_target_index(3)
         .with_num_features(3)
+        .with_num_bins(4) // states per column
         .with_max_order(MaxOrder::Max)
         .with_analyze(SurdAnalyzeConfig::new(0.01, 0.01, 0.01))
         .build()?; // compile-checked fields + file-exists check
@@ -94,7 +95,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .surd_load_input()
         .clean_data(OptionNoneDataCleaner)
         .feature_select() // MRMR, using the config's feature count + target
-        .surd_discover()  // SURD-states, using the config's max order
+        .surd_discover()  // bins the columns, then SURD-states with the config's max order
         .surd_analyze()   // using the config's thresholds
         .finalize()
         .print_results();
@@ -102,6 +103,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 ```
+
+`surd_discover` divides the target and each selected feature into `with_num_bins` bins of equal width and counts their
+combinations into the joint distribution that SURD decomposes. A column with no more distinct values than bins keeps its
+values. An earlier `preprocess(DataDiscretizer, ..)` step is optional; it is the way to choose other bins, for example of
+equal frequency. The distribution has up to
+`bins^(features + 1)` cells: the pipeline warns when there are more cells than rows, because the result then overstates
+the information. Rows with a missing value in one of these columns are left out, with a warning.
 
 ### BRCD: root-cause ranking from two regimes
 
@@ -128,8 +136,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 The CPDAG file uses the typed-endpoint CSV format that `load_cpdag_csv` / `save_cpdag_csv` read and write: a `# … vertices=N`
-header followed by `src,dst,mark_src,mark_dst` rows, where each mark is `Tail`, `Arrow`, or `Circle` (`Tail,Arrow` is a
-directed arc, `Tail,Tail` an undirected edge).
+header, the column row `src,dst,mark_src,mark_dst`, then one row per edge. Each mark is `Tail`, `Arrow`, or `Circle`
+(`Tail,Arrow` is a directed arc, `Tail,Tail` an undirected edge).
 
 ## Error Handling
 

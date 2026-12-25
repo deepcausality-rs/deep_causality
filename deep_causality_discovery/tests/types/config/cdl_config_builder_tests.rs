@@ -24,6 +24,7 @@ fn test_surd_build_fails_when_file_missing() {
         .with_path("/no/such/surd_file.csv")
         .with_target_index(0)
         .with_num_features(1)
+        .with_num_bins(4)
         .with_max_order(MaxOrder::Max)
         .with_analyze(SurdAnalyzeConfig::default())
         .build();

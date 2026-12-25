@@ -34,6 +34,7 @@ fn test_format_multiple_line_analysis() {
 
     let formatted_result = formatter.format(&analysis).unwrap();
     assert_eq!(formatted_result.0, "Line 1\nLine 2\nLine 3\n");
+    assert_eq!(formatted_result.to_string(), "Line 1\nLine 2\nLine 3\n");
 }
 
 #[test]

@@ -4,7 +4,7 @@
  */
 
 use deep_causality_discovery::{DataCleaner, OptionNoneDataCleaner};
-use deep_causality_tensor::CausalTensor;
+use deep_causality_tensor::{CausalTensor, Tensor};
 
 #[test]
 fn test_option_none_data_cleaner_nan_to_none() {
@@ -94,4 +94,17 @@ fn test_option_none_data_cleaner_empty_tensor() {
 
     assert_eq!(cleaned_tensor.as_slice(), expected_tensor.as_slice());
     assert_eq!(cleaned_tensor.shape(), expected_tensor.shape());
+}
+
+#[test]
+fn test_option_none_data_cleaner_reads_a_permuted_view_by_its_axes() {
+    let matrix = CausalTensor::new(vec![1.0, f64::NAN, 3.0, 4.0, 5.0, 6.0], vec![2, 3]).unwrap();
+    let cleaned = OptionNoneDataCleaner
+        .process(matrix.permute_axes(&[1, 0]).unwrap())
+        .unwrap();
+    assert_eq!(cleaned.shape(), &[3, 2]);
+    assert_eq!(
+        cleaned.as_slice(),
+        &[Some(1.0), Some(4.0), None, Some(5.0), Some(3.0), Some(6.0)]
+    );
 }

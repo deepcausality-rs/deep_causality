@@ -5,4 +5,6 @@
 #[cfg(test)]
 mod model_assumptions_tests;
 #[cfg(test)]
+mod model_evolve_context_tests;
+#[cfg(test)]
 mod model_tests;

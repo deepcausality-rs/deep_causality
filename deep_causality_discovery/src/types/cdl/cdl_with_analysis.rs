@@ -16,7 +16,9 @@ impl<T: Precision> CDL<WithAnalysis<T>> {
             dataset_path: self.state.dataset_path,
             records_processed: self.state.records_count,
             feature_selection: self.state.feature_selection,
+            variables: self.state.variables,
             causal_analysis: self.state.outcome,
+            analysis: self.state.analysis,
         };
 
         CdlBuilder::pure(report)

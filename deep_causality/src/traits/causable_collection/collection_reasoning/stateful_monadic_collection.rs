@@ -50,7 +50,9 @@ where
     /// # Arguments
     /// * `incoming` - The `PropagatingProcess<I, S, C>` passed to each item.
     /// * `logic` - The `AggregateLogic` used to combine per-item values.
-    /// * `threshold_value` - Optional numeric threshold used by some logics.
+    /// * `threshold_value` - The probability above which an item counts as active under `Some(k)`.
+    ///   `f64` items use 0.5 when it is `None`, `UncertainBool` items require it in every mode, and
+    ///   `bool` items ignore it.
     ///
     /// # Returns
     /// A `PropagatingProcess<O, S, C>` whose `state` and `context` reflect the

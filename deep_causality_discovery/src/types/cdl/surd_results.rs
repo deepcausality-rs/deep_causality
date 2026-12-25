@@ -3,20 +3,24 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
+use crate::types::analysis::surd_result_analyzer::analyze_named;
 use crate::types::cdl::{SurdResults, WithAnalysis};
 use crate::types::cdl_discovery_outcome::CdlDiscoveryOutcome;
-use crate::{CDL, CdlBuilder, CdlEffect, Precision, ProcessResultAnalyzer, SurdResultAnalyzer};
+use crate::{CDL, CdlBuilder, CdlEffect, Precision};
 
 // After SURD discovery is performed
 impl<T: Precision> CDL<SurdResults<T>> {
     /// Analyzes the SURD result using the thresholds from the run config and
-    /// converges onto the shared `WithAnalysis` state.
+    /// converges onto the shared `WithAnalysis` state. The analysis names the variables.
     pub fn surd_analyze(self) -> CdlEffect<CDL<WithAnalysis<T>>> {
-        let analyzer = SurdResultAnalyzer;
         let config = self.state.config;
         let dataset_path = config.path().to_string();
 
-        let analysis_res = analyzer.analyze(&self.state.surd_result, config.analyze());
+        let analysis_res = analyze_named(
+            &self.state.surd_result,
+            config.analyze(),
+            &self.state.variables,
+        );
 
         match analysis_res {
             Ok(analysis) => CdlBuilder::pure(CDL {
@@ -24,6 +28,7 @@ impl<T: Precision> CDL<SurdResults<T>> {
                     analysis,
                     outcome: CdlDiscoveryOutcome::Surd(Box::new(self.state.surd_result)),
                     feature_selection: Some(self.state.selection_result),
+                    variables: self.state.variables,
                     records_count: self.state.records_count,
                     dataset_path,
                 },

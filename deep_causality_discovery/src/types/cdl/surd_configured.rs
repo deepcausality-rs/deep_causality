@@ -4,12 +4,8 @@
  */
 
 use crate::types::cdl::{SurdConfigured, SurdData};
-use crate::types::data_loader::cast::cast_loaded_tensor;
-use crate::{
-    CDL, CdlBuilder, CdlEffect, CdlError, CsvConfig, CsvDataLoader, DataLoader, DataLoaderConfig,
-    Precision,
-};
-use deep_causality_tensor::CausalTensor;
+use crate::types::data_loader::{cast::cast_loaded_tensor, csv::load_csv};
+use crate::{CDL, CdlBuilder, CdlEffect, CdlError, CsvConfig, DataLoadingError, Precision};
 
 // SURD entry state: load the dataset named by the carried run config.
 impl<T: Precision> CDL<SurdConfigured<T>> {
@@ -20,6 +16,7 @@ impl<T: Precision> CDL<SurdConfigured<T>> {
 
         // Reuse the CSV loader with the config's parse options. The CSV config's
         // file_path is irrelevant here; the loader opens `config.path()` directly.
+        // Columns excluded by the run config and by its CSV options are both left out.
         let csv: CsvConfig = config.csv().clone();
         let csv = CsvConfig::new(
             csv.has_headers(),
@@ -28,27 +25,29 @@ impl<T: Precision> CDL<SurdConfigured<T>> {
             csv.columns().clone(),
             Some(config.path().to_string()),
             Some(config.target_index()),
-            config.exclude_indices().to_vec(),
+            [config.exclude_indices(), csv.exclude_indices()].concat(),
         );
-        let loader_config = DataLoaderConfig::Csv(csv);
 
-        let load_result: Result<CausalTensor<f64>, CdlError> = CsvDataLoader
-            .load(config.path(), &loader_config)
-            .map_err(Into::into);
+        let load_result = load_csv(config.path(), &csv).and_then(|(raw, column_names)| {
+            cast_loaded_tensor::<T>(raw)
+                .map(|tensor| (tensor, column_names))
+                .map_err(DataLoadingError::CsvError)
+        });
 
         match load_result {
-            Ok(tensor) => {
+            Ok((tensor, column_names)) => {
                 let records_count = tensor.shape()[0];
                 CdlBuilder::pure(CDL {
                     state: SurdData {
-                        tensor: cast_loaded_tensor::<T>(tensor),
+                        tensor,
+                        column_names,
                         records_count,
                         config,
                     },
                 })
             }
             Err(e) => CdlEffect {
-                inner: Err(e),
+                inner: Err(CdlError::from(e)),
                 warnings: Default::default(),
             },
         }

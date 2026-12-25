@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 use crate::causal_discovery::surd::surd_algo::surd_decompose;
-use crate::causal_discovery::surd::surd_utils::surd_utils_cdl;
+use crate::causal_discovery::surd::surd_utils::{self, surd_utils_cdl};
 use crate::causal_discovery::surd::{MaxOrder, SurdResult};
 use alloc::vec::Vec;
 use deep_causality_algebra::RealField;
@@ -40,6 +40,10 @@ use deep_causality_tensor::{CausalTensor, CausalTensorError, Tensor};
 /// # Returns
 /// A `Result` containing a `SurdResult` struct with the full decomposition, including
 /// separate causal (positive) and non-causal (negative) state-dependent maps.
+///
+/// # Errors
+/// As [`surd_states`], with every condition applied to the `Some` cells. A table whose cells are
+/// all `None` is an `InvalidOperation`.
 ///
 /// # Examples
 ///
@@ -80,18 +84,16 @@ where
     }
 
     let zero = T::zero();
-    let one = T::one();
-    let eps = <T as FromPrimitive>::from_f64(1e-14).expect("1e-14 is representable in RealField");
 
     // --- 1. Pre-processing: Normalize the probability distribution ---
-    // `ravel` reads through the strides, so a permuted view keeps its axes, and its entries are
-    // summed in the order of its shape.
+    // `ravel` reads through the strides, so a permuted view keeps its axes.
     let cells = p_raw.clone().ravel().into_vec();
-    // Sum only Some values for normalization
-    let total_sum: T = cells.iter().filter_map(|&x| x).fold(zero, |acc, v| acc + v);
-    if total_sum.abs() < eps {
-        return Err(CausalTensorError::InvalidOperation);
-    }
+    // A `None` cell carries no probability mass, so it counts as zero in the total and in the
+    // decomposition.
+    let dense: Vec<T> = cells.iter().map(|cell| cell.unwrap_or(zero)).collect();
+    let dense = CausalTensor::new(dense, p_raw.shape().to_vec())?;
+    let total_sum = surd_utils::table_mass(&dense)?;
+    let dense = &dense / total_sum;
 
     let p_data: Vec<Option<T>> = cells
         .into_iter()
@@ -108,21 +110,8 @@ where
     let h = surd_utils_cdl::entropy_nvars_cdl(&p, &[0])?;
     let hc = surd_utils_cdl::cond_entropy_cdl(&p, &[0], &agent_indices)?;
 
-    let info_leak = if h > eps {
-        (hc / h).clamp(zero, one)
-    } else {
-        zero
-    };
+    let info_leak = surd_utils::leak_fraction(h, hc, &surd_utils::marginal(&dense, &[0])?);
 
     // --- 3. Decompose ---
-    // A `None` cell carries no probability mass, so the decomposition runs on the same table
-    // with every `None` at zero.
-    let dense: Vec<T> = p
-        .as_slice()
-        .iter()
-        .map(|cell| cell.unwrap_or(zero))
-        .collect();
-    let dense = CausalTensor::new(dense, p.shape().to_vec())?;
-
     surd_decompose(&dense, k, info_leak)
 }

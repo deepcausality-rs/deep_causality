@@ -9,10 +9,29 @@
 use std::fs::File;
 use std::io::Write;
 
-/// Writes the small SURD demo CSV (`s1,s2,s3,target`) and returns its path.
+/// Writes 600 readings of a simulated pump station
+/// (`valve_opening,pump_speed,ambient_temp,flow`) and returns the path of the CSV.
+///
+/// The flow is the product of the valve opening and the pump speed, with 2 % sensor noise; the
+/// ambient temperature has no influence on it.
 pub fn write_surd_test_csv() -> String {
-    let csv_data =
-        "s1,s2,s3,target\n1.0,2.0,3.0,1.5\n2.0,4.1,6.0,3.6\n3.0,6.2,9.0,5.4\n4.0,8.1,12.0,7.6";
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
+    let mut uniform = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut csv_data = String::from("valve_opening,pump_speed,ambient_temp,flow\n");
+    for _ in 0..600 {
+        let valve = uniform();
+        let speed = 500.0 + 1000.0 * uniform();
+        let temperature = 10.0 + 20.0 * uniform();
+        let flow = 0.1 * valve * speed * (0.98 + 0.04 * uniform());
+        csv_data.push_str(&format!(
+            "{valve:.4},{speed:.1},{temperature:.2},{flow:.3}\n"
+        ));
+    }
     let file_path = "./test_data.csv";
     File::create(file_path)
         .unwrap()
