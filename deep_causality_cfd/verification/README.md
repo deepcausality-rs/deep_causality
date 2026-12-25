@@ -139,7 +139,8 @@ re-pinning and an exact-RH interface (design D9), the named open remainder.
 
 **Internal-invariant only** is the fourth tier, and `qtt_park2t_blackout` is its sole member. Its six gates
 test the LER coupling itself: relaxation stability at `τ = Δt/1000`, the closed-form kernel against an
-independently sub-stepped integration of `dx/dt = (x_eq − x)/τ`, a wide `10⁴–10⁵ K` total-temperature band,
+independently sub-stepped integration of `dx/dt = (x_eq − x)/τ`, the recovery stage's `10⁴–10⁵ K`
+total-temperature band at rest and its match with the Rankine–Hugoniot temperature at the post-shock speed,
 that the ionization lag is real and `τ_ion` varies with `T`, counterfactual path-dependence, and `n_e > 0`.
 Not one of them compares a marched quantity against flight data. The harness runs on the incompressible
 rollout at perfect-gas `γ = 1.4`, the Saha surrogate saturates at `α = 1`, and its peak `n_e = 1.000e22 m⁻³`
