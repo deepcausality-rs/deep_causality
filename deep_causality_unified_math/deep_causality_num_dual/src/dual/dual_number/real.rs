@@ -2,7 +2,9 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
-use super::range::is_out_of_range;
+use super::range::{
+    balanced_product, is_ordinary, is_out_of_range, is_value_zero, reciprocal_factors,
+};
 use crate::{Dual, Real};
 use core::ops::Div;
 
@@ -152,35 +154,28 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
         if value.is_nan() {
             return Self::new(value, value);
         }
-        let is_interior = !self.re.is_zero() && !self.re.is_infinite();
         let by_base = if n.re.is_zero() || self.du.is_zero() {
             T::zero()
         } else {
             let power = self.re.powf(n.re - T::one());
-            if is_out_of_range(power) && is_interior && value.is_finite() && !value.is_zero() {
-                // xⁿ⁻¹ leaves the range where n·xⁿ⁻¹·dx need not. A tiny x divides the smaller of
-                // n and dx, a huge one the larger, so the quotient stays in range.
-                let is_tiny = self.re.abs() < T::one();
-                let (a, b) = if (n.re.abs() < self.du.abs()) == is_tiny {
-                    (n.re, self.du)
-                } else {
-                    (self.du, n.re)
-                };
-                value * (a / self.re * b)
+            let partial = n.re * power;
+            // An ordinary partial product has factors in range.
+            if is_ordinary(partial) {
+                partial * self.du
             } else {
-                n.re * power * self.du
+                slope_by_base(self, n.re, value, power)
             }
         };
         let by_exponent = if n.du.is_zero() {
             T::zero()
-        } else if !value.is_zero() {
-            value * self.re.ln() * n.du
-        } else if is_interior {
-            // xⁿ underflows. Its square root does not, and the other factors can offset it.
-            let root = self.re.powf(n.re / (T::one() + T::one()));
-            root * self.re.ln() * n.du * root
         } else {
-            T::zero()
+            let ln = self.re.ln();
+            let partial = value * ln;
+            if is_ordinary(partial) {
+                partial * n.du
+            } else {
+                slope_by_exponent(self.re, n, value, ln)
+            }
         };
         Self::new(value, by_base + by_exponent)
     }
@@ -286,4 +281,52 @@ fn logarithm<T: Real>(value: T, slope: T) -> Dual<T> {
     } else {
         Dual::new(value, slope)
     }
+}
+
+/// `true` if `x` is neither zero nor infinite.
+#[inline]
+fn is_interior<T: Real>(x: T) -> bool {
+    !is_value_zero(x) && !x.is_infinite()
+}
+
+/// `n·xⁿ⁻¹·dx`, with the factors `value = xⁿ` and `power = xⁿ⁻¹` given, in range where the product
+/// is and `xⁿ⁻¹` or `n·xⁿ⁻¹` is not.
+#[cold]
+fn slope_by_base<T: Real + Div<Output = T>>(x: Dual<T>, n: T, value: T, power: T) -> T {
+    let partial = n * power;
+    let in_range = !is_out_of_range(power) && !is_out_of_range(partial);
+    if in_range || !is_interior(x.re) || value.is_infinite() || is_value_zero(n) {
+        return partial * x.du;
+    }
+    if power.is_infinite() {
+        let [r, s] = reciprocal_factors(x.re);
+        return balanced_product([value, r, s, n, x.du]);
+    }
+    if !is_out_of_range(power) {
+        return balanced_product([n, power, x.du]);
+    }
+    // The square root of a power that underflows is in range.
+    let root = x.re.powf((n - T::one()) / (T::one() + T::one()));
+    balanced_product([root, root, n, x.du])
+}
+
+/// `xⁿ·ln x·dn`, with the factors `value = xⁿ` and `ln = ln x` given, in range where the product is
+/// and `xⁿ` or `xⁿ·ln x` is not. It tends to zero where `xⁿ` does, at `x = 0` and at `x = ∞`.
+#[cold]
+fn slope_by_exponent<T: Real + Div<Output = T>>(x: T, n: Dual<T>, value: T, ln: T) -> T {
+    let partial = value * ln;
+    let is_interior = is_interior(x);
+    if !is_interior && value.is_zero() {
+        return T::zero();
+    }
+    let in_range = !is_out_of_range(value) && !is_out_of_range(partial);
+    if in_range || !is_interior || value.is_infinite() || is_value_zero(ln) {
+        return partial * n.du;
+    }
+    if !is_out_of_range(value) {
+        return balanced_product([value, ln, n.du]);
+    }
+    // The square root of a power that underflows is in range.
+    let root = x.powf(n.re / (T::one() + T::one()));
+    balanced_product([root, root, ln, n.du])
 }

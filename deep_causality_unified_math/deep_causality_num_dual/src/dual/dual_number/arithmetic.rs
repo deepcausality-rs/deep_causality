@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
-use super::range::is_out_of_range;
+use super::range::{balanced_product, is_out_of_range, is_value_zero, reciprocal_factors};
 use crate::{Dual, Real};
 use core::iter::{Product, Sum};
 use core::ops::{Add, AddAssign, Div, Mul, MulAssign, Neg, Sub, SubAssign};
@@ -95,7 +95,7 @@ impl<T: Real + Div<Output = T>> Div for Dual<T> {
     #[inline]
     fn div(self, rhs: Self) -> Self {
         let q = self.re / rhs.re;
-        if is_out_of_range(q) && !self.re.is_zero() && !rhs.re.is_zero() {
+        if is_out_of_range(q) && !is_value_zero(self.re) && !is_value_zero(rhs.re) {
             return Self::new(q, slope_out_of_range(self, rhs));
         }
         Self::new(q, (self.du - q * rhs.du) / rhs.re)
@@ -103,10 +103,19 @@ impl<T: Real + Div<Output = T>> Div for Dual<T> {
 }
 
 /// `b/c − a·d/c²`, the slope of `(a+bε)/(c+dε)`, for a quotient `q = a/c` that overflows or loses
-/// digits to underflow. Taking `d/c` first keeps every partial product in range where the term is.
+/// digits to underflow. Where a term overflows, `b` and `a·d/c` can still cancel, or `a` can offset
+/// `d/c`: the numerator is then formed before the division, at half its size.
 #[cold]
 fn slope_out_of_range<T: Real + Div<Output = T>>(lhs: Dual<T>, rhs: Dual<T>) -> T {
-    lhs.du / rhs.re - lhs.re * (rhs.du / rhs.re) / rhs.re
+    let slope = lhs.du / rhs.re - lhs.re * (rhs.du / rhs.re) / rhs.re;
+    // The product is zero in every channel of a nested dual unless one is not finite.
+    if (slope * T::zero()).is_zero() {
+        return slope;
+    }
+    let two = T::one() + T::one();
+    let [r, s] = reciprocal_factors(rhs.re);
+    let half = lhs.du / two - balanced_product([lhs.re, rhs.du, r, s, T::one() / two]);
+    half / rhs.re * two
 }
 
 // Scalar multiplication by `T` (the `Module<T>` action): (a+bε)·s = (a·s) + (b·s)ε
