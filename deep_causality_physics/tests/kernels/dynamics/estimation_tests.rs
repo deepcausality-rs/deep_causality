@@ -374,6 +374,18 @@ fn test_master_equation_rejects_non_finite_input() {
 }
 
 #[test]
+fn test_kalman_filter_refuses_an_innovation_covariance_that_overflows() {
+    // H P Hᵀ = 1e400 is infinite. Its inverse is zero, which would leave the prediction unchanged.
+    let scalar = |x: f64| CausalTensor::new(vec![x], vec![1, 1]).unwrap();
+    let [x, p, z, h, r] = [10.0, 1.0, 12.0, 1e200, 1.0].map(scalar);
+    let result = kalman_filter_linear_kernel(&x, &p, &z, &h, &r, &scalar(0.0));
+    assert!(matches!(
+        &result.unwrap_err().0,
+        PhysicsErrorEnum::NumericalInstability(m) if m.contains("innovation covariance")
+    ));
+}
+
+#[test]
 fn test_kalman_filter_rejects_non_finite_values() {
     let scalar = |x: f64| CausalTensor::new(vec![x], vec![1, 1]).unwrap();
     let update = |a: [f64; 5]| {

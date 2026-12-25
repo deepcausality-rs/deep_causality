@@ -10,6 +10,8 @@ use deep_causality_num_complex::Complex;
 
 /// Refuses values of which one is NaN or infinite.
 ///
+/// A result too small for the scalar type is zero, the nearest value the type holds, and passes.
+///
 /// # Errors
 /// [`PhysicsError::NumericalInstability`] with `message`.
 pub(crate) fn require_finite<R>(values: &[R], message: &str) -> Result<(), PhysicsError>

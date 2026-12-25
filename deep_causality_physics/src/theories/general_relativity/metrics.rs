@@ -159,8 +159,8 @@ pub fn kerr_metric_at(
 ///
 /// # Errors
 /// * [`PhysicsError::DimensionMismatch`] if the scale factor is not positive.
-/// * [`PhysicsError::NumericalInstability`] if an argument or a component is not finite, or if
-///   `1 - kr² < 1e-10`: the coordinates of a closed universe end at `kr² = 1`.
+/// * [`PhysicsError::NumericalInstability`] if an argument or a component is not finite, if `a²`
+///   underflows to zero, or if `1 - kr² < 1e-10`: the coordinates of a closed universe end at `kr² = 1`.
 ///
 /// # References
 /// * Carroll, S. M., "Lecture Notes on General Relativity," arXiv:gr-qc/9712019 (1997),
@@ -179,6 +179,11 @@ pub fn flrw_metric_at(
     }
 
     let a2 = scale_factor * scale_factor;
+    if a2 == 0.0 {
+        return Err(PhysicsError::NumericalInstability(
+            "The square of the scale factor underflows".into(),
+        ));
+    }
     let kr2 = curvature_k * r * r;
 
     if 1.0 - kr2 < 1e-10 {

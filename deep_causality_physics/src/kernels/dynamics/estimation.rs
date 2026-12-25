@@ -214,6 +214,11 @@ where
     let s: CausalTensor<R> = hph_t.add(measurement_noise);
 
     // S^-1
+    // The inverse of an infinite covariance is zero: the measurement would be ignored.
+    require_finite(
+        s.as_slice(),
+        "Non-finite innovation covariance in the Kalman update",
+    )?;
     let s_inv = s.inverse().map_err(PhysicsError::from)?;
 
     // P * H^T

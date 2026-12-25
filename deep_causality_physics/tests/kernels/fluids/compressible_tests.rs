@@ -671,7 +671,7 @@ fn test_entropy_production_refuses_a_non_finite_temperature() {
 
 #[test]
 fn test_isentropic_ratios_refuse_an_overflowing_result() {
-    // At γ = 1.4 and M = 1e15 the ratios are about 4e99, 2e29, 1e72 and 5e72. At M = 1e20, M²
+    // At γ = 1.4 and M = 1e15 the pressure, density and area ratios are about 4e102, 2e73 and 5e72. At M = 1e20, M²
     // itself is above the range of f32.
     for err in [
         isentropic_pressure_ratio_kernel(1.0e15_f32, 1.4).unwrap_err(),

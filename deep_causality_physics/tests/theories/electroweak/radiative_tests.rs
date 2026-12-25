@@ -122,6 +122,29 @@ fn test_solve_w_mass_refuses_non_finite_input() {
 }
 
 #[test]
+fn test_solve_w_mass_refuses_unphysical_signs() {
+    let args = [Z_MASS, TOP_MASS, ALPHA_EM_MZ, ALPHA_EM, FERMI_CONSTANT];
+    let solve = |i: usize, value: f64| {
+        let mut a = args;
+        a[i] = value;
+        solve_w_mass(a[0], a[1], a[2], a[3], a[4])
+    };
+    for (i, x) in args.into_iter().enumerate() {
+        let error = solve(i, -x).unwrap_err();
+        assert!(
+            matches!(error.0, PhysicsErrorEnum::PhysicalInvariantBroken(_)),
+            "argument {i}: {error:?}"
+        );
+    }
+    // Zero is refused for the couplings and accepted for the top mass, where Δρ vanishes.
+    assert!(matches!(
+        solve(3, 0.0).unwrap_err().0,
+        PhysicsErrorEnum::PhysicalInvariantBroken(_)
+    ));
+    assert_eq!(solve(1, 0.0).unwrap().delta_rho, 0.0);
+}
+
+#[test]
 fn test_solve_w_mass_negative_discriminant() {
     // Create conditions that would cause negative discriminant
     // This happens when A is too large relative to M_Z²

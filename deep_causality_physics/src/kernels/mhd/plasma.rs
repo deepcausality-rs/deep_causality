@@ -28,7 +28,7 @@ use deep_causality_num::FromPrimitive;
 /// *   `NumericalInstability` - If an argument is not finite.
 /// *   `Singularity` - If the density is not positive.
 /// *   `PhysicalInvariantBroken` - If the permittivity is not positive.
-/// *   The error of `DebyeLength::new` for a length that is not finite.
+/// *   The error of `DebyeLength::new` for a length that is zero or not finite.
 ///
 /// # References
 /// * Fitzpatrick, R., "Plasma Physics," CRC Press (2022), Eq. 1.8 of the online edition.
@@ -82,7 +82,7 @@ where
 /// # Errors
 /// *   `Singularity` - If the field or the charge is zero.
 /// *   `NumericalInstability` - If an argument, $m v_\perp$ or $|q| B$ is not finite.
-/// *   The error of `LarmorRadius::new` for a radius that is not finite.
+/// *   The error of `LarmorRadius::new` for a radius that is not positive or not finite.
 ///
 /// # References
 /// * Ling, S. J., Sanny, J., and Moebs, W., "University Physics," Vol. 2, OpenStax (2016),
@@ -96,6 +96,10 @@ pub fn larmor_radius_kernel<R>(
 where
     R: RealField,
 {
+    require_finite(
+        &[mass.value(), velocity_perp.value(), charge],
+        "Non-finite mass, velocity or charge in Larmor radius",
+    )?;
     require_finite(
         b_field.inner().data(),
         "Non-finite magnetic field in Larmor radius",

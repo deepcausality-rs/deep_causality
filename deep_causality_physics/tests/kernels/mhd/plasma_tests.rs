@@ -370,6 +370,9 @@ fn test_larmor_radius_refuses_non_finite_values() {
         assert!(is_unstable(larmor(1.0, bad, 1.0, 1.0)));
         assert!(is_unstable(larmor(1.0, 1.0, bad, 1.0)));
         assert!(is_unstable(larmor(1.0, 1.0, 1.0, bad)));
+        // The input is checked before a zero field or a zero charge.
+        assert!(is_unstable(larmor(bad, 1.0, 1.0, 0.0)));
+        assert!(is_unstable(larmor(1.0, bad, 0.0, 1.0)));
     }
     // |q| B overflows although both are finite.
     assert!(is_unstable(larmor(1.0, 1.0, 1e200, 1e150)));

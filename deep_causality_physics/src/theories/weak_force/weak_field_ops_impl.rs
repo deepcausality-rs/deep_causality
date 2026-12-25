@@ -100,8 +100,9 @@ where
         let g_a = lift::<S>(fermion.axial_coupling());
         let coupling = g_v * g_v + g_a * g_a;
         // The fields of `WeakIsospin` are public and carry no guarantee.
-        require_finite(&[coupling], "Non-finite Z coupling in propagator")?;
-        Ok(coupling / denominator)
+        let propagator = coupling / denominator;
+        require_finite(&[propagator], "Non-finite Z propagator")?;
+        Ok(propagator)
     }
 
     fn weak_decay_width(mass: S) -> Result<S, PhysicsError> {

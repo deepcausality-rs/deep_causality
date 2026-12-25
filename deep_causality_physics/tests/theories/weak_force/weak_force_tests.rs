@@ -775,9 +775,18 @@ fn test_weak_observables_refuse_a_non_finite_result() {
         hypercharge: f64::NAN,
     };
     let coupling = WeakField::<f64>::neutral_current_propagator(1.0, &bad);
+    // The coupling 1e306 is finite. Close to the pole, dividing it by q² - M_Z² overflows.
+    let large = WeakIsospin {
+        isospin: 0.5,
+        i3: 1e153,
+        hypercharge: 0.0,
+    };
+    let near_pole = Z_MASS * Z_MASS + 1e-4;
+    let propagator = WeakField::<f64>::neutral_current_propagator(near_pole, &large);
+    assert!(WeakField::<f64>::neutral_current_propagator(1.0, &large).is_ok());
     // The fifth power of the mass overflows.
     let width = WeakField::<f64>::weak_decay_width(1e70);
-    for result in [coupling, width] {
+    for result in [coupling, propagator, width] {
         assert!(matches!(
             result.unwrap_err().0,
             PhysicsErrorEnum::NumericalInstability(_)

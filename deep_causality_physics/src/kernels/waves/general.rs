@@ -14,7 +14,7 @@
 //!   (Doppler effect, Eqs. 17.18–17.20).
 //! * Halliday, D., Resnick, R., & Walker, J., "Fundamentals of Physics," 8th ed., Wiley (2007)
 //!   (wave speed).
-use crate::kernels::fluids::dimensionless::ensure_nonzero;
+use crate::kernels::fluids::dimensionless::ensure_finite;
 use crate::{Frequency, Length, PhysicsError, Speed};
 use deep_causality_algebra::RealField;
 
@@ -63,7 +63,7 @@ where
     let vo = obs_speed.value();
     let vs = src_speed.value();
 
-    let denominator = v - vs;
+    let denominator = ensure_finite(v - vs, "doppler_effect_kernel: v - v_s")?;
 
     // Precision-aware, scale-relative sonic-singularity check:
     // scale the tolerance by |wave_speed| so the test is meaningful at any
@@ -77,7 +77,6 @@ where
         ));
     }
 
-    let denominator = ensure_nonzero(denominator, "doppler_effect_kernel: v - v_s")?;
     let f_obs = freq_source.value() * ((v + vo) / denominator);
 
     Frequency::new(f_obs)

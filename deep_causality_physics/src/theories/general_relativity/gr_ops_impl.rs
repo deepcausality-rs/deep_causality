@@ -7,13 +7,14 @@
 // GrOps Implementation for GR (GaugeField<Lorentz, f64, f64>)
 // =============================================================================
 
+use crate::kernels::finite::require_finite;
 use crate::theories::general_relativity::gr_lie_mapping::expand_lie_to_riemann;
 use crate::theories::general_relativity::gr_utils;
 use crate::utils::row_major::row_major;
 use crate::{
     GR, GrOps, PhysicsError, einstein_tensor_kernel, geodesic_deviation_kernel, proper_time_kernel,
 };
-use deep_causality_algebra::Field;
+use deep_causality_algebra::{Field, RealField};
 use deep_causality_metric::{EastCoastMetric, LorentzianMetric};
 use deep_causality_num::{Float, FromPrimitive, lift};
 use deep_causality_tensor::CausalTensor;
@@ -21,7 +22,7 @@ use deep_causality_topology::{CurvatureSymmetry, CurvatureTensor, GaugeFieldOps,
 
 impl<S> GrOps<S> for GR<S>
 where
-    S: Field + Float + Clone + FromPrimitive + Into<f64> + Copy + deep_causality_algebra::RealField,
+    S: Field + Float + Clone + FromPrimitive + Into<f64> + Copy + RealField,
 {
     fn ricci_tensor(&self) -> Result<CausalTensor<S>, PhysicsError> {
         let lie_fs = self.field_strength();
@@ -36,11 +37,7 @@ where
         let ct = CurvatureTensor::<S>::new(riemann, metric_sig, CurvatureSymmetry::Riemann, dim);
 
         let ricci_data = ct.ricci_tensor();
-        if !ricci_data.iter().all(|&x| Float::is_finite(x)) {
-            return Err(PhysicsError::NumericalInstability(
-                "Ricci tensor is not finite".into(),
-            ));
-        }
+        require_finite(&ricci_data, "Ricci tensor is not finite")?;
         Ok(CausalTensor::from_vec(ricci_data, &[dim, dim]))
     }
 
@@ -72,11 +69,7 @@ where
 
         // Use topology method with the precomputed inverse metric
         let k = ct.kretschmann_scalar_with_metric(&inv_g);
-        if !Float::is_finite(k) {
-            return Err(PhysicsError::NumericalInstability(
-                "Kretschmann scalar is not finite".into(),
-            ));
-        }
+        require_finite(&[k], "Kretschmann scalar is not finite")?;
         Ok(k)
     }
 
@@ -163,11 +156,7 @@ where
             .into_iter()
             .map(|j_i| S::zero() - eight_pi * j_i)
             .collect();
-        if !constraint.iter().all(|&m| Float::is_finite(m)) {
-            return Err(PhysicsError::NumericalInstability(
-                "Momentum constraint is not finite".into(),
-            ));
-        }
+        require_finite(&constraint, "Momentum constraint is not finite")?;
         Ok(CausalTensor::from_vec(constraint, &output_shape))
     }
 }
@@ -199,7 +188,7 @@ fn single_point_riemann<S>(
     field_strength: &CausalTensor<S>,
 ) -> Result<CausalTensor<S>, PhysicsError>
 where
-    S: Field + Float + Copy,
+    S: RealField + Float + Copy,
 {
     let riemann = expand_lie_to_riemann(field_strength)?.into_vec();
     if riemann.len() != 256 {
@@ -208,28 +197,20 @@ where
             field_strength.shape()
         )));
     }
-    if !riemann.iter().all(|x| x.is_finite()) {
-        return Err(PhysicsError::NumericalInstability(
-            "Field strength must be finite".into(),
-        ));
-    }
+    require_finite(&riemann, "Field strength must be finite")?;
     Ok(CausalTensor::from_vec(riemann, &[4, 4, 4, 4]))
 }
 
 /// The scalar curvature `R = g^μν R_μν`, with the inverse of the given metric.
 fn contract_ricci<S>(ricci: &CausalTensor<S>, metric: &CausalTensor<S>) -> Result<S, PhysicsError>
 where
-    S: Field + Float + Copy + FromPrimitive + Into<f64>,
+    S: RealField + Float + Copy + FromPrimitive + Into<f64>,
 {
     let inverse = gr_utils::invert_4x4(metric)?;
     let scalar = inverse
         .iter()
         .zip(ricci.as_slice())
         .fold(S::zero(), |sum, (&g, &r)| sum + g * r);
-    if !scalar.is_finite() {
-        return Err(PhysicsError::NumericalInstability(
-            "Ricci scalar is not finite".into(),
-        ));
-    }
+    require_finite(&[scalar], "Ricci scalar is not finite")?;
     Ok(scalar)
 }

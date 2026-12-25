@@ -111,8 +111,10 @@ where
 /// rounding of `M_W` where the scalar type cannot resolve that.
 ///
 /// # Errors
-/// * [`PhysicsError::NumericalInstability`] if an input or `Δr` is not finite, or the equation has
-///   no real solution for the inputs.
+/// * [`PhysicsError::NumericalInstability`] if an input or a correction is not finite, or the
+///   equation has no real solution for the inputs.
+/// * [`PhysicsError::PhysicalInvariantBroken`] if the Z mass or a coupling is not positive, or the
+///   top mass is negative.
 /// * [`PhysicsError::NotConverged`] if 20 iterations do not reach the target accuracy.
 ///
 /// # References
@@ -133,6 +135,13 @@ where
         &[mz, top_mass, alpha_mz, alpha_0, g_f],
         "Non-finite input in the W mass iteration",
     )?;
+    // The iteration uses squares, so it would accept a mass of either sign.
+    let zero = T::zero();
+    if top_mass < zero || [mz, alpha_mz, alpha_0, g_f].iter().any(|&x| x <= zero) {
+        return Err(PhysicsError::PhysicalInvariantBroken(
+            "The Z mass and the couplings must be positive, the top mass non-negative".into(),
+        ));
+    }
 
     // 1. Calculate Δρ (depends only on m_t, G_F)
     let delta_rho = calculate_delta_rho(top_mass);
@@ -207,7 +216,10 @@ where
     // So: Δr_std = 1 - (α(0) / α(M_Z)) * (1 - Δr_weak)
     let term = (alpha_0 / alpha_mz) * (lift::<T>(1.0) - delta_r_weak);
     let delta_r_std = lift::<T>(1.0) - term;
-    require_finite(&[delta_r_std], "Non-finite radiative correction Δr")?;
+    require_finite(
+        &[delta_rho, delta_r_std, mw, sin2_eff],
+        "Non-finite radiative correction",
+    )?;
 
     Ok(RadiativeCorrections {
         delta_rho,

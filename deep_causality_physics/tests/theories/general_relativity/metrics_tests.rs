@@ -416,6 +416,16 @@ fn test_metrics_refuse_arguments_that_are_not_finite() {
     }
 }
 
+/// The spatial metric would be zero.
+#[test]
+fn test_flrw_metric_refuses_a_scale_factor_whose_square_underflows() {
+    assert!(flrw_metric_at(1e-150, 0.0, 1.0, 1.0).is_ok());
+    assert!(matches!(
+        flrw_metric_at(1e-170, 0.0, 1.0, 1.0).unwrap_err().0,
+        PhysicsErrorEnum::NumericalInstability(_)
+    ));
+}
+
 /// Beyond `kr² = 1` the radial component would be negative, a second time direction.
 #[test]
 fn test_flrw_metric_refuses_a_radius_beyond_a_closed_universe() {
