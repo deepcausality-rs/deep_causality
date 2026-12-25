@@ -28,6 +28,14 @@ impl From<f64> for BFloat16 {
     }
 }
 
+/// Exact: an `i8` has at most 8 significant bits.
+impl From<i8> for BFloat16 {
+    #[inline]
+    fn from(x: i8) -> Self {
+        Self::round_from_f32(f32::from(x))
+    }
+}
+
 /// Exact.
 impl From<BFloat16> for f32 {
     #[inline]

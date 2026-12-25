@@ -130,6 +130,7 @@ pub(crate) fn two_sum(a: f64, b: f64) -> (f64, f64) {
 /// `2^k` for a `k` in the normal range `-1022..=1023`, assembled from its bits.
 #[inline]
 fn exp2_int(k: i32) -> f64 {
+    debug_assert!((-1022..=1023).contains(&k), "2^{k} is not a normal f64");
     f64::from_bits(((k + 1023) as u64) << 52)
 }
 

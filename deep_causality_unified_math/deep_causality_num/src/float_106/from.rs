@@ -23,6 +23,13 @@ impl From<f32> for Float106 {
     }
 }
 
+impl From<i8> for Float106 {
+    #[inline]
+    fn from(x: i8) -> Self {
+        Self::from(x as f64)
+    }
+}
+
 impl From<i32> for Float106 {
     #[inline]
     fn from(x: i32) -> Self {

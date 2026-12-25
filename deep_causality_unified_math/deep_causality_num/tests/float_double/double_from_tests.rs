@@ -304,3 +304,11 @@ fn test_to_f32_just_below_a_tie() {
     assert_eq!(f32::from(Float106::new(tie.next_down(), 1e-17)), below);
     assert_eq!(f32::from(-Float106::new(tie.next_down(), 1e-17)), -below);
 }
+
+/// Every `i8` is held exactly.
+#[test]
+fn test_from_i8_is_exact() {
+    for n in i8::MIN..=i8::MAX {
+        assert_exact(Float106::from(n), f64::from(n));
+    }
+}
