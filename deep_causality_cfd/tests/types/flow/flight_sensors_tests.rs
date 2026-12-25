@@ -222,3 +222,12 @@ fn the_descent_rate_is_the_radial_speed_of_an_oblique_state() {
     let rate = field.scalar("descent_rate").unwrap()[0];
     assert!((rate - 70.0).abs() < 1e-9, "{rate}");
 }
+
+#[test]
+fn a_position_without_a_radial_direction_publishes_no_rate() {
+    let mut field = CoupledField::new(Ambient::new(0.01_f64, 0.0, None));
+    field.set_scalar("truth_state", vec![0.0, 0.0, 0.0, 1.0, 2.0, 3.0]);
+    let ctx = StepContext::<2, f64>::qtt(DT, 1);
+    FlightSensors::new(M_BAR).apply(&ctx, &mut field).unwrap();
+    assert!(field.scalar("descent_rate").is_none());
+}
