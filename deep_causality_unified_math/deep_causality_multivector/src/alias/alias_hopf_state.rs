@@ -111,7 +111,7 @@ impl<R: RealField + FromPrimitive> HopfState<R> {
     /// Traverses the Fiber ($S^1$).
     ///
     /// Rotates the state by `phase` radians without changing the projection on $S^2$.
-    /// This corresponds to the global phase $e^{i\theta}$ in QM or the "Twist" in robotics.
+    /// This corresponds to the global phase $e^{-i\theta/2}$ in QM or the "Twist" in robotics.
     ///
     /// $R' = R e^{-\frac{\theta}{2} \mathbf{I}}$
     /// (Where I is the generator of rotation around the pole, typically e12 for Z-axis).
