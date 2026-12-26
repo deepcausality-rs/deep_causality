@@ -12,6 +12,7 @@
 //! does not.
 
 use crate::{DivisionAlgebra, RealField};
+use core::cmp::Ordering;
 use core::ops::{Div, Mul};
 
 /// `true` if `sum_of_squares` and its reciprocal carry full precision.
@@ -78,7 +79,9 @@ pub(crate) fn reciprocal_of_infinite<T: RealField>(component: T) -> T {
 ///
 /// Both operands are scaled when `|rhs|²` leaves the safe range, so the inverse of a very large or
 /// very small divisor stays in range. A component that is not finite is formed again, because a term
-/// or a scaled dividend can overflow where the component does not.
+/// or a scaled dividend can overflow where the component does not. A component of the divisor far
+/// below the largest one contributes separately, because its share of the inverse can underflow
+/// where its share of the quotient does not.
 #[inline]
 pub(crate) fn quotient<T, A, const N: usize>(
     lhs: A,
@@ -90,16 +93,111 @@ where
     T: RealField,
     A: DivisionAlgebra<T> + Copy + Mul<Output = A> + Mul<T, Output = A> + Div<T, Output = A>,
 {
-    let direct = if is_safe_square(rhs.norm_sqr()) {
-        lhs * rhs.inverse()
+    let (dividend, inverse) = if is_safe_square(rhs.norm_sqr()) {
+        (lhs, rhs.inverse())
     } else {
         let max = max_abs(components(&rhs));
-        (lhs / max) * (rhs / max).inverse()
+        (lhs / max, (rhs / max).inverse())
     };
-    if components(&direct).into_iter().all(|c| c.is_finite()) {
+    let shares = components(&inverse);
+    let divisor = components(&rhs);
+    let has_small_share = shares
+        .into_iter()
+        .zip(divisor)
+        .fold(false, |any, (share, b)| any | is_share_small(share, b));
+    let is_finite = |x: &A| components(x).into_iter().all(|c| c.is_finite());
+    let direct = if has_small_share && is_finite(&lhs) && is_finite(&rhs) {
+        let large = core::array::from_fn(|i| {
+            if is_share_small(shares[i], divisor[i]) {
+                T::zero()
+            } else {
+                shares[i]
+            }
+        });
+        let rest = small_shares(lhs, rhs, shares, &components, &from_components);
+        dividend * from_components(large) + from_components(rest)
+    } else {
+        dividend * inverse
+    };
+    if is_finite(&direct) {
         return direct;
     }
     recover_finite_components(direct, lhs, rhs, components, from_components)
+}
+
+/// `true` if `share`, the component of an inverse that `component` of the divisor gives, is so small
+/// that it can have lost digits to underflow.
+///
+/// The bound `ε⁴` lies above the smallest normal value of every scalar of this workspace.
+#[inline]
+fn is_share_small<T: RealField>(share: T, component: T) -> bool {
+    let eps_sqr = T::epsilon() * T::epsilon();
+    share.abs() < eps_sqr * eps_sqr && !component.is_zero()
+}
+
+/// The part of `lhs · rhs⁻¹` that comes from the components of `rhs` with a small share of the
+/// inverse, as given by `is_share_small`, for finite operands.
+///
+/// The quotient is linear in the conjugate of the divisor, so each component `b` contributes
+/// `(lhs · ē) · b / |rhs|²` with its unit `e`. The product with `ē` only permutes the components of
+/// `lhs` and changes signs.
+#[cold]
+fn small_shares<T, A, const N: usize>(
+    lhs: A,
+    rhs: A,
+    shares: [T; N],
+    components: impl Fn(&A) -> [T; N],
+    from_components: impl Fn([T; N]) -> A,
+) -> [T; N]
+where
+    T: RealField,
+    A: DivisionAlgebra<T> + Copy + Mul<Output = A> + Div<T, Output = A>,
+{
+    let divisor = components(&rhs);
+    let max = max_abs(divisor);
+    let mut sum = [T::zero(); N];
+    let inverse_norm_sqr = T::one() / (rhs / max).norm_sqr();
+    let [r, s] = reciprocal_factors(max);
+    for (unit, &b) in divisor.iter().enumerate() {
+        if !is_share_small(shares[unit], b) {
+            continue;
+        }
+        let basis: [T; N] = core::array::from_fn(|i| if i == unit { T::one() } else { T::zero() });
+        let permuted = components(&(lhs * from_components(basis).conjugate()));
+        for (total, a) in sum.iter_mut().zip(permuted) {
+            *total += balanced_product([a, b, r, s, r, s, inverse_norm_sqr]);
+        }
+    }
+    sum
+}
+
+/// Two factors with the product `1/x` that are in range for every positive finite `x`, where `1/x`
+/// itself can overflow or be subnormal.
+fn reciprocal_factors<T: RealField>(x: T) -> [T; 2] {
+    let epsilon = T::epsilon();
+    let inverse = T::one() / epsilon;
+    if x < T::one() {
+        [epsilon / x, inverse]
+    } else {
+        [inverse / x, epsilon]
+    }
+}
+
+/// The product of `factors`, in an order in which it leaves the range only if the result does.
+///
+/// A partial product of at least one takes the smallest factor left, and one below one the largest.
+fn balanced_product<T: RealField, const N: usize>(mut factors: [T; N]) -> T {
+    factors.sort_unstable_by(|a, b| a.abs().partial_cmp(&b.abs()).unwrap_or(Ordering::Equal));
+    let mut rest = factors.into_iter();
+    let mut product = T::one();
+    while let Some(factor) = if product.abs() < T::one() {
+        rest.next_back()
+    } else {
+        rest.next()
+    } {
+        product *= factor;
+    }
+    product
 }
 
 /// `direct`, a quotient of `lhs` by `rhs`, with every component that is not finite formed from
