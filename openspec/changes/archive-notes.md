@@ -39,6 +39,8 @@ Ordered oldest first. "Files" counts source files git detected as renames across
 | 2026-08-30 | `5d591e900` | **The homology extraction.** Chain complexes split out of topology and linear | — |
 | 2026-08-30 | this change | **The unified-math consolidation.** Seventeen crates moved under `deep_causality_unified_math/` | 1856 |
 | 2026-08-30 | this change | `deep_causality_sparse` retired to `yanked/` | 9 |
+| 2026-10-15 | `a29a333c3` | `ultragraph_traits` declared | — |
+| 2026-12-26 | this change | `ultragraph_traits` retired to `yanked/`; the change `2026-10-15-ultragraph-stable-ids-keyed-edges` is reverted | — |
 
 Data structures also gave 36 files to `deep_causality_tensor`, physics gave 8 to
 `deep_causality_cfd` and 4 to `deep_causality_quantum`, and several crates gave example binaries to
