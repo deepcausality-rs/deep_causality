@@ -1,0 +1,23 @@
+papers/counterfactual_fluid_dynamics/notes/cfd_draft.md
+  s_98a5bd66dd13a5::t_1869769cc9bb81 314,332,394,400,408
+papers/counterfactual_fluid_dynamics/tables/tab_corridor.tex
+  s_98a5bd66dd13a5::t_977b51c5700392 15-17,20-30
+papers/counterfactual_fluid_dynamics/tables/tab_verification.tex
+  s_98a5bd66dd13a5::t_da793310c77316 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1114fb080862fcff8cb4248c1e37fd976ab2c3c8",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

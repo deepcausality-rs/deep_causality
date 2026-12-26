@@ -1,0 +1,161 @@
+deep_causality/src/traits/causable_graph/graph/mod.rs
+  s_98a5bd66dd13a5::t_1b2d40ac3be8bf 77-78,137,139-143,145-146,239,241-242,246-247,283
+deep_causality/src/traits/causable_graph/graph_reasoning/mod.rs
+  s_98a5bd66dd13a5::t_d0ada1cd3e4ca7 192
+deep_causality/src/traits/causable_graph/graph_reasoning/stateful.rs
+  s_98a5bd66dd13a5::t_7b2d17b338022a 91
+deep_causality/src/traits/causable_graph/mod.rs
+  s_98a5bd66dd13a5::t_8585995d4584e0 22,32-35,37-40,50,55,88,148-151,159
+deep_causality/src/types/causal_types/causaloid_graph/lambda_edges.rs
+  s_98a5bd66dd13a5::t_54747af578d01e 18
+deep_causality_context/README.md
+  s_98a5bd66dd13a5::t_c69c93ac2c5869 65-67,71-75
+deep_causality_context/src/traits/contextuable_graph/mod.rs
+  s_98a5bd66dd13a5::t_416427b317daea 67-69,78-80,82-86,89-90,96-97,100,106-107,110
+deep_causality_context/src/types/context_types/context_graph/contextuable_graph.rs
+  s_98a5bd66dd13a5::t_93156164df6918 6,128,133,174-190,192-206,239-241
+deep_causality_context/src/types/context_types/context_graph/extendable_contextuable_graph.rs
+  s_98a5bd66dd13a5::t_f830c5c6a0b004 233
+deep_causality_context/tests/types/context_types/context_graph/apply_tests.rs
+  s_98a5bd66dd13a5::t_faa677230dc9ed 18-19
+deep_causality_context/tests/types/context_types/context_graph/context_tests.rs
+  s_98a5bd66dd13a5::t_a0fa0d13df4597 399
+deep_causality_context/tests/types/context_types/context_graph/contextuable_graph_tests.rs
+  s_98a5bd66dd13a5::t_04a839d27adb9e 229-238,271,273,275-276,278-279,281-284,333,351-352,354-358,361-365,367,369-378,383-384,386-387
+deep_causality_context/tests/types/context_types/context_graph/snapshot_tests.rs
+  s_98a5bd66dd13a5::t_5e02abf710411b 247-250,252-257,265,268
+deep_causality_context_store/README.md
+  s_98a5bd66dd13a5::t_0d6e1618587c44 11
+deep_causality_context_store/src/lib.rs
+  s_98a5bd66dd13a5::t_fa9345f67bec78 15-16
+deep_causality_ethos/src/types/teloid_graph/graph.rs
+  s_98a5bd66dd13a5::t_c9f9d728387621 5
+deep_causality_ethos/src/types/teloid_graph/teloidable.rs
+  s_98a5bd66dd13a5::t_5b78b4083a8e27 67-69,88-90
+deep_causality_quantum/Cargo.toml
+  s_98a5bd66dd13a5::t_c3789a10e5be11 73-74
+deep_causality_quantum/src/types/pipeline/config.rs
+  s_98a5bd66dd13a5::t_4bd44af88b7866 16,534-535,539-540,542,546,548,596-615
+deep_causality_quantum/src/types/qcm/dem_model.rs
+  s_98a5bd66dd13a5::t_94cc6a104090ca 148-149,153,156,158
+deep_causality_quantum/src/types/qcm/faithfulness.rs
+  s_98a5bd66dd13a5::t_4ab3fd995e8d01 91,94-99,114-115,119-120,123,125-127,133,136-138,143-145
+deep_causality_quantum/src/types/qcm/hypothesis.rs
+  s_98a5bd66dd13a5::t_f6bdde2e9abdd7 124-125,213
+deep_causality_quantum/src/types/qcm/process_factors.rs
+  s_98a5bd66dd13a5::t_bc1d71cea230b5 166-171,183-184,188,191-193,195-196
+deep_causality_quantum/tests/types/pipeline/config_tests.rs
+  s_98a5bd66dd13a5::t_9e0c13b4c6b3ba 13-16,48,74,78-80,87,95-98,104-106,115
+deep_causality_quantum/tests/types/qcm/dem_model_tests.rs
+  s_98a5bd66dd13a5::t_20a2a00b95604a 179-180
+deep_causality_quantum/tests/types/qcm/faithfulness_tests.rs
+  s_98a5bd66dd13a5::t_295190758430b1 22,227
+deep_causality_quantum/tests/types/qcm/hypothesis_tests.rs
+  s_98a5bd66dd13a5::t_79d231c7866e68 144,148-153,160-162
+deep_causality_quantum/tests/types/qcm/markov_freeze_tests.rs
+  s_98a5bd66dd13a5::t_5f9bd403ec9ffb 390,401
+deep_causality_quantum/tests/types/qcm/process_factors_tests.rs
+  s_98a5bd66dd13a5::t_b0f84e92b9960a 102,105
+openspec/specs/context-store-crate-identity/spec.md
+  s_98a5bd66dd13a5::t_94127063fb1525 4,27-47
+openspec/specs/qcl-hypothesis/spec.md
+  s_98a5bd66dd13a5::t_18765419c5240c 109,122,126-128
+openspec/specs/qcl-pipeline/spec.md
+  s_98a5bd66dd13a5::t_b4cd3da24eaa86 104-106
+ultragraph/src/traits/graph_algo_centrality.rs
+  s_98a5bd66dd13a5::t_ada3175b3f1d18 6,9
+ultragraph/src/traits/graph_algo_pathfinder.rs
+  s_98a5bd66dd13a5::t_6268d1c0915b9e 6,9
+ultragraph/src/traits/graph_algo_structural.rs
+  s_98a5bd66dd13a5::t_86ac109a302850 6,9
+ultragraph/src/traits/graph_algo_topological.rs
+  s_98a5bd66dd13a5::t_31c295999bd8f5 6,9
+ultragraph/src/traits/graph_freeze.rs
+  s_98a5bd66dd13a5::t_52e3a910c0adde 5-6,11
+ultragraph/src/traits/graph_mut.rs
+  s_98a5bd66dd13a5::t_3ffe63d2ffa2e3 6,8
+ultragraph/src/traits/graph_traversal.rs
+  s_98a5bd66dd13a5::t_4c9ea5310d26f5 6,8
+ultragraph/src/traits/graph_unfreeze.rs
+  s_98a5bd66dd13a5::t_104ea4ce837fc2 6,8
+ultragraph/src/traits/graph_view.rs
+  s_98a5bd66dd13a5::t_972d07b284227c 8
+ultragraph/src/types/storage/graph_csm/default.rs
+  s_98a5bd66dd13a5::t_ac2edc66b0ec9c 11
+ultragraph/src/types/storage/graph_csm/graph_csm_algo.rs
+  s_98a5bd66dd13a5::t_582c56652b8dbc 6,11
+ultragraph/src/types/storage/graph_csm/graph_csm_algo_articulation_points.rs
+  s_98a5bd66dd13a5::t_f118cbb2d9ec44 14,20-25,43
+ultragraph/src/types/storage/graph_csm/graph_csm_algo_biconnected_components.rs
+  s_98a5bd66dd13a5::t_56b3686b24a58e 13,19-26,57
+ultragraph/src/types/storage/graph_csm/graph_csm_algo_bridges.rs
+  s_98a5bd66dd13a5::t_b501ce75db86f9 10,16-21,39
+ultragraph/src/types/storage/graph_csm/graph_csm_algo_centrality.rs
+  s_98a5bd66dd13a5::t_9393007c575a4a 6,14,22-25,27,29-32,34-35,37-48,51-54,58-70,72-73,76-85,88-89,91-96,98-101,103-105,107-110,113,115-123,125-130,133-138,142-145,149,153-204,208-220,224
+ultragraph/src/types/storage/graph_csm/graph_csm_algo_pathfinder.rs
+  s_98a5bd66dd13a5::t_c8903d792a9928 6,15,19-23,32-59,68-113,124-125,128-129,132-149,151,153,156-159,162-163,165-174,177-178
+ultragraph/src/types/storage/graph_csm/graph_csm_algo_structural.rs
+  s_98a5bd66dd13a5::t_cb570da7d7039c 6,9,14,22-25,27-32,34-36,38-44,46-55,57-68,75-77,79-90,92-93,96-101,103-113,118-123,126-132
+ultragraph/src/types/storage/graph_csm/graph_csm_algo_topological.rs
+  s_98a5bd66dd13a5::t_35211a72335376 6,10,27,51-112,121-125,138-141,144-152,155-171,175-180
+ultragraph/src/types/storage/graph_csm/graph_csm_biconnectivity_common.rs
+  s_98a5bd66dd13a5::t_ac211e1ec8ddfd 9-14,16-22,24,29,31-32,44-49,51-57,60-62,76-79,82
+ultragraph/src/types/storage/graph_csm/graph_csm_unfreeze.rs
+  s_98a5bd66dd13a5::t_4660a8e023e6b9 8,43,50,61-62,65
+ultragraph/src/types/storage/graph_csm/graph_csm_view.rs
+  s_98a5bd66dd13a5::t_7488514cd0f2d1 8,16,25,28-29,31,37,40,42,48-49,80,109,114,126
+ultragraph/src/types/storage/graph_csm/graph_traversal.rs
+  s_98a5bd66dd13a5::t_8c2a27c968aad0 6,11,19,40
+ultragraph/src/types/storage/graph_csm/mod.rs
+  s_98a5bd66dd13a5::t_dd49900b6cf221 11-17,29,40,42-43,59,82,84-86,89,107,109
+ultragraph/src/types/storage/graph_dynamic/default.rs
+  s_98a5bd66dd13a5::t_7947f824839186 8
+ultragraph/src/types/storage/graph_dynamic/graph_freeze.rs
+  s_98a5bd66dd13a5::t_a5a2007df03323 10,22,26-28,30,44-45,56-59,61,63-70,73-109,128-147,152-153,187-192,211-212,215,218-219,226,233-234
+ultragraph/src/types/storage/graph_dynamic/graph_mut.rs
+  s_98a5bd66dd13a5::t_11ec76f5a6526c 8,10,14,20-24,47,49-52,58-74,78,81-82,84,92-93,97-100,103-104,106,111-117,120,125,136
+ultragraph/src/types/storage/graph_dynamic/graph_view.rs
+  s_98a5bd66dd13a5::t_ba527665fcfea3 8,10,46,48-49,51-52,55,59-62,64,71,78-91
+ultragraph/src/types/storage/graph_dynamic/mod.rs
+  s_98a5bd66dd13a5::t_939b8bdf8b4b6c 19-20,31,38,44,95-96,102
+ultragraph/src/types/storage/graph_dynamic/parts.rs
+  s_98a5bd66dd13a5::t_8f38acff0e2db3 9-13,15-19,22-53,64-70,73-88
+ultragraph/src/types/storage/graph_state/mod.rs
+  s_98a5bd66dd13a5::t_699471d7230a28 8,14
+ultragraph/src/types/ultra_graph/default.rs
+  s_98a5bd66dd13a5::t_ecb4d6ddf15694 7,14,24
+ultragraph/src/types/ultra_graph/graph_algo.rs
+  s_98a5bd66dd13a5::t_a5750cae1ebd09 9-10,16,23,130,230,296
+ultragraph/src/types/ultra_graph/graph_evolve.rs
+  s_98a5bd66dd13a5::t_7ce101a8a761ba 6,8,11,16-17
+ultragraph/src/types/ultra_graph/graph_mut.rs
+  s_98a5bd66dd13a5::t_bd4dc0b1b43285 6,11
+ultragraph/src/types/ultra_graph/graph_traversal.rs
+  s_98a5bd66dd13a5::t_2c6f99fed96706 5,10,12-15,19-20,23-31,34-37,41-42,45-53
+ultragraph/src/types/ultra_graph/graph_view.rs
+  s_98a5bd66dd13a5::t_5c841aebcd1aee 6,12,64
+ultragraph/src/types/ultra_graph/mod.rs
+  s_98a5bd66dd13a5::t_2f3d2c16cfe5f5 8,24,34
+ultragraph/tests/types/ultra_graph/graph_algo_bridges_tests.rs
+  s_98a5bd66dd13a5::t_18582f80bab76a 6,8-9,13-14,72-76,81-83
+ultragraph/tests/types/ultra_graph/graph_evolve_tests.rs
+  s_98a5bd66dd13a5::t_e679ba358fb6e9 56,61,68,70-87,93,95-96,103-105,112-113,115-117,119,123-125,127,129-135,138,146,148,287,296,303-316,319-322,338,340,352,354-356,358,362-366,368-372,374,377,456,465,467,469-470
+ultragraph/tests/types/ultra_graph/graph_traversal_tests.rs
+  s_98a5bd66dd13a5::t_f4acbb7a8e1b40 29-30,32-35,60,70-73,100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b41adacbc74061a64629a18d7c58c9809532b849",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

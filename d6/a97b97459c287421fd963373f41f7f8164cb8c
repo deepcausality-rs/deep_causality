@@ -1,0 +1,19 @@
+deep_causality_unified_math/deep_causality_num_complex/tests/complex/complex_number/lopsided_divisor_tests.rs
+  s_98a5bd66dd13a5::t_94a2019089ace0 122-123,128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d6a97b97459c287421fd963373f41f7f8164cb8c",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
