@@ -12,11 +12,14 @@
 //! idempotence, M-orthogonality of the removed component, the empty-set
 //! delegation, and the typed rejections.
 
+use deep_causality_algebra::RealField;
 use deep_causality_linear::CsrMatrix;
+use deep_causality_num::{Float106, FromPrimitive};
+use deep_causality_par::MaybeParallel;
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
-    ChainComplex, CubicalReggeGeometry, HasHodgeStar, HodgeDecomposeOptions, LatticeComplex,
-    Manifold,
+    ChainComplex, CubicalReggeGeometry, CutConstraintKind, CutFaceConstraint, HasHodgeStar,
+    HodgeDecomposeOptions, LatticeComplex, Manifold,
 };
 
 fn manifold_2d(
@@ -225,6 +228,79 @@ fn empty_constraint_set_is_the_plain_projection() {
         constrained.potential().as_slice(),
         plain.potential().as_slice()
     );
+}
+
+/// Projects a random field twice where the constrained edges cut two squares of vertices off from the
+/// rest, with and without a weighted row. The second field is free of divergence already, so its
+/// right-hand side holds only rounding, whose sum differs between the parts.
+fn assert_separate_parts_project<R>(spacing: [f64; 2], periodic: bool, tol: f64)
+where
+    R: RealField + MaybeParallel + FromPrimitive + Default + core::fmt::Debug + Into<f64>,
+    R: core::fmt::Display,
+{
+    let lift = |x: f64| <R as FromPrimitive>::from_f64(x).unwrap();
+    let lattice = LatticeComplex::<2, R>::new([13, 11], [periodic; 2]);
+    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+    let part = |[x, y]: [usize; 2]| match (x, y) {
+        (2..=4, 2..=4) => 1,
+        (7..=10, 5..=7) => 2,
+        _ => 0,
+    };
+    let mut cut = Vec::new();
+    let mut free = Vec::new();
+    for (i, edge) in lattice.iter_cells(1).enumerate() {
+        let tail = *edge.position();
+        let axis = edge.orientation().trailing_zeros() as usize;
+        let mut head = tail;
+        head[axis] = (head[axis] + 1) % lattice.shape()[axis];
+        if part(tail) == part(head) {
+            free.push(i);
+        } else {
+            cut.push(i);
+        }
+    }
+    let row = CutFaceConstraint::new(
+        vec![(free[3], lift(0.6)), (free[90], lift(-0.8))],
+        R::zero(),
+        R::one(),
+        CutConstraintKind::Tangential,
+    );
+    let n1 = lattice.num_cells(1);
+    let data = CausalTensor::new(vec![R::zero(); total], vec![total]).unwrap();
+    let metric = CubicalReggeGeometry::per_axis(spacing.map(lift));
+    let m = Manifold::from_cubical_with_metric(lattice, data, metric, 0);
+    let field = random_field(n1, 53).into_vec().into_iter().map(lift);
+    let field = CausalTensor::new(field.collect(), vec![n1]).unwrap();
+
+    let opts = HodgeDecomposeOptions::default();
+    for rows in [vec![], vec![row]] {
+        let project = |field: &CausalTensor<R>| {
+            let projection =
+                m.leray_project_constrained_weighted_opts(field, &cut, &rows, &opts, None);
+            projection.unwrap().projected().clone()
+        };
+        let once = project(&field);
+        let twice = project(&once);
+        let speed = sup(once.as_slice().iter().map(|&u| u.into()));
+        assert!(speed > 0.1);
+        let change = once.as_slice().iter().zip(twice.as_slice());
+        let change = sup(change.map(|(&a, &b)| (a - b).into()));
+        assert!(change < tol, "{} rows: {change:e}", rows.len());
+        let divergence = m.codifferential_of(twice.as_slice(), 1).into_vec();
+        let divergence = sup(divergence.into_iter().map(Into::into));
+        assert!(divergence < tol, "{} rows: {divergence:e}", rows.len());
+    }
+}
+
+#[test]
+fn constrained_projection_is_idempotent_on_separate_parts() {
+    for periodic in [false, true] {
+        for spacing in [[1.0, 1.0], [0.7, 1.6]] {
+            assert_separate_parts_project::<f64>(spacing, periodic, 1e-8);
+            assert_separate_parts_project::<f32>(spacing, periodic, 1e-3);
+            assert_separate_parts_project::<Float106>(spacing, periodic, 1e-8);
+        }
+    }
 }
 
 /// Typed rejections: out-of-range edge index, field-length mismatch, and
