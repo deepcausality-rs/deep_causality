@@ -225,7 +225,6 @@ where
                 .map_err(|_| ProjectionError::Identity(id, "a node could not be removed"))?;
             if context == self.id {
                 self.id_to_index_map.remove(&id);
-                self.drop_index_entries(index);
             }
         }
         Ok(())
@@ -257,14 +256,15 @@ where
             .map_err(|_| ProjectionError::Identity(edge.from(), "an edge could not be added"))
     }
 
-    /// Removes the edge from every graph holding it; absent: nothing.
+    /// Removes the edge from every graph holding it; absent: nothing. A store holds one relation
+    /// between two nodes and a graph can hold several, so every edge between the two goes.
     fn sever(&mut self, from: ContextoidId, to: ContextoidId) -> Result<(), ProjectionError> {
         for graph in self.graphs_mut() {
             let (Some(a), Some(b)) = (Self::index_of(graph, from), Self::index_of(graph, to))
             else {
                 continue;
             };
-            if graph.contains_edge(a, b) {
+            while graph.contains_edge(a, b) {
                 graph
                     .remove_edge(a, b)
                     .map_err(|_| ProjectionError::Identity(from, "an edge could not be removed"))?;

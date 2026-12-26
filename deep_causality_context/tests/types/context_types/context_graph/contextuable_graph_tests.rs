@@ -161,31 +161,6 @@ fn id_at(context: &BaseContext, index: usize) -> u64 {
     context.get_node(index).expect("a node at the index").id()
 }
 
-/// Six nodes (ids 1 to 6) joined by a cycle, a fan-out and a fan-in, with the sixth isolated.
-/// Returns the mutable context, the index of each node, and the edge table as positions into
-/// that index.
-fn six_node_context() -> (BaseContext, Vec<usize>, [(usize, usize); 7]) {
-    let mut context = get_context();
-    let index: Vec<usize> = (1..=6)
-        .map(|id| context.add_node(datum(id)).unwrap())
-        .collect();
-    let edges = [(0, 1), (1, 2), (2, 0), (0, 3), (0, 4), (3, 4), (2, 4)];
-    for (a, b) in edges {
-        context
-            .add_edge(index[a], index[b], RelationKind::Datial)
-            .unwrap();
-    }
-    (context, index, edges)
-}
-
-/// Ids 10, 20 and 30 added in that order to a mutable context. Returns the context and the
-/// three indices.
-fn three_node_context() -> (BaseContext, [usize; 3]) {
-    let mut context = get_context();
-    let index = [10, 20, 30].map(|id| context.add_node(datum(id)).unwrap());
-    (context, index)
-}
-
 #[test]
 fn test_add_node_refuses_a_duplicate_id() {
     let mut context = get_context();
@@ -251,7 +226,16 @@ fn test_freeze_and_unfreeze_switch_the_state() {
 #[test]
 fn test_neighbour_listings_agree_with_the_edges() {
     // Six nodes with a cycle, a fan-out, a fan-in and an isolated node.
-    let (mut context, index, edges) = six_node_context();
+    let mut context = get_context();
+    let index: Vec<usize> = (1..=6)
+        .map(|id| context.add_node(datum(id)).unwrap())
+        .collect();
+    let edges = [(0, 1), (1, 2), (2, 0), (0, 3), (0, 4), (3, 4), (2, 4)];
+    for (a, b) in edges {
+        context
+            .add_edge(index[a], index[b], RelationKind::Datial)
+            .unwrap();
+    }
     context.freeze();
 
     let mut listed = 0;
@@ -284,69 +268,20 @@ fn test_neighbour_listings_agree_with_the_edges() {
 }
 
 #[test]
-fn test_dynamic_listing_equals_frozen() {
-    // Spec scenario "Listings agree across states": six nodes with a cycle, a fan-out, a fan-in
-    // and an isolated node. The expected listing of every node is the edge table itself, read by
-    // source for outbound and by target for inbound, and the mutable context, the frozen one and
-    // the unfrozen one must all list it at the same indices. Order is not pinned, so the
-    // listings are compared sorted.
-    let (mut context, index, edges) = six_node_context();
-    let sorted = |mut v: Vec<usize>| {
-        v.sort_unstable();
-        v
-    };
-    let check = |context: &BaseContext, state: &str| {
-        for (n, &a) in index.iter().enumerate() {
-            let expected_out = sorted(
-                edges
-                    .iter()
-                    .filter(|e| e.0 == n)
-                    .map(|e| index[e.1])
-                    .collect(),
-            );
-            let expected_in = sorted(
-                edges
-                    .iter()
-                    .filter(|e| e.1 == n)
-                    .map(|e| index[e.0])
-                    .collect(),
-            );
-            let outbound = context
-                .outbound_edges(a)
-                .unwrap_or_else(|e| panic!("{state}: outbound of {a}: {e}"))
-                .collect();
-            let inbound = context
-                .inbound_edges(a)
-                .unwrap_or_else(|e| panic!("{state}: inbound of {a}: {e}"))
-                .collect();
-            assert_eq!(sorted(outbound), expected_out, "{state}: outbound of {a}");
-            assert_eq!(sorted(inbound), expected_in, "{state}: inbound of {a}");
-        }
-    };
-
-    assert!(!context.is_frozen());
-    check(&context, "mutable");
-    context.freeze();
-    check(&context, "frozen");
-    context.unfreeze();
-    check(&context, "unfrozen");
-}
-
-#[test]
-fn test_listing_at_an_absent_index_is_reported_without_freezing() {
-    // Spec scenario "Listing at an absent index is reported", in the mutable context: a position
-    // never issued is reported by its index, and the state is never the reason.
+fn test_neighbour_listing_needs_a_frozen_context() {
     let mut context = get_context();
-    context.add_node(datum(1)).unwrap();
-    assert!(!context.is_frozen());
+    let a = context.add_node(datum(1)).unwrap();
     for err in [
-        context.outbound_edges(99).err(),
-        context.inbound_edges(99).err(),
+        context.outbound_edges(a).err(),
+        context.inbound_edges(a).err(),
     ] {
-        let err = err.expect("no node at index 99");
-        assert!(err.to_string().contains("No node at index 99"), "{err}");
-        assert!(!err.to_string().contains("not frozen"), "{err}");
+        let err = err.expect("a mutable context lists no neighbours");
+        assert!(err.to_string().contains("not frozen"), "{err}");
     }
+    context.freeze();
+    assert!(context.outbound_edges(a).is_ok());
+    context.unfreeze();
+    assert!(context.outbound_edges(a).is_err());
 }
 
 #[test]
@@ -361,52 +296,6 @@ fn test_neighbour_listing_refuses_a_missing_node() {
         let err = err.expect("no node at index 99");
         assert!(err.to_string().contains("No node at index 99"), "{err}");
     }
-}
-
-#[test]
-fn test_neighbour_listing_refuses_a_removed_node() {
-    // Ids 1, 2 and 3 at 0, 1 and 2; 2 removed, so a live node (3 at 2) sits above the tombstone
-    // at 1. In the dynamic and in the frozen context the tombstone lists no neighbours in either
-    // direction, reported by its index and never by the state, and the edges into and out of it
-    // are gone, while the live nodes keep their positions and their edge 1 -> 3.
-    let mut context = get_context();
-    let [i1, i2, i3] = [1, 2, 3].map(|id| context.add_node(datum(id)).unwrap());
-    assert_eq!([i1, i2, i3], [0, 1, 2]);
-    context.add_edge(i1, i2, RelationKind::Datial).unwrap();
-    context.add_edge(i2, i3, RelationKind::Datial).unwrap();
-    context.add_edge(i1, i3, RelationKind::Datial).unwrap();
-    context.remove_node(2).unwrap();
-
-    assert!(!context.is_frozen());
-    for err in [
-        context.outbound_edges(i2).err(),
-        context.inbound_edges(i2).err(),
-    ] {
-        let err = err.expect("no node at index 1");
-        assert!(err.to_string().contains("No node at index 1"), "{err}");
-        assert!(!err.to_string().contains("not frozen"), "{err}");
-    }
-    assert_eq!(
-        context.outbound_edges(i1).unwrap().collect::<Vec<_>>(),
-        [i3]
-    );
-    assert_eq!(context.inbound_edges(i3).unwrap().collect::<Vec<_>>(), [i1]);
-
-    context.freeze();
-    for err in [
-        context.outbound_edges(i2).err(),
-        context.inbound_edges(i2).err(),
-    ] {
-        let err = err.expect("no node at index 1");
-        assert!(err.to_string().contains("No node at index 1"), "{err}");
-    }
-    assert_eq!(
-        context.outbound_edges(i1).unwrap().collect::<Vec<_>>(),
-        [i3]
-    );
-    assert_eq!(context.inbound_edges(i3).unwrap().collect::<Vec<_>>(), [i1]);
-    assert_eq!(context.inbound_edges(i1).unwrap().count(), 0);
-    assert_eq!(context.outbound_edges(i3).unwrap().count(), 0);
 }
 
 #[test]
@@ -441,12 +330,9 @@ fn test_a_frozen_context_refuses_changes_and_keeps_its_reads() {
 
 #[test]
 fn test_freezing_after_a_removal_keeps_every_index_on_its_node() {
-    // Positions are permanent: removing 20 leaves a tombstone at 1, and 30 and 40 keep 2 and 3
-    // through the freeze and the unfreeze. The index entries naming 20 go at the removal itself.
+    // Freezing compacts away the removed node 20, so the nodes after it move down one index.
     let mut context = get_context();
     let [i10, i20, i30, i40] = [10, 20, 30, 40].map(|id| context.add_node(datum(id)).unwrap());
-    // Insertion order: the fourth add_node lands at 3.
-    assert_eq!([i10, i20, i30, i40], [0, 1, 2, 3]);
     context.add_edge(i10, i30, RelationKind::Datial).unwrap();
     context.add_edge(i30, i40, RelationKind::Datial).unwrap();
     context.set_data_index(1, i40, true);
@@ -455,125 +341,50 @@ fn test_freezing_after_a_removal_keeps_every_index_on_its_node() {
     context.set_time_index(4, i20, false);
     context.remove_node(20).unwrap();
 
-    // The entries naming the removed node are gone while the context is still dynamic ...
-    assert_eq!(context.get_data_index(&2, false), None);
-    assert_eq!(context.get_time_index(&4, false), None);
-    // ... and the ones naming live nodes are untouched.
-    assert_eq!(context.get_data_index(&1, true), Some(&i40));
-    assert_eq!(context.get_time_index(&3, true), Some(&i30));
-
     context.freeze();
 
     let index = |id| index_of(&context, id);
-    assert_eq!(index(10), i10);
-    assert_eq!(index(30), i30);
-    assert_eq!(
-        index(40),
-        i40,
-        "the node above the removal keeps its position"
-    );
     for id in [10, 30, 40] {
         assert_eq!(id_at(&context, index(id)), id);
     }
     assert_eq!(context.get_node_index_by_id(20), None);
-    // The edges name the same positions as before the freeze: 10 -> 30 and 30 -> 40.
+    assert_ne!(index(40), i40, "the index after the removal moved down");
+    // The edges follow their nodes.
     assert_eq!(
-        context.outbound_edges(i10).unwrap().collect::<Vec<_>>(),
-        [i30]
+        context
+            .outbound_edges(index(10))
+            .unwrap()
+            .collect::<Vec<_>>(),
+        [index(30)]
     );
     assert_eq!(
-        context.inbound_edges(i40).unwrap().collect::<Vec<_>>(),
-        [i30]
+        context
+            .inbound_edges(index(40))
+            .unwrap()
+            .collect::<Vec<_>>(),
+        [index(30)]
     );
-    // Stored data and time indices still name their nodes; the ones naming 20 stay gone.
-    assert_eq!(context.get_data_index(&1, true), Some(&i40));
-    assert_eq!(context.get_time_index(&3, true), Some(&i30));
+    // Stored data and time indices follow their nodes; the ones naming the removed node go.
+    assert_eq!(
+        context
+            .get_data_index(&1, true)
+            .map(|&i| id_at(&context, i)),
+        Some(40)
+    );
+    assert_eq!(
+        context
+            .get_time_index(&3, true)
+            .map(|&i| id_at(&context, i)),
+        Some(30)
+    );
     assert_eq!(context.get_data_index(&2, false), None);
     assert_eq!(context.get_time_index(&4, false), None);
 
-    // Unfreezing keeps every index as well.
+    // Unfreezing keeps every index.
+    let frozen = [index(10), index(30), index(40)];
     context.unfreeze();
-    assert_eq!(
-        [10, 30, 40].map(|id| index_of(&context, id)),
-        [i10, i30, i40]
-    );
-    assert_eq!(context.get_node_index_by_id(20), None);
-    assert_eq!(context.get_data_index(&1, true), Some(&i40));
-    assert_eq!(context.get_time_index(&3, true), Some(&i30));
-    assert_eq!(context.get_data_index(&2, false), None);
-    assert_eq!(context.get_time_index(&4, false), None);
-    // The tombstone at 1 is never reused: the next node lands above the highest position, 3 + 1.
-    assert_eq!(context.add_node(datum(50)).unwrap(), i40 + 1);
-}
-
-#[test]
-fn test_an_index_survives_a_removal_and_a_freeze() {
-    // Spec scenario "An index survives a removal and a freeze": ids 10, 20 and 30 at 0, 1 and 2;
-    // 20 removed; frozen. 30 stays at 2, above the tombstone at 1, so the live count (2) is below
-    // its position.
-    let (mut context, [i10, i20, i30]) = three_node_context();
-    assert_eq!([i10, i20, i30], [0, 1, 2]);
-    context.remove_node(20).unwrap();
-
-    context.freeze();
-
-    assert_eq!(context.get_node_index_by_id(30), Some(2));
-    // datum(30) stores the payload 30.0, so the read by id returns the stored payload.
-    assert_eq!(context.get_data_by_id(30), Some(30.0));
-    assert_eq!(context.get_node_index_by_id(20), None);
-    assert_eq!(context.get_node_index_by_id(10), Some(0));
-    assert_eq!(context.number_of_nodes(), 2);
-}
-
-#[test]
-fn test_stored_data_and_time_indices_follow_their_nodes() {
-    // Spec scenario "Stored data and time indices follow their nodes": the entries name i30 = 2
-    // and i10 = 0, 20 is removed, and the context is frozen and unfrozen. Under a renumbering
-    // freeze i30 would read 1.
-    let (mut context, [i10, i20, i30]) = three_node_context();
-    assert_eq!([i10, i20, i30], [0, 1, 2]);
-    context.set_data_index(1, i30, true);
-    context.set_time_index(3, i10, true);
-    context.remove_node(20).unwrap();
-
-    context.freeze();
-    assert_eq!(context.get_data_index(&1, true), Some(&2));
-    assert_eq!(context.get_time_index(&3, true), Some(&0));
-    context.unfreeze();
-    assert_eq!(context.get_data_index(&1, true), Some(&2));
-    assert_eq!(context.get_time_index(&3, true), Some(&0));
-    // The entries still resolve to the nodes they were set on.
-    assert_eq!(id_at(&context, 2), 30);
-    assert_eq!(id_at(&context, 0), 10);
-}
-
-#[test]
-fn test_index_entries_naming_a_removed_node_go_at_removal() {
-    // Spec scenario "The entries go before any freeze": every map (current and previous, data
-    // and time) drops its entries naming i20 = 1 at the removal, while the context is dynamic.
-    // The entries naming i30 = 2, the live node above the tombstone, stay.
-    let (mut context, [i10, i20, i30]) = three_node_context();
-    assert_eq!([i10, i20, i30], [0, 1, 2]);
-    context.set_data_index(2, i20, false);
-    context.set_time_index(4, i20, false);
-    context.set_data_index(5, i20, true);
-    context.set_time_index(6, i20, true);
-    context.set_data_index(7, i30, false);
-    context.set_time_index(8, i30, true);
-    context.set_data_index(9, i10, true);
-    context.set_time_index(11, i10, false);
-
-    context.remove_node(20).unwrap();
-
-    assert!(!context.is_frozen());
-    assert_eq!(context.get_data_index(&2, false), None);
-    assert_eq!(context.get_time_index(&4, false), None);
-    assert_eq!(context.get_data_index(&5, true), None);
-    assert_eq!(context.get_time_index(&6, true), None);
-    assert_eq!(context.get_data_index(&7, false), Some(&2));
-    assert_eq!(context.get_time_index(&8, true), Some(&2));
-    assert_eq!(context.get_data_index(&9, true), Some(&0));
-    assert_eq!(context.get_time_index(&11, false), Some(&0));
+    assert_eq!([10, 30, 40].map(|id| index_of(&context, id)), frozen);
+    assert!(context.add_node(datum(50)).is_ok());
 }
 
 #[test]
@@ -588,57 +399,164 @@ fn test_a_clone_of_a_frozen_context_is_frozen() {
 
 #[test]
 fn test_the_relation_read_does_not_depend_on_the_state() {
-    // Spec scenario "The relation read does not depend on the state": an edge is keyed by its
-    // RelationKind, so Spatial and Datial from a to b are two edges, and get_edge returns the
-    // lowest kind of the pair. The kinds are declared Datial, Temporal, Spatial, SpaceTemporal
-    // and ordered by declaration, so Datial is the lowest whatever the insertion order. The
-    // frozen adjacency is sorted by key and the dynamic one is in insertion order, so the first
-    // edge of the pair would read Spatial in one state and Datial in the other.
-    assert!(RelationKind::Datial < RelationKind::Temporal);
-    assert!(RelationKind::Temporal < RelationKind::Spatial);
-    assert!(RelationKind::Spatial < RelationKind::SpaceTemporal);
-
+    // A pair can carry several relations, and get_edge returns the lowest of them. The kinds are
+    // ordered by declaration: Datial, Temporal, Spatial, SpaceTemporal. The graph sorts the edges
+    // of a node by target when it freezes and does not keep the order of edges with one target,
+    // so a read of the first edge changes with the state on a node with many edges.
     let mut context = get_context();
-    let a = context.add_node(datum(1)).unwrap();
-    let b = context.add_node(datum(2)).unwrap();
-    // Lowest inserted last ...
-    context.add_edge(a, b, RelationKind::Spatial).unwrap();
-    context.add_edge(a, b, RelationKind::Datial).unwrap();
-    // ... and, on the reverse pair, lowest inserted first.
-    context.add_edge(b, a, RelationKind::Datial).unwrap();
-    context.add_edge(b, a, RelationKind::Spatial).unwrap();
-    assert_eq!(context.number_of_edges(), 4);
-
-    assert_eq!(
-        context.get_edge(a, b),
-        Some(&RelationKind::Datial),
-        "mutable"
-    );
-    assert_eq!(
-        context.get_edge(b, a),
-        Some(&RelationKind::Datial),
-        "mutable"
-    );
+    let hub = context.add_node(datum(1)).unwrap();
+    let targets: Vec<usize> = (2..=61)
+        .map(|id| context.add_node(datum(id)).unwrap())
+        .collect();
+    for &b in targets.iter().rev() {
+        context.add_edge(hub, b, RelationKind::Spatial).unwrap();
+    }
+    for &b in &targets {
+        context.add_edge(hub, b, RelationKind::Temporal).unwrap();
+    }
+    let check = |context: &BaseContext, state: &str| {
+        for &b in &targets {
+            assert_eq!(
+                context.get_edge(hub, b),
+                Some(&RelationKind::Temporal),
+                "{state}: {hub} -> {b}"
+            );
+        }
+        assert_eq!(context.number_of_edges(), 120, "{state}");
+    };
+    check(&context, "mutable");
     context.freeze();
-    assert_eq!(
-        context.get_edge(a, b),
-        Some(&RelationKind::Datial),
-        "frozen"
-    );
-    assert_eq!(
-        context.get_edge(b, a),
-        Some(&RelationKind::Datial),
-        "frozen"
-    );
+    check(&context, "frozen");
     context.unfreeze();
+    check(&context, "unfrozen");
+}
+
+#[test]
+fn test_two_relations_of_one_pair_follow_their_nodes_through_a_freeze() {
+    // 10 -> 30 carries Spatial and Temporal. Removing 20 and freezing moves 30 from 2 to 1; both
+    // relations move with it, and remove_edge then takes one of them at a time.
+    let mut context = get_context();
+    let [i10, i20, i30] = [10, 20, 30].map(|id| context.add_node(datum(id)).unwrap());
+    context.add_edge(i10, i30, RelationKind::Spatial).unwrap();
+    context.add_edge(i10, i30, RelationKind::Temporal).unwrap();
+    context.add_edge(i10, i20, RelationKind::Datial).unwrap();
+    context.remove_node(20).unwrap();
+
+    context.freeze();
+    let (a, b) = (index_of(&context, 10), index_of(&context, 30));
+    assert_eq!((a, b), (0, 1));
+    assert_eq!(context.number_of_edges(), 2);
     assert_eq!(
-        context.get_edge(a, b),
-        Some(&RelationKind::Datial),
-        "unfrozen"
+        context.outbound_edges(a).unwrap().collect::<Vec<_>>(),
+        [b, b]
     );
     assert_eq!(
-        context.get_edge(b, a),
-        Some(&RelationKind::Datial),
-        "unfrozen"
+        context.inbound_edges(b).unwrap().collect::<Vec<_>>(),
+        [a, a]
     );
+    assert_eq!(context.get_edge(a, b), Some(&RelationKind::Temporal));
+
+    context.unfreeze();
+    context.remove_edge(a, b).unwrap();
+    assert!(context.contains_edge(a, b));
+    assert_eq!(context.number_of_edges(), 1);
+    context.remove_edge(a, b).unwrap();
+    assert!(!context.contains_edge(a, b));
+    assert_eq!(context.get_edge(a, b), None);
+    assert!(context.remove_edge(a, b).is_err());
+}
+
+#[test]
+fn test_every_stored_index_names_its_node_over_many_freeze_cycles() {
+    // The model keeps ids only: which ids are live, which pairs are joined, and which id each of
+    // the four index maps names per key. After every freeze and unfreeze the context must give
+    // the same ids back. The steps come from a fixed linear congruential sequence.
+    let mut seed = 7u64;
+    let mut draw = |below: usize| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((seed >> 33) as usize) % below
+    };
+    let mut context = get_context();
+    let mut live: Vec<u64> = Vec::new();
+    let mut edges: Vec<(u64, u64)> = Vec::new();
+    let mut named: [Vec<(usize, u64)>; 4] = Default::default();
+    let mut next_id = 100u64;
+    let mut removals = 0;
+
+    for cycle in 0..40 {
+        for _ in 0..6 {
+            context.add_node(datum(next_id)).unwrap();
+            live.push(next_id);
+            next_id += 1;
+        }
+        for _ in 0..5 {
+            let (a, b) = (live[draw(live.len())], live[draw(live.len())]);
+            context
+                .add_edge(
+                    index_of(&context, a),
+                    index_of(&context, b),
+                    RelationKind::Datial,
+                )
+                .unwrap();
+            edges.push((a, b));
+        }
+        for (map, entries) in named.iter_mut().enumerate() {
+            let (key, id) = (draw(12), live[draw(live.len())]);
+            let index = index_of(&context, id);
+            match map {
+                0 => context.set_data_index(key, index, true),
+                1 => context.set_data_index(key, index, false),
+                2 => context.set_time_index(key, index, true),
+                _ => context.set_time_index(key, index, false),
+            }
+            entries.retain(|(k, _)| *k != key);
+            entries.push((key, id));
+        }
+        for _ in 0..draw(6) {
+            let gone = live.remove(draw(live.len()));
+            context.remove_node(gone).unwrap();
+            edges.retain(|(a, b)| *a != gone && *b != gone);
+            named
+                .iter_mut()
+                .for_each(|m| m.retain(|(_, id)| *id != gone));
+            removals += 1;
+        }
+
+        context.freeze();
+        for state in ["frozen", "unfrozen"] {
+            assert_eq!(context.number_of_nodes(), live.len(), "{state} {cycle}");
+            assert_eq!(context.number_of_edges(), edges.len(), "{state} {cycle}");
+            for &id in &live {
+                assert_eq!(
+                    id_at(&context, index_of(&context, id)),
+                    id,
+                    "{state} {cycle}"
+                );
+                assert_eq!(context.get_data_by_id(id), Some(id as f64));
+            }
+            for &(a, b) in &edges {
+                assert!(context.contains_edge(index_of(&context, a), index_of(&context, b)));
+            }
+            for (map, entries) in named.iter().enumerate() {
+                for key in 0..12 {
+                    let held = match map {
+                        0 => context.get_data_index(&key, true),
+                        1 => context.get_data_index(&key, false),
+                        2 => context.get_time_index(&key, true),
+                        _ => context.get_time_index(&key, false),
+                    };
+                    let expected = entries.iter().find(|(k, _)| *k == key).map(|(_, id)| *id);
+                    assert_eq!(
+                        held.map(|&index| id_at(&context, index)),
+                        expected,
+                        "{state} {cycle}: map {map}, key {key}"
+                    );
+                }
+            }
+            context.unfreeze();
+        }
+    }
+    assert!(removals > 40, "the sequence must remove nodes: {removals}");
 }

@@ -133,6 +133,10 @@ impl DemModel {
     /// A model from a frozen causal graph with the roles of its nodes: each mechanism flips the
     /// detectors and observables among its children.
     ///
+    /// The roles are indices of the frozen graph. After a removal and a freeze, an index obtained
+    /// earlier can name another causaloid ([`CausableGraph::freeze`]); it is accepted when it is in
+    /// range.
+    ///
     /// # Errors
     ///
     /// [`QuantumError::CalculationError`] unless the graph is frozen, as `FactorSupports::from_graph`
@@ -145,18 +149,17 @@ impl DemModel {
     {
         if !graph.is_frozen() {
             return Err(QuantumError::CalculationError(
-                "DemModel::from_graph requires a frozen graph; freeze the graph before reading \
-                 the model off it"
+                "DemModel::from_graph requires a frozen graph (dense node ids); freeze the graph \
+                 before reading the model off it"
                     .into(),
             ));
         }
-        // One past the highest live index: a live node can sit at or above `number_nodes()`.
-        let n = graph.index_bound();
+        let n = graph.number_nodes();
         let mut seen = vec![false; n];
         let mut claim = |node: usize, role: &str| -> Result<(), QuantumError> {
-            if !graph.contains_causaloid(node) {
+            if node >= n {
                 return Err(QuantumError::DimensionMismatch(format!(
-                    "{role} node {node} holds no causaloid in the graph"
+                    "{role} node {node} is outside the graph of {n} nodes"
                 )));
             }
             if seen[node] {

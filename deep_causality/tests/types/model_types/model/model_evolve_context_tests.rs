@@ -167,7 +167,8 @@ fn test_nested_collections_read_the_evolved_context() {
     assert!(holds(&items[1], &other));
 }
 
-/// A graph 0 -> 2 -> 3 whose node 1 is removed. Node 3 is a collection.
+/// A graph 0 -> 2 -> 3 whose node 1 is removed. Node 3 is a collection. A freeze moves 2 and 3 to
+/// 1 and 2.
 fn graph(ctx: &Ctx) -> CausaloidGraph<TestCausaloid> {
     let mut graph = CausaloidGraph::new(9);
     let root = graph.add_root_causaloid(reader(10, ctx)).expect("a node");
@@ -199,7 +200,8 @@ fn test_nested_graph_reads_the_evolved_context() {
         if frozen {
             graph.freeze();
         }
-        let lambdas = Arc::new(LambdaEdges::new().with_lambda(0, 2, |v| v));
+        let (middle, leaf) = if frozen { (1, 2) } else { (2, 3) };
+        let lambdas = Arc::new(LambdaEdges::new().with_lambda(0, middle, |v| v));
         let root = Causaloid::from_causal_graph_with_lambda_edges(
             1,
             "graph",
@@ -216,23 +218,23 @@ fn test_nested_graph_reads_the_evolved_context() {
         assert_eq!(graph.is_frozen(), frozen);
         assert_eq!(graph.get_root_index(), Some(0));
         assert_eq!(graph.number_nodes(), 3);
-        assert!(!graph.contains_causaloid(1));
+        assert_eq!(graph.contains_causaloid(1), frozen);
         assert_eq!(graph.number_edges(), 2);
-        assert_eq!(graph.get_graph().get_edges(0), Some(vec![(2, &21)]));
-        assert_eq!(graph.get_graph().get_edges(2), Some(vec![(3, &22)]));
+        assert_eq!(graph.get_graph().get_edges(0), Some(vec![(middle, &21)]));
+        assert_eq!(graph.get_graph().get_edges(middle), Some(vec![(leaf, &22)]));
 
         let node = |index| graph.get_causaloid(index).expect("a node");
-        assert_eq!([0, 2, 3].map(|i| node(i).id()), [10, 12, 13]);
+        assert_eq!([0, middle, leaf].map(|i| node(i).id()), [10, 12, 13]);
         assert_eq!(eval(node(0)), Some(3.0));
-        assert_eq!(eval(node(2)), Some(3.0));
-        let items = node(3).causal_collection().expect("a collection");
+        assert_eq!(eval(node(middle)), Some(3.0));
+        let items = node(leaf).causal_collection().expect("a collection");
         assert_eq!(eval(&items[0]), Some(3.0));
 
         if frozen {
-            // 1 + 2 at node 0, and 2 more at node 2.
+            // 1 + 2 at node 0, and 2 more at the middle node.
             let path = graph.evaluate_shortest_path_between_causes(
                 0,
-                2,
+                middle,
                 &PropagatingEffect::from_value(1.0),
             );
             assert_eq!(path.value_cloned(), Some(5.0));

@@ -651,9 +651,6 @@ dependencies = [
 [[package]]
 name = "deep_causality_context_store"
 version = "0.2.1"
-dependencies = [
- "ultragraph_traits",
-]
 
 [[package]]
 name = "deep_causality_core"
@@ -843,7 +840,6 @@ dependencies = [
  "deep_causality_tensor",
  "deep_causality_topology",
  "deep_causality_uncertain",
- "ultragraph",
 ]
 
 [[package]]
@@ -2306,12 +2302,7 @@ version = "0.10.0"
 dependencies = [
  "criterion",
  "deep_causality_rand",
- "ultragraph_traits",
 ]
-
-[[package]]
-name = "ultragraph_traits"
-version = "0.1.0"
 
 [[package]]
 name = "unicode-ident"

@@ -52,6 +52,29 @@ The default state, optimized for mutations.
 Calling `g.freeze()` consumes the `DynamicGraph` and transforms it into a `CsmGraph`, a one-time "compilation" step
 that prepares the graph for analysis.
 
+`freeze()` numbers the nodes from 0 without gaps, in the order of their indices:
+
+* If no node was removed, every node keeps its index through `freeze()` and `unfreeze()`.
+* If a node was removed, every node behind it gets a lower index. An index obtained before the freeze, for example from
+  `add_node`, can then name another node or none. Look the nodes up again after such a freeze.
+
+```rust
+use ultragraph::{GraphMut, GraphView, UltraGraph};
+
+let mut g = UltraGraph::new();
+let a = g.add_node("A").unwrap(); // 0
+let b = g.add_node("B").unwrap(); // 1
+let c = g.add_node("C").unwrap(); // 2
+
+g.remove_node(a).unwrap();
+assert_eq!(g.get_node(b), Some(&"B")); // Before the freeze, the indices are unchanged.
+
+g.freeze();
+assert_eq!(g.get_node(a), Some(&"B")); // Index 0 names B now,
+assert_eq!(g.get_node(b), Some(&"C")); // index 1 names C,
+assert_eq!(g.get_node(c), None); // and index 2 names no node.
+```
+
 ### 3. The Static State: `CsmGraph` (Frozen)
 
 The read-only state, optimized for analysis.
@@ -176,7 +199,7 @@ transposed graph's backward (inbound) edges.
    64) and a binary search for high-degree nodes.
 
 3. **Formal Evolutionary Lifecycle:** A two-state model for graph evolution: a mutable `DynamicGraph` with amortized `O(1)`
-   node additions and `O(out-degree)` edge additions, and the immutable `CsmGraph` for analysis. `.freeze()`, `O(V + E)`
+   node and edge additions, and the immutable `CsmGraph` for analysis. `.freeze()`, `O(V + E)`
    plus a sort of each adjacency list, and `.unfreeze()`, `O(V + E)`, move between the states. Systems that evolve their
    structure, such as models of emergent causality, use this to separate the mutation phase from the analysis phase.
 

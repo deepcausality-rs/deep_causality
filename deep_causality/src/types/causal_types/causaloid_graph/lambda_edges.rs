@@ -15,8 +15,9 @@
 //! `Nat → Nat → Option Λ`, intrinsically enumeration-order-free).
 //!
 //! Slots are keyed by **intrinsic edge identity** — the `(source, target)` node-index pair — and
-//! never by enumeration or insertion order. Node indices are permanent across removal, `freeze`
-//! and `unfreeze`, so a key stays on its edge; only `compact_ids` and `clear` renumber. An edge with no slot behaves as the identity Λ, so an
+//! never by enumeration or insertion order. The indices are those of the frozen graph: a freeze after a
+//! removal renumbers the causaloids and leaves the keys as they are, so set the slots by the indices
+//! read after that freeze. An edge with no slot behaves as the identity Λ, so an
 //! undecorated graph evaluates exactly as before. The decorated join itself is applied by the
 //! Stage-4 graph algebra (`core.causaloid.graph_fold_order_invariant`); this type is the storage
 //! and lookup substrate.
@@ -32,7 +33,9 @@ pub type EdgeLambdaFn<V> = fn(V) -> V;
 ///
 /// Keys are `(source, target)` node-index pairs — the intrinsic identity of a directed edge in
 /// the graph — so which Λ applies to which input of a join is independent of any enumeration
-/// order. Absent key = identity Λ (see [`LambdaEdges::apply`]).
+/// order. Absent key = identity Λ (see [`LambdaEdges::apply`]). The indices are those of the frozen
+/// graph; after a removal, [`freeze`](crate::CausableGraph::freeze) can change them, and a key set
+/// before it then names another edge or none.
 pub struct LambdaEdges<V> {
     slots: BTreeMap<(usize, usize), EdgeLambdaFn<V>>,
 }

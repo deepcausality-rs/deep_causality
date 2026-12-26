@@ -173,62 +173,13 @@ fn test_out_of_range_state_writer_rejected() {
     assert!(!g.is_frozen(), "a failed check must roll the freeze back");
 }
 
-// --- the single-writer check over permanent positions ---
+// --- the single-writer check after a removal and over parallel edges ---
 
-/// The chain 0 → 1 → 2 → 3 with 0 → 2 beside it, index 1 removed; dynamic. The live causaloid 3
-/// sits at an index >= `number_nodes()` = 3, and no join remains: 2 has the single parent 0 once
-/// 1 is gone, and 3 has the single parent 2.
-fn build_chain_with_removed_middle() -> DiamondGraph {
-    let mut g = CausaloidGraph::new(0);
-    for (id, name) in [(0, "0"), (1, "1"), (2, "2"), (3, "3")] {
-        let index = g.add_causaloid(Causaloid::new(id, identity, name)).unwrap();
-        assert_eq!(index, id as usize);
-    }
-    g.add_edge(0, 1).unwrap();
-    g.add_edge(1, 2).unwrap();
-    g.add_edge(2, 3).unwrap();
-    g.add_edge(0, 2).unwrap();
-    g.remove_causaloid(1).unwrap();
-    g
-}
-
-/// A declared writer is validated by presence, not by `number_nodes()`: index 3 holds a causaloid
-/// although only three causaloids remain.
-#[test]
-fn test_a_state_writer_above_number_nodes_is_accepted() {
-    let mut g = build_chain_with_removed_middle();
-    assert_eq!(g.number_nodes(), 3);
-    assert!(g.contains_causaloid(3));
-
-    g.freeze_verified(&[3])
-        .expect("a writer at a live index above number_nodes is accepted");
-    assert!(g.is_frozen());
-}
-
-/// A declared writer on a removed index names no causaloid: the freeze refuses it, naming the
-/// index, and rolls back.
-#[test]
-fn test_a_state_writer_on_a_removed_index_is_refused() {
-    let mut g = build_chain_with_removed_middle();
-    assert!(!g.contains_causaloid(1));
-
-    let err = g
-        .freeze_verified(&[1])
-        .expect_err("a writer on a removed index must be refused");
-    assert!(
-        err.to_string().contains("Invalid state-writer index 1"),
-        "unexpected error: {err}"
-    );
-    assert!(!g.is_frozen(), "a failed check must roll the freeze back");
-}
-
-/// Every join whose index holds a causaloid is inspected, including one at an index >=
-/// `number_nodes()`: a diamond root(1) -> A(2), B(3) -> join(4) with index 0 removed, so four
-/// causaloids remain and the join sits at 4.
-#[test]
-fn test_a_join_above_number_nodes_is_inspected() {
+/// The diamond root -> A, B -> join behind a causaloid at index 0 that is removed; dynamic.
+/// Returns the graph and the indices of root, A, B and join before the freeze.
+fn build_diamond_behind_a_removed_index() -> (DiamondGraph, [usize; 4]) {
     let mut g: DiamondGraph = CausaloidGraph::new(0);
-    let dummy = g
+    let removed = g
         .add_causaloid(Causaloid::new(0, identity, "removed"))
         .unwrap();
     let root = g
@@ -239,56 +190,96 @@ fn test_a_join_above_number_nodes_is_inspected() {
     let join = g
         .add_causaloid(Causaloid::new(4, identity, "join"))
         .unwrap();
-    assert_eq!([dummy, root, a, b, join], [0, 1, 2, 3, 4]);
     g.add_edge(root, a).unwrap();
     g.add_edge(root, b).unwrap();
     g.add_edge(a, join).unwrap();
     g.add_edge(b, join).unwrap();
-    g.remove_causaloid(dummy).unwrap();
-    assert_eq!(g.number_nodes(), 4);
-    assert!(join >= g.number_nodes());
-
-    // Exclusive writers on both branches: A is in A's cone only, B in B's cone only.
-    let err = g
-        .freeze_verified(&[a, b])
-        .expect_err("two writing branches must be rejected");
-    assert!(
-        err.to_string()
-            .contains("Single-writer violation at join node 4"),
-        "unexpected error: {err}"
-    );
-    assert!(!g.is_frozen(), "a failed check must roll the freeze back");
+    g.remove_causaloid(removed).unwrap();
+    (g, [root, a, b, join])
 }
 
-/// `check_single_writer` examines a dynamic graph. The two-writer diamond root(0) -> A(1), B(2)
-/// -> join(3), never frozen, with exclusive writers A and B, is refused naming join node 3: the
-/// same violation the frozen check reports. The check reads the join's parents and their ancestor
-/// cones through the dynamic adjacency, so no join is skipped for want of a freeze.
+/// The freeze moves every causaloid above a removed one, so a writer declared there would name
+/// another causaloid. Declared as [A, B] = [2, 3], the check would read them as B and the join and
+/// miss the violation. The freeze refuses them and keeps every index.
 #[test]
-fn test_the_check_examines_a_dynamic_graph() {
-    let mut g: DiamondGraph = CausaloidGraph::new(0);
-    let root = g
-        .add_causaloid(Causaloid::new(0, identity, "root"))
-        .unwrap();
-    let a = g.add_causaloid(Causaloid::new(1, add_one, "A")).unwrap();
-    let b = g.add_causaloid(Causaloid::new(2, add_ten, "B")).unwrap();
-    let join = g
-        .add_causaloid(Causaloid::new(3, identity, "join"))
-        .unwrap();
-    assert_eq!([root, a, b, join], [0, 1, 2, 3]);
-    g.add_edge(root, a).unwrap();
-    g.add_edge(root, b).unwrap();
-    g.add_edge(a, join).unwrap();
-    g.add_edge(b, join).unwrap();
-    assert!(!g.is_frozen());
-
+fn test_a_state_writer_the_freeze_would_move_is_refused() {
+    let (mut g, [root, a, b, join]) = build_diamond_behind_a_removed_index();
     let err = g
-        .check_single_writer(&[a, b])
-        .expect_err("two writing branches must be rejected on a dynamic graph");
+        .freeze_verified(&[a, b])
+        .expect_err("a writer above a removed index must be refused");
+    assert!(
+        err.to_string().contains("Invalid state-writer index 2"),
+        "unexpected error: {err}"
+    );
+    assert!(!g.is_frozen());
+    assert!(!g.contains_causaloid(0));
+    assert!([root, a, b, join].iter().all(|&i| g.contains_causaloid(i)));
+
+    // After a freeze and an unfreeze the writers are declared by their new indices 1 and 2.
+    g.freeze();
+    g.unfreeze();
+    let err = g
+        .freeze_verified(&[1, 2])
+        .expect_err("two writing branches must be rejected");
     assert!(
         err.to_string()
             .contains("Single-writer violation at join node 3"),
         "unexpected error: {err}"
     );
+}
+
+/// A writer on a removed index is refused; one below every removed index keeps its index and is
+/// accepted.
+#[test]
+fn test_a_state_writer_on_or_below_a_removed_index() {
+    let build = || {
+        let (mut g, [_, a, _, _]) = build_diamond(true);
+        g.unfreeze();
+        g.remove_causaloid(a).unwrap();
+        (g, a)
+    };
+    let (mut g, removed) = build();
+    let err = g
+        .freeze_verified(&[removed])
+        .expect_err("a writer on a removed index must be refused");
+    assert!(
+        err.to_string()
+            .contains(&format!("Invalid state-writer index {removed}")),
+        "unexpected error: {err}"
+    );
+    let (mut g, removed) = build();
+    assert!(removed > 0);
+    g.freeze_verified(&[0])
+        .expect("a writer below every removed index is accepted");
+}
+
+/// Several edges from one parent are one branch: p -> j twice and q -> j, with p the only writer.
+#[test]
+fn test_parallel_edges_from_one_writer_are_one_branch() {
+    let mut g: DiamondGraph = CausaloidGraph::new(0);
+    let p = g.add_causaloid(Causaloid::new(0, add_one, "p")).unwrap();
+    let q = g.add_causaloid(Causaloid::new(1, add_ten, "q")).unwrap();
+    let j = g.add_causaloid(Causaloid::new(2, identity, "j")).unwrap();
+    for (from, to) in [(p, j), (p, j), (q, j)] {
+        g.add_edge(from, to).unwrap();
+    }
+    g.freeze_verified(&[p])
+        .expect("one writing parent, whatever its number of edges");
+    g.unfreeze();
+    g.freeze_verified(&[p, q])
+        .expect_err("two writing parents must be rejected");
+}
+
+/// The check traverses inbound edges, which only a frozen graph offers, so it refuses a dynamic
+/// graph instead of passing it unexamined. Without a declared writer there is nothing to check.
+#[test]
+fn test_the_check_refuses_a_dynamic_graph() {
+    let (mut g, [_, a, b, _]) = build_diamond(true);
+    g.unfreeze();
+    let err = g
+        .check_single_writer(&[a, b])
+        .expect_err("a dynamic graph cannot be examined");
+    assert!(err.to_string().contains("requires a frozen graph"));
     assert!(!g.is_frozen(), "the check must not freeze the graph");
+    g.check_single_writer(&[]).expect("nothing declared");
 }

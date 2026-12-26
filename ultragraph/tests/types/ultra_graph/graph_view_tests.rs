@@ -115,7 +115,7 @@ fn test_graph_without_root() {
     assert_eq!(g.get_root_index(), None);
 }
 
-// --- Tombstones and live counts (spec: ultragraph-stable-node-ids) ---
+// --- Reads after a removal ---
 
 /// Nodes A, B, C and D at positions 0 to 3.
 fn four_nodes() -> UltraGraph<&'static str> {
@@ -145,9 +145,9 @@ fn test_is_empty_counts_live_nodes() {
     assert!(g.is_empty());
     assert_eq!(g.number_nodes(), 0);
 
-    // The node table still holds the three slots: the next position is 3.
+    // The freeze dropped the three empty slots: the next position is 0.
     g.unfreeze();
-    assert_eq!(g.add_node("D").unwrap(), 3);
+    assert_eq!(g.add_node("D").unwrap(), 0);
 }
 
 #[test]
@@ -159,14 +159,15 @@ fn test_counting_after_a_removal() {
     assert_eq!(g.number_nodes(), 3);
     assert_eq!(g.get_last_index(), Some(3));
 
-    // Frozen state: the same, since position 3 is still D.
+    // Frozen state: C and D moved down by one.
     g.freeze();
     assert_eq!(g.number_nodes(), 3);
-    assert_eq!(g.get_last_index(), Some(3));
-    assert_eq!(g.get_node(3), Some(&"D"));
+    assert_eq!(g.get_last_index(), Some(2));
+    assert_eq!(g.get_node(2), Some(&"D"));
+    assert_eq!(g.get_node(3), None);
 }
 
-/// Row H: a tombstone at the last slot, and the position one past the slot count beside it.
+/// A tombstone at the last slot, and the position one past the slot count beside it.
 #[test]
 fn test_the_highest_live_position_skips_trailing_tombstones() {
     let mut g = four_nodes();
@@ -185,212 +186,46 @@ fn test_the_highest_live_position_skips_trailing_tombstones() {
     assert!(!g.contains_node(3));
     assert!(!g.contains_node(4));
 
-    // The trailing slot survived the freeze: the next position is 4, not 3.
+    // The freeze dropped the trailing slot: the next position is 3, not 4.
     g.unfreeze();
-    assert_eq!(g.add_node("E").unwrap(), 4);
+    assert_eq!(g.add_node("E").unwrap(), 3);
 }
 
 #[test]
-fn test_a_frozen_tombstone_is_absent() {
+fn test_a_removed_node_is_absent_from_the_payloads() {
     let mut g = four_nodes();
     g.remove_node(1).unwrap();
-
-    g.freeze();
-
     assert!(!g.contains_node(1));
     assert_eq!(g.get_node(1), None);
 
-    let mut payloads: Vec<&str> = g.get_all_nodes().into_iter().copied().collect();
-    payloads.sort_unstable();
-    assert_eq!(payloads, vec!["A", "C", "D"]);
-}
-
-// --- Keyed edge reads (spec: ultragraph-keyed-edges) ---
-
-/// The two-variant kind that keys the `Keyed` payload.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Kind {
-    #[default]
-    A,
-    B,
-}
-
-/// A payload whose kind identifies the edge and whose weight is data.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Keyed {
-    kind: Kind,
-    weight: u32,
-}
-
-impl EdgeKey for Keyed {
-    type Key = Kind;
-
-    fn edge_key(&self) -> Self::Key {
-        self.kind
+    for _ in 0..2 {
+        let mut payloads: Vec<&str> = g.get_all_nodes().into_iter().copied().collect();
+        payloads.sort_unstable();
+        assert_eq!(payloads, vec!["A", "C", "D"]);
+        g.freeze();
     }
 }
 
-/// A payload identified by a 128-bit id; the note is data.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Identified {
-    id: u128,
-    note: &'static str,
-}
-
-impl EdgeKey for Identified {
-    type Key = u128;
-
-    fn edge_key(&self) -> Self::Key {
-        self.id
+/// An edge ends with either of its nodes. Every read answers the same before and after the freeze
+/// that drops it from the adjacency list.
+#[test]
+fn test_the_edges_of_a_removed_node_are_not_counted() {
+    let mut g: UltraGraph<u8> = UltraGraph::new();
+    for payload in 0..3 {
+        g.add_node(payload).unwrap();
     }
-}
+    for (a, b) in [(0, 1), (1, 0), (0, 2), (1, 2), (2, 2)] {
+        g.add_edge(a, b, ()).unwrap();
+    }
+    g.remove_node(2).unwrap();
 
-#[test]
-fn test_keyed_and_unkeyed_tests_agree_with_the_edges_present() {
-    let mut g: UltraGraphWeighted<usize, Keyed> = UltraGraphWeighted::new();
-    g.add_node(0).unwrap();
-    g.add_node(1).unwrap();
-    g.add_edge(
-        0,
-        1,
-        Keyed {
-            kind: Kind::A,
-            weight: 1,
-        },
-    )
-    .unwrap();
-
-    // Dynamic state.
-    assert!(g.contains_edge(0, 1));
-    assert!(g.contains_edge_keyed(0, 1, Kind::A));
-    assert!(!g.contains_edge_keyed(0, 1, Kind::B));
-    assert!(!g.contains_edge(1, 0));
-    assert!(!g.contains_edge_keyed(1, 0, Kind::A));
-
-    g.freeze();
-
-    // Frozen state: the same four answers.
-    assert!(g.contains_edge(0, 1));
-    assert!(g.contains_edge_keyed(0, 1, Kind::A));
-    assert!(!g.contains_edge_keyed(0, 1, Kind::B));
-    assert!(!g.contains_edge(1, 0));
-    assert!(!g.contains_edge_keyed(1, 0, Kind::A));
-}
-
-/// Row K: an identity-keyed payload through add, remove, contains, freeze and traversal.
-#[test]
-fn test_an_identity_keyed_payload() {
-    // Ids above `u64::MAX` so that the key is used at its full width.
-    let first = 1_u128 << 100;
-    let second = (1_u128 << 100) + 1;
-    let absent = (1_u128 << 100) + 2;
-
-    let mut g: UltraGraphWeighted<&str, Identified> = UltraGraphWeighted::new();
-    g.add_node("source").unwrap(); // 0
-    g.add_node("target").unwrap(); // 1
-
-    g.add_edge(
-        0,
-        1,
-        Identified {
-            id: first,
-            note: "first",
-        },
-    )
-    .unwrap();
-    g.add_edge(
-        0,
-        1,
-        Identified {
-            id: second,
-            note: "second",
-        },
-    )
-    .unwrap();
-    assert_eq!(g.number_edges(), 2);
-
-    // Adding the first id again replaces its note and adds no edge.
-    g.add_edge(
-        0,
-        1,
-        Identified {
-            id: first,
-            note: "first, revised",
-        },
-    )
-    .unwrap();
-    assert_eq!(g.number_edges(), 2);
-    let notes: Vec<&str> = {
-        let mut edges = g.get_edges(0).unwrap();
-        edges.sort_by_key(|(_, payload)| payload.id);
-        edges.into_iter().map(|(_, payload)| payload.note).collect()
-    };
-    assert_eq!(notes, vec!["first, revised", "second"]);
-
-    assert!(g.contains_edge(0, 1));
-    assert!(g.contains_edge_keyed(0, 1, first));
-    assert!(g.contains_edge_keyed(0, 1, second));
-    assert!(!g.contains_edge_keyed(0, 1, absent));
-
-    // Removing one id leaves the other.
-    assert_eq!(g.remove_edge_keyed(0, 1, first), Ok(()));
-    assert_eq!(
-        g.remove_edge_keyed(0, 1, absent),
-        Err(GraphError::EdgeNotFoundError {
-            source: 0,
-            target: 1
-        })
-    );
-    assert_eq!(g.number_edges(), 1);
-    assert!(!g.contains_edge_keyed(0, 1, first));
-    assert!(g.contains_edge_keyed(0, 1, second));
-
-    // Dynamic traversal lists the one remaining edge.
-    let out: Vec<usize> = g.outbound_edges(0).unwrap().collect();
-    assert_eq!(out, vec![1]);
-    let inbound: Vec<usize> = g.inbound_edges(1).unwrap().collect();
-    assert_eq!(inbound, vec![0]);
-
-    g.freeze();
-
-    assert_eq!(g.number_edges(), 1);
-    assert!(g.contains_edge(0, 1));
-    assert!(!g.contains_edge_keyed(0, 1, first));
-    assert!(g.contains_edge_keyed(0, 1, second));
-    assert_eq!(
-        g.get_edges(0).unwrap(),
-        vec![(
-            1,
-            &Identified {
-                id: second,
-                note: "second"
-            }
-        )]
-    );
-    let out: Vec<usize> = g.outbound_edges(0).unwrap().collect();
-    assert_eq!(out, vec![1]);
-    let inbound: Vec<usize> = g.inbound_edges(1).unwrap().collect();
-    assert_eq!(inbound, vec![0]);
-}
-
-/// `Debug` on the dynamic storage prints the nodes, the forward edges, the root and the edge
-/// count, and the container prints its state around it.
-#[test]
-fn test_dynamic_graph_debug_output() {
-    let mut g: DynamicGraph<u8, ()> = DynamicGraph::new();
-    g.add_root_node(1).unwrap();
-    g.add_edge(0, 0, ()).unwrap();
-    assert_eq!(
-        format!("{g:?}"),
-        "DynamicGraph { nodes: [Some(1)], edges: [[(0, ())]], root_index: Some(0), live_edges: 1 }"
-    );
-
-    let mut g = UltraGraph::new();
-    g.add_node(7_u8).unwrap();
-    assert_eq!(
-        format!("{g:?}"),
-        "UltraGraphContainer { state: Dynamic(DynamicGraph { nodes: [Some(7)], edges: [[]], root_index: None, live_edges: 0 }) }"
-    );
+    for _ in 0..2 {
+        assert_eq!(g.number_edges(), 2);
+        assert_eq!(g.get_edges(0).unwrap(), vec![(1, &())]);
+        assert_eq!(g.get_edges(1).unwrap(), vec![(0, &())]);
+        assert!(!g.contains_edge(0, 2));
+        g.freeze();
+    }
 }
 
 /// A graph with no live node is empty in both states, whatever root `from_parts` was given.
@@ -411,26 +246,22 @@ fn test_the_storage_types_report_whether_they_are_frozen() {
     assert!(!frozen.unfreeze().is_frozen());
 }
 
-/// The frozen form depends on the edges and not on the order they were added in: both adjacency
-/// directions are sorted by position, then key. `Debug` prints both.
+/// Without parallel edges, the frozen form depends on the edges and not on the order they were
+/// added in: both adjacency directions are sorted by position. `Debug` prints both.
 #[test]
 fn test_the_frozen_form_does_not_depend_on_the_insertion_order() {
-    let edge = |target, kind| (target, Keyed { kind, weight: 7 });
-    let frozen = |list: Vec<(usize, Keyed)>| {
-        let edges = vec![list, vec![], vec![]];
-        format!(
-            "{:?}",
-            DynamicGraph::from_parts((vec![Some(0u8); 3], edges, None)).freeze()
-        )
+    let frozen = |list: &[(usize, usize, u32)]| {
+        let mut g: DynamicGraph<u8, u32> = DynamicGraph::new();
+        for _ in 0..3 {
+            g.add_node(0).unwrap();
+        }
+        for (a, b, weight) in list {
+            g.add_edge(*a, *b, *weight).unwrap();
+        }
+        format!("{:?}", g.freeze())
     };
-    let mut list = vec![
-        edge(1, Kind::A),
-        edge(1, Kind::B),
-        edge(2, Kind::A),
-        edge(2, Kind::B),
-    ];
-    let ascending = frozen(list.clone());
+    let mut list = [(0, 1, 7), (0, 2, 8), (1, 2, 9), (2, 0, 10), (2, 2, 11)];
+    let ascending = frozen(&list);
     list.reverse();
-    let descending = frozen(list);
-    assert_eq!(ascending, descending);
+    assert_eq!(ascending, frozen(&list));
 }

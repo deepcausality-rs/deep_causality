@@ -149,6 +149,7 @@ fn test_single_writer_check_covers_joins_of_three_branches() {
         g.add_edge(0, branch).expect("both nodes exist");
         g.add_edge(branch, 4).expect("both nodes exist");
     }
+    g.freeze();
 
     assert!(g.check_single_writer(&[2]).is_ok());
     let err = g.check_single_writer(&[1, 3]).unwrap_err();

@@ -65,14 +65,13 @@ impl TeloidGraph {
                 ultragraph::GraphError::GraphIsFrozen,
             ));
         }
-        if self
-            .relation(from, to)
-            .is_some_and(|carried| carried != relation)
-        {
-            return Err(DeonticError::ConflictingRelation { from, to });
+        match self.relation(from, to) {
+            Some(carried) if carried == relation => Ok(()),
+            Some(_) => Err(DeonticError::ConflictingRelation { from, to }),
+            None => self
+                .graph
+                .add_edge(from, to, relation)
+                .map_err(DeonticError::from),
         }
-        self.graph
-            .add_edge(from, to, relation)
-            .map_err(DeonticError::from)
     }
 }

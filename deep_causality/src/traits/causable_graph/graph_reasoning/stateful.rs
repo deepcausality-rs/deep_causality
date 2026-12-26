@@ -24,6 +24,10 @@ use std::fmt::Debug;
 use ultragraph::{GraphTraversal, TopologicalGraphAlgorithms};
 
 /// Stateful counterpart to [`crate::MonadicCausableGraphReasoning`].
+///
+/// Every index, `RelayTo` targets included, is one of the frozen graph. After a removal, an index
+/// obtained before the freeze can name another causaloid, which is evaluated without an error; see
+/// [`freeze`](crate::CausableGraph::freeze).
 pub trait StatefulMonadicCausableGraphReasoning<V, S, C>:
     CausableGraph<Causaloid<V, V, S, C>>
 where
@@ -34,6 +38,7 @@ where
 {
     /// Stateful counterpart to
     /// [`crate::MonadicCausableGraphReasoning::evaluate_single_cause`].
+    /// The same limit on indices obtained before a removal applies.
     fn evaluate_single_cause_stateful(
         &self,
         index: usize,
@@ -60,6 +65,7 @@ where
 
     /// Stateful counterpart to
     /// [`crate::MonadicCausableGraphReasoning::evaluate_subgraph_from_cause`].
+    /// The same limit on indices obtained before a removal applies.
     fn evaluate_subgraph_from_cause_stateful(
         &self,
         start_index: usize,
@@ -88,9 +94,7 @@ where
             return raise_from(CausalityError::GraphContainsCycle(), initial_effect);
         }
 
-        // Per-index bookkeeping is sized by the slot bound: a live index can sit at or above
-        // `number_nodes()` once a lower causaloid was removed.
-        let n_nodes = self.index_bound();
+        let n_nodes = self.number_nodes();
         let mut round_start = start_index;
         let mut round_input = initial_effect.clone();
         // Relay fuel: bounds the number of relay rounds so the handler is total (see
@@ -253,6 +257,7 @@ where
 
     /// Stateful counterpart to
     /// [`crate::MonadicCausableGraphReasoning::evaluate_shortest_path_between_causes`].
+    /// The same limit on indices obtained before a removal applies.
     fn evaluate_shortest_path_between_causes_stateful(
         &self,
         start_index: usize,
