@@ -1,0 +1,243 @@
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_dagger_tests.rs
+  s_98a5bd66dd13a5::t_98cb7df97d856a 7,69-122
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/ops/tensor_dagger/mod.rs
+  s_98a5bd66dd13a5::t_73f2eec182bf11 32
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/ops/tensor_product/mod.rs
+  s_98a5bd66dd13a5::t_73f2eec182bf11 47-50
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/algebra_tests.rs
+  s_98a5bd66dd13a5::t_a0400356aabd46 6-7,134,137,176-246
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_shape_tests.rs
+  s_98a5bd66dd13a5::t_beaa64a3a93c38 296-302
+  s_98a5bd66dd13a5::t_ec4523856aacde 246
+  s_98a5bd66dd13a5::t_a0e84b11fb9060 295,303
+  s_98a5bd66dd13a5::t_98cb7df97d856a 72-73,208-245,247-294
+deep_causality_unified_math/deep_causality_tensor/tests/extensions/causal_tensor_ext_linear_tests.rs
+  s_98a5bd66dd13a5::t_6a34fc7935208c 218-219,227-230
+  s_98a5bd66dd13a5::t_a0ba87eecdf79b 231
+deep_causality_unified_math/deep_causality_tensor/src/extensions/ext_math.rs
+  s_98a5bd66dd13a5::t_d7d6136d90e25a 98-104,108,159
+  s_98a5bd66dd13a5::t_aaf6f3912dfc45 117,125-129,137-141,151
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/ops/tensor_qtt/mod.rs
+  s_98a5bd66dd13a5::t_6c38dd044affe2 59
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_scalar_tensor_tests.rs
+  s_98a5bd66dd13a5::t_a0400356aabd46 5,68-83,101,103-104,107,168-171
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_eigen_tests.rs
+  s_98a5bd66dd13a5::t_ec4523856aacde 6-7,88-89,93-94,96-104,170-261
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_view_tests.rs
+  s_98a5bd66dd13a5::t_98cb7df97d856a 59-129
+  s_98a5bd66dd13a5::t_beaa64a3a93c38 130-137
+deep_causality_unified_math/deep_causality_tensor/README.md
+  s_98a5bd66dd13a5::t_8cabdadb9ac596 95,114,250-254
+  s_98a5bd66dd13a5::t_0fd11921c2abda 17,24,39,68,84,101-104,116,143,150,157,161,163,262,286,412,419-421,428
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/ops/tensor_svd_decomp/mod.rs
+  s_98a5bd66dd13a5::t_6c38dd044affe2 22-23
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/causal_tensor_train_random_tests.rs
+  s_98a5bd66dd13a5::t_58e85ed4db9c00 9
+  s_98a5bd66dd13a5::t_a1ce3b96f47a49 1-8,10-119
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_product_tests.rs
+  s_98a5bd66dd13a5::t_98cb7df97d856a 147-166
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/op_tensor_svd_randomized_tests.rs
+  s_98a5bd66dd13a5::t_181148ebba8309 751-800
+  s_98a5bd66dd13a5::t_f7f9bd1c02a8d3 93,110,253,644-750
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/eq/mod.rs
+  s_98a5bd66dd13a5::t_d7d6136d90e25a 1-27
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/getters/mod.rs
+  s_98a5bd66dd13a5::t_d7d6136d90e25a 13-14,78,106-107
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/arithmetic_identity_neg_tests.rs
+  s_98a5bd66dd13a5::t_a0400356aabd46 7,76-129
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/op_tensor_complex_tests.rs
+  s_98a5bd66dd13a5::t_f7f9bd1c02a8d3 23,26-27,146-212,215
+  s_98a5bd66dd13a5::t_58b4862a46b5fc 213-214
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/display_tests.rs
+  s_98a5bd66dd13a5::t_a0400356aabd46 69,74-86
+  s_98a5bd66dd13a5::t_3e3f9cbbbd5816 87
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/misc_coverage_tests.rs
+  s_98a5bd66dd13a5::t_8e8b9009d11067 6,75-77,80,121-140
+  s_98a5bd66dd13a5::t_952a9dee44021a 141
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/constructor_tests.rs
+  s_98a5bd66dd13a5::t_a0400356aabd46 6,81-189
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/ops/tensor_reduction/mod.rs
+  s_98a5bd66dd13a5::t_6c38dd044affe2 23,47-48,51,80,91,122-128
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_svd_decomp_tests.rs
+  s_98a5bd66dd13a5::t_ec4523856aacde 6-7,9-10,52,55,62-63,65,78,91,96-99,115-242
+deep_causality_unified_math/deep_causality_tensor/tests/extensions/causal_tensor_ext_math_f64_tests.rs
+  s_98a5bd66dd13a5::t_a0400356aabd46 5,36,38,68,70,100,102,132,134,168-227
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_svd_tests.rs
+  s_98a5bd66dd13a5::t_ec4523856aacde 176-251
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/algebra/ring.rs
+  s_98a5bd66dd13a5::t_d7d6136d90e25a 10,32,35,64,75-77
+  s_98a5bd66dd13a5::t_aaf6f3912dfc45 53,55
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/ops/tensor_inverse/mod.rs
+  s_98a5bd66dd13a5::t_73f2eec182bf11 17-18,47
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/ops/tensor_kronecker/mod.rs
+  s_98a5bd66dd13a5::t_73f2eec182bf11 39-40
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/ops/tensor_view/mod.rs
+  s_98a5bd66dd13a5::t_beaa64a3a93c38 71-72,80-81
+  s_98a5bd66dd13a5::t_6c38dd044affe2 66-68
+deep_causality_unified_math/deep_causality_tensor/tests/extensions/causal_tensor_ext_math_f32_tests.rs
+  s_98a5bd66dd13a5::t_a0400356aabd46 5,36,38,68,70,100,102,132,134,168-227
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor_network/causal_tensor_train/api/mod.rs
+  s_98a5bd66dd13a5::t_15c70ac2357ba0 12-14,21,41-51,128,144,186-189,191,202-204,231-234,243,270-271,273-305,312-315,469-471,514-516
+deep_causality_unified_math/deep_causality_tensor/tests/extensions/causal_tensor_ext_stats_f64_tests.rs
+  s_98a5bd66dd13a5::t_e116bd2d3e4230 328,339,387-393
+  s_98a5bd66dd13a5::t_7a0a6319a9aa88 6,11-37,75-110,113-162,217-225,268,295-296,322-327,329-338,340-386,394-398,402-412,419,501-503,513-567
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_ein_sum_tests.rs
+  s_98a5bd66dd13a5::t_bb2867b017cc57 192,195,197,219-359,378-380,390-562,567-599
+  s_98a5bd66dd13a5::t_98cb7df97d856a 360-377,381-389,563-566
+  s_98a5bd66dd13a5::t_e7d13593c0978a 129
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/causal_tensor_train_solve_laws_tests.rs
+  s_98a5bd66dd13a5::t_0f477c6ef981ca 836-837,840,866,868
+  s_98a5bd66dd13a5::t_f50a9306fa54f4 44,70,93,152,353,686,711,835,838,841-864,867
+  s_98a5bd66dd13a5::t_65b06a403cde85 244-250,675
+  s_98a5bd66dd13a5::t_8b229ac1686f94 58,60,117,122,132,134-135,165,171,183,188,194,196,199,201,214,275,277,281-344,378,437,439,444-512,524,530,532,548,607,645,647,676,685,759,865
+  s_98a5bd66dd13a5::t_9117b5b595f984 571,594,616,619,622,716,720-744,760
+  s_98a5bd66dd13a5::t_8195b9de5f7ccc 9-10,21,25,29,33,47,63,72,76,80,85,95,100,111-112,114,125,141-142,144,156,160,177,180,193,197,202-203,205,222-223,225-243,251-262,264,266,270,278-279,355,359,367-368,370,385-386,416-423,426,440,513,515,527,533-534,572,579,583,595-596,600,639,641,648,651,653,662,668,717-718,763,769,771,787-788,790,798-833,839,869,871,883
+  s_98a5bd66dd13a5::t_5dd9564e8b678f 387-415,575,713
+  s_98a5bd66dd13a5::t_d32411b7dccba8 136
+  s_98a5bd66dd13a5::t_043adaaf789cfd 127-131,137,182
+  s_98a5bd66dd13a5::t_f17838563ba4a7 772-780
+  s_98a5bd66dd13a5::t_b3b00ff5a1e31a 1-8,11-20,22-24,26-28,30-32,34-43,45-46,48-57,59,61-62,64-69,71,73-75,77-79,81-84,86-92,94,96-99,101-110,113,115-116,118-121,123-124,126,133,138-140,143,145-151,153-155,157-159,161-164,166-170,172-176,178-179,181,184-187,189-192,195,198,200,204,206-213,215-221,224,263,265,267-269,271-274,276,280,345-352,354,356-358,360-366,369,371-377,379-384,424-425,427-436,438,441-443,514,516-523,525-526,528-529,531,535-547,549-570,573-574,576-578,580-582,584-593,597-599,601-606,608-615,617-618,620-621,623-638,640,642-644,646,649-650,652,654-661,663-667,669-674,677-684,687-710,712,714-715,719,745-758,761-762,764-768,770,781-786,789,791-797,834,870,872-882
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_stack_tests.rs
+  s_98a5bd66dd13a5::t_98cb7df97d856a 118-158
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/to/mod.rs
+  s_98a5bd66dd13a5::t_d7d6136d90e25a 8,12-16,21-23,28,32-34,36-77
+  s_98a5bd66dd13a5::t_aaf6f3912dfc45 7,35
+deep_causality_unified_math/deep_causality_tensor/src/extensions/ext_hkt_zip.rs
+  s_98a5bd66dd13a5::t_d7d6136d90e25a 56,79,81,94,121
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor_network/solve/local.rs
+  s_98a5bd66dd13a5::t_9117b5b595f984 231-232,250,267,291,902-903,913-917,957
+  s_98a5bd66dd13a5::t_992fe821f6b8e1 80,105-106,119-121,132,199,329-330,426-441,445,1003-1014
+  s_98a5bd66dd13a5::t_059b7a4c1ad52c 1015
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/getters_tests.rs
+  s_98a5bd66dd13a5::t_a0400356aabd46 6,145-200
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_tensor_tests.rs
+  s_98a5bd66dd13a5::t_a0400356aabd46 7,420-495
+  s_98a5bd66dd13a5::t_92289e3371e692 6,347-354
+  s_98a5bd66dd13a5::t_beaa64a3a93c38 340-346,355-359,364-365
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/algebra/module.rs
+  s_98a5bd66dd13a5::t_d7d6136d90e25a 16
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_kronecker_tests.rs
+  s_98a5bd66dd13a5::t_98cb7df97d856a 88-164
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_qtt_tests.rs
+  s_98a5bd66dd13a5::t_181148ebba8309 103-113,148
+  s_98a5bd66dd13a5::t_98cb7df97d856a 6,31,68-102,114-147
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/mod.rs
+  s_98a5bd66dd13a5::t_aaf6f3912dfc45 68-79,113,164
+  s_98a5bd66dd13a5::t_d7d6136d90e25a 15,37-38,46-49,56-67,80-88,90,105-106,108,127-130,135,177-181,191-195,197
+deep_causality_unified_math/deep_causality_tensor/tests/errors/causal_tensor_error_tests.rs
+  s_98a5bd66dd13a5::t_a0400356aabd46 62-86
+deep_causality_unified_math/deep_causality_tensor/tests/extensions/causal_tensor_ext_iso_tests.rs
+  s_98a5bd66dd13a5::t_a0400356aabd46 11-12,52,67,88,179-236
+deep_causality_unified_math/deep_causality_tensor/src/extensions/ext_iso.rs
+  s_98a5bd66dd13a5::t_d7d6136d90e25a 8-9,26-27
+  s_98a5bd66dd13a5::t_75e9cccc617862 31-32
+  s_98a5bd66dd13a5::t_aaf6f3912dfc45 93
+deep_causality_unified_math/deep_causality_tensor/src/extensions/ext_hkt.rs
+  s_98a5bd66dd13a5::t_75e9cccc617862 187-188
+  s_98a5bd66dd13a5::t_d7d6136d90e25a 57,67,133,141,205,239,243,265-266,293-294,308,320
+  s_98a5bd66dd13a5::t_aaf6f3912dfc45 240
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_inverse_tests.rs
+  s_98a5bd66dd13a5::t_ec4523856aacde 6,9,131-224
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/algebra/group.rs
+  s_98a5bd66dd13a5::t_aaf6f3912dfc45 40,42,60,62
+  s_98a5bd66dd13a5::t_d7d6136d90e25a 9,23,71
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/ops/tensor_broadcast/mod.rs
+  s_98a5bd66dd13a5::t_beaa64a3a93c38 10,30,58-63,66-67
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/op_tensor_qr_tests.rs
+  s_98a5bd66dd13a5::t_f7f9bd1c02a8d3 8,22,24,143-221
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/op_tensor_svd_truncated_tests.rs
+  s_98a5bd66dd13a5::t_f7f9bd1c02a8d3 8,22,24,115-117,199-253,255-322
+  s_98a5bd66dd13a5::t_66f5fc3ef8215a 254
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/causal_tensor_train_round_tests.rs
+  s_98a5bd66dd13a5::t_5dd9564e8b678f 271,273-287
+  s_98a5bd66dd13a5::t_dc44d0f3c1e939 1-126,128-230,309-328
+  s_98a5bd66dd13a5::t_8b229ac1686f94 265-270,288-308
+  s_98a5bd66dd13a5::t_f17838563ba4a7 127
+  s_98a5bd66dd13a5::t_7eeb65c56c9a4a 234-255,257-264
+  s_98a5bd66dd13a5::t_1174970542d647 231-233,256
+  s_98a5bd66dd13a5::t_ea57de1ab13caf 272
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/causal_tensor_train_cross_laws_tests.rs
+  s_98a5bd66dd13a5::t_8195b9de5f7ccc 174,178-184,187,213-234,393,395,398-401,403,405,411-413,429
+  s_98a5bd66dd13a5::t_65b06a403cde85 90,122,188,293,295,300-309,313-318,415
+  s_98a5bd66dd13a5::t_5dd9564e8b678f 291-292,294,296-299
+  s_98a5bd66dd13a5::t_f17838563ba4a7 80-89,121,186
+  s_98a5bd66dd13a5::t_bd3ca07b6c660a 24,38,51-52,64,66,68-69,76-78,91-92,94,96,112,114,128-129,131,144,147,168,170,185,190,195,211,235-290,310-312,319-337,339,344,346,362-363,365,373,383-384,387,418,420,438
+  s_98a5bd66dd13a5::t_019ceb232f11e5 1-23,25-37,39-50,53-63,65,67,70-75,79,93,95,97-111,113,115-120,123-127,130,132-143,145-146,148-167,169,171-173,175-177,189,191-194,196-210,212,338,340-343,345,347-361,364,366-372,374-382,385-386,388-392,394,396-397,402,404,406-410,414,416-417,419,421-428,430-437
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/api/mod.rs
+  s_98a5bd66dd13a5::t_beaa64a3a93c38 320-321
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/ein_sum_error_tests.rs
+  s_98a5bd66dd13a5::t_66f5fc3ef8215a 358,362,366-367,380-381,393,403,421,429,434
+  s_98a5bd66dd13a5::t_98cb7df97d856a 105-107,176-177,224-225,420,422-423,427-428,430
+  s_98a5bd66dd13a5::t_bb2867b017cc57 32,35,37,55,58,60,78,81,83,102,104,108-109,140,142-145,158,161,163,173,175,178-179,192,195,197,206,209,211,221,223,226-227,276,278-281,341-357,359-361,363-365,368-379,382-392,394-402,404-419,424-426,431-433,435-439
+deep_causality_unified_math/deep_causality_tensor/src/extensions/ext_stats.rs
+  s_98a5bd66dd13a5::t_d7d6136d90e25a 64-65,130-131,133-134
+  s_98a5bd66dd13a5::t_a0400356aabd46 87-90
+  s_98a5bd66dd13a5::t_aaf6f3912dfc45 105,111,137,161
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_scalar_tests.rs
+  s_98a5bd66dd13a5::t_a0400356aabd46 5-6,87-156
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/arithmetic/neg/mod.rs
+  s_98a5bd66dd13a5::t_d7d6136d90e25a 16,27
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/causal_tensor_train_operator_laws_tests.rs
+  s_98a5bd66dd13a5::t_7eeb65c56c9a4a 352-353
+  s_98a5bd66dd13a5::t_58e85ed4db9c00 13,423-432
+  s_98a5bd66dd13a5::t_c0d01678cfe172 1-12,14-351,354-422,433-447
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/ops/tensor_eigen/mod.rs
+  s_98a5bd66dd13a5::t_beaa64a3a93c38 45-46
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/ops/tensor_svd_truncated/mod.rs
+  s_98a5bd66dd13a5::t_6c38dd044affe2 15,121-122,134-144,146-147,165,167,186-193
+  s_98a5bd66dd13a5::t_dfdfb4bbba9585 194-195
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor/op_tensor_reduction_tests.rs
+  s_98a5bd66dd13a5::t_98cb7df97d856a 146-275
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor_network/cross_config/mod.rs
+  s_98a5bd66dd13a5::t_b754fff4a91bbc 13-16
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor/ops/tensor_shape/mod.rs
+  s_98a5bd66dd13a5::t_e7d13593c0978a 11,22,40-41,50
+  s_98a5bd66dd13a5::t_beaa64a3a93c38 53,55
+  s_98a5bd66dd13a5::t_73f2eec182bf11 6,26-28,30-38
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor_network/causal_tensor_train/construct/cross.rs
+  s_98a5bd66dd13a5::t_0f0adf12bfeb88 11,67,162,196,228-232,293-294,311-313,319-322,338-339,416-417,438,452-455,460
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor_network/causal_tensor_train/construct/mod.rs
+  s_98a5bd66dd13a5::t_99de7519f0a9d0 21-25,112
+deep_causality_unified_math/deep_causality_tensor/src/types/causal_tensor_network/rng/mod.rs
+  s_98a5bd66dd13a5::t_47df9e0bf5a95f 41,47-55
+deep_causality_unified_math/deep_causality_tensor/tests/extensions/ext_hkt_diagonal_tests.rs
+  s_98a5bd66dd13a5::t_bb5d92ee7cf482 13,162-173
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/causal_tensor_train_algebra_tests.rs
+  s_98a5bd66dd13a5::t_0cfa5886648810 167-236
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/causal_tensor_train_dense_laws_tests.rs
+  s_98a5bd66dd13a5::t_6586685aa4a727 1-652
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/mod.rs
+  s_98a5bd66dd13a5::t_1b0fe2d4eb3828 15-16,19-20,23-24,29-32,37-38,53-54
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/solve_config_tests.rs
+  s_98a5bd66dd13a5::t_9526c4193d5d21 1-63
+deep_causality_unified_math/deep_causality_tensor/tests/types/causal_tensor_network/truncation_tests.rs
+  s_98a5bd66dd13a5::t_06b734931f84cd 8,94-151
+deep_causality_unified_math/deep_causality_tensor/tests/extensions/causal_tensor_ext_hkt_tests.rs
+  s_bd8e2d2c458ce6::t_51a65f3ca06b7c 11,37,62,229,272,277,297-308,313,326,335,377,379,636-815
+deep_causality_unified_math/deep_causality_tensor/tests/extensions/causal_tensor_ext_stats_sweep_tests.rs
+  s_bd8e2d2c458ce6::t_ec1c0bc347a536 45-48,51-54,67-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "90ddf7b3c36a4cce63399948cf86ae8942223d80",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    },
+    "s_bd8e2d2c458ce6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a4d016900b1ada5cf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

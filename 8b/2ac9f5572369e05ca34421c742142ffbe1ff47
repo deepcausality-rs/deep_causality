@@ -1,0 +1,21 @@
+MODULE.bazel
+  s_841d5fbe3b64e3::t_d8dbdf08d5f4ca 11-12,31
+MODULE.bazel.lock
+  s_841d5fbe3b64e3::t_ecfebc31642481 101-102,226-227,670,676,708,713,726,728,732,735-737,740,780,817,902,909,933-938,958,960,962,999,1061,1127,1129,1134,1139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8b2ac9f5572369e05ca34421c742142ffbe1ff47",
+  "prompts": {},
+  "sessions": {
+    "s_841d5fbe3b64e3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6d572b2a-631b-48b8-bb57-486c548140c0",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

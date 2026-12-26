@@ -1,0 +1,30 @@
+deep_causality_unified_math/deep_causality_stats/src/algorithms/binning.rs
+  s_98a5bd66dd13a5::t_716e8a0175bf9f 69-71,76-97,99,104-144
+  s_98a5bd66dd13a5::t_b95280c09b5823 145
+deep_causality_unified_math/deep_causality_stats/src/algorithms/density.rs
+  s_98a5bd66dd13a5::t_2a446f2c29f01f 50-51,54,64-70
+deep_causality_unified_math/deep_causality_stats/src/algorithms/moments.rs
+  s_98a5bd66dd13a5::t_e2e45320fe2bd7 205,207,209,212,214,216,255,296
+deep_causality_unified_math/deep_causality_stats/src/types/mean_accumulator/mod.rs
+  s_98a5bd66dd13a5::t_ffaa3f213d88a0 41-43
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/binning_tests.rs
+  s_98a5bd66dd13a5::t_ac648e6e6aa9a2 1208-1280
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/density_tests.rs
+  s_98a5bd66dd13a5::t_72edbdc6a12a4e 925-958
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7011cf4176e83ca77d829e4ae626a01eee15400b",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

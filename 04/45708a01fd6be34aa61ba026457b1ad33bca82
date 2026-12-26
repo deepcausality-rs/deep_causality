@@ -1,0 +1,55 @@
+deep_causality_unified_math/deep_causality_multivector/src/alias/alias_hopf_state.rs
+  s_98a5bd66dd13a5::t_4c62c7bec60da7 33-37,46-55,80-81,174-179
+deep_causality_unified_math/deep_causality_multivector/src/errors/causal_multivector_error.rs
+  s_98a5bd66dd13a5::t_fa111797add0ea 35-36,56-62,129-135
+deep_causality_unified_math/deep_causality_multivector/src/types/multifield/algebra/mod.rs
+  s_98a5bd66dd13a5::t_5c4365a17d42cf 27,64-65,67,69-70,73,76-77,79-81,83-87,106,121,138,168
+deep_causality_unified_math/deep_causality_multivector/src/types/multifield/api/mod.rs
+  s_98a5bd66dd13a5::t_73deb78b7e782e 6,50-74
+deep_causality_unified_math/deep_causality_multivector/src/types/multifield/arithmetic/mod.rs
+  s_98a5bd66dd13a5::t_396d968cff4286 43,63,85,105,150,171,192
+deep_causality_unified_math/deep_causality_multivector/src/types/multifield/ops/batched_matmul.rs
+  s_98a5bd66dd13a5::t_a2a79f6139643c 61-63
+deep_causality_unified_math/deep_causality_multivector/src/types/multifield/ops/conversions.rs
+  s_98a5bd66dd13a5::t_d43c1d2bc086ee 164-168,173,222-234
+deep_causality_unified_math/deep_causality_multivector/src/types/multifield/ops/differential.rs
+  s_98a5bd66dd13a5::t_6c0c2630595452 56-61,66-75,77-82,146-147,149-152,154,156-167,171
+deep_causality_unified_math/deep_causality_multivector/src/types/multifield/ops/grades.rs
+  s_98a5bd66dd13a5::t_837f410a619a1f 35
+deep_causality_unified_math/deep_causality_multivector/src/types/multifield/ops/products.rs
+  s_98a5bd66dd13a5::t_5b4e591005f10c 31,51,62,92
+deep_causality_unified_math/deep_causality_multivector/src/types/multivector/algebra/mod.rs
+  s_98a5bd66dd13a5::t_0524ed17ec45ca 52-55,57,316-323
+deep_causality_unified_math/deep_causality_multivector/src/types/multivector/api/mod.rs
+  s_98a5bd66dd13a5::t_51c54bb1196186 141-155
+deep_causality_unified_math/deep_causality_multivector/src/types/multivector/mod.rs
+  s_98a5bd66dd13a5::t_52ca6ffe6e2255 81-84,89,99-102,107,122-133
+deep_causality_unified_math/deep_causality_multivector/tests/alias/alias_hopf_state_tests.rs
+  s_98a5bd66dd13a5::t_c90f67525e1541 399-431
+deep_causality_unified_math/deep_causality_multivector/tests/types/multifield/algebra/algebra_tests.rs
+  s_98a5bd66dd13a5::t_c820bb5d30de03 261,266-267,275,286-318
+deep_causality_unified_math/deep_causality_multivector/tests/types/multifield/ops/differential_tests.rs
+  s_98a5bd66dd13a5::t_5a850b151fe01b 286-298
+deep_causality_unified_math/deep_causality_multivector/tests/types/multifield/ops/products_tests.rs
+  s_98a5bd66dd13a5::t_44773e377bc8a0 183,218-266
+deep_causality_unified_math/deep_causality_multivector/tests/types/multivector/algebra/algebra_tests.rs
+  s_98a5bd66dd13a5::t_121a13a13f817e 520-558
+examples/mathematics_examples/1_foundation/multivector/causal_multi_field_basics.rs
+  s_98a5bd66dd13a5::t_508fb856ea7012 212-213,223-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0445708a01fd6be34aa61ba026457b1ad33bca82",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

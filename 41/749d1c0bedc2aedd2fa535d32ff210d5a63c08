@@ -1,0 +1,136 @@
+deep_causality/src/traits/causable_graph/graph_reasoning/stateful.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 20
+deep_causality/tests/extensions/causable/causable_arr_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 29,34,43,49,65
+deep_causality/tests/extensions/causable/causable_empty_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 6-7,25,36
+deep_causality/tests/extensions/inferable/mod.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 10-11
+deep_causality/BUILD.bazel
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 399-416
+deep_causality/src/types/csm_types/csm/state_update.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 24-27,33
+deep_causality/tests/utils/time_utils_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 8,10-20
+deep_causality/tests/types/csm_types/csm/csm_single_state_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 9-10,13-40,45-46,48,51-58,64,66,68-69,71-74,80-81,83,85,87-90,96,98,100-106,112,115,118-125,131,133,135-138,143-158,264-269,273,276-277,279,281-288,292,295-296,298,300-307,311,360-426
+deep_causality/tests/types/generative_types/interpreter_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 7,9-12,614-1013,1015
+  s_98a5bd66dd13a5::t_293d54fbedd234 1014
+deep_causality/src/traits/causable_collection/collection_reasoning/monadic_collection.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 42,45-47,54-63,67-72,112-114,121,130-131
+deep_causality/tests/utils/monadic_collection_utils_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 213-299
+deep_causality/tests/types/csm_types/csm/csm_all_states_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 8-11,14,17-31,35,37-40,42,44,47-60,63-64,66-93,137-146,148-162,166-175,177-191
+deep_causality/tests/types/csm_types/csm_action/csm_action_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 7,33-38,40,42-44,49-57,59-62,77-79,81,83-87
+deep_causality/tests/extensions/observable/mod.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 10-11
+deep_causality/tests/extensions/causable/causable_btree_map_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 47
+deep_causality/tests/types/causal_types/causaloid_graph/causality_graph_nodes_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 87,275-292
+  s_98a5bd66dd13a5::t_a74f7ef0cc2298 293
+deep_causality/tests/extensions/assumable/assumable_containers_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 1-107
+deep_causality/tests/types/model_types/assumption/assumption_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 38,63
+deep_causality/tests/types/generative_types/hkt_generative_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 7,93-102,160-168
+deep_causality/tests/types/causal_types/causaloid_graph/mod.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 29-30
+deep_causality/tests/extensions/causable/causable_vec_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 57
+deep_causality/src/traits/causable_graph/graph_reasoning/mod.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 26-42,70-71,77-81,83,89,135-136,170-174,176,180-183,189,259,263,324,422,429-433,435,443-446,455,465
+deep_causality/tests/types/model_types/inference/inference_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 12,206-280
+deep_causality/src/types/causal_types/causaloid/causable.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 85-94
+deep_causality/tests/extensions/causable/causable_vec_deque_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 112
+deep_causality/tests/types/csm_types/csm/csm_constructor_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 40-44
+deep_causality/tests/types/causal_types/causaloid_graph/causality_graph_reasoning_sub_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 61-62,65-68,73,76,78,83-91
+deep_causality/src/types/generative_types/interpreter.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 276-290
+deep_causality/tests/extensions/causable/causable_map_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 144
+deep_causality/src/types/csm_types/csm/eval.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 26-28,58-59
+deep_causality/tests/traits/causable_graph/graph_reasoning/monadic_reasoning_error_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 1-130
+deep_causality/tests/extensions/inferable/inferable_containers_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 1-165
+deep_causality/tests/utils_test/test_utils_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 246-261
+deep_causality/tests/traits/causable_graph/graph_reasoning/monadic_reasoning_join_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 17-18,136-155
+  s_98a5bd66dd13a5::t_61b8a910a1577a 156
+deep_causality/tests/types/causal_types/causaloid_graph/causality_graph_reasoning_linear_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 20-30
+deep_causality/tests/extensions/observable/observable_containers_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 1-73
+deep_causality/tests/utils_test/test_utils_monad_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 26-29
+deep_causality/tests/types/generative_types/effect_system_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 231-236,352-357
+deep_causality/tests/types/csm_types/csm_state/csm_state_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 6,127,129-134,179-197
+deep_causality/src/types/csm_types/csm_state/getter.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 30-34
+deep_causality/tests/types/causal_types/causaloid_graph/causality_graph_shortest_path_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 41-42,51-69
+deep_causality/tests/traits/causable_graph/graph_reasoning/mod.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 9-10
+deep_causality/tests/types/model_types/observation/observation_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 23-24
+deep_causality/tests/types/causal_types/causaloid_graph/causality_graph_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 28
+deep_causality/tests/extensions/inferable/inferable_vec_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 182,184
+deep_causality/src/traits/inferable/mod.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 62-63,66,76-77,80,85-86,88
+deep_causality/src/types/csm_types/csm/state_add.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 21-24,28
+deep_causality/tests/types/causal_types/causaloid_graph/causality_graph_reasoning_trace_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 1-186
+deep_causality/tests/utils/math_utils_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 37-51
+deep_causality/tests/types/causal_types/causaloid/causaloid_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 64-75
+deep_causality/tests/extensions/assumable/mod.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 10-11
+deep_causality/src/utils/math_utils.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 16
+deep_causality/tests/extensions/causable/mod.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 12-13
+deep_causality/tests/extensions/causable/causable_containers_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 1-208
+deep_causality/src/traits/transferable/mod.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 33,35,42-45
+deep_causality/tests/types/causal_types/causaloid/causaloid_singleton_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 373-419
+deep_causality/tests/types/model_types/model/model_assumptions_tests.rs
+  s_98a5bd66dd13a5::t_cf2ab3f3d3b6b6 6-8,101,103-106,138,140-145,147,180-218
+.cargo/mutants.toml
+  s_98a5bd66dd13a5::t_fef61da587208e 517-536
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "41749d1c0bedc2aedd2fa535d32ff210d5a63c08",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

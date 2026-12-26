@@ -1,0 +1,14 @@
+MODULE.bazel.lock
+  h_080fb89ca1f0c4 1022,1024
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ec7cd1ed0119cdaae76dd1584b9878e80e06d9b8",
+  "prompts": {},
+  "humans": {
+    "h_080fb89ca1f0c4": {
+      "author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+deep_causality_unified_math/deep_causality_num_rational/src/rational/rational_number/mod.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 103-104
+deep_causality_unified_math/deep_causality_num_rational/src/rational/rational_number/arithmetic.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 40-41
+deep_causality_unified_math/deep_causality_num_rational/README.md
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 99-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3a4b1e20d360b7aa6fd37651ee414503b06c6d1d",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

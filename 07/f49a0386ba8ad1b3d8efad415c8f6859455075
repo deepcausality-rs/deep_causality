@@ -1,0 +1,32 @@
+deep_causality_unified_math/deep_causality_num/src/float/float_106_impl.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 350-352,360-365,772-774,777,803
+deep_causality_unified_math/deep_causality_num/src/float_106/traits_num.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 231-235
+deep_causality_unified_math/deep_causality_num/src/float_106/erf.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 30-32,34,37,46
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_erf_tests.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 278-281,283-284
+  s_98a5bd66dd13a5::t_5e7a9871a3688a 282
+deep_causality_unified_math/deep_causality_num/src/float_106/mod.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 98-99
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_neg_zero_tests.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 324-337
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_ops_tests.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 638-649
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "07f49a0386ba8ad1b3d8efad415c8f6859455075",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

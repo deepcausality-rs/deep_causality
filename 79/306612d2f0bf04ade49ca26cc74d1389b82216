@@ -1,0 +1,31 @@
+deep_causality_physics/tests/theories/general_relativity/gr_ops_impl_tests.rs
+  s_98a5bd66dd13a5::t_cfe9cc443f3dc7 961-962,964,1017-1030
+examples/physics_examples/gauge_gr/main.rs
+  s_98a5bd66dd13a5::t_cfe9cc443f3dc7 320
+deep_causality_physics/tests/theories/electromagnetism/em_tests.rs
+  s_98a5bd66dd13a5::t_510ebe1f604a3f 836,844-846
+deep_causality_physics/src/theories/electromagnetism/gauge_em_ops_impl.rs
+  s_98a5bd66dd13a5::t_510ebe1f604a3f 50-52,54-56
+deep_causality_physics/src/theories/general_relativity/gr_ops.rs
+  s_98a5bd66dd13a5::t_cfe9cc443f3dc7 43,121,123,134
+deep_causality_physics/src/theories/electromagnetism/gauge_em_ops.rs
+  s_98a5bd66dd13a5::t_510ebe1f604a3f 56-57
+deep_causality_physics/src/theories/general_relativity/gr_ops_impl.rs
+  s_98a5bd66dd13a5::t_cfe9cc443f3dc7 13-14,21,107-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "79306612d2f0bf04ade49ca26cc74d1389b82216",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

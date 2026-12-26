@@ -1,0 +1,159 @@
+deep_causality_unified_math/deep_causality_stats/tests/types/distr/exponential/exponential_tests.rs
+  s_98a5bd66dd13a5::t_bc450ba39ae123 10,112-121,126-135,138
+  s_98a5bd66dd13a5::t_92fe49212842ff 12
+deep_causality_unified_math/deep_causality_stats/src/algorithms/moments.rs
+  s_98a5bd66dd13a5::t_fa1d281aafe48d 8-9
+  s_98a5bd66dd13a5::t_6acffa1486e783 30-31,69,83-84,89-90,94-135,138-146,148-175,179-185,189,191,194,201,203-210,212,214-216,242-243,247-249,254-255,285-286,289-290,295-296
+  s_98a5bd66dd13a5::t_ede8ac40d39889 136-137,147,198-200,202
+  s_98a5bd66dd13a5::t_06e7283331b7c6 211
+deep_causality_unified_math/deep_causality_stats/tests/utils_tests/fixtures_tests.rs
+  s_98a5bd66dd13a5::t_bc450ba39ae123 1-24
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/log_sum_exp_tests.rs
+  s_98a5bd66dd13a5::t_31062ea114b5c2 1161
+  s_98a5bd66dd13a5::t_b5e0c977a61d15 59,61,1150-1160,1162-1190
+deep_causality_unified_math/deep_causality_stats/src/utils/inverse_cdf.rs
+  s_98a5bd66dd13a5::t_9fb63928ba0f04 26-28,64,94-107,112,124
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/entropy_tests.rs
+  s_98a5bd66dd13a5::t_946da3b23dfa4e 1903,1939-1943
+  s_98a5bd66dd13a5::t_b5e0c977a61d15 57-58,1887-1902,1904-1938,1944-1966
+deep_causality_unified_math/deep_causality_stats/src/utils_tests/mod.rs
+  s_98a5bd66dd13a5::t_836c6cdb56f773 21,23
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/logistic_tests.rs
+  s_98a5bd66dd13a5::t_b5e0c977a61d15 56,58,1392-1586
+deep_causality_unified_math/deep_causality_stats/tests/utils/inverse_cdf_tests.rs
+  s_98a5bd66dd13a5::t_bc450ba39ae123 12,60-61,63-141,148-165,175-188,249-250
+  s_98a5bd66dd13a5::t_a83fad4ca105aa 166-174
+deep_causality_unified_math/deep_causality_stats/tests/types/distr/bernoulli/bernoulli_tests.rs
+  s_98a5bd66dd13a5::t_9f79459ea365aa 6-7,36-48,88-107,214-239
+deep_causality_unified_math/deep_causality_stats/tests/types/distr/unit_interval/precision_tests.rs
+  s_98a5bd66dd13a5::t_9f79459ea365aa 11,144,206,240,298,300-304,309,324,338
+deep_causality_unified_math/deep_causality_stats/tests/utils_tests/precision_tests.rs
+  s_98a5bd66dd13a5::t_60c3350796978d 21
+  s_98a5bd66dd13a5::t_bc450ba39ae123 1-20,22-93
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/covariance_tests.rs
+  s_98a5bd66dd13a5::t_b5e0c977a61d15 32,446-499,503-677,687-736
+  s_98a5bd66dd13a5::t_fa1d281aafe48d 26-27,414-415
+  s_98a5bd66dd13a5::t_ede8ac40d39889 678-686
+  s_98a5bd66dd13a5::t_ce0793da2b84e5 500-502
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/moments_reach_tests.rs
+  s_98a5bd66dd13a5::t_b5e0c977a61d15 1-147,223-281
+  s_98a5bd66dd13a5::t_06e7283331b7c6 148-194
+  s_98a5bd66dd13a5::t_ede8ac40d39889 195-222
+deep_causality_unified_math/deep_causality_stats/tests/types/distr/cauchy/cauchy_tests.rs
+  s_98a5bd66dd13a5::t_bc450ba39ae123 35,165-174,179-198
+deep_causality_unified_math/deep_causality_stats/src/types/distr/normal/mod.rs
+  s_98a5bd66dd13a5::t_9bd3e6184e2771 56
+deep_causality_unified_math/deep_causality_stats/tests/types/distr/normal/standard_normal_tests.rs
+  s_98a5bd66dd13a5::t_bc450ba39ae123 34-35
+  s_98a5bd66dd13a5::t_9f79459ea365aa 5,7,10,14,29-32,38-39,49,63-65,67-68,75,80,104,119,148-149,152,173-175
+  s_98a5bd66dd13a5::t_667592b42a1ddc 36-37
+deep_causality_unified_math/deep_causality_stats/tests/types/distr/all_scalars/all_scalars_tests.rs
+  s_98a5bd66dd13a5::t_9f79459ea365aa 26,41
+  s_98a5bd66dd13a5::t_f3d84f241bd117 9,167
+deep_causality_unified_math/deep_causality_stats/tests/utils_tests/assertions_tests.rs
+  s_98a5bd66dd13a5::t_cb8ecfffc0a4e3 16,25-28,30
+deep_causality_unified_math/deep_causality_stats/src/utils_tests/quantile_seed.rs
+  s_98a5bd66dd13a5::t_836c6cdb56f773 1-15
+deep_causality_unified_math/deep_causality_stats/src/types/distr/poisson/mod.rs
+  s_98a5bd66dd13a5::t_c61f063c74b0bb 25-26
+  s_98a5bd66dd13a5::t_9fb63928ba0f04 18-20,24,95-98,105-115,117-125
+deep_causality_unified_math/deep_causality_stats/tests/types/distr/all_scalars/closed_form_tests.rs
+  s_98a5bd66dd13a5::t_c61f063c74b0bb 31-33,148-154,156,164-170,175,180,185,190,195,207-210,217-218,233,240,249-251
+  s_98a5bd66dd13a5::t_bc450ba39ae123 304-311,335-339
+  s_98a5bd66dd13a5::t_4a6ac3b1ca36fd 1-18,20-30,34-101,128-147,155,157-163,171-174,176-179,181-184,186-189,191-194,196-206,211-216,219-232,234-239,241-248,252-303,312-334,340-393
+  s_98a5bd66dd13a5::t_92fe49212842ff 102-127
+  s_98a5bd66dd13a5::t_60c3350796978d 19
+deep_causality_unified_math/deep_causality_stats/src/types/distr/cauchy/mod.rs
+  s_98a5bd66dd13a5::t_9fb63928ba0f04 68-71,81-88
+deep_causality_unified_math/deep_causality_stats/src/utils_tests/sampling.rs
+  s_98a5bd66dd13a5::t_836c6cdb56f773 13,84-134,145,156-157,197-245
+deep_causality_unified_math/deep_causality_stats/tests/types/distr/uniform_int/uniform_int_tests.rs
+  s_98a5bd66dd13a5::t_9f79459ea365aa 108,114
+  s_98a5bd66dd13a5::t_bc450ba39ae123 9-12,211-215
+  s_98a5bd66dd13a5::t_ceb3c330493837 115-123
+deep_causality_unified_math/deep_causality_stats/tests/types/distr/normal/normal_tests.rs
+  s_98a5bd66dd13a5::t_9f79459ea365aa 16-19,28-31
+  s_98a5bd66dd13a5::t_9bd3e6184e2771 121-134
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/ridge_tests.rs
+  s_98a5bd66dd13a5::t_31062ea114b5c2 1792-1812
+  s_98a5bd66dd13a5::t_b5e0c977a61d15 50,52,1557-1791
+deep_causality_unified_math/deep_causality_stats/src/algorithms/covariance.rs
+  s_98a5bd66dd13a5::t_6acffa1486e783 12-14,48-52,57,81-91,101-102,118-122,129-139,150,152,156-165,167-180
+  s_98a5bd66dd13a5::t_c657a4ae1ad748 55,58
+  s_98a5bd66dd13a5::t_ede8ac40d39889 144-145,166
+  s_98a5bd66dd13a5::t_3fe0a43d6f9762 140
+deep_causality_unified_math/deep_causality_stats/tests/types/distr/all_scalars/mod.rs
+  s_98a5bd66dd13a5::t_92fe49212842ff 9-11
+deep_causality_unified_math/deep_causality_stats/tests/utils_tests/sampling_tests.rs
+  s_98a5bd66dd13a5::t_bc450ba39ae123 1-209
+deep_causality_unified_math/deep_causality_stats/src/algorithms/ridge.rs
+  s_98a5bd66dd13a5::t_6acffa1486e783 18-22,144-146,293-295
+  s_98a5bd66dd13a5::t_fa1d281aafe48d 62-64,220-221
+deep_causality_unified_math/deep_causality_stats/tests/types/distr/poisson/poisson_tests.rs
+  s_98a5bd66dd13a5::t_f3d84f241bd117 272
+  s_98a5bd66dd13a5::t_9f79459ea365aa 8,11-12,133-135,137,187-270,273-299
+  s_98a5bd66dd13a5::t_92fe49212842ff 14
+  s_98a5bd66dd13a5::t_7a68e471b27909 271
+  s_98a5bd66dd13a5::t_bc450ba39ae123 94-103,105-109,165-179
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/density_tests.rs
+  s_98a5bd66dd13a5::t_b5e0c977a61d15 73-74,858-883,886-892,894-924
+  s_98a5bd66dd13a5::t_31062ea114b5c2 884-885,893
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/binning_tests.rs
+  s_98a5bd66dd13a5::t_ec6d847d8c36d5 1205-1206
+  s_98a5bd66dd13a5::t_fa1d281aafe48d 991
+  s_98a5bd66dd13a5::t_b5e0c977a61d15 1108-1118,1129,1131-1144,1149-1198
+  s_98a5bd66dd13a5::t_cd77425f8d4b92 55
+  s_98a5bd66dd13a5::t_ede8ac40d39889 1119-1128,1130,1145-1148
+  s_98a5bd66dd13a5::t_c657a4ae1ad748 1199-1204,1207
+deep_causality_discovery/tests/types/preprocessor/data_discretizer_tests.rs
+  s_98a5bd66dd13a5::t_c657a4ae1ad748 223,228-229,232,234-235,237
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/mod.rs
+  s_98a5bd66dd13a5::t_b5e0c977a61d15 29-30
+deep_causality_unified_math/deep_causality_stats/tests/types/distr/weibull/weibull_tests.rs
+  s_98a5bd66dd13a5::t_bc450ba39ae123 10-11,13,134-153,158-177
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/correlation_tests.rs
+  s_98a5bd66dd13a5::t_b5e0c977a61d15 1351-1482
+  s_98a5bd66dd13a5::t_fa1d281aafe48d 1272-1273
+deep_causality_unified_math/deep_causality_stats/src/algorithms/logistic.rs
+  s_98a5bd66dd13a5::t_6acffa1486e783 137-143
+deep_causality_unified_math/deep_causality_stats/src/algorithms/binning.rs
+  s_98a5bd66dd13a5::t_6acffa1486e783 30-32,57-58,61-70,74-80,83-85
+  s_98a5bd66dd13a5::t_c657a4ae1ad748 81-82
+deep_causality_unified_math/deep_causality_stats/tests/types/distr/log_normal/log_normal_tests.rs
+  s_98a5bd66dd13a5::t_bc450ba39ae123 13,131-140,145-164
+deep_causality_unified_math/deep_causality_stats/src/types/distr/categorical/mod.rs
+  s_98a5bd66dd13a5::t_9bd3e6184e2771 32-33,54-57
+  s_98a5bd66dd13a5::t_9fb63928ba0f04 97,104-106,110-112
+  s_98a5bd66dd13a5::t_c50c666e8d13a2 58
+deep_causality_unified_math/deep_causality_stats/src/types/mean_accumulator/mod.rs
+  s_98a5bd66dd13a5::t_c657a4ae1ad748 40-42
+deep_causality_unified_math/deep_causality_stats/tests/algorithms/proportion_tests.rs
+  s_98a5bd66dd13a5::t_b5e0c977a61d15 209-225,230-266
+  s_98a5bd66dd13a5::t_6acffa1486e783 226-229
+deep_causality_unified_math/deep_causality_stats/tests/utils_tests/mod.rs
+  s_98a5bd66dd13a5::t_bc450ba39ae123 9-10,13-14,16-18
+deep_causality_unified_math/deep_causality_stats/tests/types/distr/categorical/categorical_tests.rs
+  s_98a5bd66dd13a5::t_9f79459ea365aa 8,225-273
+  s_98a5bd66dd13a5::t_bc450ba39ae123 11-12,14,124-133,136,139-143,146
+  s_98a5bd66dd13a5::t_4c4d9d38ff8c8d 149-153
+deep_causality_unified_math/deep_causality_stats/src/algorithms/correlation.rs
+  s_98a5bd66dd13a5::t_6acffa1486e783 8,49-51,74-81,84-86,92-93,99,103-110,121-123,131
+deep_causality_unified_math/deep_causality_stats/src/algorithms/density.rs
+  s_98a5bd66dd13a5::t_6acffa1486e783 8,48-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2e30831aa7bff2d4c1b28248913a9c14cb46944d",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
