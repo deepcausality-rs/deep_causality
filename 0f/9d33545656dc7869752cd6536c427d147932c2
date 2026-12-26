@@ -1,0 +1,27 @@
+deep_causality_unified_math/deep_causality_num_dual/src/dual/dual_number/arithmetic.rs
+  s_98a5bd66dd13a5::t_3d93f6b4bf92c0 5-8,62-63,92,98-100,106-112,114,118-119,122-125,128,131-142
+deep_causality_unified_math/deep_causality_num_dual/src/dual/dual_number/range.rs
+  s_98a5bd66dd13a5::t_05034b50da5c5c 67-127
+deep_causality_unified_math/deep_causality_num_dual/src/dual/dual_number/real.rs
+  s_98a5bd66dd13a5::t_661cca27940fef 6-7,100-104,128-134,141,154,157,193-198,252-258,263-270,283-300,384-446
+deep_causality_unified_math/deep_causality_num_dual/tests/dual/dual_number/mod.rs
+  s_98a5bd66dd13a5::t_e0a708bd9f876d 14
+deep_causality_unified_math/deep_causality_num_dual/tests/dual/dual_number/slope_range_tests.rs
+  s_98a5bd66dd13a5::t_2d99271dfffc01 1-316
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0f9d33545656dc7869752cd6536c427d147932c2",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
