@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_stats-v0.2.5...deep_causality_stats-v0.3.0) - 2026-12-26
+
+### Added
+
+- *(deep_causality_stats)* [**breaking**] report an overflowing regression as Overflow
+
+### Fixed
+
+- *(deep_causality_stats)* report an overflowing residual variance as Overflow
+- *(deep_causality_stats)* decide bin edges exactly
+- *(deep_causality_stats)* correct moments, sampling and binning at extremes and edges
+
+### Other
+
+- *(deep_causality_stats)* name the scaled covariance of overflowing products
+
 ## [0.2.5](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_stats-v0.2.4...deep_causality_stats-v0.2.5) - 2026-09-29
 
 ### Other

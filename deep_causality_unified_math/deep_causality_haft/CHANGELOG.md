@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_haft-v0.7.0...deep_causality_haft-v0.7.1) - 2026-12-26
+
+### Other
+
+- *(deep_causality_haft)* check the categorical laws on witnesses that can break them
+
 ## [0.7.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_haft-v0.6.2...deep_causality_haft-v0.7.0) - 2026-09-29
 
 ### Fixed

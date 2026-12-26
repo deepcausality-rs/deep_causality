@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.8](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_num-v0.5.7...deep_causality_num-v0.5.8) - 2026-12-26
+
+### Added
+
+- *(deep_causality_num)* convert i8 into Float106 and BFloat16
+
+### Fixed
+
+- *(deep_causality_num)* reduce Float106 remainders exactly
+- *(deep_causality_num)* keep Float106 fused sums and signs at the range ends
+- *(deep_causality_num)* make Float106 accurate over its whole range
+
 ## [0.5.7](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_num-v0.5.6...deep_causality_num-v0.5.7) - 2026-11-26
 
 ### Other
