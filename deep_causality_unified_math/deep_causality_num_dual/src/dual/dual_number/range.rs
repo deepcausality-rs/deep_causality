@@ -71,18 +71,12 @@ pub(super) fn is_finite_in_every_channel<T: Real>(x: T) -> bool {
     (x * T::zero()).is_zero()
 }
 
-/// `true` if a channel of `x`, the slopes of a nested dual included, is `NaN`.
-fn has_nan<T: Real>(x: T) -> bool {
-    let is_equal = |other: T| x == other;
-    !is_equal(x)
-}
-
 /// `rescued`, a slope from products in range, or the slope `plain` of the direct formula.
 ///
 /// The slope of a nested dual has slopes of its own, and those of a partial product can leave the
 /// range where the result does not. `plain` replaces a `rescued` slope that is not finite in such a
-/// channel, if both have the same value to `16 ε` and `plain` is finite in every channel or infinite
-/// where `rescued` is `NaN`, or if both have the same infinite value.
+/// channel, if both have the same value to `16 ε` and `plain` is finite in every channel, or if both
+/// have the same infinite value.
 #[cold]
 pub(super) fn first_in_range<T: Real>(rescued: T, plain: T) -> T {
     if is_finite_in_every_channel(rescued) {
@@ -93,8 +87,7 @@ pub(super) fn first_in_range<T: Real>(rescued: T, plain: T) -> T {
     } else {
         let two = T::one() + T::one();
         let tolerance = two * two * two * two * T::epsilon();
-        let is_better = is_finite_in_every_channel(plain) || (has_nan(rescued) && !has_nan(plain));
-        is_better && (plain - rescued).abs() <= tolerance * rescued.abs()
+        is_finite_in_every_channel(plain) && (plain - rescued).abs() <= tolerance * rescued.abs()
     };
     if is_plain_usable { plain } else { rescued }
 }

@@ -291,14 +291,15 @@ fn nested_slopes_do_not_replace_a_lost_value() {
     assert!(!y.du.du.is_finite() || y.du.du == 2.0, "{:?}", y.du.du);
 }
 
-/// A second derivative above the range is infinite, not `NaN`, with the value beside it kept.
+/// A second derivative above the range is infinite with its sign, not `NaN`.
 #[test]
 fn nested_slopes_above_the_range_are_infinite() {
     let p = |k: i32| 2f64.powi(k / 2) * 2f64.powi(k - k / 2);
-    let nested = |[a, b, c, d]: [f64; 4]| Dual::new(Dual::new(a, b), Dual::new(c, d));
-    let y = nested([p(-682), 0.0, -p(36), p(-576)]) / nested([-p(-804), -p(712), p(-250), p(-379)]);
-    // b/c = 2^840, and −b·c₂/c² = 2^2356.
-    assert_eq!((y.du.re, y.du.du), (p(840), f64::INFINITY));
+    let numerator = Dual::new(Dual::new(p(-520), -p(916)), Dual::constant(-p(-316)));
+    let divisor = Dual::new(Dual::constant(-p(-293)), Dual::constant(-p(595)));
+    let y = numerator / divisor;
+    // −a·f/e² = 2^661, and −b·f/e² = −2^2097.
+    assert_eq!((y.du.re, y.du.du), (p(661), f64::NEG_INFINITY));
 }
 
 /// Two infinite seeds whose terms have the same sign give an infinite slope, as in
