@@ -71,6 +71,12 @@ env:
     dec_cylinder_verification
     dec_cylinder_wake_verification
     dec_lid_cavity_re1000_verification
+  # The gated examples of examples/avionics_examples: corridor ~46 s, weather ~180 s,
+  # retropropulsion ~335 s. Each exits non-zero on a broken gate.
+  BLACKOUT_EXAMPLES: >-
+    plasma_blackout_corridor
+    plasma_blackout_weather
+    plasma_blackout_retropropulsion
   # Offline / manual: too slow for CI at the resolution the physics needs. Not run by any job; listed
   # only so the completeness check accounts for it. See the OFFLINE / MANUAL block at the top.
   OFFLINE_HARNESSES: >-
@@ -230,3 +236,61 @@ jobs:
             exit 1
           fi
           echo "All slow verification harnesses passed."
+
+  blackout:
+    name: Plasma blackout examples (monthly)
+    # Monthly and manual only: ~10 min on the reference machine. Never gates a pull request.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/registry
+          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-registry-
+
+      - name: Cache Cargo index
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/git
+          key: ${{ runner.os }}-cargo-index-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-index-
+
+      - name: Cache Cargo build
+        uses: actions/cache@v6
+        with:
+          path: target
+          key: ${{ runner.os }}-cargo-blackout-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-blackout-
+
+      - name: Build the examples
+        run: cargo build --release -p avionics_examples --examples
+
+      - name: Run the examples
+        run: |
+          set -uo pipefail
+          failed=""
+          for h in $BLACKOUT_EXAMPLES; do
+            echo "::group::$h"
+            start=$(date +%s)
+            if cargo run --release -q -p avionics_examples --example "$h"; then
+              echo "PASS $h ($(( $(date +%s) - start ))s)"
+            else
+              rc=$?
+              echo "::error::example '$h' exited $rc"
+              failed="$failed $h"
+            fi
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::Failing examples:$failed"
+            exit 1
+          fi
+          echo "All plasma blackout examples passed."
