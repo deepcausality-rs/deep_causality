@@ -1,0 +1,24 @@
+deep_causality_physics/src/theories/electromagnetism/gauge_em_ops_impl.rs
+  s_98a5bd66dd13a5::t_9edc3ae8243e19 42-50
+deep_causality_physics/src/theories/general_relativity/gr_ops_impl.rs
+  s_98a5bd66dd13a5::t_9edc3ae8243e19 44,49,402-412
+  s_98a5bd66dd13a5::t_4699444b6f0f93 413
+deep_causality_physics/src/theories/general_relativity/gr_ops.rs
+  s_98a5bd66dd13a5::t_9edc3ae8243e19 41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9c1b3e4366be693ed10e17e91e12e24f96e87d66",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

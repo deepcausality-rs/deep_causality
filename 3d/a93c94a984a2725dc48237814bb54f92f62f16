@@ -1,0 +1,23 @@
+.cargo/mutants.toml
+  s_98a5bd66dd13a5::t_9b27e82e69d29e 53-55,234-283,285-344,346-350,353-360,423,429,537-573,585-586,588
+  s_98a5bd66dd13a5::t_e18488fa59ff4a 414
+  s_98a5bd66dd13a5::t_bb78c566c392b2 361-401,574-584
+  s_98a5bd66dd13a5::t_378304216707f4 284,345,351-352,421,491,495,501,518,524,528,532
+  s_98a5bd66dd13a5::t_7d672969794c5b 587
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3da93c94a984a2725dc48237814bb54f92f62f16",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

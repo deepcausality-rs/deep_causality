@@ -1,0 +1,40 @@
+deep_causality_unified_math/deep_causality_metric/tests/conventions/mod.rs
+  s_98a5bd66dd13a5::t_c0064ee226dfc0 6
+deep_causality_unified_math/deep_causality_metric/tests/errors/metric_error_tests.rs
+  s_98a5bd66dd13a5::t_c0064ee226dfc0 51-62
+deep_causality_unified_math/deep_causality_metric/tests/types/metric_tests.rs
+  s_98a5bd66dd13a5::t_0a6217282f37d1 985,1034-1051
+  s_98a5bd66dd13a5::t_c0064ee226dfc0 94-101,132-146,208-221,251,254,357,359-366,371-372,374-381,387-390,395-403,410-412,414-435,526,696,730-740,760-822,842-880,934-935,966-984,986,1052
+  s_98a5bd66dd13a5::t_740dccd3573564 987
+deep_causality_unified_math/deep_causality_metric/tests/conventions/aliases_tests.rs
+  s_98a5bd66dd13a5::t_c0064ee226dfc0 1-27
+deep_causality_unified_math/deep_causality_metric/tests/conventions/east_coast_tests.rs
+  s_98a5bd66dd13a5::t_c0064ee226dfc0 8-18,25,30,41-43,48-58,63-76,82-96,98-103,108-111,117-132,175-182,188-195
+deep_causality_unified_math/deep_causality_metric/src/ops/convert.rs
+  s_98a5bd66dd13a5::t_c0064ee226dfc0 44-48
+deep_causality_unified_math/deep_causality_metric/tests/conventions/west_coast_tests.rs
+  s_98a5bd66dd13a5::t_c0064ee226dfc0 8-18,25,30,36-38,43-53,58-71,81-84,86-102,107-110,116-131,174,180
+deep_causality_unified_math/deep_causality_metric/tests/types/metric_family_tests.rs
+  s_98a5bd66dd13a5::t_c0064ee226dfc0 29,39-43,45
+deep_causality_unified_math/deep_causality_metric/tests/conventions/lorentzian_metric_tests.rs
+  s_98a5bd66dd13a5::t_c0064ee226dfc0 7-8,18,20-22,32-37,39-52,83-119,146-166,179-197,201-210,213-216
+deep_causality_unified_math/deep_causality_metric/src/types/metric/mod.rs
+  s_98a5bd66dd13a5::t_c0064ee226dfc0 160-163,194-203
+  s_98a5bd66dd13a5::t_0a6217282f37d1 56-57,65-69,137,142,174,176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "076094a2ba4eae2b2cee6386ea56c38cc542933b",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

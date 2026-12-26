@@ -1,0 +1,23 @@
+deep_causality_core/tests/formalization_lean/consistency_tests.rs
+  s_98a5bd66dd13a5::t_22f3ad299f56df 74-76
+deep_causality_core/tests/iso/effect_process_consistency_tests.rs
+  s_98a5bd66dd13a5::t_e1c30b226a4917 20,25-27
+deep_causality_core/tests/types/effect_log/effect_log_tests.rs
+  s_98a5bd66dd13a5::t_c0dd8a100d68ac 66-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bcf9203188a59dce0207c82a9d0d6ad911bf79bb",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

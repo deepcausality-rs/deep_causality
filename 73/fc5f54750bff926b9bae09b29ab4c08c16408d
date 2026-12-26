@@ -1,0 +1,27 @@
+ultragraph/tests/types/ultra_graph/graph_algo_centrality_tests.rs
+  s_98a5bd66dd13a5::t_a91e5f84c5b89a 260,278,356
+  s_98a5bd66dd13a5::t_468203fc1f126b 8-14,16
+ultragraph/src/traits/graph_algo_pathfinder.rs
+  s_98a5bd66dd13a5::t_468203fc1f126b 30-32
+ultragraph/README.md
+  s_98a5bd66dd13a5::t_a91e5f84c5b89a 178-180
+ultragraph/src/types/ultra_graph/graph_algo.rs
+  s_98a5bd66dd13a5::t_a91e5f84c5b89a 48
+  s_98a5bd66dd13a5::t_468203fc1f126b 47,102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "73fc5f54750bff926b9bae09b29ab4c08c16408d",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

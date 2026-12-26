@@ -1,0 +1,21 @@
+deep_causality_algorithms/src/causal_discovery/surd/surd_algo_cdl.rs
+  s_98a5bd66dd13a5::t_fe981eab05b20f 87-89,91,96
+deep_causality_algorithms/tests/causal_discovery/surd/surd_laws_tests.rs
+  s_98a5bd66dd13a5::t_5a999c9dc5e907 831-833,841-859
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8520ccff4a21a52e9d06538f05a95828d5efd8aa",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

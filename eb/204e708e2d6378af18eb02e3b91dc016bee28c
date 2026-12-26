@@ -1,0 +1,31 @@
+deep_causality_cfd/verification/dec_cylinder_verification/baseline.txt
+  s_98a5bd66dd13a5::t_833d9e957a311c 5-220,223-226
+deep_causality_cfd/verification/dec_cylinder_wake_verification/cylinder_wake.csv
+  s_98a5bd66dd13a5::t_833d9e957a311c 3-2002
+deep_causality_cfd/verification/README.md
+  s_98a5bd66dd13a5::t_dc8ac7aa186941 38,93,298-300,358
+deep_causality_cfd/verification/dec_cylinder_verification/main.rs
+  s_98a5bd66dd13a5::t_0c43aa08a44de8 69-71,86,88
+deep_causality_cfd/verification/dec_cylinder_wake_verification/README.md
+  s_98a5bd66dd13a5::t_dccd3694a2a424 42
+deep_causality_cfd/verification/dec_cylinder_wake_verification/baseline.txt
+  s_98a5bd66dd13a5::t_26d1b92d5db06c 5-204,208
+deep_causality_cfd/verification/dec_cylinder_wake_verification/cli_output.txt
+  s_98a5bd66dd13a5::t_491904d3800174 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "eb204e708e2d6378af18eb02e3b91dc016bee28c",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

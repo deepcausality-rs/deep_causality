@@ -1,0 +1,39 @@
+deep_causality_unified_math/deep_causality_num_dual/tests/dual/dual_number/mod.rs
+  s_98a5bd66dd13a5::t_a2e06c7f87c5bf 12
+deep_causality_unified_math/deep_causality_num_dual/tests/dual/dual_number/real_tests.rs
+  s_98a5bd66dd13a5::t_43d9505adf404c 403,413-416
+deep_causality_unified_math/deep_causality_num_dual/tests/algebra_impls/conjugate_scalar_tests.rs
+  s_98a5bd66dd13a5::t_43d9505adf404c 27-62
+deep_causality_unified_math/deep_causality_num_dual/tests/dual/dual_number/real_oracle_tests.rs
+  s_98a5bd66dd13a5::t_43d9505adf404c 352-357,393-400,402-405,407
+  s_98a5bd66dd13a5::t_a2e06c7f87c5bf 1-8,10-46,48-92,94-351,358-386,388-392,408-427,438,442
+  s_98a5bd66dd13a5::t_64f6c828f5eb6e 9,47,93,387,401,406
+  s_98a5bd66dd13a5::t_f6824af3f356b9 431,443-461
+  s_98a5bd66dd13a5::t_9f679db83fe872 428-430,432-437,439-441
+deep_causality_unified_math/deep_causality_num_dual/tests/dual/dual_number/arithmetic_tests.rs
+  s_98a5bd66dd13a5::t_43d9505adf404c 40-54,94-96,101,105-113
+deep_causality_unified_math/deep_causality_num_dual/tests/dual/dual_number/from_primitive_tests.rs
+  s_98a5bd66dd13a5::t_43d9505adf404c 52-53,56-82
+deep_causality_unified_math/deep_causality_num_dual/tests/dual/dual_number/dual_number_tests.rs
+  s_98a5bd66dd13a5::t_43d9505adf404c 7-8,42,44,60-110,131-132,134-137,145-150,158-177
+deep_causality_unified_math/deep_causality_num_dual/src/dual/dual_number/arithmetic.rs
+  s_98a5bd66dd13a5::t_8239761c8b9a35 84-86,96-97
+deep_causality_unified_math/deep_causality_num_dual/src/dual/dual_number/real.rs
+  s_98a5bd66dd13a5::t_2a2188f7262feb 107-116,141-157,168-169,181-182,207-211,222-229,232
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bc5af92f212360953b71927f6c784ed807b2842e",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

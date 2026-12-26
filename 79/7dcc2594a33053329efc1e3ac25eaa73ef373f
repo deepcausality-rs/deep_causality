@@ -1,0 +1,85 @@
+deep_causality_algorithms/verification/surd/reference/capture_reference_cases.py
+  s_841d5fbe3b64e3::t_55609fb37fdf23 1-70
+examples/causal_discovery_examples/README.md
+  s_e9c0e3db97149f::t_cbaf65845acfed 60-63,72-74,85-86
+deep_causality_algorithms/tests/causal_discovery/surd/surd_laws_tests.rs
+  s_841d5fbe3b64e3::t_b9d07eac4a6721 471-475,480-482,487-489,604,685-688
+  s_841d5fbe3b64e3::t_a7b6bbe6e3962d 28-29,33,35,39-40,575-586,589-603,605-656,658-661
+  s_841d5fbe3b64e3::t_83b1fb244c09bf 1-27,30-32,34,36-38,41-470,476-479,483-486,490-514,516-522,524,526,528,530-544,546-574,587-588,657,662-684,689-829
+  s_841d5fbe3b64e3::t_df617e0db90e86 515,523,525,527,529,545
+deep_causality_algorithms/verification/surd/verification_surd_benchmarks.rs
+  s_841d5fbe3b64e3::t_9c2d21b34e812e 1-14,17-24,29-38,40-43,45-48,50-334,339-356,358-364,366-370
+  s_841d5fbe3b64e3::t_b863482c26f44b 15-16,25-28,39,44,49,335-338,357,365
+deep_causality_algorithms/tests/causal_discovery/surd/surd_reference_tests.rs
+  s_841d5fbe3b64e3::t_cc704e00436db2 1-1001,1004-1063,1065-1109
+  s_841d5fbe3b64e3::t_28e0b1e44f28d0 1064
+  s_841d5fbe3b64e3::t_21277fca1eb8d3 1002-1003
+deep_causality_algorithms/verification/surd/verification_surd_reference.rs
+  s_841d5fbe3b64e3::t_b9d07eac4a6721 22
+  s_841d5fbe3b64e3::t_1635143f1d5545 1-21,23-205
+deep_causality_algorithms/verification/surd/README.md
+  s_841d5fbe3b64e3::t_582c6a45d58bdb 1-61,63-102,105-158
+  s_841d5fbe3b64e3::t_fb6a46fbd6ccf8 62,103-104
+deep_causality_algorithms/README.md
+  s_841d5fbe3b64e3::t_9bccbd747665f3 37-39,48-49,126-127
+deep_causality_algorithms/verification/surd/data/reference_cases.txt
+  s_841d5fbe3b64e3::t_908726c085dd77 1-288
+deep_causality_algorithms/src/causal_discovery/surd/surd_utils/mod.rs
+  s_841d5fbe3b64e3::t_a508c3e8e333a8 65-78
+deep_causality_algorithms/tests/causal_discovery/surd/surd_algo_cdl_tests.rs
+  s_841d5fbe3b64e3::t_b9d07eac4a6721 85
+  s_841d5fbe3b64e3::t_5abf31dfe7a791 75-79,81-82,84,87,257,278,298,316-317,341-342,358
+deep_causality_algorithms/tests/causal_discovery/surd/surd_zero_target_entropy_tests.rs
+  s_841d5fbe3b64e3::t_5abf31dfe7a791 6-9,12,18,35-39
+deep_causality_algorithms/tests/causal_discovery/surd/surd_level_raise_tests.rs
+  s_841d5fbe3b64e3::t_5abf31dfe7a791 5-7,10-12,14-16,40,45,51-69,89-90
+deep_causality_algorithms/verification/surd/reference/ref_common.py
+  s_841d5fbe3b64e3::t_55609fb37fdf23 1-64
+deep_causality_algorithms/tests/causal_discovery/surd/mod.rs
+  s_841d5fbe3b64e3::t_4b6a05ffb1f800 14-15,21
+  s_841d5fbe3b64e3::t_cc704e00436db2 20
+deep_causality_algorithms/Cargo.toml
+  s_841d5fbe3b64e3::t_4523c4454cbd93 177-184
+  s_841d5fbe3b64e3::t_d8dbdf08d5f4ca 185-191
+deep_causality_algorithms/BUILD.bazel
+  s_841d5fbe3b64e3::t_55609fb37fdf23 184-218
+deep_causality_algorithms/src/causal_discovery/surd/surd_algo_cdl.rs
+  s_841d5fbe3b64e3::t_043dad9214e2e9 14-15,21,23-27,30-32
+  s_841d5fbe3b64e3::t_79a4cc687db0e5 5,11,119-122,125,127,129
+deep_causality_algorithms/tests/causal_discovery/surd/surd_algo_tests.rs
+  s_841d5fbe3b64e3::t_5abf31dfe7a791 50-53,55-57,59-60,63-64,175-177,183
+  s_841d5fbe3b64e3::t_b9d07eac4a6721 61
+deep_causality_algorithms/verification/surd/common.rs
+  s_841d5fbe3b64e3::t_ead6907fc810c8 1-80,82-220
+  s_841d5fbe3b64e3::t_55609fb37fdf23 81
+deep_causality_algorithms/src/causal_discovery/surd/surd_algo.rs
+  s_841d5fbe3b64e3::t_3349408b5b1d0a 26-28,34,36-53,55-69,74-75,148-169,178,180-181,205-206,209-211,217-219,228,232,245-246,252,258,266-270,277-279,282-285,301-338,341-343,346-375,380-382,390,417-419,424,427-428,443-444,447,450,452-453,462-463,466-467,471-478,484-490,492-504,507,514-516,520,522-526,529-536,538-544,549-570,572-576,579-602,605-611,613-621,623
+  s_841d5fbe3b64e3::t_b9d07eac4a6721 339-340,344-345,577-578,603-604
+deep_causality_algorithms/src/causal_discovery/surd/surd_utils/surd_utils_tests.rs
+  s_841d5fbe3b64e3::t_d2382b5b081993 172,176-182,184-190,192-195,199-203,207-210
+  s_841d5fbe3b64e3::t_33bb65919dab69 212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "797dcc2594a33053329efc1e3ac25eaa73ef373f",
+  "prompts": {},
+  "sessions": {
+    "s_841d5fbe3b64e3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6d572b2a-631b-48b8-bb57-486c548140c0",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    },
+    "s_e9c0e3db97149f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "23b5fa62-182f-424e-8810-b25820eb5a88",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

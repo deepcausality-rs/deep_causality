@@ -1,0 +1,153 @@
+deep_causality_unified_math/deep_causality_uncertain/tests/algos/hypothesis/sprt_eval_tests.rs
+  s_98a5bd66dd13a5::t_9771cf5ea14ef9 15,263,273-276
+  s_98a5bd66dd13a5::t_d8c948778e55bd 264-268,270-272,277-283,286-287,289-293
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 6-14,16-19,23-57,59-69,72-75,77-100,103-104,106-108,111-112,114-117,123-126,129-130,132-139,143-144,146-149,151-160,163-164,166,168-173,175-176,178-180,183-195,197-204,206-210,213-216,218-223,225-236,238-242,246-250,254,256-260
+  s_98a5bd66dd13a5::t_a491d3cd10e9f2 118-121
+deep_causality_unified_math/deep_causality_uncertain/src/types/sampler/qmc_sampler.rs
+  s_98a5bd66dd13a5::t_e2861f7b126ac8 25,27,74,98,100-107,111-115,120-123,133,139-142,145,233-234,238-242,244-252,255-256,260,263-266,271-272,279,281-282,286,295-297,299,311-327,338,340-341,345,353-355
+  s_98a5bd66dd13a5::t_88fd56b52d0cb4 235-237,243
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain_bool/mod.rs
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 5,7-8
+deep_causality_unified_math/deep_causality_uncertain/benches/maybe_uncertain_benchmarks.rs
+  s_98a5bd66dd13a5::t_dd6d28c6f410e8 44
+deep_causality_unified_math/deep_causality_uncertain/src/types/uncertain_maybe/mod.rs
+  s_98a5bd66dd13a5::t_d7e07721d6f1c6 10,22,24-26,79-81,84-87,118
+deep_causality_unified_math/deep_causality_uncertain/src/types/uncertain_bool/uncertain_bool_hypothesis.rs
+  s_98a5bd66dd13a5::t_d7e07721d6f1c6 23,28-29
+deep_causality_unified_math/deep_causality_uncertain/tests/readme/readme_examples_tests.rs
+  s_98a5bd66dd13a5::t_78f5bea1bdc6e3 8-10,213-217
+  s_98a5bd66dd13a5::t_9a01d9b1beca31 218-230
+deep_causality_unified_math/deep_causality_uncertain/README.md
+  s_98a5bd66dd13a5::t_8d51a27dac8fe6 51
+  s_98a5bd66dd13a5::t_d7e07721d6f1c6 328-330
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain/uncertain_edge_cases_tests.rs
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 32-33,40-45,149,151,155-158,160-162,178,180,469,471-474,477,507-509,511,514-518
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain/uncertain_tests.rs
+  s_98a5bd66dd13a5::t_8d51a27dac8fe6 6
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 7-8,46,53,71,77-78,131,233,301-308,311-388
+deep_causality_unified_math/deep_causality_uncertain/tests/types/sampler/qmc_sampler_tests.rs
+  s_98a5bd66dd13a5::t_8373f57c063ae9 12
+  s_98a5bd66dd13a5::t_01f7490eb2ed54 475-488
+  s_98a5bd66dd13a5::t_228f8098bd1a63 462-465,468-474,489
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 8,10-11,13-16,25,76-77,80-140,151,196,199-233,236-246,250-270,273-276,278-295,298-299,301-328,331,333-341,346,348-349,352-461,466-467,490-507,564,567-573,575-655
+  s_98a5bd66dd13a5::t_00268041126949 9
+  s_98a5bd66dd13a5::t_1358a9f934806c 7
+deep_causality_unified_math/deep_causality_uncertain/src/algos/hypothesis/sprt_eval.rs
+  s_98a5bd66dd13a5::t_d7e07721d6f1c6 8,34,38-42,54-59,70-71,88,107-116
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain/uncertain_verdict_tests.rs
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 1-66
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain_maybe/uncertain_maybe_edge_cases_tests.rs
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 213-216,227,230-231,233-240,242-243,245-248,276-295,297,299-300,303-320,322-338,340-341,343-371
+  s_98a5bd66dd13a5::t_8373f57c063ae9 9
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain/uncertain_sampling_tests.rs
+  s_98a5bd66dd13a5::t_00268041126949 5
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 7,25-27,33,121,123,125-141,143-214,216-219,221-223,225,228-246,300-320
+  s_98a5bd66dd13a5::t_2fd40e3a98d2e8 215,220,224,226-227
+  s_98a5bd66dd13a5::t_8373f57c063ae9 6
+deep_causality_unified_math/deep_causality_uncertain/tests/types/leaf_ordinals/leaf_ordinals_tests.rs
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 12-14,102,189,194-262
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain_bool/uncertain_bool_verdict_tests.rs
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 1-50
+deep_causality_unified_math/deep_causality_uncertain/tests/types/distribution/distribution_tests.rs
+  s_98a5bd66dd13a5::t_8373f57c063ae9 7
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 6,14,21,44-53,56-66,71-76,78-80,85-86,89-90,92-99
+  s_98a5bd66dd13a5::t_00268041126949 5
+deep_causality_unified_math/deep_causality_uncertain/tests/types/sampler/sequential_sampler_tests.rs
+  s_98a5bd66dd13a5::t_8373f57c063ae9 8,53-54,56-59,61-64,66-75,499,524,534
+deep_causality_unified_math/deep_causality_uncertain/BUILD.bazel
+  s_98a5bd66dd13a5::t_8d51a27dac8fe6 99-116,174,176,245-262,314-331
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain/mod.rs
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 11,13,23-24
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain/uncertain_arithmetic_tests.rs
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 6,50-72
+  s_98a5bd66dd13a5::t_bb5afd2a8bd874 73
+deep_causality_unified_math/deep_causality_uncertain/src/lib.rs
+  s_98a5bd66dd13a5::t_d7e07721d6f1c6 55-60,101-102
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain/uncertain_ensemble_tests.rs
+  s_98a5bd66dd13a5::t_d8c948778e55bd 317-342
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain_bool/uncertain_bool_edge_cases_tests.rs
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 73-74,143,145-147,151-214,275-276,278,280-281
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain/uncertain_comparison_tests.rs
+  s_98a5bd66dd13a5::t_cc486ab4a407d4 6,83-111
+  s_98a5bd66dd13a5::t_6d6c4098388e39 112
+deep_causality_unified_math/deep_causality_uncertain/src/types/computation/node/mod.rs
+  s_98a5bd66dd13a5::t_a37f5ae700038f 19-21,23-24
+deep_causality_unified_math/deep_causality_uncertain/src/types/distribution/mod.rs
+  s_98a5bd66dd13a5::t_8e3c1355480802 31,42-45
+deep_causality_unified_math/deep_causality_uncertain/src/types/distribution_parameters/normal_distribution_params.rs
+  s_98a5bd66dd13a5::t_e02c0703173f45 8
+deep_causality_unified_math/deep_causality_uncertain/src/types/leaf_ordinals/mod.rs
+  s_98a5bd66dd13a5::t_5c99c6b2556260 72-82,86-88
+deep_causality_unified_math/deep_causality_uncertain/src/types/sample_session/mod.rs
+  s_98a5bd66dd13a5::t_b3163ae55d8967 109
+deep_causality_unified_math/deep_causality_uncertain/src/types/sampler/leaf_draws.rs
+  s_98a5bd66dd13a5::t_e6972fdcdf83c1 20-21,31,53-55,57
+deep_causality_unified_math/deep_causality_uncertain/src/types/sampler/sequential_sampler.rs
+  s_98a5bd66dd13a5::t_384ba073ddf2c9 61-62
+deep_causality_unified_math/deep_causality_uncertain/src/types/uncertain/uncertain_map.rs
+  s_98a5bd66dd13a5::t_815c67aaff4c8e 54
+deep_causality_unified_math/deep_causality_uncertain/src/types/uncertain/uncertain_op_arithmetic.rs
+  s_98a5bd66dd13a5::t_774302408d710e 12
+deep_causality_unified_math/deep_causality_uncertain/src/types/uncertain/uncertain_part_eq.rs
+  s_98a5bd66dd13a5::t_885dd45fa4e4f9 10-11
+deep_causality_unified_math/deep_causality_uncertain/src/types/uncertain/uncertain_sampling.rs
+  s_98a5bd66dd13a5::t_9fee9549f69b4e 17-18,124
+deep_causality_unified_math/deep_causality_uncertain/src/types/uncertain/uncertain_verdict.rs
+  s_98a5bd66dd13a5::t_e7ae7ac7496d2b 21-22
+deep_causality_unified_math/deep_causality_uncertain/src/types/uncertain_bool/mod.rs
+  s_98a5bd66dd13a5::t_f4ff596aa30db1 21-22
+deep_causality_unified_math/deep_causality_uncertain/src/types/uncertain_bool/uncertain_bool_part_eq.rs
+  s_98a5bd66dd13a5::t_83e2641fe12fa4 10-11
+deep_causality_unified_math/deep_causality_uncertain/tests/extensions/arrow/arrow_tests.rs
+  s_98a5bd66dd13a5::t_537665bb098ace 137-138,140-141,144,147-159,161-182
+deep_causality_unified_math/deep_causality_uncertain/tests/integration_tests/complex_operations_tests.rs
+  s_98a5bd66dd13a5::t_8505aa3ac7ae48 18
+deep_causality_unified_math/deep_causality_uncertain/tests/integration_tests/float106_precision_tests.rs
+  s_98a5bd66dd13a5::t_937b7baff5ee43 14
+deep_causality_unified_math/deep_causality_uncertain/tests/types/computation/node/mod.rs
+  s_98a5bd66dd13a5::t_01b21f67a6e2a5 5
+deep_causality_unified_math/deep_causality_uncertain/tests/types/computation/node/node_tests.rs
+  s_98a5bd66dd13a5::t_bd67f0b0c20e42 47,49,52,263-273,289-299
+deep_causality_unified_math/deep_causality_uncertain/tests/types/computation/operator/arithmetic_operator_tests.rs
+  s_98a5bd66dd13a5::t_0393eadc7d2c07 51-53,79-90
+deep_causality_unified_math/deep_causality_uncertain/tests/types/computation/operator/comparison_operator_tests.rs
+  s_98a5bd66dd13a5::t_1b0912a617a357 41-43,47-49
+deep_causality_unified_math/deep_causality_uncertain/tests/types/computation/sample/mod.rs
+  s_98a5bd66dd13a5::t_f555cd8c4cca44 5
+deep_causality_unified_math/deep_causality_uncertain/tests/types/distribution_parameters/bernoulli_params_tests.rs
+  s_98a5bd66dd13a5::t_1cd77dee703b48 6,51-62
+deep_causality_unified_math/deep_causality_uncertain/tests/types/leaf_ordinals/ordinal_qmc_agreement_tests.rs
+  s_98a5bd66dd13a5::t_b52ac88fdb699e 12,47-58
+deep_causality_unified_math/deep_causality_uncertain/tests/types/sample_index/mod.rs
+  s_98a5bd66dd13a5::t_6555adba9a349e 5
+deep_causality_unified_math/deep_causality_uncertain/tests/types/sample_session/sample_session_tests.rs
+  s_98a5bd66dd13a5::t_4eb81bbb2468f2 8-9,117-121
+deep_causality_unified_math/deep_causality_uncertain/tests/types/sampler/mod.rs
+  s_98a5bd66dd13a5::t_5997843976a506 9
+deep_causality_unified_math/deep_causality_uncertain/tests/types/sampler/qmc_static_structure_tests.rs
+  s_98a5bd66dd13a5::t_d2d85e22f29f64 9-10,14-15
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain/uncertain_statistics_tests.rs
+  s_98a5bd66dd13a5::t_887b39784d699f 33,95-96,104,118,120
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain_maybe/mod.rs
+  s_98a5bd66dd13a5::t_c3f1391839380c 13
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain_maybe/uncertain_maybe_f106_tests.rs
+  s_98a5bd66dd13a5::t_32bd7fa5110dbb 13
+deep_causality_unified_math/deep_causality_uncertain/tests/types/uncertain_maybe/uncertain_maybe_f64_tests.rs
+  s_98a5bd66dd13a5::t_81d79b86c8fb45 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "be7a8d81bd285a0f772930171f14b6a694828b8f",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,108 @@
+deep_causality_physics/tests/kernels/mhd/ideal_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 381-382,384-399,526
+deep_causality_unified_math/deep_causality_topology/src/types/lattice_complex/specialized/honeycomb.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 6,125-130
+deep_causality_unified_math/deep_causality_topology/tests/extensions/hkt_field_witness_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 37
+deep_causality_unified_math/deep_causality_topology/tests/extensions/hkt_manifold_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 88,90,103-106,110-148,168
+deep_causality_unified_math/deep_causality_topology/src/types/manifold/differential/stencil/build.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 125
+deep_causality_unified_math/deep_causality_topology/tests/types/lattice_complex/honeycomb_lattice_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 47-49
+deep_causality_unified_math/deep_causality_topology/tests/types/cell_complex/cell_complex_boundary_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 60,76,101,109-113,115,120,133,153,177,187,201,219,235,249
+deep_causality_unified_math/deep_causality_topology/tests/types/curvature_tensor/curvature_tensor_law_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 13,24,32
+deep_causality_unified_math/deep_causality_topology/tests/types/manifold/geometry_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 276,278,283,285-286
+deep_causality_unified_math/deep_causality_topology/src/types/cell_complex/boundary_operator.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 6,46-52,55,65,72,86,91,103-109,113
+examples/mathematics_examples/1_foundation/topology/manifold_curvature.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 9-10,31-32,81,86-88,101,148,156-157,162,169,173
+deep_causality_unified_math/deep_causality_topology/tests/types/cell_complex/cell_complex_homology_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 51,79,96
+deep_causality_unified_math/deep_causality_topology/tests/types/curvature_tensor/curvature_tensor_scalar_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 79,81
+deep_causality_unified_math/deep_causality_topology/src/types/manifold/utils/utils_manifold.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 8-9,11-12,14,16-19,24-27,29-33,36-46,48,50-67,74-77,85-87
+examples/mathematics_examples/2_composition/duality/stokes_adjunction/main.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 35
+deep_causality_unified_math/deep_causality_topology/src/types/curvature_tensor/mod.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 8,10-22,27,39,62,74-75,78,104,130-133,172,186-189,237-241,243-251,255,258,260-262,277,287-288,296,302,574-575,586
+deep_causality_unified_math/deep_causality_topology/src/types/topological_invariants/from_hodge_decomposition.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 8,13,23-28,31-35,42,50-63,65-73,75-90
+lean/DeepCausalityFormal/Topology/RiemannCurvature.lean
+  s_98a5bd66dd13a5::t_8758a23d96737e 27
+deep_causality_unified_math/deep_causality_topology/src/traits/manifold_topology.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 22,29-32,45-49
+deep_causality_unified_math/deep_causality_topology/tests/types/manifold/dec_operator_laws_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 427-454
+deep_causality_unified_math/deep_causality_topology/src/types/simplicial_complex/topology/chain_complex_impl.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 97-101
+deep_causality_unified_math/deep_causality_topology/src/types/manifold/utils/mod.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 8
+deep_causality_unified_math/deep_causality_topology/tests/types/curvature_tensor/curvature_tensor_invariant_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 116-117,121,139-140,142-143,240-290,505-506,517-539
+deep_causality_unified_math/deep_causality_topology/tests/types/lattice_complex/dual_lattice_complex_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 173-184
+deep_causality_unified_math/deep_causality_topology/tests/types/manifold/utils_manifold_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 242,244,246-409,412-417
+deep_causality_unified_math/deep_causality_topology/src/types/cell_complex/mod.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 8,36,38-39,45-55,75-84,86-87,104-108,110-112,114-130,133-135,161-170,174-176
+deep_causality_unified_math/deep_causality_topology/src/types/manifold/differential/codifferential.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 101
+deep_causality_unified_math/deep_causality_topology/src/extensions/hkt_gauge/hkt_adjunction_stokes.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 14,118-131,166-167,170-171,173,179,207,210-211,213,222-225,227-247,249-262
+deep_causality_unified_math/deep_causality_topology/tests/extensions/hkt_manifold_law_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 10-12,15,116,123-124,127-128,130-152,154-234
+deep_causality_unified_math/deep_causality_topology/tests/extensions/hkt_curvature_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 27,34,65,253,257,267
+deep_causality_unified_math/deep_causality_topology/src/types/manifold/utils/link_shape.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 1-126
+deep_causality_unified_math/deep_causality_topology/tests/types/simplicial_complex/chain_complex_impl_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 14,143-154
+  s_98a5bd66dd13a5::t_b829539a0df102 155-156
+deep_causality_unified_math/deep_causality_topology/src/types/lattice_complex/mod.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 246-249,258-262,767
+deep_causality_unified_math/deep_causality_topology/src/types/topological_invariants/mod.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 13
+deep_causality_unified_math/deep_causality_topology/tests/types/cell_complex/cell_complex_boundary_operator_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 52,90,112,131,146,158-159,174,181,197-203,211-215,225-256
+  s_98a5bd66dd13a5::t_ab2a2d8b65ed28 257
+deep_causality_unified_math/deep_causality_topology/src/types/topological_invariants/getters.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 18-19,25-26,32-33
+deep_causality_unified_math/deep_causality_topology/tests/types/manifold/interior_product_simplicial_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 25-27,64-66,77-80,533-534,556,558,595,602,606-610
+deep_causality_unified_math/deep_causality_topology/tests/types/cell_complex/cell_complex_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 9-10,17-30,87,105,117,133,159,177,195,218,236,259,277,295,308,327,347,353,355-382,384-389,416,463
+deep_causality_unified_math/deep_causality_topology/src/extensions/hkt_manifold/mod.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 93,105-124,131-139,147-148,150-169,171-174,185-194,203-213,215-220,223-226
+deep_causality_unified_math/deep_causality_topology/tests/extensions/adjunction_stokes_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 623,695-735
+  s_98a5bd66dd13a5::t_7adc456f26b4df 736
+deep_causality_unified_math/deep_causality_topology/src/types/differential_form/mod.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 113-114,123,135-136,144,156-157,168,230
+deep_causality_unified_math/deep_causality_topology/tests/types/topological_invariants/from_hodge_decomposition_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 9-10,36,76-83,90-105,108,112-119,124-125,127-160,162-177,180-181,183-189,236-237
+deep_causality_unified_math/deep_causality_topology/tests/types/differential_form/differential_form_tests.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 82-100
+examples/mathematics_examples/1_foundation/topology/fields_on_complexes.rs
+  s_98a5bd66dd13a5::t_8758a23d96737e 97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "085cfbcf41dca124bbb849a87401f0c3ac7019d0",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,55 @@
+deep_causality/src/traits/causable_collection/collection_reasoning/monadic_collection.rs
+  s_98a5bd66dd13a5::t_9011eb2ffb9b40 32-34
+deep_causality/src/traits/causable_collection/collection_reasoning/stateful_monadic_collection.rs
+  s_98a5bd66dd13a5::t_bf3bc0e72f23ce 53-55
+deep_causality/src/traits/inferable/mod.rs
+  s_98a5bd66dd13a5::t_68ae8e841ab827 91-95,151,161,171,189,203,212-213,217-218,221,239,241,288,300
+deep_causality/src/types/causal_types/causaloid/mod.rs
+  s_98a5bd66dd13a5::t_c8602ccabcc1c8 33
+deep_causality/src/types/causal_types/causaloid/replace_context.rs
+  s_98a5bd66dd13a5::t_0d81f3a4825166 1-48
+deep_causality/src/types/causal_types/causaloid_graph/mod.rs
+  s_98a5bd66dd13a5::t_ca545c6d236748 6,70-97
+deep_causality/src/types/csm_types/csm/mod.rs
+  s_98a5bd66dd13a5::t_492649728870c2 64
+deep_causality/src/types/csm_types/csm/state_update.rs
+  s_98a5bd66dd13a5::t_9316ae2d2bba58 40-41,49-56
+deep_causality/src/types/model_types/model/mod.rs
+  s_98a5bd66dd13a5::t_d06a957bd23299 77-91,145,152-159,161,171
+deep_causality/src/utils/monadic_collection_utils.rs
+  s_98a5bd66dd13a5::t_0aab7be4ffad1a 41-55,108,128-139
+deep_causality/tests/extensions/inferable/inferable_containers_tests.rs
+  s_98a5bd66dd13a5::t_9d3b44292f1b07 58-60,67-71,82,84,87-91,95,97-102,106,123-126,162,177-211
+deep_causality/tests/extensions/inferable/inferable_vec_tests.rs
+  s_98a5bd66dd13a5::t_9ccfcd18b71ad3 40,42-44
+deep_causality/tests/types/csm_types/csm/csm_all_states_tests.rs
+  s_98a5bd66dd13a5::t_c5530397250269 73-97
+deep_causality/tests/types/model_types/model/mod.rs
+  s_98a5bd66dd13a5::t_5134d820cc7a00 8-9
+deep_causality/tests/types/model_types/model/model_evolve_context_tests.rs
+  s_98a5bd66dd13a5::t_c747e78c7b1f71 1-270
+deep_causality/tests/utils/monadic_collection_utils_tests.rs
+  s_98a5bd66dd13a5::t_bfae42139ed236 83,255-338
+deep_causality_ethos/src/errors/deontic_error.rs
+  s_98a5bd66dd13a5::t_cc55281c532236 128
+deep_causality_ethos/tests/errors/deontic_error_tests.rs
+  s_98a5bd66dd13a5::t_a13fed0cd5ee07 34
+examples/avionics_examples/control/flight_envelope_monitor/README.md
+  s_98a5bd66dd13a5::t_f2cc736b66d788 121-123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7db686b29107714f3f6e6e6167e7481a1d00cad4",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

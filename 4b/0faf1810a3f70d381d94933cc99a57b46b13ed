@@ -1,0 +1,27 @@
+deep_causality_unified_math/deep_causality_topology/src/types/curvature_tensor/mod.rs
+  s_98a5bd66dd13a5::t_cfe9cc443f3dc7 551-552,564-566
+deep_causality_unified_math/deep_causality_topology/src/lib.rs
+  s_98a5bd66dd13a5::t_cfe9cc443f3dc7 68
+deep_causality_unified_math/deep_causality_topology/tests/types/curvature_tensor/curvature_tensor_invariant_tests.rs
+  s_98a5bd66dd13a5::t_e49b1969369541 486-503
+deep_causality_unified_math/deep_causality_topology/src/extensions/hkt_gauge/gauge_field_ops.rs
+  s_98a5bd66dd13a5::t_cfe9cc443f3dc7 110,112-114
+deep_causality_unified_math/deep_causality_topology/src/types/lattice_complex/specialized/mod.rs
+  s_98a5bd66dd13a5::t_cfe9cc443f3dc7 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4b0faf1810a3f70d381d94933cc99a57b46b13ed",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,159 @@
+.cargo/mutants.toml
+  s_98a5bd66dd13a5::t_e089cc6102a845 492-508
+deep_causality_cfd/src/solvers/dec/surface_force.rs
+  s_98a5bd66dd13a5::t_0848e228a20a1f 107,129-130,132-135
+deep_causality_cfd/tests/solvers/dec/surface_force_tests.rs
+  s_98a5bd66dd13a5::t_f4a4430f370aee 500-517
+deep_causality_physics/src/theories/general_relativity/gr_ops.rs
+  s_98a5bd66dd13a5::t_e4b676ddda14cb 29,38-39,238-246,251-252,256-257,262-265,269-270
+deep_causality_physics/src/theories/general_relativity/mod.rs
+  s_98a5bd66dd13a5::t_0042c412cb4e96 16-17,20,26,30
+deep_causality_physics/src/theories/weak_force/weak_field_ops.rs
+  s_98a5bd66dd13a5::t_1d062f41dc2862 69,75,79-80
+deep_causality_unified_math/deep_causality_topology/src/extensions/hkt_gauge/gauge_field_ops.rs
+  s_98a5bd66dd13a5::t_4592b62c99fa0e 31-38,51-52,207-209,231,236-237,256,288-289,294-295,308,345,366
+deep_causality_unified_math/deep_causality_topology/src/extensions/hkt_manifold/mod.rs
+  s_98a5bd66dd13a5::t_f9de38fb1c8c70 113-120,147,167-169,200,221-222
+deep_causality_unified_math/deep_causality_topology/src/traits/gauge_group.rs
+  s_98a5bd66dd13a5::t_700e9a09ef8009 24,56-64,113-115
+deep_causality_unified_math/deep_causality_topology/src/traits/has_hodge_star.rs
+  s_98a5bd66dd13a5::t_d3ef62eefbbdfe 18-19,54-56
+deep_causality_unified_math/deep_causality_topology/src/types/cell_complex/mod.rs
+  s_98a5bd66dd13a5::t_5ea6ea2b763527 54-55,125
+deep_causality_unified_math/deep_causality_topology/src/types/cut_cell/carrier.rs
+  s_98a5bd66dd13a5::t_5da194758cbc75 84-85,87
+deep_causality_unified_math/deep_causality_topology/src/types/cut_cell/geometry.rs
+  s_98a5bd66dd13a5::t_abb887dce2b447 227-231,303-307
+deep_causality_unified_math/deep_causality_topology/src/types/cut_cell/intersection.rs
+  s_98a5bd66dd13a5::t_49cef1d8d7b686 18,67-106,145-146,419-421,427,443,460,481-490,497
+deep_causality_unified_math/deep_causality_topology/src/types/cut_cell/primitive.rs
+  s_98a5bd66dd13a5::t_80c228ef456395 111,151-181
+deep_causality_unified_math/deep_causality_topology/src/types/cut_cell/registry.rs
+  s_98a5bd66dd13a5::t_cbf53893fd4a98 433-435,442-443,445-452,488,515-516,523
+deep_causality_unified_math/deep_causality_topology/src/types/gauge/gauge_field/mod.rs
+  s_98a5bd66dd13a5::t_6c201f4aa81147 48,84-85
+deep_causality_unified_math/deep_causality_topology/src/types/gauge/gauge_field_lattice/mod.rs
+  s_98a5bd66dd13a5::t_7ad0da5d2e020d 66-67,221-222
+deep_causality_unified_math/deep_causality_topology/src/types/gauge/gauge_field_lattice/ops_continuum.rs
+  s_98a5bd66dd13a5::t_0e0c29c2b8df5a 77-78
+deep_causality_unified_math/deep_causality_topology/src/types/gauge/gauge_field_lattice/ops_gauge.rs
+  s_98a5bd66dd13a5::t_f88ac464458ff6 40
+deep_causality_unified_math/deep_causality_topology/src/types/gauge/gauge_field_lattice/ops_gradient_flow.rs
+  s_98a5bd66dd13a5::t_0840b467b70c35 133
+deep_causality_unified_math/deep_causality_topology/src/types/gauge/gauge_field_lattice/ops_metropolis.rs
+  s_98a5bd66dd13a5::t_37d1e4cc6f9b23 37,61-62,180
+deep_causality_unified_math/deep_causality_topology/src/types/gauge/gauge_field_lattice/ops_monte_carlo.rs
+  s_98a5bd66dd13a5::t_462cd23d28bc69 12,56,62,149
+deep_causality_unified_math/deep_causality_topology/src/types/gauge/gauge_field_lattice/ops_plague.rs
+  s_98a5bd66dd13a5::t_781de6aab436a7 12,53-54,65,138-140,151
+deep_causality_unified_math/deep_causality_topology/src/types/gauge/gauge_field_lattice/ops_smearing.rs
+  s_98a5bd66dd13a5::t_00fdda447854be 83-84
+deep_causality_unified_math/deep_causality_topology/src/types/gauge/gauge_field_lattice/ops_wilson.rs
+  s_98a5bd66dd13a5::t_12f9b53449f8c1 12,156-157,170
+deep_causality_unified_math/deep_causality_topology/src/types/gauge/gauge_groups/se3.rs
+  s_98a5bd66dd13a5::t_5bb1bf41f289f1 40-41
+deep_causality_unified_math/deep_causality_topology/src/types/gauge/gauge_groups/so3_1.rs
+  s_98a5bd66dd13a5::t_58278865de0a8f 44-45
+deep_causality_unified_math/deep_causality_topology/src/types/gauge/link_variable/mod.rs
+  s_98a5bd66dd13a5::t_b7e66dd5037c53 20,175,280-281,302
+deep_causality_unified_math/deep_causality_topology/src/types/gauge/link_variable/ops.rs
+  s_98a5bd66dd13a5::t_c044c142e27554 59,62,155,176-178,188,208-211,268-281,307-313
+deep_causality_unified_math/deep_causality_topology/src/types/manifold/differential/codifferential.rs
+  s_98a5bd66dd13a5::t_d23c3f8899639c 96-100
+deep_causality_unified_math/deep_causality_topology/src/types/manifold/differential/leray.rs
+  s_98a5bd66dd13a5::t_ca2cc9c7b83118 204-206,296-298,368-369,1048-1050
+deep_causality_unified_math/deep_causality_topology/src/types/manifold/utils/utils_manifold.rs
+  s_98a5bd66dd13a5::t_3921d847f384e7 12,23-32,78-96,99-102,106-109,123
+deep_causality_unified_math/deep_causality_topology/src/types/neighborhood/mod.rs
+  s_98a5bd66dd13a5::t_2784eab975f2b8 107-108,110-111,135-144
+deep_causality_unified_math/deep_causality_topology/src/types/point_cloud/ops/op_triangulate.rs
+  s_98a5bd66dd13a5::t_a3e29f7bb6f207 5,158-159,196
+deep_causality_unified_math/deep_causality_topology/src/types/point_cloud/ops/op_triangulate_delaunay.rs
+  s_98a5bd66dd13a5::t_f0bd4a4a2e2532 29,270-271,273
+deep_causality_unified_math/deep_causality_topology/src/types/regge_geometry/curvature.rs
+  s_98a5bd66dd13a5::t_e4afe6c2a2aeb1 29-31,282
+deep_causality_unified_math/deep_causality_topology/src/types/regge_geometry/mod.rs
+  s_98a5bd66dd13a5::t_bbc0260364d2ef 11,51-54,68-71,114-118,129-136
+deep_causality_unified_math/deep_causality_topology/src/types/simplicial_complex/lazy_hodge_star.rs
+  s_98a5bd66dd13a5::t_de1105986f8659 24,120-161,331-332,336,339-340,351,366-374,378-379,385-386,391,423-425,441-445,469-470,493-497,505-506,513-514,516,521-526,529-535
+deep_causality_unified_math/deep_causality_topology/src/types/topological_invariants/from_hodge_decomposition.rs
+  s_98a5bd66dd13a5::t_7771e4cc538edb 26-28,65-69,78-79,85-87,89-97
+deep_causality_unified_math/deep_causality_topology/src/types/topological_invariants/getters.rs
+  s_98a5bd66dd13a5::t_ffe25fb14f5855 18-21,27-30,36-39
+deep_causality_unified_math/deep_causality_topology/src/utils/unit_scale.rs
+  s_98a5bd66dd13a5::t_028e5317e7c028 13,19,44-51,56-103,128-155
+deep_causality_unified_math/deep_causality_topology/src/utils_tests/hkt_law_utils.rs
+  s_98a5bd66dd13a5::t_4fdb55bd829616 13,119-137,156-164
+deep_causality_unified_math/deep_causality_topology/tests/extensions/gauge_field_ops_tests.rs
+  s_98a5bd66dd13a5::t_0676c76106a8d7 68,84,402-467,481,532,1035
+deep_causality_unified_math/deep_causality_topology/tests/extensions/hkt_curvature_tests.rs
+  s_98a5bd66dd13a5::t_b878e4d0e524d3 34,41-42,53,65
+deep_causality_unified_math/deep_causality_topology/tests/extensions/hkt_manifold_law_tests.rs
+  s_98a5bd66dd13a5::t_e21b4272ccb235 133,140-146,308-323
+deep_causality_unified_math/deep_causality_topology/tests/extensions/hkt_manifold_tests.rs
+  s_98a5bd66dd13a5::t_a43206505e6e16 35-40,122,133,181,184-203
+deep_causality_unified_math/deep_causality_topology/tests/traits/gauge_group_tests.rs
+  s_98a5bd66dd13a5::t_1ca813a303639a 9,61-70
+deep_causality_unified_math/deep_causality_topology/tests/traits/has_hodge_star_tests.rs
+  s_98a5bd66dd13a5::t_20c23f0ae0c4d3 9-11,82-88,100-120,141-150,155
+deep_causality_unified_math/deep_causality_topology/tests/types/cell_complex/cell_complex_tests.rs
+  s_98a5bd66dd13a5::t_2d41e65822679c 510-526
+deep_causality_unified_math/deep_causality_topology/tests/types/cut_cell/measure_law_tests.rs
+  s_98a5bd66dd13a5::t_f7e6899357b296 614-675,1107-1205
+deep_causality_unified_math/deep_causality_topology/tests/types/cut_cell/registry_tests.rs
+  s_98a5bd66dd13a5::t_89f846540aca16 342-372
+deep_causality_unified_math/deep_causality_topology/tests/types/gauge/gauge_field_lattice/lattice_gauge_field_tests.rs
+  s_98a5bd66dd13a5::t_569b21c895731b 195-207,210,214
+deep_causality_unified_math/deep_causality_topology/tests/types/gauge/gauge_field_lattice/mod.rs
+  s_98a5bd66dd13a5::t_fe4305b2ab6564 22-23
+deep_causality_unified_math/deep_causality_topology/tests/types/gauge/gauge_field_lattice/non_unitary_group_tests.rs
+  s_98a5bd66dd13a5::t_61ff0e42beefef 1-133
+deep_causality_unified_math/deep_causality_topology/tests/types/gauge/gauge_field_lattice/product_group_field_tests.rs
+  s_98a5bd66dd13a5::t_86cbaa9e9ffac0 32-48,68-79
+deep_causality_unified_math/deep_causality_topology/tests/types/gauge/link_variable/link_variable_coverage_tests.rs
+  s_98a5bd66dd13a5::t_e517904f548de7 12,15-27,34,37,215,231,258,267
+deep_causality_unified_math/deep_causality_topology/tests/types/gauge/link_variable/link_variable_tests.rs
+  s_98a5bd66dd13a5::t_54828942b99c82 284-296,299,301-302
+deep_causality_unified_math/deep_causality_topology/tests/types/gauge/link_variable/projection_laws_tests.rs
+  s_98a5bd66dd13a5::t_026c76783000c4 20-32,85
+deep_causality_unified_math/deep_causality_topology/tests/types/manifold/differential_tests.rs
+  s_98a5bd66dd13a5::t_b5112510b5d005 110-111
+deep_causality_unified_math/deep_causality_topology/tests/types/manifold/simplicial_operator_laws_tests.rs
+  s_98a5bd66dd13a5::t_acba32e4bb0c7e 20-21,24-25,27-28,58,263-264,271-276,286-299,357-422
+deep_causality_unified_math/deep_causality_topology/tests/types/manifold/utils_manifold_tests.rs
+  s_98a5bd66dd13a5::t_444d4eb75468e3 478-534
+deep_causality_unified_math/deep_causality_topology/tests/types/neighborhood/k_ring_tests.rs
+  s_98a5bd66dd13a5::t_88d316b072a1e7 130-131,137-152
+deep_causality_unified_math/deep_causality_topology/tests/types/neighborhood/von_neumann_tests.rs
+  s_98a5bd66dd13a5::t_b33952420e0b14 87-100
+deep_causality_unified_math/deep_causality_topology/tests/types/point_cloud/scale_tests.rs
+  s_98a5bd66dd13a5::t_a03ae4bd5fa5ac 96-112
+deep_causality_unified_math/deep_causality_topology/tests/types/regge_geometry/curvature_tests.rs
+  s_98a5bd66dd13a5::t_58d8aa33c10817 694-699,701,705-706,712-716,719-734,736-765,771-780,783-784,787-796
+deep_causality_unified_math/deep_causality_topology/tests/types/regge_geometry/dihedral_angle_tests.rs
+  s_98a5bd66dd13a5::t_5030a20d85677a 771-772,784-787,878-915
+deep_causality_unified_math/deep_causality_topology/tests/types/regge_geometry/regge_geometry_tests.rs
+  s_98a5bd66dd13a5::t_44a178557d21da 69-85
+deep_causality_unified_math/deep_causality_topology/tests/types/simplicial_complex/lazy_hodge_star_tests.rs
+  s_98a5bd66dd13a5::t_c12eac5b1a64bf 8,600-703
+deep_causality_unified_math/deep_causality_topology/tests/types/topological_invariants/from_hodge_decomposition_tests.rs
+  s_98a5bd66dd13a5::t_23805be0adcf75 212-251
+deep_causality_unified_math/deep_causality_topology/tests/utils_tests/hkt_law_utils_tests.rs
+  s_98a5bd66dd13a5::t_b0f361b7449560 12,17,232-234,236-238,240,242-248,253-261
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a2a8af425fe9a8ecb37410c392758182b40e502d",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

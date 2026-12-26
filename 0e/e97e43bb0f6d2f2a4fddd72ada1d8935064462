@@ -1,0 +1,21 @@
+deep_causality_unified_math/deep_causality_num_dual/src/dual/dual_number/real.rs
+  s_98a5bd66dd13a5::t_70e69f2d46eca4 308-317
+deep_causality_unified_math/deep_causality_num_dual/tests/dual/dual_number/real_oracle_tests.rs
+  s_98a5bd66dd13a5::t_500a152ea2b780 270-274,313,328-334,455,477-494,516
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0ee97e43bb0f6d2f2a4fddd72ada1d8935064462",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

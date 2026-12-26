@@ -1,0 +1,54 @@
+deep_causality_data_structures/tests/window_type/storage_safe/window_vector_tests.rs
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 219-221,228,235,407,410,459-461,465,472,486-488
+deep_causality_data_structures/README.md
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 38-39
+deep_causality_data_structures/src/grid_type/mod.rs
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 148-149,165-166
+deep_causality_data_structures/src/grid_type/point.rs
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 31-33
+deep_causality_data_structures/README_ArrayGrid.md
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 147-148,210-212,224
+deep_causality_data_structures/tests/grid_type/grid_storage_tests.rs
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 6-9,67-96,99-143,146-180
+deep_causality_data_structures/src/window_type/storage_safe/storage_vec.rs
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 14-18,45-48,55-59,82-85,88-92,97,169
+deep_causality_data_structures/src/window_type/storage.rs
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 21,91,95,104-106
+deep_causality_data_structures/src/window_type/storage_safe/storage_array.rs
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 43-45,50,82-85,114
+deep_causality_data_structures/tests/window_type/storage_safe/window_storage_contract_tests.rs
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 1-249
+deep_causality_data_structures/src/window_type/mod.rs
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 27-31,76-79,119-124,160-161,165-169,173-177,194-197,202-205,210-213
+deep_causality_data_structures/README_SlidingWindow.md
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 10,14,56-58,88,92,128-129,181
+deep_causality_data_structures/tests/window_type/storage_safe/window_array_tests.rs
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 33,36-43,376-392
+  s_98a5bd66dd13a5::t_9f5e04991bcfc0 393
+deep_causality_data_structures/tests/grid_type/grid_array_tests.rs
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 8-11,86,128,143,159,176,181,186,191-211
+deep_causality_data_structures/tests/window_type/storage_safe/mod.rs
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 10-11
+deep_causality_data_structures/BUILD.bazel
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 115-118
+deep_causality_data_structures/tests/window_type/storage_safe/window_array_stress_tests.rs
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 7,10,17
+deep_causality_data_structures/tests/window_type/storage_safe/window_vector_stress_tests.rs
+  s_98a5bd66dd13a5::t_2daaaa7405f08c 14,70-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c39f81a029fa929df23237c4e123ded547627082",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

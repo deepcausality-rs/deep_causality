@@ -1,0 +1,29 @@
+deep_causality_cfd/verification/dec_cylinder_verification/README.md
+  s_98a5bd66dd13a5::t_f92fe689338d14 28,36-39,48,56,113,129,141-146,181-184
+deep_causality_cfd/verification/dec_cylinder_verification/main.rs
+  s_98a5bd66dd13a5::t_8e467a42c092ed 12-13,93
+deep_causality_cfd/verification/dec_cylinder_verification/re100_16_resolved.txt
+  s_98a5bd66dd13a5::t_c66414454213c8 7-10
+deep_causality_cfd/verification/dec_cylinder_verification/re100_16_staircase.txt
+  s_98a5bd66dd13a5::t_68c513fa17e5b0 7-10
+website/cfd/src/content/examples/en/viv-resonance-margin.mdx
+  s_98a5bd66dd13a5::t_8c045378d7bc17 61
+website/cfd/src/data/validation.ts
+  s_98a5bd66dd13a5::t_662fedbdfd6ff9 116-118,122-125,128,130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7ac668cfe788fa6696ce5f93fd55e77a6c198958",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

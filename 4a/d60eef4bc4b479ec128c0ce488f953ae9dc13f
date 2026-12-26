@@ -1,0 +1,35 @@
+deep_causality_algorithms/tests/causal_discovery/surd/surd_scalar_and_input_tests.rs
+  s_98a5bd66dd13a5::t_208bb2386e469d 28-34
+deep_causality_algorithms/tests/causal_discovery/brcd/family_tests.rs
+  s_98a5bd66dd13a5::t_208bb2386e469d 157
+deep_causality_algorithms/tests/causal_discovery/brcd/update_tests.rs
+  s_98a5bd66dd13a5::t_208bb2386e469d 491,521-529,578,640
+deep_causality_algorithms/src/dag_sampling/index_set_tests.rs
+  s_98a5bd66dd13a5::t_208bb2386e469d 1-18
+.cargo/mutants.toml
+  s_98a5bd66dd13a5::t_208bb2386e469d 553
+deep_causality_algorithms/src/dag_sampling/mod.rs
+  s_98a5bd66dd13a5::t_f49e261595cd11 74-75
+deep_causality_algorithms/src/causal_discovery/brcd/brcd_boss_search.rs
+  s_98a5bd66dd13a5::t_208bb2386e469d 144,147,152,161,163,219-222
+  s_98a5bd66dd13a5::t_879d89dac584e0 223-224
+deep_causality_algorithms/tests/causal_discovery/brcd/boss_search_tests.rs
+  s_98a5bd66dd13a5::t_208bb2386e469d 366,369-373,378-383,389
+  s_98a5bd66dd13a5::t_f49e261595cd11 367-368,374-377,384-388
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4ad60eef4bc4b479ec128c0ce488f953ae9dc13f",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+deep_causality/src/utils/monadic_collection_utils.rs
+  s_00c77637a90de4::t_6ca6619c3bbb2e 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3f73a4352af54fce2f25c9b9c34f949d8d6e5808",
+  "prompts": {},
+  "sessions": {
+    "s_00c77637a90de4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a8e9b147637d70258",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
