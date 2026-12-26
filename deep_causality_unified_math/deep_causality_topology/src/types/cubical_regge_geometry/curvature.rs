@@ -51,10 +51,11 @@ impl<const D: usize, R: RealField, S: SignatureMarker> CubicalReggeGeometry<D, R
     /// Riemannian extensions, where the angle would depend on local Gram-matrix
     /// entries; current code does not read it.
     ///
-    /// # Debug assertions
+    /// # Panics
     ///
-    /// In debug builds this asserts `top_cube.cell_dim() == D` and
-    /// `hinge.cell_dim() == D - 2`. The function does not validate that the cube is
+    /// Panics if `D < 2`, if `top_cube` is not a D-cell or if `hinge` is not a (D−2)-cell.
+    ///
+    /// The function does not validate that the cube is
     /// actually incident to the hinge — callers (notably `regge_action` via
     /// `LatticeComplex::hinge_top_cube_neighbors`) are responsible for enumerating
     /// only incident pairs. For axis-aligned cubical cells, non-incident pairs still
@@ -66,14 +67,14 @@ impl<const D: usize, R: RealField, S: SignatureMarker> CubicalReggeGeometry<D, R
         top_cube: &LatticeCell<D>,
         hinge: &LatticeCell<D>,
     ) -> R {
-        debug_assert!(D >= 2, "dihedral_angle requires D >= 2");
-        debug_assert_eq!(
+        assert!(D >= 2, "dihedral_angle requires D >= 2");
+        assert_eq!(
             top_cube.cell_dim(),
             D,
             "dihedral_angle: top_cube must be a D-cell (got grade {})",
             top_cube.cell_dim(),
         );
-        debug_assert_eq!(
+        assert_eq!(
             hinge.cell_dim(),
             D - 2,
             "dihedral_angle: hinge must be a (D-2)-cell (got grade {})",

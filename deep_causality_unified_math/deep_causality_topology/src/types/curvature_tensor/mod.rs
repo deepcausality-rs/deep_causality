@@ -256,9 +256,16 @@ where
     }
 
     /// Gets component R^d_cab using row-major indexing.
+    ///
+    /// # Panics
+    ///
+    /// Panics if an index is not less than the dimension.
     #[inline]
     pub fn get(&self, d: usize, c: usize, a: usize, b: usize) -> T {
-        debug_assert!(d < self.dim && c < self.dim && a < self.dim && b < self.dim);
+        assert!(
+            d < self.dim && c < self.dim && a < self.dim && b < self.dim,
+            "CurvatureTensor: index out of range"
+        );
         let idx = d * self.dim * self.dim * self.dim + c * self.dim * self.dim + a * self.dim + b;
         self.components.as_slice()[idx]
     }
@@ -300,7 +307,7 @@ where
                 for (b, v_val) in v.iter().enumerate() {
                     for (c, w_val) in w.iter().enumerate() {
                         let r = self.get(d, c, a, b);
-                        sum += r * *u_val * *v_val * *w_val;
+                        sum += product_in_range(r, [*u_val, *v_val, *w_val]);
                     }
                 }
             }
@@ -653,14 +660,36 @@ where
     scale
 }
 
-/// The product of `value` and the positive `factors`. A value of one or more takes the smallest factor
+/// The product of `value` and `factors`, multiplied from left to right while the partial products
+/// are normal numbers.
+#[inline]
+fn product_in_range<T>(value: T, factors: [T; 3]) -> T
+where
+    T: Field + Copy + PartialOrd + Float,
+{
+    let [u, v, w] = factors;
+    let first = value * u;
+    let second = first * v;
+    let has_zero = [value, u, v, w].iter().any(|x| Float::abs(*x) == T::zero());
+    if has_zero || (Float::is_normal(first) && Float::is_normal(second)) {
+        second * w
+    } else {
+        scale_in_range(value, [u, v, w, T::one()])
+    }
+}
+
+/// The product of `value` and `factors`. A partial product of one or more takes the smallest factor
 /// left, a smaller value the largest, so an intermediate product leaves the range of `T` only if the
 /// result does.
 fn scale_in_range<T>(value: T, mut factors: [T; 4]) -> T
 where
     T: Field + Copy + PartialOrd + Float,
 {
-    factors.sort_by(|a, b| a.partial_cmp(b).unwrap_or(core::cmp::Ordering::Equal));
+    factors.sort_by(|a, b| {
+        Float::abs(*a)
+            .partial_cmp(&Float::abs(*b))
+            .unwrap_or(core::cmp::Ordering::Equal)
+    });
     let mut left = factors.as_slice();
     let mut product = value;
     while let [smallest, .., largest] = left {

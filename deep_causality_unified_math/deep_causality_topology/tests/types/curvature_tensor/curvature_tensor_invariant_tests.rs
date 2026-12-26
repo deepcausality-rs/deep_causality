@@ -11,7 +11,7 @@
 
 use deep_causality_algebra::Field;
 use deep_causality_metric::Metric;
-use deep_causality_num::{Float, FromPrimitive, lift};
+use deep_causality_num::{BFloat16, Float, Float106, FromPrimitive, lift};
 use deep_causality_tensor::{CausalTensor, Tensor};
 use deep_causality_topology::{CurvatureSymmetry, CurvatureTensor};
 
@@ -758,4 +758,72 @@ fn kretschmann_in_f32_on_axes_of_very_different_scale() {
 fn kretschmann_with_metric_of_an_empty_tensor_is_zero() {
     let t = CurvatureTensor::<f64>::flat(0);
     assert_eq!(t.kretschmann_scalar_with_metric(&[]), 0.0);
+}
+
+/// `K` of a curvature that is exact in seven bits, at distances where a product of three entries
+/// `1/r²` is far below the range of the scalar.
+#[test]
+fn kretschmann_on_spherical_axes_in_the_other_scalars() {
+    for k in [-30, 0, 26, 37] {
+        let r = 2f64.powi(k);
+        let near = |got: f64, tol: f64| assert!((got - 1.5).abs() <= tol, "r = 2^{k}: {got}");
+        near(kretschmann_on_spherical_axes::<BFloat16>(r), 1.0 / 32.0);
+        near(kretschmann_on_spherical_axes::<Float106>(r), 1e-28);
+    }
+}
+
+/// `(R(u,v)w)^0 = R^0_101 u^0 v^1 w^1` where `R·u` is below or above the range and the result is not.
+#[test]
+fn contraction_keeps_a_component_whose_partial_product_leaves_the_range() {
+    // 3.75·2^-(top + under) is subnormal and loses digits.
+    fn check<T>(top: i32, under: i32)
+    where
+        T: Field + Copy + Default + PartialOrd + Float + FromPrimitive + std::fmt::Debug,
+    {
+        let p = |m: f64, k: i32| lift::<T>(m * 2f64.powi(k));
+        for (r, u, v, w) in [
+            (-top, -top, top, top),
+            (top, top, -top, -top),
+            (-top / 2, -top / 4, -top, top),
+            (-top, top, top, -top),
+            (-top, -under, top, 0),
+        ] {
+            let t = CurvatureTensor::<T>::from_generator(
+                2,
+                Metric::Euclidean(2),
+                CurvatureSymmetry::None,
+                |d, c, a, b| {
+                    lift(if (d, c, a, b) == (0, 1, 0, 1) {
+                        3.0 * 2f64.powi(r)
+                    } else {
+                        0.0
+                    })
+                },
+            );
+            let zero = lift::<T>(0.0);
+            for sign in [1.0, -1.0] {
+                let got = t.contract(
+                    &[p(5.0, u - 2), zero],
+                    &[zero, p(-1.0, v)],
+                    &[zero, p(sign, w)],
+                );
+                assert_eq!(
+                    got,
+                    vec![p(-3.75 * sign, r + u + v + w), zero],
+                    "{r}, {u}, {v}, {w}"
+                );
+            }
+        }
+    }
+    check::<f32>(120, 28);
+    check::<BFloat16>(120, 12);
+    check::<f64>(1000, 73);
+}
+
+/// An index of `dim` or more names no component, also where the flat index stays inside the tensor.
+#[test]
+#[should_panic(expected = "index out of range")]
+fn get_refuses_an_index_beyond_the_dimension() {
+    let t = CurvatureTensor::<f64>::flat(4);
+    let _ = t.get(0, 0, 0, 4);
 }

@@ -41,8 +41,12 @@ impl<const D: usize> LatticeCell<D> {
     }
 
     /// Create an edge (1-cell) at position extending in dimension `dir`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `dir` is not less than `D`.
     pub fn edge(position: [usize; D], dir: usize) -> Self {
-        debug_assert!(dir < D, "Direction must be less than D");
+        assert!(dir < D, "Direction must be less than D");
         Self::new(position, 1 << dir)
     }
 
