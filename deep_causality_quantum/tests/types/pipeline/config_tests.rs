@@ -167,6 +167,23 @@ fn test_a_code_subject_without_one_cells_has_no_qubits() {
     );
 }
 
+/// Two paths that meet again are no cycle, and a cycle behind an acyclic start is one. Both reach
+/// a node twice before the search ends.
+#[test]
+fn test_a_diamond_builds_and_a_cycle_behind_it_is_refused() {
+    let build = |edges: &[(usize, usize)]| {
+        let (pf, fs) = factors_on(0);
+        QclBuilder::config::<f64, Count>()
+            .over_model(graph(4, edges), pf, fs)
+            .build()
+    };
+    assert!(build(&[(0, 1), (0, 2), (1, 3), (2, 3)]).is_ok());
+    assert!(matches!(
+        err(build(&[(0, 1), (1, 2), (2, 3), (3, 1)])).0,
+        QuantumErrorEnum::CyclicStructureUnsupported(_)
+    ));
+}
+
 // ---------------------------------------------------------------------------
 // The optional builder fields.
 // ---------------------------------------------------------------------------
