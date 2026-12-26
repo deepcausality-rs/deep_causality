@@ -15,7 +15,7 @@ worked:
     href: /tutorial/stage-2-weather/
 ---
 At the cited RAM-C II 71 km flight condition (Mach 25.9, 217.9 K), the stagnation-line target
-computes the whole chain and finds the plasma frequency 1.96 times above the communications band. From
+computes the whole chain and finds the plasma frequency 1.39 times above the communications band. From
 `deep_causality_cfd/verification/qtt_ramc_stagline/baseline.txt`:
 
 ```text
@@ -27,15 +27,15 @@ Exact Rankine–Hugoniot post-shock state (the transported energy, no reconstruc
   post-shock n_tot ...... 3.291e22 m^-3
 
 Stagnation-line blackout (Saha/Park-2T at the post-shock state):
-  ionization fraction α .. 3.250e-6
-  peak electron density .. 1.070e17 m^-3
-  plasma frequency ω_p ... 1.845e10 rad/s
+  ionization fraction α .. 1.626e-6
+  peak electron density .. 5.353e16 m^-3
+  plasma frequency ω_p ... 1.305e10 rad/s
   blackout (ω_p > comms) . true (comms band 9.40e9 rad/s)
   relaxation-profile bond  2  (smooth post-shock zone, O(1) rank)
 ```
 
-The chain closes. `α · n_tot` gives 1.070e17 m⁻³ against the reported `n_e`, and
-`√(n_e e²/ε₀mₑ)` gives 1.845e10 rad/s against the reported `ω_p`. Both agree to better than
+The chain closes. `α · n_tot` gives 5.353e16 m⁻³ against the reported `n_e`, and
+`√(n_e e²/ε₀mₑ)` gives 1.305e10 rad/s against the reported `ω_p`. Both agree to better than
 0.1%.
 
 Five disciplines run in that chain. Each consumes the previous one's output through a named
@@ -191,7 +191,7 @@ spatially resolved reacting layer. The stagnation-line target adds the fitted sh
 and the transit-age profile.
 
 Reported peak `n_e` depends on the model. At the cited 71 km freestream the closed-form Park
-two-temperature controller lands 1.97 decades below the RAM-C II flight datum (9.93e18 m⁻³ at
+two-temperature controller lands 2.27 decades below the RAM-C II flight datum (9.93e18 m⁻³ at
 71.93 km), with the N₂–N₂ reduced mass (`μ = 14.007`). The uncalibrated finite-rate network lands
 0.22 decades above it (about 1.65×), inside a ±0.70-decade chemistry-spread allowance. The
 [validation record](/validation/#qtt-ramc) has both figures. The `T_e = T_ve` lumping is worth

@@ -54,6 +54,14 @@ pub const PARK_NO_IONIZATION_ACTIVATION_TEMP: f64 = 32_400.0;
 /// lists 9.2642 eV.
 pub const NO_IONIZATION_ENERGY_EV: f64 = 9.26;
 
+/// Electronic statistical weight of the NO ground term X²Π: `(2S + 1)·2 = 4`, the factor 2 for the
+/// Λ-doublet. Both spin-orbit components count in full: they lie 120 cm⁻¹ (172 K) apart (Huber &
+/// Herzberg, "Constants of Diatomic Molecules" (1979), tabulated in the NIST Chemistry WebBook).
+pub const NO_GROUND_TERM_WEIGHT: f64 = 4.0;
+
+/// Electronic statistical weight of the NO⁺ ground term X¹Σ⁺ (Huber & Herzberg, 1979).
+pub const NO_ION_GROUND_TERM_WEIGHT: f64 = 1.0;
+
 // ─────────────────────────────────────────────────────────────────────────
 // Millikan–White vibrational relaxation correlation:
 //   τ_sr · P = exp[ A_sr · (T^(−1/3) − B · μ_sr^(1/4)) − C ]   (P in atm, τ in s)

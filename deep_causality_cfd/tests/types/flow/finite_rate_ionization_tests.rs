@@ -93,10 +93,10 @@ fn the_fixed_point_sits_a_stated_gap_below_saha_equilibrium() {
         "a three-channel network cannot reach full equilibrium: {alpha_network:e} vs {alpha_saha:e}"
     );
     // Measured at T_tr = T_ve = 8000 K, n_tot = 2.645e22 m^-3: the network
-    // fixed point is 2.08e-3 against Saha's 3.52e-1, so 0.59 % of full
-    // equilibrium. The band is one decade either side of that ratio, which
-    // also covers the sweep 6000-10000 K and 1e21-1e24 m^-3 (0.24 % to
-    // 2.7 %). It catches a rate-constant or unit regression that moves the
+    // fixed point is 2.08e-3 against Saha's 1.96e-1, so 1.06 % of full
+    // equilibrium. The band is one decade either side of that ratio. Over
+    // 6000-10000 K and 1e21-1e24 m^-3 the ratio runs from 0.32 % to 10 %.
+    // The band catches a rate-constant or unit regression that moves the
     // fixed point by an order of magnitude; it does not certify the tier.
     let ratio = alpha_network / alpha_saha;
     assert!(

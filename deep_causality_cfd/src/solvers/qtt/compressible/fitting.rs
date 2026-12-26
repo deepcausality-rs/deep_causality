@@ -351,7 +351,7 @@ where
     /// equilibrium target and the associative-ionization rate use `Tₐ`, so the cold electron bath suppresses
     /// the equilibrium the single-temperature surrogate over-counted. Under the corrected N₂–N₂ closure
     /// ([`REDUCED_MASS_AMU`], `μ = 14.007`) at the cited RAM-C II 71 km freestream, peak `n_e` lands
-    /// `1.07e17`, 1.97 decades below the RAM-C II station-1 Ka-band datum (`qtt_ramc_stagline`). That offset
+    /// `5.35e16`, 2.27 decades below the RAM-C II station-1 Ka-band datum (`qtt_ramc_stagline`). That offset
     /// is reported as the controller's result.
     ///
     /// `residence_time` is `t_res = standoff/u₂` (s); `closure` carries the gas properties the relaxation

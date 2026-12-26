@@ -6,9 +6,10 @@ use deep_causality_algebra::RealField;
 use deep_causality_num::FromPrimitive;
 use deep_causality_physics::{
     BOLTZMANN_CONSTANT, MILLIKAN_WHITE_A_COEFFICIENT, MILLIKAN_WHITE_LOG_OFFSET,
-    MILLIKAN_WHITE_MU_OFFSET, NO_IONIZATION_ENERGY_EV, PARK_LIMITING_CROSS_SECTION,
-    PARK_LIMITING_REFERENCE_TEMP, PLANCK_CONSTANT, SPEED_OF_LIGHT, THETA_VIB_N2, THETA_VIB_NO,
-    THETA_VIB_O2, air_n2_mole_fraction, air_o2_mole_fraction, park_dissociation_q,
+    MILLIKAN_WHITE_MU_OFFSET, NO_GROUND_TERM_WEIGHT, NO_ION_GROUND_TERM_WEIGHT,
+    NO_IONIZATION_ENERGY_EV, PARK_LIMITING_CROSS_SECTION, PARK_LIMITING_REFERENCE_TEMP,
+    PLANCK_CONSTANT, SPEED_OF_LIGHT, THETA_VIB_N2, THETA_VIB_NO, THETA_VIB_O2,
+    air_n2_mole_fraction, air_o2_mole_fraction, park_dissociation_q,
     park_no_ionization_activation_temp, park_no_ionization_exponent, park_no_ionization_prefactor,
     rp1232_ei_n_activation_temp, rp1232_ei_n_exponent, rp1232_ei_n_prefactor,
     rp1232_ei_o_activation_temp, rp1232_ei_o_exponent, rp1232_ei_o_prefactor,
@@ -146,4 +147,11 @@ fn test_millikan_white_and_park_values() {
     assert_eq!(PARK_LIMITING_REFERENCE_TEMP, 50000.0);
     // NIST WebBook: 9.2642 eV.
     assert!((NO_IONIZATION_ENERGY_EV - 9.2642).abs() < 5e-3);
+}
+
+#[test]
+fn test_no_ground_term_weights() {
+    // NO X²Π: J = 1/2 and J = 3/2 components, each a Λ-doublet. NO⁺ X¹Σ⁺: one state.
+    assert_eq!(NO_GROUND_TERM_WEIGHT, 4.0);
+    assert_eq!(NO_ION_GROUND_TERM_WEIGHT, 1.0);
 }

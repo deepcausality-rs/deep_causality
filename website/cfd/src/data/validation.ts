@@ -76,15 +76,15 @@ export const validation: ValidationRecord[] = [
       'Grantham, NASA TN D-6062 (1970): the RAM-C II station-1 Ka-band datum. Parent, Thoguluva Rajendran & Omprakas, arXiv:2111.09432: the RAM-C II freestream. Park, Nonequilibrium Hypersonic Aerothermodynamics (1990). Gupta–Yos–Thompson–Lee, NASA RP-1232 (1990).',
     measured: [
       { quantity: 'Peak n_e (uncalibrated finite-rate network), 71 km', computed: '1.644e19 m⁻³', expected: '9.93e18 m⁻³ (71.93 km)', delta: '+0.22 dec (allowance ±0.70)' },
-      { quantity: 'Peak n_e (closed-form Park-2T controller), 71 km', computed: '1.070e17 m⁻³', expected: '9.93e18 m⁻³', delta: '−1.97 dec (reported, not re-admitted)' },
+      { quantity: 'Peak n_e (closed-form Park-2T controller), 71 km', computed: '5.353e16 m⁻³', expected: '9.93e18 m⁻³', delta: '−2.27 dec (reported, not re-admitted)' },
       { quantity: 'Peak n_e (network), 61 km', computed: '1.811e20 m⁻³', expected: '≥ 9.93e18 m⁻³ (flight lower bound)', delta: '+1.26 dec, bound met' },
       { quantity: 'Post-shock temperature T₂, 71 km', computed: '7509 K', expected: '~10⁴ K band', delta: 'in band' },
-      { quantity: 'Plasma frequency ω_p (Park-2T controller), 71 km', computed: '1.845e10 rad/s', expected: '> 9.40e9 comms band', delta: 'blackout true' },
+      { quantity: 'Plasma frequency ω_p (Park-2T controller), 71 km', computed: '1.305e10 rad/s', expected: '> 9.40e9 comms band', delta: 'blackout true' },
       { quantity: 'Relaxation-profile bond', computed: '2', expected: 'O(1)', delta: 'cap 4' },
     ],
     command: 'cargo run --release -p deep_causality_cfd --example qtt_ramc_stagline',
     caveat:
-      'The uncalibrated finite-rate network lands 0.22 decades above the flight datum, inside the ±0.70-decade chemistry-spread allowance, and at 61 km it clears the flight\'s lower bound by 1.26 decades. The allowance is not derived from the flight data\'s stated uncertainty, so the program labels those gates tripwires; the 61 km lower bound is the flight datum itself, with no allowance, and is a reference gate. The closed-form Park-2T controller lands 1.97 decades below the datum with the N₂–N₂ reduced mass (μ = 14.007), and the offset is reported rather than re-admitted. The controller is still a two-temperature Saha surrogate. Setting the electron temperature equal to the vibrational one (T_e = T_ve) is worth roughly 2×. The landing is also sensitive to the Millikan–White vibrational relaxation model τ_vt, within the documented 2–5× chemistry-model spread. γ = 1.1 is an effective-γ closure for strongly dissociated air, not a perfect gas.',
+      'The uncalibrated finite-rate network lands 0.22 decades above the flight datum, inside the ±0.70-decade chemistry-spread allowance, and at 61 km it clears the flight\'s lower bound by 1.26 decades. The allowance is not derived from the flight data\'s stated uncertainty, so the program labels those gates tripwires; the 61 km lower bound is the flight datum itself, with no allowance, and is a reference gate. The closed-form Park-2T controller lands 2.27 decades below the datum with the N₂–N₂ reduced mass (μ = 14.007), and the offset is reported rather than re-admitted. The controller is still a two-temperature Saha surrogate. Setting the electron temperature equal to the vibrational one (T_e = T_ve) is worth roughly 2×. The landing is also sensitive to the Millikan–White vibrational relaxation model τ_vt, within the documented 2–5× chemistry-model spread. γ = 1.1 is an effective-γ closure for strongly dissociated air, not a perfect gas.',
     hasArtifact: true,
   },
   {

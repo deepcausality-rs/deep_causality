@@ -16,11 +16,11 @@ const T2_MAX: f64 = 60_000.0;
 /// Peak electron density regression pin on the Park two-temperature controller. This is a tripwire on
 /// the corrected value, not an agreement claim. At the cited RAM-C II 71 km freestream
 /// (`fix-ramc-anchor-freestream`) with the N₂–N₂ reduced mass `μ = 14.007`, the controller lands
-/// `n_e = 1.07×10¹⁷ m⁻³`, 1.97 decades below the station-1 Ka-band anchor. The band pins that value for
+/// `n_e = 5.35×10¹⁶ m⁻³`, 2.27 decades below the station-1 Ka-band anchor. The band pins that value for
 /// regression at roughly ±0.27 decade and is not widened toward the anchor; the summary reports the
 /// offset as the result.
-const NE_LO: f64 = 6.0e16;
-const NE_HI: f64 = 2.0e17;
+const NE_LO: f64 = 3.0e16;
+const NE_HI: f64 = 1.0e17;
 /// The smooth post-shock relaxation profile must stay `O(1)` rank.
 const BOND_CAP: usize = 4;
 
@@ -119,7 +119,7 @@ pub fn verify(
         EvidenceClass::Tripwire,
         post.t2 > T2_MIN && post.t2 < T2_MAX,
     );
-    // The corrected Park-2T controller lands 1.97 decades below the RAM-C II anchor. The bound pins that
+    // The corrected Park-2T controller lands 2.27 decades below the RAM-C II anchor. The bound pins that
     // corrected value for regression rather than asserting agreement, so the label is the weaker
     // Tripwire class and the offset is reported, not absorbed (spec: a prediction outside the anchor
     // band is reported, not re-admitted).
