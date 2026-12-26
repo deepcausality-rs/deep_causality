@@ -439,4 +439,12 @@ fn body_force_refuses_a_graded_geometry() {
         matches!(error.0, PhysicsErrorEnum::TopologyError(_)),
         "{error}"
     );
+    // A state of another lattice is the first thing to report.
+    let other = boxed_disk(9);
+    let foreign = at_rest(&other, &DecNsSolver::new(&other, 0.1, 0.1, None).unwrap());
+    let error = solver.body_force(&foreign).unwrap_err();
+    assert!(
+        matches!(error.0, PhysicsErrorEnum::DimensionMismatch(_)),
+        "{error}"
+    );
 }

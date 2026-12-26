@@ -25,7 +25,7 @@
 //! The DEC solver has no inflow/outflow surface; the sensor drives a **prescribed moving wall** (a
 //! Dirichlet boundary), confined in a **periodic-x channel**. At the committed configuration the
 //! cylinder spans 25 % of the channel height (`config::BLOCKAGE = 0.25`), and that confinement
-//! **damps the von-Kármán street**: the wake probe settles to a steady `v ≈ 2.70e-2` and the run
+//! **damps the von-Kármán street**: the wake probe ends at `v ≈ 2.16e-2`, falling slowly, and the run
 //! prints "no clear shedding detected in the developed signal". No street is shed here. What the
 //! case exercises is the cut-cell and uncertain-zone machinery, end to end. The quantitative
 //! isolated-cylinder Reynolds ladder (tasks D2/D3) needs the inflow/outflow surface; it is **not**

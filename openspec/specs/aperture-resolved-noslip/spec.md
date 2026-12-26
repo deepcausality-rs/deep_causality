@@ -37,12 +37,14 @@ stair-step.
 
 Each cut-face row SHALL evaluate one component of the velocity at the area-weighted centroid of the cell's fragments, from the edges of that cell alone.
 
-The coefficients are line integrals over the edges. The component along each axis is interpolated
-multilinearly across the other axes and carried along its own axis from the middle of the edges to
-the centroid, with the derivative that the no-slip condition and the circulation of the cell
-determine. A cell whose fragments face each other has no common wall normal and uses the
-interpolation alone. The apertures SHALL NOT enter the weights. A fragment whose centroid lies
-outside its cell SHALL be refused with an error.
+The edge unknowns are line integrals over the edges; the row coefficients are interpolation weights.
+The component along each axis is interpolated multilinearly across the other axes and carried along
+its own axis from the middle of the edges to the centroid, with the derivative that the no-slip
+condition and the circulation of the cell determine. A cell whose fragments face each other has no
+common wall normal and uses the interpolation alone. The row holds the mean of the fragments of a
+cell at rest, not each fragment: a cell with several separate walls is under-resolved. The apertures
+SHALL NOT enter the weights. A fragment whose centroid lies outside its cell SHALL be refused with
+an error.
 
 #### Scenario: A planar wall holds a linear shear at rest
 

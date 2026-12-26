@@ -218,7 +218,7 @@ export const validation: ValidationRecord[] = [
     shortfall: 'The committed run fails two of its five gates, it ran at 32² where the harness now runs 256² by hand, and the absolute drag is not an isolated-cylinder value.',
     problem: 'Cylinder in a periodic free stream at 32². Brinkman volume penalization (a resistance term that brings the flow to rest inside the body) holds the body, and the drag is computed as a tensor-train contraction.',
     reference:
-      'Angot, Bruneau & Fabrie (1999), Numer. Math. 81, 497–520. Cross-reference: the DEC cylinder target at C_d ≈ 1.345.',
+      'Angot, Bruneau & Fabrie (1999), Numer. Math. 81, 497–520. Cross-reference: the DEC cylinder target at C_d ≈ 1.806.',
     measured: [
       { quantity: 'C_d convergence |ΔC_d|, bond 16 → 24', computed: '1.89e-11', expected: '0 (converged)', delta: 'gate: relative ≤ 0.10' },
       { quantity: 'Interior max |u| (no-slip)', computed: '4.22e-2', expected: '0', delta: '4% of free stream' },

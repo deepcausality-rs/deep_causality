@@ -5,8 +5,8 @@ measuring the shedding **Strouhal** number against the Williamson lineage and th
 coefficient** against the 2-D unconfined laminar consensus band (see "What it reports" below).
 
 The domain is external flow: **west `Inflow`** (uniform `U`), **east `Outflow`** (pressure-reference,
-zero-gradient), **far-field `SlipWall`** top and bottom (so the lateral boundaries do not confine the
-wake), and the **immersed cut cylinder**. The cylinder comes from `CutCellRegistry::from_primitive`,
+zero-gradient), **`SlipWall`** top and bottom (no boundary layer on the lateral boundaries, but they
+still confine the stream), and the **immersed cut cylinder**. The cylinder comes from `CutCellRegistry::from_primitive`,
 which gives exact clipped volumes and apertures. Its no-slip is **aperture-resolved** by default: the
 wall condition is the tangential cut-face constraint at the wetted surface inside each cut cell
 (`add-aperture-resolved-noslip`), enforced on the marched state through the weighted Leray projector,
@@ -35,7 +35,8 @@ to stderr.
 
 `Re = 100`, aperture-resolved no-slip, `MERGE=0.25`, `CFL=0.4`. The comparison column is a separate
 finite-difference solver (staggered grid, cylinder imposed by volume-fraction forcing) run on the same domain and
-boundary conditions, at the resolution in parentheses.
+boundary conditions, at the resolution in parentheses. That solver and the position study below are
+not part of this repository, so their numbers are external and only support the reading of the table.
 
 | Domain | Cells/D | `St` | `C_d` (pressure + friction) | Comparison `St` | Comparison `C_d` |
 |---|---|---|---|---|---|

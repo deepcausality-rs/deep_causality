@@ -360,7 +360,7 @@ limits where users will meet them.
 
 - Gate labels: `[reference]` and `[tripwire]`. (V)
 - Matches and misses in one table: Ghia vortex to 1e-4; cylinder St +8.7 %, C_d +32 %, friction
-  share 13 % against 25 %; Sod L1 under 0.03; Taylor-Green Re 1600 −80 %, under-resolved; RAM-C II
+  share 28 % against 25 %; Sod L1 under 0.03; Taylor-Green Re 1600 −80 %, under-resolved; RAM-C II
   −0.16 decades inside ±0.70, blackout exit 45.7 km against 25–30 km; QTT cylinder red and offline.
   (V, C)
 - Language limits: regime classification only diagnoses; `save_log` covers only `march_for`; a

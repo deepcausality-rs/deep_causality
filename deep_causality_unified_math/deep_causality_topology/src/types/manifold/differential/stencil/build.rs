@@ -233,12 +233,13 @@ where
             entries.push(Vec::new());
             continue;
         }
-        let base = R::one() / clip_sum;
-        let weight = if negate { R::zero() - base } else { base };
 
         let mut row: Vec<(usize, R)> = Vec::with_capacity(srcs.len());
         for s in srcs {
-            let w = weight * source_diag[s];
+            // The reciprocal of a very small clip sum can overflow; the quotient does not, because
+            // the star diagonal holds the same clip.
+            let share = source_diag[s] / clip_sum;
+            let w = if negate { R::zero() - share } else { share };
             if let Some(existing) = row.iter_mut().find(|(c, _)| *c == s) {
                 existing.1 += w;
             } else {

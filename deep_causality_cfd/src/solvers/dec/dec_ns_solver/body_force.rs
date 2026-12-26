@@ -21,6 +21,7 @@
 use alloc::collections::BTreeMap;
 
 use deep_causality_physics::{PhysicsError, SolenoidalField, VelocityOneForm};
+use deep_causality_topology::ChainComplex;
 
 use super::DecNsSolver;
 use crate::solvers::dec::DecNsScalar;
@@ -65,8 +66,15 @@ impl<const D: usize, R: DecNsScalar> DecNsSolver<'_, D, R> {
                     "body_force: the geometry carries no immersed body with a cut face".into(),
                 )
             })?;
-        let dx = axis_spacing("body_force", self.manifold)?;
         let complex = self.manifold.complex();
+        let edges = state.as_one_form().len();
+        if edges != complex.num_cells(1) {
+            return Err(PhysicsError::DimensionMismatch(format!(
+                "body_force: the state has {edges} edges, the lattice {}",
+                complex.num_cells(1)
+            )));
+        }
+        let dx = axis_spacing("body_force", self.manifold)?;
         let u = VelocityOneForm::from_raw(state.as_one_form().clone());
         let (reaction, potential) = self.rate.body_reaction(&u, &self.cg_options)?;
 

@@ -501,10 +501,12 @@ fn assert_constant_contraction_around<const D: usize>(
         let got = m
             .interior_product(&x_flat, &omega, k)
             .expect("grades and lengths agree");
+        let mut wet = 0;
         for (cell, value) in m.complex().iter_cells(k - 1).zip(got.as_slice()) {
             if body.dual_fluid_fraction(&metric, m.complex(), &cell) == 0.0 {
                 continue;
             }
+            wet += 1;
             let j = cell.orientation();
             let expected: f64 = (0..D)
                 .filter(|i| j & (1 << i) == 0)
@@ -520,6 +522,7 @@ fn assert_constant_contraction_around<const D: usize>(
                 "D={D}, k={k}, J={j:b}: {value} vs {expected}"
             );
         }
+        assert!(wet > 0, "D={D}, k={k}: every dual cell is dry");
     }
 }
 

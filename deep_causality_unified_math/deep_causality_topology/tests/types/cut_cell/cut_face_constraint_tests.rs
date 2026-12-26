@@ -406,6 +406,29 @@ fn the_centroids_of_several_walls_combine_by_area() {
 }
 
 #[test]
+fn a_wall_without_area_does_not_count() {
+    let lattice = LatticeComplex::<2, f64>::square_open(4);
+    let wall =
+        |area, centroid| CutFaceFragment::new(area, [0.0, 1.0], centroid, SourceGeometry::Plane);
+    let id = lattice
+        .cells(2)
+        .position(|c| *c.position() == [1, 1])
+        .unwrap();
+    // The second centroid lies outside the cell.
+    let walls = vec![wall(1.0, [1.5, 1.2]), wall(0.0, [3.5, 3.5])];
+    let mut reg = CutCellRegistry::new();
+    reg.insert(id, CutCell::cut(1.0, 0.5, [[0.5; 2]; 2], walls));
+    let rows = unit_rows(&lattice, &reg);
+    assert_entries(
+        &rows[1],
+        vec![
+            (edge_index(&lattice, 0, [1, 1]), 0.8),
+            (edge_index(&lattice, 0, [1, 2]), 0.2),
+        ],
+    );
+}
+
+#[test]
 fn a_centroid_outside_its_cell_is_refused() {
     let lattice = LatticeComplex::<2, f64>::square_open(5);
     let rows = |locals: &[[f64; 2]]| {

@@ -539,3 +539,36 @@ fn the_maximum_speed_counts_the_domain_walls_next_to_a_body() {
         assert!((speed - (2.0 - floor)).abs() < 1e-12, "max|u| = {speed}");
     }
 }
+
+/// The floor lies in a cell four times as high as the one above it, a quarter below the grid line
+/// `y = 4`. The line is in the fluid, although less than half of the volume around it is.
+#[test]
+fn the_maximum_speed_counts_a_grid_line_in_the_fluid_of_a_graded_grid() {
+    let lattice = LatticeComplex::<2, f64>::new([4, 4], [false, false]);
+    let lengths: Vec<f64> = lattice
+        .iter_cells(1)
+        .map(|e| {
+            if e.orientation() == 2 && e.position()[1] == 0 {
+                4.0
+            } else {
+                1.0
+            }
+        })
+        .collect();
+    let metric = CubicalReggeGeometry::from_edge_lengths(lengths);
+    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let m = Manifold::from_cubical_with_metric(lattice, data, metric, 0);
+    let m = cut_out(m, Primitive::halfspace([0.0, 1.0], 3.0), None);
+    let u: Vec<f64> = m
+        .complex()
+        .iter_cells(1)
+        .map(|e| match (e.orientation(), e.position()[1]) {
+            (1, line) => [100.0, 5.0, 1.0, 1.0][line],
+            _ => 0.0,
+        })
+        .collect();
+    let len = u.len();
+    let speed = dec_max_speed(&m, &CausalTensor::new(u, vec![len]).unwrap()).unwrap();
+    assert!((speed - 5.0).abs() < 1e-12, "max|u| = {speed}");
+}

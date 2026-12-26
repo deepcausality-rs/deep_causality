@@ -25,8 +25,8 @@ use deep_causality_algebra::RealField;
 /// fragments of at most a quarter turn; a body lying wholly inside the cell leaves four, with
 /// normals along the axes.
 ///
-/// The centroid is the point at which [`crate::CutCellRegistry::cut_face_constraints`] holds the
-/// fluid at rest, and anchors the wall location for the one-sided wall-normal friction diagnostic
+/// [`crate::CutCellRegistry::cut_face_constraints`] holds the fluid of a cell at rest at the
+/// area-weighted mean of the centroids of its fragments. The centroid also anchors the wall location for the one-sided wall-normal friction diagnostic
 /// (the true distance `Δh`, Kirkpatrick 2003). The fragment feeds the Stage-4 immersed-wall BC stage;
 /// it is not on the cut-geometry exactness scenario, which gates clipped volume and apertures.
 #[derive(Debug, Clone, PartialEq)]

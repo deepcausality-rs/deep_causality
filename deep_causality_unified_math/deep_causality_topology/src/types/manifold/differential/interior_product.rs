@@ -145,6 +145,29 @@ where
     }
 }
 
+/// The dual clip factor of every `k_src`-cell, in cell order.
+fn source_clips<const D: usize, R>(
+    complex: &LatticeComplex<D, R>,
+    metric: &CubicalReggeGeometry<D, R>,
+    k_src: usize,
+) -> Vec<R>
+where
+    R: RealField + FromPrimitive + MaybeParallel,
+{
+    #[cfg(feature = "parallel")]
+    if complex.num_cells(k_src) >= 1 << 12 {
+        let sources: Vec<LatticeCell<D>> = complex.iter_cells(k_src).collect();
+        return sources
+            .into_par_iter()
+            .map(|src| metric.dual_clip(complex, &src))
+            .collect();
+    }
+    complex
+        .iter_cells(k_src)
+        .map(|src| metric.dual_clip(complex, &src))
+        .collect()
+}
+
 /// Transport a dual cochain (indexed by primal `k_src`-cells) onto the primal
 /// cells of the complementary grade `D − k_src`, with clip-weighted centered averaging
 /// and the orientation sign `ε(A, Aᶜ)`. See the module-level doc.
@@ -161,10 +184,7 @@ where
     let periodic = *complex.periodic();
     let full_mask: u32 = if D == 32 { u32::MAX } else { (1u32 << D) - 1 };
 
-    let clips: Vec<R> = complex
-        .iter_cells(k_src)
-        .map(|src| metric.dual_clip(complex, &src))
-        .collect();
+    let clips = source_clips(complex, metric, k_src);
 
     // The per-target transport: read-only over the source map and values,
     // so the targets are independent — the loop fans out over Rayon under

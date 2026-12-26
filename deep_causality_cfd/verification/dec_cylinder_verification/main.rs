@@ -30,8 +30,8 @@
 //!   `St = f·D/U`. Reference: Williamson `St(Re=100) ≈ 0.164`.
 //! - The **cycle-mean drag** `C_d = F_x / (½ U² D)`, averaged over the developed (second-half)
 //!   window, with the lift `C_l`, the `C_d` swing and the split of `DecNsSolver::body_force`: the
-//!   **pressure** at the wall integrated over the cut faces, and the **friction** as the reaction of
-//!   the no-slip condition. Reference: `C_d(Re=100) ≈ 1.314–1.370`, the spread of the eight
+//!   **pressure** at the wall integrated over the cut faces, and the **friction** as the reversed
+//!   reaction of the no-slip condition. Reference: `C_d(Re=100) ≈ 1.314–1.370`, the spread of the eight
 //!   published 2-D laminar values Parvar et al. (2023, arXiv:2303.09262) tabulate in their Table 1.
 //!   Dröge & Verstappen (2005), Table II, is the reference for the split: `C_d = 1.24 = 0.93`
 //!   pressure `+ 0.31` friction, so friction is ≈ 25 % of `C_d`.
@@ -79,10 +79,11 @@ const PERTURB_SIGMA: f64 = 0.75;
 // measurement precision (the run is deterministic on one machine). Provisional: tighten once the
 // nightly CI job has established the x86_64-vs-arm64 spread.
 //
-// Reference condition only — the bands describe Re = 100. At any other `RE_D` the harness reports
-// the measurement and states the gate is not applicable rather than passing it silently.
-/// Reynolds number the published bands describe.
-const REFERENCE_RE_D: f64 = 100.0;
+// Default case only: the bounds are pinned from it. In any other case the harness reports the
+// measurement and states that the gate does not apply rather than passing it silently.
+/// The case parameters that move `St` and `C_d`, at their defaults: `RE_D`, `CELLS_PER_D`, `LX_D`,
+/// `LY_D`, `STEPS`, `MERGE`, `CFL`.
+const DEFAULT_CASE: [f64; 7] = [100.0, 8.0, 12.0, 12.0, 1500.0, 0.25, 0.4];
 /// Pinned Strouhal band (tripwire), ~±11 % around the measured 0.1783.
 const ST_TRIPWIRE: (f64, f64) = (0.159, 0.198);
 /// Pinned drag-coefficient band (tripwire), ~±10 % around the measured 1.806.
@@ -323,19 +324,40 @@ fn main() {
     let st = report_strouhal(&probe_series, diameter, U);
     let cd = report_drag_mean(&drag_samples);
 
-    if !verify(st, cd, re_d, cells_per_d) {
+    let case = [
+        re_d,
+        cells_per_d as f64,
+        lx_d,
+        ly_d,
+        steps as f64,
+        merge_fraction,
+        cfl,
+    ];
+    if !verify(
+        st,
+        cd,
+        re_d,
+        cells_per_d,
+        case == DEFAULT_CASE && !staircase,
+    ) {
         std::process::exit(1);
     }
 }
 
 /// Self-verification (exit nonzero on break). Gates that the case actually shed and produced a
-/// developed-window drag, and — at the reference Reynolds number only — that `St` and `C_d` sit
-/// inside their pinned tripwire bands.
+/// developed-window drag, and, in the default case only, that `St` and `C_d` sit inside their
+/// pinned tripwire bands.
 ///
 /// BREAKING CONDITIONS: a march that never sheds leaves `st = None` and fails gate 1; a march that
 /// diverges exits before reaching here (see the step loop); a solver change that moves `St` or
 /// `C_d` more than ~10 % fails gate 3 or 4.
-fn verify(st: Option<f64>, cd: Option<f64>, re_d: f64, cells_per_d: usize) -> bool {
+fn verify(
+    st: Option<f64>,
+    cd: Option<f64>,
+    re_d: f64,
+    cells_per_d: usize,
+    is_default: bool,
+) -> bool {
     let mut ok = true;
     println!("\n--- isolated-cylinder gates (Re_D = {re_d}, {cells_per_d} cells/D) ---");
 
@@ -357,12 +379,10 @@ fn verify(st: Option<f64>, cd: Option<f64>, re_d: f64, cells_per_d: usize) -> bo
         }
     }
 
-    // 3-4. Reference-condition bands. Applied only at Re = 100, which is what the published
-    // references describe; a Reynolds ladder run reports without gating rather than passing
-    // silently against a band that does not describe it.
-    if (re_d - REFERENCE_RE_D).abs() > f64::EPSILON {
+    // 3-4. The pinned bands describe the default case.
+    if !is_default {
         println!(
-            "  [SKIP] St / C_d bands describe Re = {REFERENCE_RE_D}; not applicable at Re = {re_d}"
+            "  [SKIP] the St and C_d bands are pinned from the default case; not applicable here"
         );
         return ok;
     }

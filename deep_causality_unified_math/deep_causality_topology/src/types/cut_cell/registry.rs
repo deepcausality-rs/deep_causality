@@ -342,7 +342,7 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
             let mut oriented_area = R::zero();
             let mut normal_acc = [R::zero(); D];
             let mut local = [R::zero(); D];
-            for f in fragments {
+            for f in fragments.iter().filter(|f| f.area() != R::zero()) {
                 let a = f.area() / area_total;
                 let n = f.outward_normal();
                 oriented_area += a * n.iter().fold(R::zero(), |s, &c| s + c * c).sqrt();

@@ -140,9 +140,12 @@ pub fn dec_max_speed<const D: usize, R: DecNsScalar>(
     let v = vertex_vectors.as_slice();
     let complex = manifold.complex();
     let registry = manifold.metric().and_then(|m| m.cut_registry());
-    // The cells around a vertex form a box about it. With equal cells, a plane surface leaves at least
-    // half of the box wet exactly when the vertex is in the fluid. On a domain boundary only the cells of the domain
-    // count, which gives the same answer for a surface perpendicular to the boundary.
+    // Each cell around the vertex counts alike. A plane surface then leaves at least half of them
+    // wet exactly when the vertex is in the fluid: on equal cells for every plane, on graded cells
+    // for a plane along the grid. Weights by volume would fail there. On a domain boundary only the
+    // cells of the domain count, which gives the same answer for a surface perpendicular to the
+    // boundary. A body smaller than the cells around a vertex does not hide it, so the maximum can
+    // include the value at its centre and is then too large, not too small.
     let is_in_the_fluid = |vertex: &LatticeCell<D>| {
         registry.is_none_or(|registry| {
             let (mut wet, mut whole) = (R::zero(), R::zero());

@@ -65,7 +65,9 @@ impl<'c, const D: usize, R: CfdScalar, Z: BoundaryZone<D, R>, C: PhysicsStage<D,
     }
 
     /// Lend the **caller-owned geometry** the marcher borrows for the run (B1). The same config can
-    /// be `.on(&other_geometry)` to transpose a proven solve to another mesh/field.
+    /// be `.on(&other_geometry)` to transpose a proven solve to another mesh/field. Observed force
+    /// coefficients take the force on the body of `manifold` and the diameter of the body of the
+    /// config, so both have to describe the same body.
     pub fn on<'m>(
         self,
         manifold: &'m Manifold<LatticeComplex<D, R>, R>,
