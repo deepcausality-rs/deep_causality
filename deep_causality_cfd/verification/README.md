@@ -35,7 +35,7 @@ Each gate line carries one of two labels, so a `[PASS]` can be read correctly:
 
 ```text
   [PASS] [reference] density  L1 error = 0.0175          <- vs the exact Riemann solution
-  [PASS] [tripwire] St 0.1712 in [0.152, 0.19]           <- pinned from a prior run
+  [PASS] [tripwire] St 0.1783 in [0.159, 0.198]          <- pinned from a prior run
 ```
 
 Unlabelled defaults to `tripwire`: claiming agreement with an external reference requires positive
@@ -90,7 +90,7 @@ difference. Measured at `f64` on an Apple M3 Max (release).
 | `dec_taylor_green_re1600_verification` | peak dissipation ε; energy invariant | 0.0025 (E\*/E0 0.893, monotone) | ≈ 0.0124 (DNS) | **−80 %** (16³ under-resolved); invariant PASS | 16³, t\*=10 | <1 s |
 | `dec_lid_cavity_re1000_verification` | primary vortex (x, y); centerline RMSE | (0.5312, 0.5625); RMSE 0.0617 | Ghia (0.5313, 0.5625) | Δ ≈ (1e-4, 0) — **primary vortex matches to 1e-4 in x, exactly in y** | 65², t=100 (the no-argument default, not the `trend` rung) | ~20 min |
 | `dec_cylinder_wake_verification` | max divergence residual; log count | 3.3e-15; 80 | 0; 80 (= 2×40) | ≈ machine-ε; exact | 2000 steps, 93×32 | ~155 s |
-| `dec_cylinder_verification` | Strouhal St; drag C_d | 0.171; 1.351 | 0.164; 1.314–1.370 | **+4.4 %**; **−1.4 %** (inside band; friction share ~13 % vs the reference's ~25 %) | 96², Re=100, 1500 steps | ~510 s |
+| `dec_cylinder_verification` | Strouhal St; drag C_d | 0.178; 1.806 | 0.164; 1.314–1.370 (unbounded stream) | **+8.7 %**; **+32 %** (the 12×12 D domain raises both, the 8 cells/D grid raises `C_d`; friction share 28 % vs ~25 %) | 96², Re=100, 1500 steps | ~510 s |
 | `qtt_taylor_green_verification` | TG decay error (32²); observed order; convection | 5.3e-5; 2.02–2.18; 3.2e-3 | 0 (analytic); 2.00; 0 (analytic) | converges 2nd-order; **+9 %** order; conv ≈ 0.6 % | 8²–32², t=0.2 | <1 s |
 | `qtt_cylinder_verification` ⚠ *(offline)* | drag convergence vs bond; no-slip interior; **η and mask-smoothing ladders** | env resolved at `L = 8` (η from 2.5 % wall-error target); acceptance run pending offline | — | penalization layer resolved (`√(ην) ≈ dx`); gate red on **solver cost**, not parameters | 256², bond [24, 48] + 2 ladders | **~4-9 h (offline)** |
 | `qtt_park2t_blackout` | 6 LER coupling gates (stability, kernel vs an independent sub-stepped integration, RH band, lag + rate grounding, path-dependence, n_e>0); peak `n_e` reported beside them | all 6 PASS; peak `n_e` 1.000e22 m⁻³ (α saturated at 1); ω_p 5.6e12 ≫ band | RAM-C II 9.93e18 m⁻³ at 71.93 km (station-1 Ka-band crossing; cross-reference) | **+3.0 dec** — Saha saturates at α = 1 at the perfect-gas `γ = 1.4` post-shock temperature. **Internal-invariant scope**: the six gates check the LER coupling, not agreement with RAM-C (see the Tier-A disclaimers) | 32², 40 steps, γ = 1.4 | ~4 s |
@@ -260,7 +260,7 @@ break.
 **Measured (f64, 2000 steps, 93×32, ~155 s).** Max divergence **3.33e-15** (machine precision); log
 **80 = 2 × 40** dropouts; both **PASS**. Strouhal is attempted and reports **no clear shedding**: the
 confined periodic-x channel at 25 % blockage (`config::BLOCKAGE = 0.25`) damps the von-Kármán street at
-this configuration, so the probe settles to a steady `v ≈ 2.70e-2` instead of oscillating. The estimate
+this configuration, so the probe ends at `v ≈ 2.16e-2`, falling slowly, instead of oscillating. The estimate
 is printed, never gated; `dec_cylinder_verification` is the harness that sheds. The full wake-probe
 series is written to `cylinder_wake.csv` via the IO effect.
 
@@ -286,23 +286,21 @@ grid refinement.
 produced a cycle-mean drag, and `St` and `C_d` each sit inside a pinned band. A solver error
 **exits 1** instead of breaking the march and reporting `St`/`C_d` from the truncated series.
 
-All four bounds are `[tripwire]`, not `[reference]`. At the affordable 8 cells/D
-default `St` sits **outside** the published value, and `C_d` sits **inside** the published band for the
-wrong reason: friction is ≈ 13 % of `C_d` against the reference's ≈ 25 %, so the total agrees by
-cancellation. Gating against the published values directly would fail a correctly-working solver on
-`St` and would reward that cancellation on `C_d`. The published values print beside
-each measurement with the offset, so the gap stays visible and a `[PASS]` is never read as agreement.
+All four bounds are `[tripwire]`, not `[reference]`. The published values describe a cylinder in an
+unbounded stream. The default domain of 12×12 D confines the flow, which raises `St` and `C_d`, and the
+coarse grid of 8 cells/D raises `C_d`, so a gate against the published values would fail a correct
+solver.
+They print beside each measurement with the offset, so a `[PASS]` is never read as agreement.
 The `St`/`C_d` bands describe `Re = 100` only; a Reynolds-ladder run prints `[SKIP]` for them rather
 than passing against a band that does not describe it.
 
 **Measured (f64, default: Re=100, 96² @ 8 cells/D, 12×12 D domain, 1500 steps, ~510 s ≈ 8.5 min).**
-- **St ≈ 0.1712** vs Williamson Re=100 **≈ 0.164** → **+4.4 %**.
-- **C_d ≈ 1.351** vs the reference band **1.314–1.370** → **inside the band**, 1.4 % below its top
-  (pressure 1.179 + friction 0.172; `C_l ≈ −0.006`, C_d swing [1.343, 1.358]).
-- Friction fraction ≈ 13 % vs the reference ≈ 25 %: skin friction is under-resolved at 8 cells/D. The
-  total `C_d` therefore lands in the band by cancellation of an over-predicted pressure force against
-  an under-predicted friction force, not because both parts are right. A finer grid (16–32 cells/D)
-  and a longer run bring both St and the friction split toward the references.
+- **St ≈ 0.1783** vs Williamson Re=100 **≈ 0.164** → **+8.7 %**.
+- **C_d ≈ 1.806** vs the reference band **1.314–1.370** → **32 % above its top** (pressure 1.304 +
+  friction 0.502; `C_l ≈ 0.018`, C_d swing [1.789, 1.822]).
+- Friction fraction ≈ 28 % vs the reference ≈ 25 %.
+- A larger domain lowers both values and a finer grid lowers `C_d`; the tables are in
+  [`dec_cylinder_verification/README.md`](dec_cylinder_verification/README.md).
 
 **Reference.** Williamson (1996) for `St`; Parvar et al. (2023), Table 1, for the `C_d` band; Dröge &
 Verstappen (2005) for the pressure/friction split; Lehmkuhl, Rodríguez, Borrell & Oliva
@@ -356,7 +354,7 @@ ladders report `NOT CONVERGING` and fail; see the ⚠ note above.
 **Measured (f64, committed `L = 5` baseline: 32², 4 bond caps, ~1 s).** `C_d` settles `24.05 → 23.76 → 23.7577 → 23.7577`, with the
 successive change collapsing `2.9e-1 → 7.2e-3 → 1.9e-11` and divergence dropping `3.8e-1 → 5.5e-14` as the
 bond cap rises: the accuracy-vs-bond trade-off. Interior `max|u| ≈ 4.2e-2` vs free-stream `1.0`
-(no-slip). The **absolute** `C_d ≈ 23.8` is *not* the isolated-cylinder value (DEC `≈ 1.351`): ~30 %
+(no-slip). The **absolute** `C_d ≈ 23.8` is *not* the isolated-cylinder value (DEC `≈ 1.806` in a 12×12 D domain): ~30 %
 blockage, the smoothing-skirt penalization-force definition, and the transient inflate it. The DEC `C_d`
 is a disclaimed cross-reference.
 

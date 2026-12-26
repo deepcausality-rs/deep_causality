@@ -63,11 +63,11 @@ pub const CG_TOL: f64 = 1e-6;
 // ── Gates
 
 /// Acceptance band for the extracted Strouhal number over the swept Re 100 to 160 range.
-/// Measured on this grid: St 0.1727 to 0.1909 across the four scheduled airspeeds, sitting on
-/// the unconfined laminar reference (Williamson: St rises from about 0.164 at Re 100 to about
-/// 0.185 at Re 160), with the coarse grid and the domain blockage pushing the low-Re end
-/// slightly high. The band brackets the measured values and the reference with room for
-/// platform round-off, and still catches a dead wake (St = 0) or a numerically broken one.
+/// Measured on this grid: St 0.1909 to 0.2000 across the four scheduled airspeeds. The
+/// unconfined laminar reference (Williamson) rises from about 0.164 at Re 100 to about 0.185 at
+/// Re 160; the blockage of the small domain raises the measured values above it. The band
+/// brackets the measured values and the reference with room for platform round-off, and still
+/// catches a dead wake (St = 0) or a numerically broken one.
 pub const ST_BAND: (f64, f64) = (0.16, 0.21);
 /// Minimum acceptable resonance margin, min over rows of |f_struct - f_shed| / f_struct.
 /// 0.15 is a demonstration placard line: the swept schedule's worst row must keep the shedding

@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! A single aperture-resolved immersed-wall constraint row.
+//! A single immersed-wall constraint row.
 
 use deep_causality_algebra::RealField;
 /// Which wall condition a [`CutFaceConstraint`] row enforces.
@@ -24,7 +24,7 @@ pub enum CutConstraintKind {
 /// `Σ (weight · u_edge) = target`.
 ///
 /// Each row is the wall condition evaluated at the wetted cut face of a single cut cell, expressed
-/// as an aperture-weighted reconstruction of the cell's velocity contracted with one direction of
+/// as the velocity interpolated there from the cell's edges, contracted with one direction of
 /// the local wall frame. The binary staircase pin (`u_edge = 0`) is the special case of a
 /// single-entry, unit-weight, zero-`target` row, so this type generalises
 /// [`crate::CutCellRegistry::solid_incident_edges`] (design Decision 2, Lever A).

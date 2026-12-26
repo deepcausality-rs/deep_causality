@@ -28,7 +28,7 @@
 //! periodic-blockage difference (the periodic penalized box is not the DEC inflow/outflow configuration,
 //! so an absolute match is not claimed). It is also at a different Reynolds number: the shipped
 //! `config.rs` constants give `Re_D = U·D/ν = 1.0 · 1.8850 / 0.05 = 37.7`, while the DEC harness
-//! measures its `C_d ≈ 1.345` at `Re = 100`. `Re` is not printed anywhere in this program.
+//! measures its `C_d ≈ 1.806` at `Re = 100`. `Re` is not printed anywhere in this program.
 //!
 //! Usage:
 //!

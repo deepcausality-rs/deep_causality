@@ -216,7 +216,9 @@ fn aperture_resolved_disk_marches_divergence_free_with_body_no_slip() {
     let disk = Primitive::<2, f64>::ball([6.0, 6.0], 2.5);
     let reg = CutCellRegistry::from_primitive(&lattice, &metric_base, &disk).unwrap();
     assert!(
-        !reg.cut_face_constraints(&lattice).is_empty(),
+        !reg.cut_face_constraints(&metric_base, &lattice)
+            .unwrap()
+            .is_empty(),
         "the disk primitive must produce aperture-resolved cut-face rows"
     );
 
@@ -264,7 +266,8 @@ fn aperture_resolved_disk_marches_divergence_free_with_body_no_slip() {
         .unwrap()
         .cut_registry()
         .unwrap()
-        .cut_face_constraints(m.complex());
+        .cut_face_constraints(m.metric().unwrap(), m.complex())
+        .unwrap();
     let mut checked = 0;
     for row in rows
         .iter()
@@ -652,7 +655,8 @@ fn staircase_noslip_on_a_cut_cell_body_pins_the_solid_ring_and_marches() {
 }
 
 /// Marches a body-forced flow on a periodic box past `disk` and returns, for every cell the body
-/// cuts, its fragment count and the largest component of its mean velocity.
+/// cuts, its fragment count and the largest component of the velocity at the mean centroid of the
+/// fragments, interpolated between the edges of the cell.
 fn residual_flow_in_cut_cells(
     spacing: [f64; 2],
     disk: deep_causality_topology::Primitive<2, f64>,
@@ -689,19 +693,23 @@ fn residual_flow_in_cut_cells(
     let mut residual = std::collections::BTreeMap::new();
     for (&id, cut) in reg.iter().filter(|(_, c)| c.class().is_cut()) {
         let p = *cells[id].position();
+        let area: f64 = cut.fragments().iter().map(|f| f.area()).sum();
+        let upper: [f64; 2] = std::array::from_fn(|a| {
+            let centroids = cut.fragments().iter().map(|f| f.centroid()[a] * f.area());
+            centroids.sum::<f64>() / area / spacing[a] - p[a] as f64
+        });
         for axis in 0..2 {
-            let mean: f64 = (0..2)
+            let at_the_wall: f64 = (0..2)
                 .map(|side| {
                     let mut q = p;
                     q[1 - axis] = (q[1 - axis] + side) % n;
                     let edge = LatticeCell::<2>::new(q, 1 << axis);
                     let id = edges.iter().position(|e| *e == edge).expect("on the torus");
-                    let w = cut.apertures()[1 - axis];
-                    w[side] / (w[0] + w[1]) * u[id]
+                    [1.0 - upper[1 - axis], upper[1 - axis]][side] * u[id]
                 })
                 .sum();
             let cell = residual.entry(p).or_insert((cut.fragments().len(), 0.0f64));
-            cell.1 = cell.1.max(mean.abs());
+            cell.1 = cell.1.max(at_the_wall.abs());
         }
     }
     residual
@@ -726,4 +734,259 @@ fn a_thin_body_with_both_sides_in_one_cell_stops_the_flow_there() {
     let (fragments, speed) = residual[&[5, 6]];
     assert_eq!(fragments, 2);
     assert!(speed < 1e-6, "{residual:?}");
+}
+
+/// A lattice of unit spacing around `body`.
+fn lattice_around<const D: usize>(
+    shape: [usize; D],
+    periodic: [bool; D],
+    body: deep_causality_topology::Primitive<D, f64>,
+) -> Manifold<LatticeComplex<D, f64>, f64> {
+    let lattice = LatticeComplex::<D, f64>::new(shape, periodic);
+    let metric = CubicalReggeGeometry::uniform(1.0);
+    let registry = CutCellRegistry::from_primitive(&lattice, &metric, &body).unwrap();
+    let total: usize = (0..=D).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let metric = metric.with_cut_cells(registry.with_cell_merging(0.25));
+    Manifold::from_cubical_with_metric(lattice, data, metric, 0)
+}
+
+/// The state after `steps` steps from the uniform seed `velocity`.
+fn after_a_uniform_seed<const D: usize>(
+    m: &Manifold<LatticeComplex<D, f64>, f64>,
+    solver: &DecNsSolver<'_, D, f64>,
+    velocity: [f64; D],
+    steps: usize,
+) -> Vec<f64> {
+    let len = D * m.complex().num_cells(0);
+    let seed = (0..len).map(|i| velocity[i % D]);
+    let seed = CausalTensor::new(seed.collect(), vec![len]).unwrap();
+    let mut state = solver.seed_from_vertex_vectors(&seed).unwrap();
+    for _ in 0..steps {
+        state = solver.step(&state).unwrap().into_state();
+    }
+    state.as_one_form().as_slice().to_vec()
+}
+
+/// A body on a free-slip face: the face is released in the fluid, and the body stays at rest, also
+/// under a force on every edge.
+#[test]
+fn a_free_slip_face_frees_the_fluid_and_not_the_body() {
+    use deep_causality_cfd::{BodyForceZone, SlipWall};
+    use deep_causality_topology::Primitive;
+    let m = lattice_around([12, 7], [true, false], Primitive::ball([5.5, 0.0], 2.6));
+    let edges: Vec<_> = m.complex().iter_cells(1).collect();
+    let registry = m.metric().unwrap().cut_registry().unwrap();
+    let solid = registry.solid_incident_edges(m.complex());
+    // In the solid on both sides, so that no cut-face row governs it.
+    let inside = edges
+        .iter()
+        .position(|e| e.orientation() == 1 && *e.position() == [5, 0])
+        .unwrap();
+    assert!(solid.contains(&inside));
+
+    let zones = || {
+        let force = edges.iter().map(|e| f64::from(e.orientation() == 1));
+        let force = CausalTensor::new(force.collect(), vec![edges.len()]).unwrap();
+        (SlipWall::new(1, false).unwrap(), BodyForceZone::new(force))
+    };
+    let resolved = DecNsSolver::with_zones(&m, NU, 0.05, zones()).unwrap();
+    let staircase = DecNsSolver::with_zones(&m, NU, 0.05, zones())
+        .unwrap()
+        .with_staircase_noslip();
+    for solver in [resolved, staircase] {
+        let u = after_a_uniform_seed(&m, &solver, [0.0, 0.0], 4);
+        assert_eq!(u[inside], 0.0, "the edge inside the body moves");
+        for (e, u) in edges.iter().zip(&u) {
+            // Away from the body: free on the slip face, at rest on the no-slip wall.
+            if e.orientation() == 1 && [0, 10].contains(&e.position()[0]) {
+                match e.position()[1] {
+                    0 => assert!(*u > 0.05, "slip face, {:?}: {u}", e.position()),
+                    6 => assert_eq!(*u, 0.0, "no-slip wall, {:?}", e.position()),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+/// Between an inflow, an outflow, a free-slip wall and a moving wall the staircase set pins the body
+/// and the moving wall, whether it is chosen before or after the wall moves.
+#[test]
+fn the_staircase_no_slip_keeps_the_open_faces_released() {
+    use deep_causality_cfd::{Inflow, Outflow, SlipWall};
+    use deep_causality_topology::Primitive;
+    let m = lattice_around([14, 10], [false, false], Primitive::ball([5.2, 4.7], 2.3));
+    let registry = m.metric().unwrap().cut_registry().unwrap();
+    let solid = registry.solid_incident_edges(m.complex());
+    let open = || {
+        let through = (
+            Inflow::new(0, false, 1.0).unwrap(),
+            Outflow::new(0, true).unwrap(),
+        );
+        let zones = (through, SlipWall::new(1, false).unwrap());
+        DecNsSolver::with_zones(&m, NU, 0.05, zones).unwrap()
+    };
+    let wall = [0.5, 0.0];
+    let before = open()
+        .with_staircase_noslip()
+        .with_moving_wall(1, true, wall)
+        .unwrap();
+    let after = open()
+        .with_moving_wall(1, true, wall)
+        .unwrap()
+        .with_staircase_noslip();
+    let [u, other] = [before, after].map(|solver| after_a_uniform_seed(&m, &solver, [1.0, 0.0], 3));
+    let mut outflow = 0.0f64;
+    for (edge, e) in m.complex().iter_cells(1).enumerate() {
+        let (u, [x, y]) = (u[edge], *e.position());
+        assert!((u - other[edge]).abs() < 1e-9, "edge {edge}");
+        match (e.orientation(), x, y) {
+            _ if solid.contains(&edge) => assert_eq!(u, 0.0, "body edge {x}, {y}"),
+            (1, 0, 0..9) => assert_eq!(u, 1.0, "inflow edge {y}"),
+            (1, _, 0) => assert!(u > 0.5, "slip edge {x}: {u}"),
+            (1, 1.., 9) => assert_eq!(u, 0.5, "moving wall edge {x}"),
+            (2, 13, _) => outflow = outflow.max(u.abs()),
+            _ => {}
+        }
+    }
+    assert!(outflow > 1e-3, "the outflow face is pinned: {outflow}");
+}
+
+/// Without cut cells the staircase set is the default set, also where an inflow enters along a no-slip
+/// side wall.
+#[test]
+fn the_staircase_no_slip_changes_nothing_without_cut_cells() {
+    use deep_causality_cfd::{Inflow, Outflow};
+    use deep_causality_topology::Primitive;
+    let m = lattice_around([9, 7], [false, false], Primitive::ball([50.0, 50.0], 1.0));
+    assert!(m.metric().unwrap().cut_registry().unwrap().is_empty());
+    let open = || {
+        let zones = (
+            Inflow::new(0, false, 1.0).unwrap(),
+            Outflow::new(0, true).unwrap(),
+        );
+        DecNsSolver::with_zones(&m, NU, 0.05, zones).unwrap()
+    };
+    let [u, other] = [open(), open().with_staircase_noslip()]
+        .map(|solver| after_a_uniform_seed(&m, &solver, [1.0, 0.5], 3));
+    assert!(u.iter().any(|v| v.abs() > 0.5));
+    assert_eq!(u, other);
+}
+
+/// The largest velocity along the surface of the body, read by the wall conditions of its cut faces.
+fn slip_velocity<const D: usize>(m: &Manifold<LatticeComplex<D, f64>, f64>, u: &[f64]) -> f64 {
+    use deep_causality_topology::CutConstraintKind;
+    let metric = m.metric().unwrap();
+    let registry = metric.cut_registry().unwrap();
+    let rows = registry.cut_face_constraints(metric, m.complex()).unwrap();
+    let tangential = rows
+        .iter()
+        .filter(|r| r.kind() == CutConstraintKind::Tangential);
+    assert!(tangential.clone().count() > 0);
+    tangential
+        .map(|r| r.entries().iter().map(|&(e, w)| w * u[e]).sum::<f64>())
+        .fold(0.0, |acc: f64, s| acc.max(s.abs()))
+}
+
+/// Where a body meets a no-slip wall, the wall alone holds the fluid at rest at some of the cut
+/// faces. The conditions there are dependent; they still hold, and the pressure stays of the size of
+/// the force that drives the flow.
+#[test]
+fn the_wall_condition_holds_where_a_body_meets_a_no_slip_wall() {
+    use deep_causality_topology::Primitive;
+    // A step, a disk on the wall and a disk in it.
+    for body in [
+        Primitive::halfspace([1.0, 0.0], 2.3),
+        Primitive::ball([4.0, 1.0], 2.3),
+        Primitive::ball([4.2, 1.1], 2.3),
+    ] {
+        let m = lattice_around([9, 9], [false, false], body);
+        let edges = m.complex().iter_cells(1);
+        let shear = edges.map(|e| match e.orientation() {
+            1 => 1e-3 * e.position()[1] as f64,
+            _ => 0.0,
+        });
+        let shear: Vec<f64> = shear.collect();
+        let len = shear.len();
+        let force = CausalTensor::new(shear, vec![len]).unwrap();
+        let force = BodyForceOneForm::new(force, &m).unwrap();
+        let solver = DecNsSolver::new(&m, NU, 0.1, Some(&force)).unwrap();
+        let rest = vec![0.0; 2 * m.complex().num_cells(0)];
+        let len = rest.len();
+        let rest = CausalTensor::new(rest, vec![len]).unwrap();
+        let mut state = solver.seed_from_vertex_vectors(&rest).unwrap();
+        for _ in 0..20 {
+            state = solver.step(&state).unwrap().into_state();
+        }
+        let u = state.as_one_form().as_slice();
+        assert!(u.iter().any(|v| v.abs() > 1e-3));
+        let slip = slip_velocity(&m, u);
+        assert!(slip < 1e-9, "slip velocity {slip:e}");
+        // The force is at most 8e-3 per unit volume and the box is 8 wide.
+        let (bernoulli, _) = solver.pressure_diagnostic(&state).unwrap();
+        for p in bernoulli.as_tensor().as_slice() {
+            assert!(p.abs() < 8e-3 * 16.0, "pressure {p}");
+        }
+    }
+}
+
+/// In a gap thinner than a cell between a body and a no-slip wall, the vanishing divergence repeats
+/// what the cut faces state. The projection still converges at its default tolerance.
+#[test]
+fn a_thin_gap_between_a_body_and_a_no_slip_wall_keeps_the_projection_solvable() {
+    use deep_causality_topology::Primitive;
+    for (center, radius) in [
+        ([8.69, 7.91], 2.04),
+        ([4.27, 8.52], 1.7),
+        ([2.34, 7.9], 2.06),
+    ] {
+        let m = lattice_around([14, 11], [true, false], Primitive::ball(center, radius));
+        let solver = DecNsSolver::new(&m, 0.01, 0.1, None).unwrap();
+        let u = after_a_uniform_seed(&m, &solver, [1.0, 0.0], 3);
+        assert!(u.iter().any(|v| v.abs() > 0.5));
+        let slip = slip_velocity(&m, &u);
+        assert!(slip < 1e-9, "disk at {center:?}: slip velocity {slip:e}");
+    }
+}
+
+/// The flux of the inflow edge on a no-slip side wall leaves through the one free edge behind it, and
+/// the flow leaves through the outflow face up to the side wall. Those edges belong to the cut faces
+/// of a body on the wall.
+#[test]
+fn the_wall_condition_holds_next_to_an_inflow_and_an_outflow() {
+    use deep_causality_cfd::{Inflow, Outflow};
+    use deep_causality_topology::Primitive;
+    for center in [3.4, 9.0] {
+        let disk = Primitive::ball([center, 0.0], 1.6);
+        let m = lattice_around([12, 8], [false, false], disk);
+        let zones = (
+            Inflow::new(0, false, 1.0).unwrap(),
+            Outflow::new(0, true).unwrap(),
+        );
+        let solver = DecNsSolver::with_zones(&m, NU, 0.05, zones).unwrap();
+        let u = after_a_uniform_seed(&m, &solver, [1.0, 0.5], 3);
+        let slip = slip_velocity(&m, &u);
+        assert!(slip < 1e-8, "body at {center}: slip velocity {slip:e}");
+    }
+}
+
+/// A body cut on another spacing has its surface outside the cells of the solver's geometry.
+#[test]
+fn a_body_cut_on_another_spacing_is_refused() {
+    use deep_causality_physics::PhysicsErrorEnum;
+    use deep_causality_topology::Primitive;
+    let lattice = LatticeComplex::<2, f64>::new([8, 8], [true, true]);
+    let disk = Primitive::ball([4.1, 3.9], 1.7);
+    let cut_on = CubicalReggeGeometry::uniform(1.0);
+    let registry = CutCellRegistry::from_primitive(&lattice, &cut_on, &disk).unwrap();
+    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let metric = CubicalReggeGeometry::uniform(0.5).with_cut_cells(registry);
+    let m = Manifold::from_cubical_with_metric(lattice, data, metric, 0);
+    let error = DecNsSolver::new(&m, NU, 0.1, None).unwrap_err();
+    assert!(
+        matches!(&error.0, PhysicsErrorEnum::TopologyError(why) if why.contains("no-slip rows")),
+        "{error:?}"
+    );
 }

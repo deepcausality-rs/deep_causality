@@ -14,7 +14,8 @@ use deep_causality_algebra::RealField;
 use deep_causality_num::{Float106, FromPrimitive};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
-    ChainComplex, CubicalReggeGeometry, DecStencilTables, HasHodgeStar, LatticeComplex, Manifold,
+    ChainComplex, CubicalReggeGeometry, CutCellRegistry, DecStencilTables, HasHodgeStar,
+    LatticeComplex, Manifold, Primitive,
 };
 
 // ---------------------------------------------------------------------------
@@ -190,6 +191,22 @@ fn stencils_match_generic_3d_anisotropic_and_graded() {
     ] {
         assert_all_operators_match(&manifold_with_metric(lattice.clone(), metric), 57);
     }
+}
+
+/// A periodic channel of spacing 0.5 with an immersed disk in it.
+fn channel_with_a_disk() -> Manifold<LatticeComplex<2, f64>, f64> {
+    let lattice = LatticeComplex::<2, f64>::new([10, 9], [true, false]);
+    let metric = CubicalReggeGeometry::uniform(0.5);
+    let disk = Primitive::ball([2.1, 1.9], 0.9);
+    let registry = CutCellRegistry::from_primitive(&lattice, &metric, &disk)
+        .unwrap()
+        .with_cell_merging(0.25);
+    manifold_with_metric(lattice, metric.with_cut_cells(registry))
+}
+
+#[test]
+fn stencils_match_generic_around_an_immersed_body() {
+    assert_all_operators_match(&channel_with_a_disk(), 61);
 }
 
 /// Four axes are the fewest at which the vorticity's dual is itself a 2-form, so that both halves
@@ -419,6 +436,11 @@ fn convective_vector_adjoint_identity_3d_torus_anisotropic() {
         CubicalReggeGeometry::per_axis([0.5, 1.0, 0.25]),
     );
     assert_convective_vector_adjoint_identity(&m, 223, 1e-13);
+}
+
+#[test]
+fn convective_vector_adjoint_identity_around_an_immersed_body() {
+    assert_convective_vector_adjoint_identity(&channel_with_a_disk(), 229, 1e-13);
 }
 
 #[test]

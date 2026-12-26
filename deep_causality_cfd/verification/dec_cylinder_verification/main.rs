@@ -9,8 +9,8 @@
 //!
 //! - **west `Inflow`** (uniform wall-normal Dirichlet `U`),
 //! - **east `Outflow`** (pressure-reference, zero-gradient — the net-flux open-boundary projection),
-//! - **far-field `SlipWall` top/bottom** (no penetration, zero shear — so the lateral boundaries do
-//!   not confine the wake), and
+//! - **`SlipWall` top/bottom** (no penetration, zero shear: no boundary layer on the lateral
+//!   boundaries, but they still confine the stream), and
 //! - the **immersed cut cylinder** (`CutCellRegistry::from_primitive`, exact clipped volumes +
 //!   apertures; its no-slip is the **aperture-resolved** cut-face tangential constraint by default,
 //!   or the staircase solid-incident set with `STAIRCASE=1` for the side-by-side comparison).
@@ -29,14 +29,16 @@
 //! - The wake probe (transverse velocity ~1.5 D downstream) gives the shedding **Strouhal**
 //!   `St = f·D/U`. Reference: Williamson `St(Re=100) ≈ 0.164`.
 //! - The **cycle-mean drag** `C_d = F_x / (½ U² D)`, averaged over the developed (second-half)
-//!   window and split into the **pressure** force (`pressure_surface_force` over the static pressure
-//!   from `pressure_diagnostic`) and the **viscous (friction)** force (`viscous_surface_force`),
-//!   with the lift `C_l` and the `C_d` swing. Reference: `C_d(Re=100) ≈ 1.314–1.370`, the spread
-//!   of the eight published 2-D laminar values Parvar et al. (2023, arXiv:2303.09262) tabulate in
-//!   their Table 1. The directory README's gate-result section quotes the same band. Dröge & Verstappen (2005), Table II, is the secondary reference, for the
-//!   pressure/friction split only: their cut-cell result is `C_d = 1.24 = 0.93` pressure `+ 0.31`
-//!   friction, so friction is ≈ 25 % of `C_d`. That `1.24` is a single low-side cut-cell datum. It
-//!   is not the reference band and is no longer used as its lower edge.
+//!   window, with the lift `C_l`, the `C_d` swing and the split of `DecNsSolver::body_force`: the
+//!   **pressure** at the wall integrated over the cut faces, and the **friction** as the reversed
+//!   reaction of the no-slip condition. Reference: `C_d(Re=100) ≈ 1.314–1.370`, the spread of the eight
+//!   published 2-D laminar values Parvar et al. (2023, arXiv:2303.09262) tabulate in their Table 1.
+//!   Dröge & Verstappen (2005), Table II, is the reference for the split: `C_d = 1.24 = 0.93`
+//!   pressure `+ 0.31` friction, so friction is ≈ 25 % of `C_d`.
+//!
+//! The published values describe a cylinder in an unbounded stream. The slip walls and the inflow
+//! of a small domain raise both `St` and `C_d`; the directory README lists the values by domain and
+//! by grid.
 //!
 //! ## Scope
 //!
@@ -65,32 +67,30 @@ const PERTURB_SIGMA: f64 = 0.75;
 
 // ── Acceptance bounds ─────────────────────────────────────────────────────────────────────────
 //
-// Evidence class: **tripwire**, not reference. The affordable default (8 cells/D) is below
-// reference-grid quality. `St` sits outside the published value: 0.1712 vs Williamson 0.164,
-// +4.4 %. `C_d` lands inside the published band, 1.351 in 1.314–1.370, but for the wrong reason: the
-// split is pressure 1.179 + friction 0.172, so friction is ≈ 13 % of `C_d` against the ≈ 25 % of
-// the reference, and the total agrees by cancellation. Gating against the published bands at this
-// resolution would fail a correctly-working solver on `St` and would reward that cancellation on
-// `C_d`, so these bounds are pinned around the measured default and detect regression only. The
-// published values are printed next to the measurement so the offset stays visible and is never
-// read as agreement.
+// Evidence class: **tripwire**, not reference. The published values describe an unbounded stream;
+// the affordable default (12×12 D, 8 cells/D) confines the flow, which raises both measurements:
+// `St` 0.1783 vs Williamson 0.164, +8.7 %, and `C_d` 1.806 vs the band 1.314–1.370. The split is
+// pressure 1.304 + friction 0.502, so friction is ≈ 28 % of `C_d` against the reference's ≈ 25 %. A
+// gate against the published values would fail a correct solver in this domain, so the bounds are
+// pinned around the measured default and detect regression only. The published values are printed
+// next to the measurement so the offset stays visible and is never read as agreement.
 //
 // Width is set by cross-platform floating-point sensitivity of a 1500-step nonlinear march, not by
 // measurement precision (the run is deterministic on one machine). Provisional: tighten once the
 // nightly CI job has established the x86_64-vs-arm64 spread.
 //
-// Reference condition only — the bands describe Re = 100. At any other `RE_D` the harness reports
-// the measurement and states the gate is not applicable rather than passing it silently.
-/// Reynolds number the published bands describe.
-const REFERENCE_RE_D: f64 = 100.0;
-/// Pinned Strouhal band (tripwire), ~±11 % around the measured 0.1712.
-const ST_TRIPWIRE: (f64, f64) = (0.152, 0.190);
-/// Pinned drag-coefficient band (tripwire), ~±10 % around the measured 1.351.
-const CD_TRIPWIRE: (f64, f64) = (1.21, 1.48);
+// Default case only: the bounds are pinned from it. In any other case the harness reports the
+// measurement and states that the gate does not apply rather than passing it silently.
+/// The case parameters that move `St` and `C_d`, at their defaults: `RE_D`, `CELLS_PER_D`, `LX_D`,
+/// `LY_D`, `STEPS`, `MERGE`, `CFL`.
+const DEFAULT_CASE: [f64; 7] = [100.0, 8.0, 12.0, 12.0, 1500.0, 0.25, 0.4];
+/// Pinned Strouhal band (tripwire), ~±11 % around the measured 0.1783.
+const ST_TRIPWIRE: (f64, f64) = (0.159, 0.198);
+/// Pinned drag-coefficient band (tripwire), ~±10 % around the measured 1.806.
+const CD_TRIPWIRE: (f64, f64) = (1.63, 1.98);
 /// Published references, printed beside the measurement. Williamson (1996) for `St`. For `C_d`, the
 /// spread of the eight published 2-D laminar values at Re = 100 that Parvar et al. (2023,
-/// arXiv:2303.09262) tabulate in their Table 1; the directory README's gate-result section quotes the
-/// same band.
+/// arXiv:2303.09262) tabulate in their Table 1.
 /// Dröge & Verstappen (2005), Table II, is the secondary reference for the pressure/friction split
 /// only: `C_d = 1.24 = 0.93 + 0.31`, i.e. friction ≈ 25 %.
 const ST_REFERENCE: f64 = 0.164;
@@ -323,19 +323,40 @@ fn main() {
     let st = report_strouhal(&probe_series, diameter, U);
     let cd = report_drag_mean(&drag_samples);
 
-    if !verify(st, cd, re_d, cells_per_d) {
+    let case = [
+        re_d,
+        cells_per_d as f64,
+        lx_d,
+        ly_d,
+        steps as f64,
+        merge_fraction,
+        cfl,
+    ];
+    if !verify(
+        st,
+        cd,
+        re_d,
+        cells_per_d,
+        case == DEFAULT_CASE && !staircase,
+    ) {
         std::process::exit(1);
     }
 }
 
 /// Self-verification (exit nonzero on break). Gates that the case actually shed and produced a
-/// developed-window drag, and — at the reference Reynolds number only — that `St` and `C_d` sit
-/// inside their pinned tripwire bands.
+/// developed-window drag, and, in the default case only, that `St` and `C_d` sit inside their
+/// pinned tripwire bands.
 ///
 /// BREAKING CONDITIONS: a march that never sheds leaves `st = None` and fails gate 1; a march that
 /// diverges exits before reaching here (see the step loop); a solver change that moves `St` or
 /// `C_d` more than ~10 % fails gate 3 or 4.
-fn verify(st: Option<f64>, cd: Option<f64>, re_d: f64, cells_per_d: usize) -> bool {
+fn verify(
+    st: Option<f64>,
+    cd: Option<f64>,
+    re_d: f64,
+    cells_per_d: usize,
+    is_default: bool,
+) -> bool {
     let mut ok = true;
     println!("\n--- isolated-cylinder gates (Re_D = {re_d}, {cells_per_d} cells/D) ---");
 
@@ -357,12 +378,10 @@ fn verify(st: Option<f64>, cd: Option<f64>, re_d: f64, cells_per_d: usize) -> bo
         }
     }
 
-    // 3-4. Reference-condition bands. Applied only at Re = 100, which is what the published
-    // references describe; a Reynolds ladder run reports without gating rather than passing
-    // silently against a band that does not describe it.
-    if (re_d - REFERENCE_RE_D).abs() > f64::EPSILON {
+    // 3-4. The pinned bands describe the default case.
+    if !is_default {
         println!(
-            "  [SKIP] St / C_d bands describe Re = {REFERENCE_RE_D}; not applicable at Re = {re_d}"
+            "  [SKIP] the St and C_d bands are pinned from the default case; not applicable here"
         );
         return ok;
     }
@@ -371,7 +390,7 @@ fn verify(st: Option<f64>, cd: Option<f64>, re_d: f64, cells_per_d: usize) -> bo
         let pass = v > ST_TRIPWIRE.0 && v < ST_TRIPWIRE.1;
         println!(
             "  [{}] [tripwire] St {v:.4} in [{}, {}]  (reference: Williamson {ST_REFERENCE}, \
-             measured is {:+.1} % — this grid is below reference quality)",
+             measured is {:+.1} % — the reference is an unbounded stream)",
             if pass { "PASS" } else { "FAIL" },
             ST_TRIPWIRE.0,
             ST_TRIPWIRE.1,
@@ -384,7 +403,7 @@ fn verify(st: Option<f64>, cd: Option<f64>, re_d: f64, cells_per_d: usize) -> bo
         let pass = v > CD_TRIPWIRE.0 && v < CD_TRIPWIRE.1;
         println!(
             "  [{}] [tripwire] C_d {v:.3} in [{}, {}]  (reference band: 2-D laminar consensus \
-             {:.2}–{:.2}, measured is {:+.1} % relative to the band top)",
+             {:.2}–{:.2} in an unbounded stream, measured is {:+.1} % relative to the band top)",
             if pass { "PASS" } else { "FAIL" },
             CD_TRIPWIRE.0,
             CD_TRIPWIRE.1,

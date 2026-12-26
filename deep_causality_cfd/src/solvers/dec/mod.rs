@@ -8,7 +8,7 @@
 //! **Supported boundary configurations.** Fully periodic (the default, and the
 //! only one the spectral viscous option supports); wall-bounded with no-slip and
 //! a prescribed moving-wall lift; free-slip walls; immersed cut-cell bodies
-//! (aperture-resolved by default, staircase as the fallback); and open
+//! (no-slip at the cut faces by default, staircase as the fallback); and open
 //! inflow/outflow with a pressure reference on the outflow face. The zones live
 //! in [`boundary`] and are folded into the rate's constrained projection.
 //!
@@ -48,7 +48,8 @@
 //!   per-step evaluation is infallible and composes directly with
 //!   `deep_causality_calculus::Rk4`.
 //! - [`DecNsSolver`]: configuration, the projected step, run loops,
-//!   initial-condition seeding, and the opt-in pressure diagnostic.
+//!   initial-condition seeding, the opt-in pressure diagnostic, and the force
+//!   on an immersed body ([`DecNsSolver::body_force`]).
 //! - [`StepOutput`] / [`RunOutput`]: per-step and per-run results carrying
 //!   the diagnostics the step already computed.
 //! - [`diagnostics`]: DEC-native integral observables (energy, enstrophy,
@@ -56,8 +57,8 @@
 //! - [`boundary`]: the zone types listed above (no-slip and moving wall,
 //!   free-slip, inflow, outflow, body force) and the `BoundaryZone` hooks the
 //!   solver folds.
-//! - [`surface_force`]: cut-cell surface observables (viscous and pressure
-//!   traction, wall heat flux).
+//! - [`surface_force`]: cut-cell surface integrals of a given field (viscous
+//!   and pressure traction, wall heat flux).
 //! - [`energy_budget`]: the per-term energy budget used by the stability
 //!   diagnostic.
 //! - [`spectral_diffusion`]: the opt-in spectral viscous evaluation (fully

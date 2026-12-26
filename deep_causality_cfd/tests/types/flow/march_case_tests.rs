@@ -567,8 +567,8 @@ fn the_drag_split_needs_a_body() {
 
 #[test]
 fn the_drag_coefficient_is_normalized_by_the_body_diameter() {
-    // C = F / (½ U² d) at unit density, with F the friction force on the final state.
-    use deep_causality_cfd::viscous_surface_force;
+    // C = F / (½ U² d) at unit density, with F the force on the final state.
+    use deep_causality_cfd::DecNsSolver;
 
     let (radius, u_ref, nu) = (1.7, 3.0, 0.02);
     let mesh = || {
@@ -594,11 +594,12 @@ fn the_drag_coefficient_is_normalized_by_the_body_diameter() {
     let state = report.final_field().expect("final field").to_vec();
     let edges = CausalTensor::new(state.clone(), vec![state.len()]).unwrap();
     let manifold = mesh().manifold().expect("geometry");
-    let registry = mesh().cut_registry().expect("cut cells").expect("a body");
-    let force = viscous_surface_force(&manifold, &registry, &edges, nu).unwrap()[0];
-    assert!(force.abs() > 1e-6, "{force}");
+    let solver = DecNsSolver::new(&manifold, nu, 0.05, None).unwrap();
+    let state = solver.seed_from_edge_integrals(&edges).unwrap();
+    let (_, force) = solver.body_force(&state).unwrap();
+    assert!(force[0].abs() > 1e-6, "{force:?}");
 
-    let expected = force / (0.5 * u_ref * u_ref * (radius + radius));
+    let expected = force[0] / (0.5 * u_ref * u_ref * (radius + radius));
     let friction = *report.series("drag_friction").unwrap().last().unwrap();
     assert!(
         (friction / expected - 1.0).abs() < 1e-12,

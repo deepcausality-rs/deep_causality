@@ -5,8 +5,8 @@ measuring the shedding **Strouhal** number against the Williamson lineage and th
 coefficient** against the 2-D unconfined laminar consensus band (see "What it reports" below).
 
 The domain is external flow: **west `Inflow`** (uniform `U`), **east `Outflow`** (pressure-reference,
-zero-gradient), **far-field `SlipWall`** top and bottom (so the lateral boundaries do not confine the
-wake), and the **immersed cut cylinder**. The cylinder comes from `CutCellRegistry::from_primitive`,
+zero-gradient), **`SlipWall`** top and bottom (no boundary layer on the lateral boundaries, but they
+still confine the stream), and the **immersed cut cylinder**. The cylinder comes from `CutCellRegistry::from_primitive`,
 which gives exact clipped volumes and apertures. Its no-slip is **aperture-resolved** by default: the
 wall condition is the tangential cut-face constraint at the wetted surface inside each cut cell
 (`add-aperture-resolved-noslip`), enforced on the marched state through the weighted Leray projector,
@@ -21,14 +21,41 @@ to stderr.
 - **Strouhal** `St = f·D/U` from the wake probe's mean-crossing rate. Williamson gives
   `St(Re=100) ≈ 0.164`.
 - **Drag** `C_d = F_x / (½ U² D)`, the **cycle mean** over the developed (second-half) window, split
-  into the **pressure** force (`pressure_surface_force` over the static pressure from
-  `pressure_diagnostic`) and the **viscous (friction)** force (`viscous_surface_force`); the lift
+  into the two parts of `DecNsSolver::body_force`: the **pressure** force, integrated over the wetted
+  cut faces, and the **friction** force, the reversed reaction that enforces no-slip. The lift
   `C_l` and the `C_d` swing are reported alongside. Reference `C_d(Re=100) ≈ 1.314–1.370`, the spread
   of the eight published 2-D laminar values Parvar et al. (2023, arXiv:2303.09262) tabulate in their
-  Table 1; the gate-result section below quotes the same band. Dröge–Verstappen (2005),
+  Table 1. Dröge–Verstappen (2005),
   Table II, is the secondary reference, for the pressure/friction split only: their cut-cell result
   is `C_d = 1.24 = 0.93` pressure `+ 0.31` friction, so friction is ≈ 25 % of `C_d`. That `1.24` is
-  a single low-side cut-cell datum, not the lower edge of the band.
+  a single low-side cut-cell datum, not the lower edge of the band. These references describe an
+  unbounded stream; the next section measures what the finite domain adds.
+
+## Domain and grid study
+
+`Re = 100`, aperture-resolved no-slip, `MERGE=0.25`, `CFL=0.4`; `CG_TOL=1e-6` except in the default
+case. The comparison column is a separate finite-difference solver (staggered grid, cylinder imposed
+by volume-fraction forcing) run on the same domain and boundary conditions, at the resolution in
+parentheses. That solver and the position study below are
+not part of this repository, so their numbers are external and only support the reading of the table.
+
+| Domain | Cells/D | `St` | `C_d` (pressure + friction) | Comparison `St` | Comparison `C_d` |
+|---|---|---|---|---|---|
+| 8×8 D | 8 | 0.191 | 2.068 | | |
+| 8×8 D | 12 | 0.198 | 1.953 (1.595 + 0.359) | | |
+| 8×8 D | 16 | 0.203 | 1.835 (1.359 + 0.477) | 0.208 (32) | 1.842 (32) |
+| 12×12 D (default) | 8 | 0.178 | 1.806 (1.304 + 0.502) | 0.189 (32) | 1.593 (32) |
+| 12×12 D | 16 | 0.186 | 1.621 (1.191 + 0.430) | 0.189 (32) | 1.593 (32) |
+| 24×24 D | 8 | 0.162 | 1.563 (1.116 + 0.447) | 0.174 (16) | 1.368 (16) |
+
+- **Domain.** The slip walls and the uniform inflow confine the stream and raise both numbers. Behr,
+  Hastreiter, Mittal & Tezduyar (1995), *Comput. Methods Appl. Mech. Engrg.* 123:309–316, measure the
+  same trend with the lateral distance at `Re = 100`: `C_d` falls from 1.46 to 1.37 and `St` from
+  0.171 to 0.162 between their nearest and farthest boundary.
+- **Grid.** At 8 cells/D the drag is 13–14 % above the comparison solver on the 12×12 D and 24×24 D
+  domains. At 16 cells/D it is within 2 % on the 8×8 D and 12×12 D domains.
+- **Position.** The total drag varies by about ±2 % with the position of the cylinder relative to the
+  grid lines, and the friction share by up to about ±12 % on coarse grids.
 
 ## Symmetry breaking
 
@@ -83,8 +110,7 @@ with `CG_TOL` over a short run, more as the run lengthens). The remaining levers
   `max|u| ≈ 1.9 U` around the cylinder, so the advective limit binds near `CFL ≈ 0.45`. Keep
   `CFL ≤ 0.4`; a larger value aborts at step 0 with an advective CFL violation.
 - **`LX_D` / `LY_D`** trade cells against confinement: shrinking them cuts cost, but too small a
-  `LY_D` raises `St` (≈12 % blockage at `LY_D=8` measurably lifts it). The default `LY_D=12` (≈8 %
-  blockage) is a compromise; widen toward 16–20 for a Williamson-comparable, near-unconfined `St`.
+  `LY_D` raises `St` and `C_d`; the domain study above lists the amounts.
 - **`MERGE=0.5`** improves the cut-cell conditioning, so each CG solve converges in fewer iterations.
 
 The **staircase** shedding threshold is **~24 cells/D**: at `CELLS_PER_D` = 12 and 16 the staircase
@@ -100,8 +126,7 @@ STAIRCASE=1 CELLS_PER_D=24 LX_D=16 LY_D=12 STEPS=3500 CFL=0.4 CG_TOL=1e-6 \
 
 The aperture-resolved no-slip sheds at a **lower** resolution than the staircase: it places the wall
 at the true surface and sharpens separation. The gate is a sustained street at **16 cells/D**,
-where the staircase stays steady, with `St` toward `0.164` and `C_d` toward the reference. Run the pair
-at the same grid and compare `v_probe` (the aperture-resolved one is the default; no flag):
+where the staircase stays steady. Run the pair at the same grid and compare `v_probe` (the aperture-resolved one is the default; no flag):
 
 ```text
 # Aperture-resolved (default) at the target threshold:
@@ -113,26 +138,12 @@ STAIRCASE=1 CELLS_PER_D=16 LX_D=16 LY_D=16 STEPS=4000 CFL=0.4 CG_TOL=1e-6 \
   cargo run --release -p deep_causality_cfd --example dec_cylinder_verification > re100_16_staircase.csv
 ```
 
-**Gate result (June 2026).** The pair above was run at 16 cells/D, `LY_D=16`, to a developed state
-(`STEPS=4000`, t=100). Reference window (2-D laminar, unconfined; the published values Parvar et al.
-2023 tabulate in their Table 1): `St ≈ 0.164–0.167`, mean `C_d ≈ 1.314–1.370`, `C_L,rms ≈ 0.222–0.235`,
-`θ_sep ≈ 117.4–118.9°`; friction ≈ 25 % of `C_d` (Dröge & Verstappen 2005, Table II).
-
-| body                | 16/D shedding | `St` | cycle-mean `C_d` |
-|---------------------|---------------|------|------------------|
-| staircase           | **none**: wake decays to a steady residual `v_probe ≈ -0.0069` (flat from t≈20 to t=100) | n/a (printed `0.244` is the crossing-detector on 7th-decimal noise) | `1.356` (p `0.704` + f `0.652`), swing `[1.356, 1.356]`, a **steady-flow** value, not the shedding mean |
-| **aperture-resolved** | **sustained von-Kármán street**, saturated limit cycle (amplitude ≈ 0.41) | **`0.171`** (period `T ≈ 5.835`) | **`1.246`** (p `1.078` + f `0.167`), `C_l ≈ 0.010`, swing `[1.238, 1.254]` |
-
-The aperture-resolved no-slip **sheds at 16/D where the staircase stays steady**. `St ≈ 0.171` is
-~4 % above `0.164`; most of that is the `LY_D=16` (≈ 6.25 %) blockage, so the blockage-corrected
-method error is ~1–2 %. The drag is **acceptable but not
-DNS-grade at this coarse grid**: cycle-mean `C_d ≈ 1.246` is **~5 % below** the `1.314–1.370` band
-(it matches only the low-side cut-cell value of Dröge–Verstappen 1.24). The integrated drag is close
-for the wrong reason: the pressure/friction split is off (friction ≈ 13 % here versus the ~25 %
-reference; pressure over, friction under), which points at wall-shear under-resolution at 16/D. The
-drag oscillates physically (`C_d` swing `±0.008`, `C_l ≈ 0.01`). The staircase's `St`/`C_d` are
-**steady-flow artifacts** (zero `C_d` swing, `C_l = 0`, friction `0.652` ≈ 48 %: the staircase
-wall mis-estimates shear, and the body never sheds).
+**Recorded pair (June 2026), superseded.** `re100_16_resolved.*` and `re100_16_staircase.*` hold this
+pair as an earlier revision computed it, with other no-slip rows and with friction read from one
+velocity sample per cut face. Their `St`, `C_d` and split are not results of the current code; the
+domain and grid study above holds the current values. The pair still documents the threshold: the
+aperture-resolved body sheds a sustained street at 16 cells/D, the staircase body decays to a steady
+wake, and the `St` printed for the staircase is the crossing detector on numerical noise.
 
 A defensible accuracy claim needs a **grid-convergence study** (16→24→32/D, Richardson-extrapolated)
 plus `C_L,rms` / `θ_sep` / `C_pb`, sketched in `openspec/notes/archive/cfd/cfd-validation-plan.md`.
@@ -167,14 +178,10 @@ threshold: at `CELLS_PER_D` = 12 and
 is ~1–2 cells: under-resolved, so the discrete scheme is effectively sub-critical and the trigger's
 perturbation decays), while at **24 cells/D a marginal von-Kármán street develops** (early transient
 `St ≈ 0.21`). A domain-width experiment (24/D at `LY_D=8` vs a wider domain) moved `St` only from
-~0.21 to ~0.22, so **blockage is not the dominant `St` error** at these widths: the staircase wall and
-the marginal resolution are. The **aperture-resolved no-slip**
-(`add-aperture-resolved-noslip`, the default here) targets that error by placing the wall at the true
-surface. At 16 cells/D the aperture-resolved body sheds a sustained limit cycle with `St ≈ 0.171`
-(~4 % high, mostly `LY_D=16` blockage) and cycle-mean `C_d ≈ 1.246` (~5 % below the consensus band),
-while the staircase body stays steady (see the gate-result table above). The threshold drop from
-~24/D to ~16/D is the accuracy gain; warm-starting both the φ and λ blocks offsets the per-step cost
-of the weighted projection, and trimming `STEPS` to the developed window cuts wall-clock time.
+~0.21 to ~0.22 for the staircase body. The **aperture-resolved no-slip** (the default here) places the
+wall at the true surface and sheds a sustained limit cycle from 8 cells/D on. Warm-starting both the φ
+and λ blocks offsets the per-step cost of the weighted projection, and trimming `STEPS` to the developed
+window cuts wall-clock time.
 
 ## A note on `--features parallel`
 

@@ -15,16 +15,16 @@ threshold (~24 cells/D → ~16 cells/D), and moves Strouhal/drag toward referenc
 
 The system SHALL derive the immersed no-slip / no-penetration constraint of a `Cut` cell from that
 cell's cut-geometry — its `CutFaceFragment`s (each carrying a `(D−1)`-area and an outward unit
-normal) and its per-axis apertures — rather than from the binary "edge incident to a `Solid` cell"
+normal) and their centroids — rather than from the binary "edge incident to a `Solid` cell"
 test. The derived constraint SHALL represent the wall condition at the wetted sub-cell surface, so
 that the discrete body follows the immersed surface continuously rather than as an axis-aligned
 stair-step.
 
 #### Scenario: A cut cell constrains from its fragment, not its whole edge ring
 
-- **WHEN** a registry contains a `Cut` cell with a non-empty fragment set and non-trivial apertures
-- **THEN** the immersed constraint derived for that cell is a function of the fragment area, the
-  fragment outward normal, and the cell's apertures
+- **WHEN** a registry contains a `Cut` cell with a non-empty fragment set
+- **THEN** the immersed constraint derived for that cell is a function of the fragment areas,
+  outward normals and centroids, and of the sides of the cell
 - **AND** it is not the unconditional zeroing of every edge incident to the cell
 
 #### Scenario: Fully-fluid and fully-solid cells are unaffected by the cut-face path
@@ -32,6 +32,35 @@ stair-step.
 - **WHEN** a cell is full `Fluid` (every aperture 1, no fragments) or full `Solid` (every aperture 0)
 - **THEN** the cut-face derivation contributes no partial constraint for that cell
 - **AND** a full `Solid` cell still pins its interior to zero (no flow inside the body)
+
+### Requirement: Cut-face rows read the velocity at the surface
+
+Each cut-face row SHALL evaluate one component of the velocity at the area-weighted centroid of the cell's fragments, from the edges of that cell alone.
+
+The edge unknowns are line integrals over the edges; the row coefficients are interpolation weights.
+The component along each axis is interpolated multilinearly across the other axes and carried along
+its own axis from the middle of the edges to the centroid, with the derivative that the no-slip
+condition and the circulation of the cell determine. A cell whose fragments face each other has no
+common wall normal and uses the interpolation alone. The row holds the mean of the fragments of a
+cell at rest, not each fragment: a cell with several separate walls is under-resolved. The apertures
+SHALL NOT enter the weights. A fragment whose centroid lies outside its cell SHALL be refused with
+an error.
+
+#### Scenario: A planar wall holds a linear shear at rest
+
+- **WHEN** a planar wall `n·x = d` of any inclination and offset cuts a cell of a uniform, per-axis or
+  graded lattice, and the edges carry the exact line integrals of `u = (n·x − d) a` with `a ⊥ n`
+- **THEN** every row of the cell evaluates to zero, to the rounding of the scalar type
+
+#### Scenario: A constant velocity is read as it is
+
+- **WHEN** the edges of a cut cell with equal sides carry a constant velocity
+- **THEN** the weights along each axis sum to that axis' component of the row's direction
+
+#### Scenario: A centroid outside its cell is refused
+
+- **WHEN** a registry holds a fragment whose centroid lies outside its cell by more than rounding
+- **THEN** the derivation returns an error and no rows
 
 ### Requirement: No-penetration and no-slip at the wetted surface
 

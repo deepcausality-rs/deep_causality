@@ -454,7 +454,7 @@ impl<const D: usize, R: RealField + FromPrimitive> CutCellRegistry<D, R> {
 /// Physical vertex coordinates per axis for a separable (tensor-product) grid: `nodes[a][i]`
 /// is the coordinate of the `i`-th grid line along axis `a`. Built from the geometry's
 /// per-axis lengths (unit / uniform / per-axis) or its per-edge graded lengths.
-fn separable_node_coords<const D: usize, R: RealField, S: SignatureMarker>(
+pub(super) fn separable_node_coords<const D: usize, R: RealField, S: SignatureMarker>(
     complex: &LatticeComplex<D, R>,
     geom: &CubicalReggeGeometry<D, R, S>,
 ) -> Result<Vec<Vec<R>>, TopologyError> {

@@ -9,7 +9,7 @@ Accuracy vs bond: immersed cylinder, drag from the penalization contraction
   bond <=  24   C_d = 23.7577   |dC_d| = 1.89e-11   interior_max|u| = 4.22e-2   divergence = 5.47e-14
 
 finest bond 24: C_d = 23.7577, interior max|u| = 4.22e-2 (free-stream 1.0)
-DEC isolated-cylinder cross-reference (Re 100): C_d ~ 1.345 — disclaimed for periodic blockage
+DEC isolated-cylinder cross-reference (Re 100): C_d ~ 1.806 — disclaimed for periodic blockage
 
 Parameter ladders at bond cap 24 (the axes that move the reported drag)
   eta ladder — the Brinkman eta -> 0 limit (Angot, Bruneau & Fabrie 1999):

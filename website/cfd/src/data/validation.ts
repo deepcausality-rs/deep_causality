@@ -113,21 +113,21 @@ export const validation: ValidationRecord[] = [
     target: 'dec_cylinder_verification',
     family: 'DEC',
     status: 'quantitative',
-    headline: 'Shedding frequency, as a Strouhal number, 0.1714 against 0.164–0.165 (+4.3%), and mean drag coefficient 1.246 against 1.314–1.370 (−5%).',
-    shortfall: 'Acceptable but not reference quality at 16 cells per diameter, and the committed capture predates the harness move and was not regenerated.',
-    problem: 'Flow past an isolated circular cylinder, 2-D and laminar, Re_D = 100, at 16 cells per diameter (D). The wall condition is applied at the true cylinder surface inside the grid cells it cuts (aperture-resolved cut cells).',
+    headline: 'Shedding frequency, as a Strouhal number, 0.186, and mean drag coefficient 1.621 in a domain of 12 by 12 diameters, against 0.189 and 1.593 from a separate solver on the same domain.',
+    shortfall: 'The published values describe an unbounded stream and are not reached in this domain, and the default 8 cells per diameter overstates the drag by 13%.',
+    problem: 'Flow past a circular cylinder, 2-D and laminar, Re_D = 100, at 16 cells per diameter (D) in a domain of 12 by 12 D with slip walls. The wall condition is applied at the true cylinder surface inside the grid cells it cuts (aperture-resolved cut cells).',
     reference:
       'Williamson (1996); Dröge & Verstappen (2005); Lehmkuhl, Rodríguez, Borrell & Oliva (2013). Drag band: the eight published values Parvar et al. (2023, arXiv:2303.09262) tabulate in their Table 1.',
     measured: [
-      { quantity: 'Strouhal St', computed: '0.1714', expected: '0.164–0.165', delta: '+4.3% on the band' },
-      { quantity: 'Mean drag C_d', computed: '1.246', expected: '1.314–1.370', delta: '−5%' },
-      { quantity: 'C_d split (pressure + friction)', computed: '1.078 + 0.167', expected: 'friction ≈ 25%', delta: 'friction 13%' },
-      { quantity: 'Lift C_l, drag swing', computed: '0.010, [1.238, 1.254]', expected: 'sustained limit cycle', delta: 'amplitude ≈ 0.41' },
+      { quantity: 'Strouhal St', computed: '0.186', expected: '0.164–0.165 unbounded', delta: '−1% against the separate solver (0.189)' },
+      { quantity: 'Mean drag C_d', computed: '1.621', expected: '1.314–1.370 unbounded', delta: '+2% against the separate solver (1.593)' },
+      { quantity: 'C_d split (pressure + friction)', computed: '1.191 + 0.430', expected: 'friction ≈ 25%', delta: 'friction 27%' },
+      { quantity: 'Lift C_l, drag swing', computed: '0.004, [1.607, 1.634]', expected: 'sustained limit cycle', delta: 'sustained' },
     ],
     command:
-      'CELLS_PER_D=16 LX_D=16 LY_D=16 STEPS=4000 CFL=0.4 CG_TOL=1e-6 cargo run --release -p deep_causality_cfd --example dec_cylinder_verification',
+      'CELLS_PER_D=16 STEPS=3000 CG_TOL=1e-6 cargo run --release -p deep_causality_cfd --example dec_cylinder_verification',
     caveat:
-      'The committed capture predates the harness moving into deep_causality_cfd. It was taken under the former crate and example names at an earlier revision and has not been regenerated, so it is not the output of the code in the tree today. The figures in this record come from that 16 cells/D output, re100_16_resolved.txt. The default run (8 cells/D, 1500 steps) has its own committed baseline.txt, with St 0.1710 and C_d 1.342. All four pass or fail bounds in the harness are tripwires pinned from its own output, and the published values print beside each measurement. Acceptable but not reference quality at this grid. The integrated drag is close for the wrong reason: the pressure/friction split is off, with friction at 13% against the ~25% reference, so at 8 cells/D the total lands inside the reference band by cancellation. Most of the +4.3% Strouhal excess is LY_D = 16 blockage (the cross-stream domain height, ≈6.25%), leaving ~1–2% method error. A defensible accuracy claim needs a grid-convergence study (16→24→32/D, Richardson-extrapolated) plus C_L,rms, θ_sep and C_pb. Its staircase companion at the same 16 cells/D (a stair-stepped wall in place of cut cells) does not shed at all: the wake decays to a steady residual. That run\'s printed St 0.2444 is therefore the crossing detector firing on 7th-decimal noise, and its C_d 1.356 is a steady-flow value rather than a cycle mean. The aperture-resolved cut cells are what produce a sustained street here.',
+      'The published values describe a cylinder in an unbounded stream. The slip walls and the inflow of the 12 by 12 D domain confine the flow and raise both numbers, so the direct comparison is with a separate finite-difference solver on the same domain, at 32 cells per diameter. That solver is not part of the repository. The default run (8 cells/D, 1500 steps) has its own committed baseline.txt, with St 0.178 and C_d 1.806, 13% above the separate solver. In a 24 by 24 D domain the 8 cells/D run gives St 0.162 and C_d 1.563. All pass or fail bounds in the harness are tripwires pinned from the default run, and the published values print beside each measurement. The committed re100_16 captures come from an earlier revision and are superseded. A defensible accuracy claim needs a grid-convergence study (16→24→32/D, Richardson-extrapolated) plus C_L,rms, θ_sep and C_pb. A stair-stepped wall in place of cut cells does not shed at 16 cells/D: the wake decays to a steady residual.',
     hasArtifact: true,
   },
   {
@@ -218,7 +218,7 @@ export const validation: ValidationRecord[] = [
     shortfall: 'The committed run fails two of its five gates, it ran at 32² where the harness now runs 256² by hand, and the absolute drag is not an isolated-cylinder value.',
     problem: 'Cylinder in a periodic free stream at 32². Brinkman volume penalization (a resistance term that brings the flow to rest inside the body) holds the body, and the drag is computed as a tensor-train contraction.',
     reference:
-      'Angot, Bruneau & Fabrie (1999), Numer. Math. 81, 497–520. Cross-reference: the DEC cylinder target at C_d ≈ 1.345.',
+      'Angot, Bruneau & Fabrie (1999), Numer. Math. 81, 497–520. Cross-reference: the DEC cylinder target at C_d ≈ 1.806.',
     measured: [
       { quantity: 'C_d convergence |ΔC_d|, bond 16 → 24', computed: '1.89e-11', expected: '0 (converged)', delta: 'gate: relative ≤ 0.10' },
       { quantity: 'Interior max |u| (no-slip)', computed: '4.22e-2', expected: '0', delta: '4% of free stream' },
@@ -235,12 +235,12 @@ export const validation: ValidationRecord[] = [
     target: 'dec_cylinder_wake_verification',
     family: 'DEC',
     status: 'invariant',
-    headline: 'Velocity divergence stays at 3.334e-15, and the event log holds all 80 entries expected for 40 sensor dropouts.',
+    headline: 'Velocity divergence stays at 3.322e-15, and the event log holds all 80 entries expected for 40 sensor dropouts.',
     shortfall: 'An internal-consistency check with no quantitative reference, in a confined channel.',
     problem: 'Cylinder in a confined channel, periodic in x. A noisy sensor stream sets the speed of the top wall and drops out every 50 steps, and the run logs each dropout.',
     reference: 'None quantitative; an internal-consistency exercise.',
     measured: [
-      { quantity: 'Max divergence residual', computed: '3.334e-15', expected: '0', delta: 'tol 1e-6' },
+      { quantity: 'Max divergence residual', computed: '3.322e-15', expected: '0', delta: 'tol 1e-6' },
       { quantity: 'EffectLog entries under dropout', computed: '80', expected: '80 (2 × 40)', delta: 'exact' },
     ],
     command: 'cargo run --release -p deep_causality_cfd --example dec_cylinder_wake_verification',

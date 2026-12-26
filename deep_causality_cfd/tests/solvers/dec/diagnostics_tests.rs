@@ -15,7 +15,9 @@ use deep_causality_cfd::{
 };
 use deep_causality_num::{BFloat16, Float106, FromPrimitive};
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{ChainComplex, CubicalReggeGeometry, LatticeComplex, Manifold};
+use deep_causality_topology::{
+    ChainComplex, CubicalReggeGeometry, CutCellRegistry, LatticeComplex, Manifold, Primitive,
+};
 
 fn unit_manifold2<R>(n: usize) -> Manifold<LatticeComplex<2, R>, R>
 where
@@ -473,4 +475,100 @@ fn a_per_edge_metric_shorter_than_the_edge_set_is_refused() {
         let err = result.unwrap_err();
         assert!(err.to_string().contains("80 edge lengths"), "{err}");
     }
+}
+
+/// `m` with the body `body` cut out of it.
+fn cut_out<const D: usize>(
+    m: Manifold<LatticeComplex<D, f64>, f64>,
+    body: Primitive<D, f64>,
+    merging: Option<f64>,
+) -> Manifold<LatticeComplex<D, f64>, f64> {
+    let (lattice, metric) = (m.complex().clone(), m.metric().unwrap().clone());
+    let mut registry = CutCellRegistry::from_primitive(&lattice, &metric, &body).unwrap();
+    if let Some(floor) = merging {
+        registry = registry.with_cell_merging(floor);
+    }
+    let total: usize = (0..=D).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    Manifold::from_cubical_with_metric(lattice, data, metric.with_cut_cells(registry), 0)
+}
+
+#[test]
+fn the_maximum_speed_ignores_the_values_inside_a_body() {
+    // On the periodic lattice the disk crosses the seam; on the open one it stands on a wall.
+    for (periodic, center) in [([true, true], [0.1, 0.2]), ([false, false], [2.3, 0.0])] {
+        for merging in [None, Some(0.5)] {
+            let dx = [0.5, 0.4];
+            let m = lattice::<2, f64>([12, 13], periodic, dx);
+            let m = cut_out(m, Primitive::ball(center, 1.3), merging);
+            let mut u = edges_of(&m, dx, |_| [3.0, 4.0]).into_vec();
+            let solid = m
+                .metric()
+                .unwrap()
+                .cut_registry()
+                .unwrap()
+                .solid_incident_edges(m.complex());
+            assert!(!solid.is_empty());
+            for edge in solid {
+                u[edge] = 100.0;
+            }
+            let len = u.len();
+            let u = CausalTensor::new(u, vec![len]).unwrap();
+            let speed = dec_max_speed(&m, &u).unwrap();
+            assert!(
+                (speed - 5.0).abs() < 1e-12,
+                "{periodic:?}, merging {merging:?}: max|u| = {speed}"
+            );
+        }
+    }
+}
+
+/// `u = (y, 0)` over a floor between two grid lines: the maximum is on the domain wall. Below the
+/// floor, `u = (−10y, 0)` with `y` from the floor counts only on lines in the fluid.
+#[test]
+fn the_maximum_speed_counts_the_domain_walls_next_to_a_body() {
+    let dx = [0.5, 0.25];
+    for floor in [0.55, 0.7] {
+        let m = lattice::<2, f64>([5, 9], [false, false], dx);
+        let m = cut_out(m, Primitive::halfspace([0.0, 1.0], floor), None);
+        let u = edges_of(&m, dx, |x| {
+            let y = x[1] - floor;
+            [if y > 0.0 { y } else { -10.0 * y }, 0.0]
+        });
+        let speed = dec_max_speed(&m, &u).unwrap();
+        assert!((speed - (2.0 - floor)).abs() < 1e-12, "max|u| = {speed}");
+    }
+}
+
+/// The floor lies in a cell four times as high as the one above it, a quarter below the grid line
+/// `y = 4`. The line is in the fluid, although less than half of the volume around it is.
+#[test]
+fn the_maximum_speed_counts_a_grid_line_in_the_fluid_of_a_graded_grid() {
+    let lattice = LatticeComplex::<2, f64>::new([4, 4], [false, false]);
+    let lengths: Vec<f64> = lattice
+        .iter_cells(1)
+        .map(|e| {
+            if e.orientation() == 2 && e.position()[1] == 0 {
+                4.0
+            } else {
+                1.0
+            }
+        })
+        .collect();
+    let metric = CubicalReggeGeometry::from_edge_lengths(lengths);
+    let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
+    let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
+    let m = Manifold::from_cubical_with_metric(lattice, data, metric, 0);
+    let m = cut_out(m, Primitive::halfspace([0.0, 1.0], 3.0), None);
+    let u: Vec<f64> = m
+        .complex()
+        .iter_cells(1)
+        .map(|e| match (e.orientation(), e.position()[1]) {
+            (1, line) => [100.0, 5.0, 1.0, 1.0][line],
+            _ => 0.0,
+        })
+        .collect();
+    let len = u.len();
+    let speed = dec_max_speed(&m, &CausalTensor::new(u, vec![len]).unwrap()).unwrap();
+    assert!((speed - 5.0).abs() < 1e-12, "max|u| = {speed}");
 }

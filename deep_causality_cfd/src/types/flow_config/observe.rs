@@ -63,8 +63,9 @@ impl<const D: usize, R: CfdScalar> Observe<D, R> {
     }
 
     /// Collect the drag and lift coefficient series on the immersed body, with `u_ref`
-    /// the free-stream reference speed. Requires the mesh to carry an immersed body;
-    /// `run` errors otherwise.
+    /// the free-stream reference speed. The force is
+    /// [`DecNsSolver::body_force`](crate::DecNsSolver::body_force), at one CG solve per sample.
+    /// Requires a mesh whose immersed body cuts at least one cell; `run` errors otherwise.
     pub fn drag(mut self, u_ref: R) -> Self {
         self.drag = Some(u_ref);
         self
@@ -72,8 +73,7 @@ impl<const D: usize, R: CfdScalar> Observe<D, R> {
 
     /// Also collect the **pressure** and **viscous (friction)** contributions to the drag
     /// coefficient, as the series `"drag_pressure"` and `"drag_friction"` alongside the combined
-    /// `"drag"`. Both come from the same surface integrations the combined coefficient is summed
-    /// from, so they add to it by construction.
+    /// `"drag"`, which is their sum.
     ///
     /// Requires [`drag`](Self::drag); off by default, so an existing report is unchanged.
     pub fn drag_split(mut self) -> Self {

@@ -5,9 +5,10 @@
 
 //! The DEC-native incompressible Navier–Stokes solver: owns the
 //! physics configuration, borrows the manifold, and exposes the projected
-//! step, the run loops, initial-condition seeding, and the opt-in
-//! pressure diagnostic. See the parent module doc for the formulation.
+//! step, the run loops, initial-condition seeding, the opt-in pressure
+//! diagnostic, and the force on an immersed body. See the parent module doc for the formulation.
 
+mod body_force;
 pub(in crate::solvers::dec) mod no_slip;
 mod pressure;
 mod run;
@@ -193,7 +194,7 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
         solver.rate.apply_slip(&slip);
 
         // Fold the zone-supplied constrained edges. After the slip un-pin, so an explicitly
-        // supplied constraint is not removed by a free-slip zone (union, per `recompute_rate_constrained`).
+        // supplied constraint is not removed by a free-slip zone (union, per `recompute_constraints`).
         let mut constrained = alloc::vec::Vec::new();
         zones.collect_constrained_edges(manifold, &mut constrained);
         require_cells("constrained set", "edge", constrained.iter().copied(), n1)?;
@@ -347,9 +348,9 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
     /// cut star) is unchanged; only the no-slip mechanism flips, so a side-by-side run isolates the
     /// effect of the aperture-resolved wall on shedding / Strouhal / drag.
     ///
-    /// The call rebuilds the no-slip set from the lattice and the body. Edges that a zone set
-    /// released ([`Self::with_zones`]: free-slip and outflow faces, inflow edges) are pinned again.
-    /// Without such zones and without `Cut` cells the call changes nothing.
+    /// Edges that a zone set released ([`Self::with_zones`]: free-slip and outflow faces, inflow
+    /// edges) stay released, except the edges of the body on a free-slip or outflow face, which stay
+    /// pinned. Without `Cut` cells the call changes nothing.
     pub fn with_staircase_noslip(mut self) -> Self {
         self.rate.set_staircase_noslip();
         self

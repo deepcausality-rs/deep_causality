@@ -212,6 +212,16 @@ where
             .expect("Diagonal triplets always satisfy CSR validity for square shape.")
     }
 
+    /// The fraction of the cell's dual that lies in the domain and in the fluid: the factor by
+    /// which [`HasHodgeStar::hodge_star_matrix`] scales the entry of `cell`. It is the wetted
+    /// fraction of an attached cut-cell registry, and the axis-aligned wall clip without one.
+    pub(crate) fn dual_clip(&self, complex: &LatticeComplex<D, R>, cell: &LatticeCell<D>) -> R {
+        match &self.cut_registry {
+            Some(registry) => registry.dual_fluid_fraction(self, complex, cell),
+            None => axis_boundary_clip(complex, cell),
+        }
+    }
+
     /// Cut-cell-aware Hodge ⋆ at grade `k`: identical to
     /// [`HasHodgeStar::hodge_star_matrix`] except the per-cell dual clip is the **continuous
     /// wetted fraction** ([`CutCellRegistry::dual_fluid_fraction`]) instead of the integer
@@ -261,12 +271,7 @@ where
         // cut-cell registry is attached, in which case it is that registry's continuous wetted
         // fraction — so an immersed body flows through every star consumer (stencils, Leray,
         // codifferential) transparently. An empty registry reduces to the wall clip exactly.
-        let build = || match &self.cut_registry {
-            Some(registry) => self.build_star_diagonal(complex, k, &|cell| {
-                registry.dual_fluid_fraction(self, complex, cell)
-            }),
-            None => self.build_star_diagonal(complex, k, &|cell| axis_boundary_clip(complex, cell)),
-        };
+        let build = || self.build_star_diagonal(complex, k, &|cell| self.dual_clip(complex, cell));
 
         let shape = *complex.shape();
         let periodic = *complex.periodic();
@@ -296,7 +301,7 @@ where
 /// quarter, 3D wall corners eighth. Periodic axes never clip. This is the integer special
 /// case the cut-cell [`CutCellRegistry::dual_fluid_fraction`] generalises to a continuous
 /// wetted fraction.
-pub(crate) fn axis_boundary_clip<const D: usize, R: RealField>(
+fn axis_boundary_clip<const D: usize, R: RealField>(
     complex: &LatticeComplex<D, R>,
     cell: &LatticeCell<D>,
 ) -> R {

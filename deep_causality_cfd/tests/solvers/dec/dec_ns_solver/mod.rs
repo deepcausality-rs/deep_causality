@@ -4,6 +4,8 @@
  */
 
 #[cfg(test)]
+pub mod body_force_tests;
+#[cfg(test)]
 pub mod dec_ns_solver_tests;
 #[cfg(test)]
 pub mod no_slip_tests;

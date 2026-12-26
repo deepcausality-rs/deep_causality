@@ -16,7 +16,7 @@ that cites it, so an uncited PDF shows up.
 | `kirkpatrick2003.pdf` | Kirkpatrick et al. (2003) | `src/solvers/dec/surface_force.rs` |
 | `Droege2005.pdf` | Dröge & Verstappen (2005) | `verification/dec_cylinder_verification/` (St and C_d reference bands) |
 | `mohamed2016.pdf` | Mohamed, Hirani & Samtaney (2016), "Discrete exterior calculus discretization of incompressible Navier–Stokes equations over surface simplicial meshes", J. Comput. Phys. 312:175–191 | `src/solvers/dec/mod.rs` (the DEC NS formulation this solver follows, on a periodic lattice complex rather than a surface simplicial mesh) |
-| `mittal2005.pdf` | Mittal & Iaccarino (2005), "Immersed Boundary Methods", Annu. Rev. Fluid Mech. 37:239–261 | `src/solvers/qtt/immersed_2d.rs` (the immersed-boundary method class the Brinkman penalization belongs to) |
+| `mittal2005.pdf` | Mittal & Iaccarino (2005), "Immersed Boundary Methods", Annu. Rev. Fluid Mech. 37:239–261 | `src/solvers/qtt/immersed_2d.rs` (the immersed-boundary method class the Brinkman penalization belongs to); `cut_face_constraints` in `deep_causality_topology` (the wall condition by interpolation at the surface) |
 
 ## Cited in code, PDF not yet present
 
@@ -33,6 +33,9 @@ states; confirm each against the published record when adding the file.
 - **Kazeev & Khoromskij (2012)**, "Low-Rank Explicit QTT Representation of the Laplace Operator and Its
   Inverse", SIAM Journal on Matrix Analysis and Applications 33(3), 742–758, doi:10.1137/100820479.
   Cited by `src/tensor_bridge/mod.rs` for the QTT finite-difference operator construction.
+- **Lai & Peskin (2000)**, "An Immersed Boundary Method with Formal Second-Order Accuracy and Reduced
+  Numerical Viscosity", Journal of Computational Physics 160:705–719. Cited by
+  `src/solvers/dec/dec_ns_solver/body_force.rs` for the drag as the reversed boundary force.
 
 Other references cited in prose without a PDF here (Park, RAM-C II, Millikan–White, Ghia 1982,
 Taylor & Green 1937, Sod 1978, Gourianov et al. 2022) are named at their use sites with enough
