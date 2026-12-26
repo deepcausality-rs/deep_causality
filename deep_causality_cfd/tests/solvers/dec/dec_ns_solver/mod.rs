@@ -8,6 +8,8 @@ pub mod body_force_tests;
 #[cfg(test)]
 pub mod dec_ns_solver_tests;
 #[cfg(test)]
+pub mod immersed_constraint_tests;
+#[cfg(test)]
 pub mod no_slip_tests;
 #[cfg(test)]
 pub mod pressure_tests;

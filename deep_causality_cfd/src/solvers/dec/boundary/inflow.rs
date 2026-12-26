@@ -27,6 +27,9 @@ use super::boundary_zone::{BoundaryZone, require_wall_axis};
 ///
 /// The inflow holds its value where the face meets one no-slip side wall. On the line where two
 /// no-slip side walls meet (3D) the wall value holds, because no free edge could carry the flux on.
+///
+/// `DecNsSolver::with_zones` refuses an immersed body that the inflow runs into, that is one that
+/// reaches the first cells behind the face.
 #[derive(Debug, Clone, Copy)]
 pub struct Inflow<const D: usize, R: DecNsScalar> {
     wall_axis: usize,
