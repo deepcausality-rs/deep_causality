@@ -64,7 +64,7 @@ All three readings above are `L = 5` readings. Whether they carry over to `L = 8
 ## Honest reading of the absolute C_d
 
 The absolute `C_d` reported here is **not** an isolated-cylinder value. The DEC harness measures
-`C_d ≈ 1.345` at `Re = 100`. The two differ for these reasons:
+`C_d ≈ 1.806` at `Re = 100`. The two differ for these reasons:
 
 - **Reynolds mismatch.** The shipped constants put this case at `Re_D = 37.7`, not at the `Re = 100`
   of the DEC cross-reference, so the numbers differ in Reynolds number as well as in domain and
@@ -107,5 +107,5 @@ on a broken gate. At the shipped `L = 8` the run takes hours.
 - **Angot, P., Bruneau, C.-H. & Fabrie, P.** (1999). *A penalization method to take into account obstacles
   in incompressible viscous flows.* Numer. Math. **81**, 497–520 — the Brinkman volume-penalization method.
 - **Peddinti et al.** (2024), Commun. Phys. **7**, 135 — MPS incompressible NS around immersed objects.
-- DEC isolated-cylinder cross-reference: `verification/dec_cylinder_verification` (`C_d ≈ 1.345` at
+- DEC isolated-cylinder cross-reference: `verification/dec_cylinder_verification` (`C_d ≈ 1.806` at
   `Re = 100`). This QTT case runs at `Re_D = 37.7`, so the two are not the same flow.

@@ -21,6 +21,7 @@
 //! assembly is exposed separately for cross-validation and the pressure
 //! diagnostic.
 
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -30,8 +31,8 @@ use deep_causality_num::FromPrimitive;
 use deep_causality_tensor::CausalTensor;
 
 use deep_causality_topology::{
-    ChainComplex, CubicalReggeGeometry, DecStencilTables, HasHodgeStar, HodgeDecomposeOptions,
-    LatticeComplex, LerayProjection, Manifold,
+    ChainComplex, CubicalReggeGeometry, CutFaceConstraint, DecStencilTables, HasHodgeStar,
+    HodgeDecomposeOptions, LatticeComplex, LerayProjection, Manifold,
 };
 
 use crate::solvers::dec::DecNsScalar;
@@ -39,6 +40,9 @@ use crate::solvers::dec::spectral_diffusion::SpectralDiffusion;
 use deep_causality_physics::BodyForceOneForm;
 use deep_causality_physics::PhysicsError;
 use deep_causality_physics::VelocityOneForm;
+
+/// Values on some of the edges: `(edge index, value)`.
+type EdgeValues<R> = Vec<(usize, R)>;
 
 /// The rate field `u♭ ↦ −½[i_u(du♭) − G*_ω u] − ν Δ_dR u♭ + g♭` on a
 /// metric-bearing lattice manifold, periodic or wall-bounded. The convective term is the
@@ -94,6 +98,11 @@ pub struct DecNsRate<'m, const D: usize, R: DecNsScalar> {
     /// bit-unchanged; on wall-bounded lattices `project_raw` routes through
     /// the constrained Leray projector instead.
     no_slip: super::dec_ns_solver::no_slip::NoSlipConstraint<R>,
+    /// [`NoSlipConstraint::reduced_rows`](super::dec_ns_solver::no_slip::NoSlipConstraint::reduced_rows)
+    /// of `no_slip`.
+    cut_face_rows: Vec<CutFaceConstraint<R>>,
+    /// The edges a free-slip or outflow face released from the no-slip set.
+    slip_edges: Vec<usize>,
     /// Open-boundary inflow edges (a prescribed Dirichlet velocity): pinned to zero **rate** in
     /// the per-stage projection (so the velocity holds its prescribed value), and flux-counted in
     /// the velocity re-entry projection. Empty on closed domains.
@@ -243,7 +252,7 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
                  term contracts a grade-2 vorticity), got D = {D}"
             )));
         }
-        require_metric("DecNsRate", manifold)?;
+        let metric = require_metric("DecNsRate", manifold)?;
         if !nu.is_finite() {
             return Err(PhysicsError::NumericalInstability(
                 "DecNsRate: viscosity must be finite".into(),
@@ -260,11 +269,9 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
 
         // The constrained-edge set: wall-tangential edges plus, when the geometry carries a
         // cut-cell registry, the immersed body's no-slip / no-penetration edges.
-        let cut_registry = manifold.metric().and_then(|m| m.cut_registry());
-        // Aperture-resolved immersed no-slip by default (auto-on when the body has Cut cells);
-        // `set_staircase_noslip` flips to the staircase set for the validation comparison.
-        let no_slip =
-            super::dec_ns_solver::no_slip::NoSlipConstraint::new(complex, cut_registry, true);
+        // A body with Cut cells is resolved at its surface; `set_staircase_noslip` flips to the
+        // staircase set for the validation comparison.
+        let no_slip = super::dec_ns_solver::no_slip::NoSlipConstraint::new(complex, metric)?;
 
         // Wall-bounded acceptance (the wall-bounded-ns capability): every wall axis must carry
         // at least two vertex layers (an extent-1 wall axis has no 2-cells and no interior to
@@ -325,8 +332,7 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
             ws: RefCell::new(ws),
         });
 
-        let rate_constrained = no_slip.edges().to_vec();
-        Ok(Self {
+        let mut rate = Self {
             manifold,
             nu: Cell::new(nu),
             body_force,
@@ -334,14 +340,18 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
             engine,
             spectral: None,
             no_slip,
+            cut_face_rows: Vec::new(),
+            slip_edges: Vec::new(),
             inflow_edges: alloc::vec::Vec::new(),
             reference_vertices: alloc::vec::Vec::new(),
             zone_constrained: alloc::vec::Vec::new(),
-            rate_constrained,
+            rate_constrained: Vec::new(),
             warm_start: false,
             proj_warm: RefCell::new(None),
             proj_warm_lambda: RefCell::new(None),
-        })
+        };
+        rate.recompute_constraints();
+        Ok(rate)
     }
 
     /// Enable or disable projection warm start (off by default). Disabling clears the cached guess
@@ -376,30 +386,33 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
         self.no_slip.remove_edges(&inflow);
         self.inflow_edges = inflow;
         self.reference_vertices = reference;
-        self.recompute_rate_constrained();
+        self.recompute_constraints();
     }
 
     /// Free-slip un-pin: remove `slip` edges from the no-slip set (a free-slip wall frees its
-    /// tangential edges) and recompute the per-stage rate constraint. A no-op when `slip` is empty.
+    /// tangential edges, except those inside an immersed body) and recompute the per-stage rate
+    /// constraint. A no-op when `slip` is empty.
     pub(in crate::solvers::dec) fn apply_slip(&mut self, slip: &[usize]) {
         if slip.is_empty() {
             return;
         }
-        self.no_slip.remove_edges(slip);
-        self.recompute_rate_constrained();
+        self.no_slip.release_wall(slip);
+        self.slip_edges.extend_from_slice(slip);
+        self.recompute_constraints();
     }
 
     /// Switch the immersed body to the **staircase** no-slip (drop the aperture-resolved cut-face
     /// rows, pin the full solid-incident edge ring) — the validation-comparison / fallback path. The
     /// geometry (cut volumes, apertures, cut star) is unchanged; only the no-slip mechanism flips.
-    /// The set is rebuilt from the lattice and the body, so edges released by `apply_slip` or
-    /// `set_open_boundary` are pinned again.
+    /// Edges released by `apply_slip` or `set_open_boundary` stay released.
     pub(in crate::solvers::dec) fn set_staircase_noslip(&mut self) {
         let complex = self.manifold.complex();
         let cut_registry = self.manifold.metric().and_then(|m| m.cut_registry());
         self.no_slip =
-            super::dec_ns_solver::no_slip::NoSlipConstraint::new(complex, cut_registry, false);
-        self.recompute_rate_constrained();
+            super::dec_ns_solver::no_slip::NoSlipConstraint::staircase(complex, cut_registry);
+        self.no_slip.release_wall(&self.slip_edges);
+        self.no_slip.remove_edges(&self.inflow_edges);
+        self.recompute_constraints();
     }
 
     /// Attaches the constrained edges a boundary-zone set supplies through
@@ -412,10 +425,11 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
         edges.sort_unstable();
         edges.dedup();
         self.zone_constrained = edges;
-        self.recompute_rate_constrained();
+        self.recompute_constraints();
     }
 
-    /// Recompute the per-stage rate constraint `no_slip ∪ inflow ∪ zone_constrained`.
+    /// Recompute the per-stage rate constraint `no_slip ∪ inflow ∪ zone_constrained` and the
+    /// cut-face rows.
     ///
     /// **Union is the composition rule**, and it is the rule already in force between `no_slip` and
     /// `inflow`: a constrained edge is one pinned to zero rate, so pinning it twice is idempotent and
@@ -424,13 +438,18 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
     /// `no_slip`. Zone-supplied constraints are folded in after that removal and are not subject to
     /// it, so an explicitly supplied constraint outranks a structural un-pin: a zone asserting an
     /// edge is pinned is making a positive claim, where free-slip is a relaxation of a default.
-    fn recompute_rate_constrained(&mut self) {
+    fn recompute_constraints(&mut self) {
         let mut rate_constrained = self.no_slip.edges().to_vec();
         rate_constrained.extend_from_slice(&self.inflow_edges);
         rate_constrained.extend_from_slice(&self.zone_constrained);
         rate_constrained.sort_unstable();
         rate_constrained.dedup();
         self.rate_constrained = rate_constrained;
+        self.cut_face_rows = self.no_slip.reduced_rows(
+            self.manifold.complex(),
+            &self.inflow_edges,
+            &self.reference_vertices,
+        );
     }
 
     /// The open-boundary inflow (prescribed) edges; empty on closed domains.
@@ -453,10 +472,8 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
     /// The aperture-resolved weighted cut-face rows the immersed no-slip constrains (empty unless an
     /// immersed body with `Cut` cells is attached). Shared with the seed and re-entry projections so
     /// the body no-slip holds on the *state*, not only on the per-stage rate.
-    pub(in crate::solvers::dec) fn no_slip_rows(
-        &self,
-    ) -> &[deep_causality_topology::CutFaceConstraint<R>] {
-        self.no_slip.rows()
+    pub(in crate::solvers::dec) fn no_slip_rows(&self) -> &[CutFaceConstraint<R>] {
+        &self.cut_face_rows
     }
 
     /// Opt into the spectral evaluation of the viscous term (fully
@@ -540,6 +557,47 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
         let projection = self.project_raw(&raw, opts)?;
         let (projected, potential) = projection.into_parts();
         Ok((VelocityOneForm::from_raw(projected), potential))
+    }
+
+    /// The reaction of the immersed body's no-slip on the flow at state `u`, reversed: the pairs
+    /// `(e, M₁[e]·(r − dφ − ∂u/∂t)[e])` of the edges the body constrains, with the rate `r` before
+    /// the projection and the potential `φ`, which is returned as well.
+    ///
+    /// # Errors
+    /// As [`Self::eval_projected`].
+    pub(in crate::solvers::dec) fn body_reaction(
+        &self,
+        u: &VelocityOneForm<R>,
+        opts: &HodgeDecomposeOptions<R>,
+    ) -> Result<(EdgeValues<R>, CausalTensor<R>), PhysicsError> {
+        self.check_edge_count(u)?;
+        let raw = self.eval_unprojected(u);
+        let (rate, potential) = self.project_raw(&raw, opts)?.into_parts();
+        let gradient = self
+            .manifold
+            .exterior_derivative_of(potential.as_slice(), 0);
+        let mass = self.manifold.hodge_star_of(&vec![R::one(); self.n1], 1);
+        let reaction = self
+            .body_edges()
+            .into_iter()
+            .map(|e| {
+                let residual =
+                    raw.as_tensor().as_slice()[e] - gradient.as_slice()[e] - rate.as_slice()[e];
+                (e, mass.as_slice()[e] * residual)
+            })
+            .collect();
+        Ok((reaction, potential))
+    }
+
+    /// The edges the immersed body constrains, by a pin or by a cut-face row, in ascending order.
+    fn body_edges(&self) -> BTreeSet<usize> {
+        let rows = self.cut_face_rows.iter().flat_map(|r| r.entries());
+        self.no_slip
+            .body_pins()
+            .iter()
+            .copied()
+            .chain(rows.map(|&(e, _)| e))
+            .collect()
     }
 
     /// Rejects a state seeded on another lattice.
@@ -654,7 +712,7 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsRate<'m, D, R> {
         // The aperture-resolved cut-face rows (empty unless an immersed body with Cut cells is
         // attached, in which case the weighted projector delegates to the binary path bit-identically
         // — so periodic / wall-only / staircase paths are unchanged).
-        let rows = self.no_slip.rows();
+        let rows = &self.cut_face_rows;
         if !self.warm_start {
             return self
                 .manifold

@@ -21,14 +21,38 @@ to stderr.
 - **Strouhal** `St = f·D/U` from the wake probe's mean-crossing rate. Williamson gives
   `St(Re=100) ≈ 0.164`.
 - **Drag** `C_d = F_x / (½ U² D)`, the **cycle mean** over the developed (second-half) window, split
-  into the **pressure** force (`pressure_surface_force` over the static pressure from
-  `pressure_diagnostic`) and the **viscous (friction)** force (`viscous_surface_force`); the lift
+  into the two parts of `DecNsSolver::body_force`: the **pressure** force, integrated over the wetted
+  cut faces, and the **friction** force, the reversed reaction that enforces no-slip. The lift
   `C_l` and the `C_d` swing are reported alongside. Reference `C_d(Re=100) ≈ 1.314–1.370`, the spread
   of the eight published 2-D laminar values Parvar et al. (2023, arXiv:2303.09262) tabulate in their
   Table 1; the gate-result section below quotes the same band. Dröge–Verstappen (2005),
   Table II, is the secondary reference, for the pressure/friction split only: their cut-cell result
   is `C_d = 1.24 = 0.93` pressure `+ 0.31` friction, so friction is ≈ 25 % of `C_d`. That `1.24` is
-  a single low-side cut-cell datum, not the lower edge of the band.
+  a single low-side cut-cell datum, not the lower edge of the band. These references describe an
+  unbounded stream; the next section measures what the finite domain adds.
+
+## Domain and grid study
+
+`Re = 100`, aperture-resolved no-slip, `MERGE=0.25`, `CFL=0.4`. The comparison column is a separate
+finite-difference solver (staggered grid, cylinder imposed by volume-fraction forcing) run on the same domain and
+boundary conditions, at the resolution in parentheses.
+
+| Domain | Cells/D | `St` | `C_d` (pressure + friction) | Comparison `St` | Comparison `C_d` |
+|---|---|---|---|---|---|
+| 8×8 D | 8 | 0.191 | 2.068 | | |
+| 8×8 D | 12 | 0.198 | 1.953 (1.595 + 0.359) | | |
+| 8×8 D | 16 | 0.203 | 1.835 (1.359 + 0.477) | 0.208 (32) | 1.842 (32) |
+| 12×12 D (default) | 8 | 0.178 | 1.806 (1.304 + 0.502) | 0.189 (32) | 1.593 (32) |
+| 24×24 D | 8 | 0.162 | 1.563 (1.116 + 0.447) | 0.174 (16) | 1.368 (16) |
+
+- **Domain.** The slip walls and the uniform inflow confine the stream and raise both numbers. Behr,
+  Hastreiter, Mittal & Tezduyar (1995), *Comput. Methods Appl. Mech. Engrg.* 123:309–316, measure the
+  same trend with the lateral distance at `Re = 100`: `C_d` falls from 1.46 to 1.37 and `St` from
+  0.171 to 0.162 between their nearest and farthest boundary.
+- **Grid.** At 8 cells/D the drag is 13–14 % above the comparison solver on the 12×12 D and 24×24 D
+  domains. On the 8×8 D domain it is within 1 % at 16 cells/D.
+- **Position.** The total drag varies by about ±2 % with the position of the cylinder relative to the
+  grid lines, and the friction share by up to about ±12 % on coarse grids.
 
 ## Symmetry breaking
 

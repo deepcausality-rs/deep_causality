@@ -13,6 +13,8 @@
 //! the cut cells, plus the drag/lift coefficient helper. Both are read-only on a field snapshot;
 //! neither is on the per-step hot path.
 //!
+//! The force a solver exerts on its body is [`DecNsSolver::body_force`](super::DecNsSolver::body_force).
+//!
 //! # References
 //! * G. K. Batchelor, "An Introduction to Fluid Dynamics," Cambridge University Press (1967), for
 //!   the stress on a surface, the force coefficient and the heat flux.
@@ -140,8 +142,10 @@ pub(in crate::solvers::dec) fn axis_spacing<const D: usize, R: DecNsScalar>(
 /// Unlike a central difference straddling the cut (which mixes fluid and solid-side nodes over a
 /// full cell), this reads the gradient from the wall to the first fluid sample over the actual
 /// perpendicular distance, so it is exact on a no-slip linear shear and far better at a curved wall.
-/// It remains a read-only diagnostic, resolution-bound at the body — meaningfully checked against
-/// the reference drag, not a fast analytic gate.
+///
+/// The gradient is an average over about one cell, so the result **underestimates the friction when
+/// the boundary layer is thinner than about a cell**. For the friction in a marched flow use
+/// [`DecNsSolver::body_force`](super::DecNsSolver::body_force), which reads no gradient at the wall.
 ///
 /// # Errors
 /// * `PhysicsError::NumericalInstability` when `mu` or a fragment centroid is not finite.
@@ -411,7 +415,7 @@ pub fn wall_heat_flux<const D: usize, R: DecNsScalar>(
 ///
 /// # Errors
 /// As [`stencil`].
-fn sample_scalar<const D: usize, R: DecNsScalar>(
+pub(in crate::solvers::dec) fn sample_scalar<const D: usize, R: DecNsScalar>(
     temperature: &BTreeMap<[usize; D], R>,
     p: &[R; D],
     dx: &[R; D],

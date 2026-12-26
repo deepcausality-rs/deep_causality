@@ -55,7 +55,7 @@ pub const SMOOTH_CELLS: f64 = 2.0;
 
 /// Committed DEC isolated-cylinder drag at Re 100 (`dec_cylinder_verification`) — the **cross-reference**
 /// (disclaimed: the periodic penalized box is not the DEC inflow/outflow/far-field configuration).
-pub const DEC_CD_REF: f64 = 1.345;
+pub const DEC_CD_REF: f64 = 1.806;
 
 /// Lift an exact `f64` specification into the working precision.
 pub fn ft(x: f64) -> FloatType {

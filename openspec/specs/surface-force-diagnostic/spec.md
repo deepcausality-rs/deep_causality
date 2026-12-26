@@ -76,14 +76,18 @@ The marching pipeline's drag observable SHALL offer an opt-in that reports the *
 **viscous (friction)** contributions to the drag coefficient as separate series, alongside the
 combined series it already emits.
 
-The split SHALL come from the same `pressure_surface_force` and `viscous_surface_force` integrations
-the combined coefficient is summed from, so the two contributions add to the combined value by
-construction and no second force path exists. The opt-in SHALL require an immersed body, as the
-combined drag observable already does, and SHALL be off by default so existing reports are unchanged.
+The split SHALL be the two parts of `DecNsSolver::body_force` that the combined coefficient is summed
+from: the pressure at the wall integrated over the cut-face fragments, and the reversed reaction of
+the no-slip condition as the friction. The opt-in SHALL require an immersed body with a cut face, as
+the combined drag observable does, and SHALL be off by default.
 
 This makes the pressure/friction ratio a reportable quantity of the configured march. It is the split
-the isolated-cylinder rung compares against Dröge & Verstappen (2005), Table II, and it was
-previously reachable only by calling the two surface-force functions directly.
+the isolated-cylinder rung compares against Dröge & Verstappen (2005), Table II.
+
+#### Scenario: The friction is exact in a shear flow over a cut wall
+
+- **WHEN** a steady Couette flow runs over an immersed flat wall that cuts its cells at any fraction
+- **THEN** the friction equals the viscosity times the shear times the wall area, to rounding
 
 #### Scenario: The split sums to the combined coefficient
 

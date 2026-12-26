@@ -21,7 +21,7 @@
 use alloc::format;
 
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{ChainComplex, LatticeComplex, Manifold};
+use deep_causality_topology::{ChainComplex, LatticeCell, LatticeComplex, Manifold};
 
 use crate::solvers::dec::DecNsScalar;
 use crate::solvers::dec::dec_ns_rate::require_metric;
@@ -120,6 +120,8 @@ pub fn dec_helicity<const D: usize, R: DecNsScalar>(
 
 /// Maximum pointwise speed: `sharp` recovers vertex vectors
 /// (layout `vertex * D + axis`), the maximum Euclidean norm is returned.
+/// Vertices inside an immersed body do not count: next to its surface they
+/// carry the extension of the flow that vanishes at the wall, not a flow speed.
 ///
 /// # Errors
 /// * `PhysicsError::TopologyError` wrapping a `sharp` failure (wrong edge
@@ -136,15 +138,43 @@ pub fn dec_max_speed<const D: usize, R: DecNsScalar>(
         .sharp(edge_form)
         .map_err(|e| PhysicsError::TopologyError(format!("sharp failed: {e}")))?;
     let v = vertex_vectors.as_slice();
+    let complex = manifold.complex();
+    let registry = manifold.metric().and_then(|m| m.cut_registry());
+    // The cells around a vertex form a box about it. With equal cells, a plane surface leaves at least
+    // half of the box wet exactly when the vertex is in the fluid. On a domain boundary only the cells of the domain
+    // count, which gives the same answer for a surface perpendicular to the boundary.
+    let is_in_the_fluid = |vertex: &LatticeCell<D>| {
+        registry.is_none_or(|registry| {
+            let (mut wet, mut whole) = (R::zero(), R::zero());
+            for corner in 0..1usize << D {
+                let mut base = *vertex.position();
+                let inside = (0..D).all(|a| {
+                    let extent = complex.shape()[a];
+                    if (corner >> a) & 1 == 1 {
+                        if base[a] == 0 && !complex.periodic()[a] {
+                            return false;
+                        }
+                        base[a] = (base[a] + extent - 1) % extent;
+                    }
+                    complex.periodic()[a] || base[a] + 1 < extent
+                });
+                if inside {
+                    wet += registry.top_cell_fluid_fraction(complex, base);
+                    whole += R::one();
+                }
+            }
+            wet + wet >= whole
+        })
+    };
     let mut max_sq = R::zero();
-    for chunk in v.as_chunks::<D>().0 {
+    for (chunk, vertex) in v.as_chunks::<D>().0.iter().zip(complex.iter_cells(0)) {
         let norm_sq = chunk.iter().fold(R::zero(), |acc, x| acc + *x * *x);
         if !norm_sq.is_finite() {
             return Err(PhysicsError::NumericalInstability(
                 "dec_max_speed: the velocity field is not finite".into(),
             ));
         }
-        if norm_sq > max_sq {
+        if norm_sq > max_sq && is_in_the_fluid(&vertex) {
             max_sq = norm_sq;
         }
     }

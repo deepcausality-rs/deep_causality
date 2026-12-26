@@ -16,9 +16,7 @@ use crate::solvers::DecNsConfig;
 use crate::solvers::dec::diagnostics::{
     dec_divergence_residual, dec_kinetic_energy, dec_max_speed, dec_sample_velocity,
 };
-use crate::solvers::dec::surface_force::{
-    force_coefficient, pressure_surface_force, viscous_surface_force,
-};
+use crate::solvers::dec::surface_force::force_coefficient;
 use crate::solvers::dec::{BoundaryZone, DecNsSolver};
 use crate::traits::Marcher;
 use crate::types::Ambient;
@@ -27,12 +25,9 @@ use crate::types::flow_config::march_config::MarchStop;
 use crate::types::flow_config::{MarchConfig, Observe, Seed};
 use deep_causality_physics::{PhysicsError, SolenoidalField};
 use deep_causality_tensor::CausalTensor;
-use deep_causality_topology::{
-    ChainComplex, CutCellRegistry, LatticeCell, LatticeComplex, Manifold,
-};
+use deep_causality_topology::{ChainComplex, LatticeComplex, Manifold};
 
 use crate::CfdScalar;
-use alloc::collections::BTreeMap;
 
 /// The injected pipeline before a geometry is bound. `.on(&manifold)` lends the caller-owned
 /// geometry and yields the runnable [`MarchRun`].
@@ -183,13 +178,8 @@ impl<'c, 'm, const D: usize, R: CfdScalar, Z: BoundaryZone<D, R> + Clone, C: Phy
         let stop = self.stop_ov.unwrap_or(config.stop);
         let solver_cfg = self.solver_ov.as_ref().unwrap_or(&config.solver);
 
-        let registry = if observe.drag.is_some() {
-            config.mesh.cut_registry()?
-        } else {
-            None
-        };
         let ref_len = config.mesh.frontal_length();
-        if observe.drag.is_some() && registry.is_none() {
+        if observe.drag.is_some() && config.mesh.cut_registry()?.is_none() {
             return Err(PhysicsError::PhysicalInvariantBroken(
                 "CfdFlow::march: drag/lift observed but the mesh carries no immersed body".into(),
             ));
@@ -218,7 +208,6 @@ impl<'c, 'm, const D: usize, R: CfdScalar, Z: BoundaryZone<D, R> + Clone, C: Phy
         let ctx = Context {
             observe: &observe,
             manifold,
-            registry: registry.as_ref(),
             solver: &solver,
             ref_len,
         };
@@ -377,7 +366,6 @@ fn advance_coupled<const D: usize, R: CfdScalar, C: PhysicsStage<D, R>>(
 struct Context<'a, const D: usize, R: CfdScalar> {
     observe: &'a Observe<D, R>,
     manifold: &'a Manifold<LatticeComplex<D, R>, R>,
-    registry: Option<&'a CutCellRegistry<D, R>>,
     solver: &'a DecNsSolver<'a, D, R>,
     ref_len: Option<R>,
 }
@@ -401,17 +389,8 @@ impl<'a, const D: usize, R: CfdScalar> Context<'a, D, R> {
         if self.observe.max_speed {
             series.max_speed.push(dec_max_speed(self.manifold, u)?);
         }
-        if let (Some(u_ref), Some(registry), Some(ref_len)) =
-            (self.observe.drag, self.registry, self.ref_len)
-        {
-            let split = surface_force_coefficients(
-                self.manifold,
-                registry,
-                self.solver,
-                state,
-                u_ref,
-                ref_len,
-            )?;
+        if let (Some(u_ref), Some(ref_len)) = (self.observe.drag, self.ref_len) {
+            let split = surface_force_coefficients(self.solver, state, u_ref, ref_len)?;
             series.drag.push(split.drag);
             series.lift.push(split.lift);
             if self.observe.drag_split {
@@ -488,49 +467,12 @@ struct SurfaceForces<R> {
 
 /// The force coefficients on the immersed body at the given state.
 fn surface_force_coefficients<const D: usize, R: CfdScalar>(
-    manifold: &Manifold<LatticeComplex<D, R>, R>,
-    registry: &CutCellRegistry<D, R>,
     solver: &DecNsSolver<'_, D, R>,
     state: &SolenoidalField<R>,
     u_ref: R,
     ref_len: R,
 ) -> Result<SurfaceForces<R>, PhysicsError> {
-    let (_bernoulli, static_p) = solver.pressure_diagnostic(state)?;
-
-    let pressure: BTreeMap<[usize; D], R> = manifold
-        .complex()
-        .iter_cells(0)
-        .zip(static_p.as_tensor().as_slice().iter())
-        .map(|(vertex, &p)| (*vertex.position(), p))
-        .collect();
-    let (shape, periodic) = (manifold.complex().shape(), manifold.complex().periodic());
-    let cells: Vec<LatticeCell<D>> = manifold.complex().iter_cells(D).collect();
-    let inv_corners = R::one()
-        / R::from_usize(1usize << D).expect("the corner count lifts into every real field");
-
-    let cell_pressure = |cell_id: usize| -> R {
-        let base = *cells[cell_id].position();
-        let mut sum = R::zero();
-        for corner in 0..(1usize << D) {
-            let mut pos = base;
-            for (j, p) in pos.iter_mut().enumerate() {
-                *p += (corner >> j) & 1;
-                // The upper corner of the last cell on a periodic axis is the first vertex.
-                if periodic[j] {
-                    *p %= shape[j];
-                }
-            }
-            if let Some(&pv) = pressure.get(&pos) {
-                sum += pv;
-            }
-        }
-        sum * inv_corners
-    };
-
-    let fp = pressure_surface_force(registry, cell_pressure);
-    let fv = viscous_surface_force(manifold, registry, state.as_one_form(), solver.nu())?;
-    // The split is taken from these same two integrations, so `drag_pressure + drag_friction`
-    // equals `drag` by construction — there is no second force path to disagree with.
+    let (fp, fv) = solver.body_force(state)?;
     let drag_pressure = force_coefficient(fp[0], u_ref, ref_len);
     let drag_friction = force_coefficient(fv[0], u_ref, ref_len);
     let drag = force_coefficient(fp[0] + fv[0], u_ref, ref_len);

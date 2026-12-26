@@ -39,10 +39,10 @@ Neither gate is a published-reference comparison; the section below explains why
 
 | Quantity | Measured | Expected | Verdict |
 |---|---|---|---|
-| max divergence residual | 3.334e-15 | < 1e-6 | PASS (machine precision) |
+| max divergence residual | 3.322e-15 | < 1e-6 | PASS (machine precision) |
 | `EffectLog` entries | 80 | 80 = 2 × 40 dropouts | PASS (exact) |
 
-The probe settles to a steady `v ≈ 2.70e-2`, and the run reports **no clear shedding** in the
+The probe ends at `v ≈ 2.16e-2`, falling slowly, and the run reports **no clear shedding** in the
 developed signal at this configuration. The confined periodic-x channel at 25 % blockage damps the
 street an isolated cylinder sheds. Strouhal is therefore reported, never gated; the
 isolated-cylinder Strouhal and drag live in `dec_cylinder_verification`.

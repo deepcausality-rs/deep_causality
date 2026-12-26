@@ -3,8 +3,9 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-//! The no-slip wall constraint (the no-slip-viscous capability of
-//! add-walls-and-dec-stencils).
+//! The no-slip condition on the domain walls and on an immersed body.
+//!
+//! # Domain walls
 //!
 //! No-slip = zero tangential velocity at a wall. In DEC terms the velocity
 //! 1-form's coefficients on **wall-tangential edges** are constrained to
@@ -15,16 +16,30 @@
 //! projection's Neumann condition (Group B), and boundary-crossing normal
 //! edges do not exist on an open lattice (the complex already trims them).
 //!
+//! # Immersed body
+//!
+//! The surface of a body lies between the edges. Each cut face contributes weighted rows
+//! `Σ wₑ·uₑ = 0` that hold the velocity at the surface at zero along the surface
+//! ([`CutCellRegistry::cut_face_constraints`]), and pins hold the body interior at rest. The
+//! staircase alternative has no rows and pins every edge of a solid cell.
+//!
+//! In 3D the rows of a cell average the two vertex planes it touches. Along a body extruded between
+//! two no-slip walls, or over an even number of periodic cells, the rows are linearly dependent, and
+//! the projection can fail with a CG error. An odd number of periodic cells keeps them independent.
+//!
+//! # Projection
+//!
 //! The constraint set feeds the **constrained Leray projector**
 //! (`Manifold::leray_project_constrained_opts`): the M-orthogonal projection
 //! onto the intersection of the divergence-free subspace with the no-slip
-//! subspace `S`. The plain projector and the coordinate projector onto `S`
+//! subspace `S`; the rows enter it with multipliers of their own. The plain
+//! projector and the coordinate projector onto `S`
 //! do not commute, so a post-hoc zeroing stage cannot keep both invariants;
 //! the intersection projection keeps both exactly (tangential edges zero
 //! *and* divergence at the solve's exactness — design D8, realized as a
 //! constraint-aware projector rather than ghost-coefficient surgery).
-//! Because the Hodge mass is diagonal and `P_S` only zeroes coordinates, the
-//! restricted viscous operator `P_S Δ₁ P_S` is exactly M-symmetric — the
+//! Because the Hodge mass is diagonal and the `P_S` of the pins only zeroes
+//! coordinates, the restricted viscous operator `P_S Δ₁ P_S` is exactly M-symmetric — the
 //! symmetry the CG / energy arguments need. The marching state stays in the
 //! subspace: the seed, every projected stage rate, and the re-entry
 //! projection all run constrained, and the step's explicit constraint stage
@@ -34,104 +49,90 @@
 //! entry point below is a bit-exact no-op, preserving the periodic path.
 
 use alloc::collections::BTreeSet;
+use alloc::format;
+use alloc::vec;
+use alloc::vec::Vec;
 use deep_causality_algebra::RealField;
+use deep_causality_physics::PhysicsError;
 use deep_causality_topology::{
-    CutCellRegistry, CutConstraintKind, CutFaceConstraint, LatticeComplex,
+    ChainComplex, CubicalReggeGeometry, CutCellRegistry, CutConstraintKind, CutFaceConstraint,
+    LatticeComplex,
 };
 
 /// The no-slip constraint set: binary edge pins (in `iter_cells(1)` /
-/// cochain-coefficient order) plus, for an aperture-resolved immersed body,
+/// cochain-coefficient order) plus, for an immersed body resolved at its surface,
 /// the weighted cut-face rows. Empty on fully periodic lattices with no body.
 #[derive(Debug, Clone)]
 pub(in crate::solvers::dec) struct NoSlipConstraint<R: RealField> {
-    edges: alloc::vec::Vec<usize>,
-    rows: alloc::vec::Vec<CutFaceConstraint<R>>,
+    edges: Vec<usize>,
+    /// The pins of the body interior, in ascending order: a subset of `edges`.
+    body_pins: Vec<usize>,
+    rows: Vec<CutFaceConstraint<R>>,
 }
 
 impl<R: RealField> NoSlipConstraint<R> {
-    /// Enumerate the no-slip constraint of `complex`: the axis-aligned wall-tangential edges
-    /// (binary pins), plus the immersed body's no-slip when a cut-cell registry is attached.
+    /// The no-slip constraint of `complex`: the axis-aligned wall-tangential edges, plus the
+    /// immersed body's no-slip when `metric` carries a cut-cell registry.
     ///
-    /// When `aperture_resolved` and the registry has `Cut` cells, the body is aperture-resolved: the
-    /// wall condition becomes the weighted cut-face rows ([`CutCellRegistry::cut_face_constraints`]),
-    /// and the binary pins keep only the body's *interior* solid edges (the `solid_incident` set minus
-    /// every edge a cut-face row already governs) so the body interior stays at rest without
-    /// double-constraining the wetted cut face. With `aperture_resolved = false` (the validation
-    /// comparison / fallback), or a registry with no `Cut` cells (an axis-aligned `Solid` layer), or
-    /// no registry, the body falls back to the **staircase** set
-    /// ([`CutCellRegistry::solid_incident_edges`]), so the axis-aligned and periodic paths are
-    /// bit-unchanged.
+    /// A body with `Cut` cells is resolved at its surface: the wall condition is the tangential part
+    /// of [`CutCellRegistry::cut_face_constraints`], and the binary pins keep only the solid edges
+    /// that no such row governs, the body interior. A body without `Cut` cells takes the
+    /// [`Self::staircase`] set.
+    ///
+    /// # Errors
+    /// `PhysicsError::TopologyError` wrapping a failure of `cut_face_constraints`.
     pub(in crate::solvers::dec) fn new<const D: usize>(
         complex: &LatticeComplex<D, R>,
-        cut_registry: Option<&CutCellRegistry<D, R>>,
-        aperture_resolved: bool,
+        metric: &CubicalReggeGeometry<D, R>,
+    ) -> Result<Self, PhysicsError> {
+        let registry = metric.cut_registry();
+        let all_rows = registry
+            .map(|r| r.cut_face_constraints(metric, complex))
+            .transpose()
+            .map_err(|e| PhysicsError::TopologyError(format!("no-slip rows: {e}")))?
+            .unwrap_or_default();
+        let mut constraint = Self::staircase(complex, registry);
+        if all_rows.is_empty() {
+            return Ok(constraint);
+        }
+        let row_edges: BTreeSet<usize> = all_rows
+            .iter()
+            .flat_map(|r| r.entries().iter().map(|&(e, _)| e))
+            .collect();
+        let walls: BTreeSet<usize> = wall_tangential_edges(complex).collect();
+        constraint
+            .edges
+            .retain(|e| walls.contains(e) || !row_edges.contains(e));
+        constraint.body_pins.retain(|e| !row_edges.contains(e));
+        // The no-penetration rows of a closed body are linearly dependent (the discrete
+        // divergence-theorem identity `∮ n·u dA = 0`), which gives the KKT system a tiny eigenvalue
+        // and floors the projection CG. They are also redundant: the body interior is pinned and
+        // the projection is divergence-free over the wetted duals, so no flux crosses the surface.
+        constraint.rows = all_rows
+            .into_iter()
+            .filter(|r| r.kind() == CutConstraintKind::Tangential)
+            .collect();
+        Ok(constraint)
+    }
+
+    /// The staircase constraint of `complex`: the axis-aligned wall-tangential edges and every edge
+    /// of a solid cell ([`CutCellRegistry::solid_incident_edges`]), without cut-face rows.
+    pub(in crate::solvers::dec) fn staircase<const D: usize>(
+        complex: &LatticeComplex<D, R>,
+        registry: Option<&CutCellRegistry<D, R>>,
     ) -> Self {
-        let periodic = complex.periodic();
-        let mut edges: alloc::vec::Vec<usize> = alloc::vec::Vec::new();
-
-        // Axis-aligned wall-tangential edges (unchanged from Stage 3).
-        if !periodic.iter().all(|&p| p) {
-            let shape = complex.shape();
-            for (idx, cell) in complex.iter_cells(1).enumerate() {
-                // A grade-1 cell has exactly one active orientation bit: its axis.
-                let axis = cell.orientation().trailing_zeros() as usize;
-                let pos = cell.position();
-                // Tangential to a wall ⟺ it sits on a boundary perpendicular to
-                // some *other* (non-periodic) axis.
-                let tangential = (0..D)
-                    .any(|w| w != axis && !periodic[w] && (pos[w] == 0 || pos[w] + 1 == shape[w]));
-                if tangential {
-                    edges.push(idx);
-                }
-            }
-        }
-
-        // Immersed-body no-slip.
-        let mut rows: alloc::vec::Vec<CutFaceConstraint<R>> = alloc::vec::Vec::new();
-        if let Some(registry) = cut_registry {
-            let all_rows = if aperture_resolved {
-                registry.cut_face_constraints(complex)
-            } else {
-                // Staircase fallback / validation comparison: no weighted rows, pin the full
-                // solid-incident edge ring (the Stage-4 B4 set).
-                alloc::vec::Vec::new()
-            };
-            if all_rows.is_empty() {
-                // No cut cells (axis-aligned solid layer / empty body): the staircase set, unchanged.
-                edges.extend(registry.solid_incident_edges(complex));
-            } else {
-                // Aperture-resolved body. Keep only the **tangential** no-slip rows: the
-                // no-penetration rows of a closed body are linearly dependent (the discrete
-                // divergence-theorem identity `∮ n·u dA = 0`), which gives the KKT system a tiny
-                // eigenvalue and floors the projection CG. They are also redundant — the body
-                // interior is pinned to zero (the solid edges below) and the projection is
-                // divergence-free, so the net flux through the body surface already vanishes. The
-                // tangential rows (independent, well-conditioned) carry the wall condition that
-                // sets separation (design open question 4.3: no-penetration row off).
-                let row_edges: BTreeSet<usize> = all_rows
-                    .iter()
-                    .flat_map(|r| r.entries().iter().map(|&(e, _)| e))
-                    .collect();
-                rows = all_rows
-                    .into_iter()
-                    .filter(|r| r.kind() == CutConstraintKind::Tangential)
-                    .collect();
-                // Keep the solid pins that no cut-face row governs (the body interior); the wetted
-                // cut face is carried by the tangential rows.
-                edges.extend(
-                    registry
-                        .solid_incident_edges(complex)
-                        .into_iter()
-                        .filter(|e| !row_edges.contains(e)),
-                );
-            }
-        }
-
-        // Sort + dedup so the union is canonical and the masked-CG constraint set is unique;
-        // a no-op on the wall-only path (already ascending, distinct) and the empty path.
+        let mut edges: Vec<usize> = wall_tangential_edges(complex).collect();
+        let body_pins = registry
+            .map(|r| r.solid_incident_edges(complex))
+            .unwrap_or_default();
+        edges.extend_from_slice(&body_pins);
         edges.sort_unstable();
         edges.dedup();
-        Self { edges, rows }
+        Self {
+            edges,
+            body_pins,
+            rows: Vec::new(),
+        }
     }
 
     /// The constrained edge indices (cochain-coefficient order). Empty ⟺
@@ -142,19 +143,106 @@ impl<R: RealField> NoSlipConstraint<R> {
         &self.edges
     }
 
-    /// The aperture-resolved weighted cut-face rows. Empty unless the geometry carries a cut-cell
-    /// registry with `Cut` cells; every consumer is a no-op (the binary path) on an empty slice.
-    pub(in crate::solvers::dec) fn rows(&self) -> &[CutFaceConstraint<R>] {
-        &self.rows
+    /// The cut-face rows, written on the edges that can carry a flow. Empty unless the geometry
+    /// carries a cut-cell registry with `Cut` cells.
+    ///
+    /// An edge is at rest when it is pinned, when it is the only moving edge of a vertex, because the
+    /// divergence vanishes there, and when it is the only moving edge of a row. It adds nothing to a
+    /// row, so every other row omits it, and a row without a moving edge is left out. The velocities
+    /// the rows admit stay the same. The edges of `inflow` carry a prescribed flow, and the vertices of
+    /// `reference` have no divergence condition.
+    ///
+    /// Where a body meets a no-slip wall, the edges at rest would otherwise couple the multipliers of
+    /// the rows to the potential of single vertices, which then is no pressure.
+    pub(in crate::solvers::dec) fn reduced_rows<const D: usize>(
+        &self,
+        complex: &LatticeComplex<D, R>,
+        inflow: &[usize],
+        reference: &[usize],
+    ) -> Vec<CutFaceConstraint<R>> {
+        if self.rows.is_empty() {
+            return Vec::new();
+        }
+        let mut at_rest = vec![false; complex.num_cells(1)];
+        self.edges.iter().for_each(|&e| at_rest[e] = true);
+        let boundary = complex.boundary_matrix(1);
+        let (mut open, mut settled) = (self.rows.clone(), Vec::new());
+        loop {
+            let mut changed = false;
+            for (vertex, range) in boundary.row_indices().windows(2).enumerate() {
+                let edges = &boundary.col_indices()[range[0]..range[1]];
+                let mut moving = edges.iter().filter(|&&e| !at_rest[e]);
+                if let (Some(&edge), None) = (moving.next(), moving.next())
+                    && !inflow.contains(&edge)
+                    && !reference.contains(&vertex)
+                {
+                    at_rest[edge] = true;
+                    changed = true;
+                }
+            }
+            for row in core::mem::take(&mut open) {
+                // A row counts only after the divergence has settled what follows from the rows
+                // before it. A row that repeats that would make the projection singular.
+                if changed {
+                    open.push(row);
+                    continue;
+                }
+                let entries = row.entries().iter().copied();
+                let moving: Vec<_> = entries.filter(|&(e, _)| !at_rest[e]).collect();
+                let single = match moving[..] {
+                    [(edge, _)] if !inflow.contains(&edge) => Some(edge),
+                    _ => None,
+                };
+                let row =
+                    CutFaceConstraint::new(moving, row.target(), row.row_weight(), row.kind());
+                if let Some(edge) = single {
+                    at_rest[edge] = true;
+                    changed = true;
+                    settled.push(row);
+                } else if !row.entries().is_empty() {
+                    open.push(row);
+                }
+            }
+            if !changed {
+                settled.append(&mut open);
+                return settled;
+            }
+        }
     }
 
-    /// Remove a set of edges from the constraint (the free-slip **un-pin** seam): a free-slip face
-    /// frees its wall-tangential edges, so they drop out of the no-slip set. A no-op when `slip` is
-    /// empty (no slip face declared), preserving the no-slip / periodic paths bit-for-bit.
-    pub(in crate::solvers::dec) fn remove_edges(&mut self, slip: &[usize]) {
-        if slip.is_empty() {
-            return;
-        }
-        self.edges.retain(|e| !slip.contains(e));
+    /// The pins that hold the body interior at rest, in ascending order.
+    pub(in crate::solvers::dec) fn body_pins(&self) -> &[usize] {
+        &self.body_pins
     }
+
+    /// Takes the edges of a free-slip or outflow face out of the constraint. The pins of the body
+    /// interior stay where the body reaches the face.
+    pub(in crate::solvers::dec) fn release_wall(&mut self, slip: &[usize]) {
+        let body = &self.body_pins;
+        self.edges
+            .retain(|e| !slip.contains(e) || body.binary_search(e).is_ok());
+    }
+
+    /// Takes edges out of the constraint that another condition prescribes.
+    pub(in crate::solvers::dec) fn remove_edges(&mut self, prescribed: &[usize]) {
+        self.edges.retain(|e| !prescribed.contains(e));
+        self.body_pins.retain(|e| !prescribed.contains(e));
+    }
+}
+
+/// The edges of `complex` tangential to an axis-aligned wall, in ascending order: an edge lies on a
+/// boundary perpendicular to some other, non-periodic axis.
+fn wall_tangential_edges<const D: usize, R: RealField>(
+    complex: &LatticeComplex<D, R>,
+) -> impl Iterator<Item = usize> {
+    let (shape, periodic) = (*complex.shape(), *complex.periodic());
+    complex
+        .iter_cells(1)
+        .enumerate()
+        .filter(move |(_, cell)| {
+            let axis = cell.orientation().trailing_zeros() as usize;
+            let pos = cell.position();
+            (0..D).any(|w| w != axis && !periodic[w] && (pos[w] == 0 || pos[w] + 1 == shape[w]))
+        })
+        .map(|(idx, _)| idx)
 }
