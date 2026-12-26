@@ -8,7 +8,7 @@
 //! negative-normal half-space reduction, the cylinder/disk fluid & solid early
 //! exits, `CutCellRegistry::from_map`, the `clipped_cell_volume` cell-merging
 //! floor, the cut-face-constraint zero-area / empty-fragment skips, and the
-//! aperture-weighted reconstruction uniform fallback.
+//! wall rows of a cell without a wet face.
 
 use deep_causality_topology::{
     CellClass, CellularComplex, CubicalReggeGeometry, CutCell, CutCellRegistry, CutConstraintKind,
@@ -182,7 +182,11 @@ fn cut_face_constraints_skip_empty_fragment_cells() {
         idx,
         CutCell::<2, f64>::cut(1.0, 0.5, [[0.5, 0.5], [0.5, 0.5]], Vec::new()),
     );
-    assert!(reg.cut_face_constraints(&lattice).is_empty());
+    assert!(
+        reg.cut_face_constraints(&CubicalReggeGeometry::unit(), &lattice)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -192,13 +196,17 @@ fn cut_face_constraints_skip_zero_area_fragment() {
     let lattice = LatticeComplex::<2, f64>::square_torus(4);
     let top = LatticeCell::<2>::new([1, 1], 0b11);
     let idx = lattice.cells(2).position(|c| c == top).unwrap();
-    let frag = CutFaceFragment::<2, f64>::new(0.0, [1.0, 0.0], [0.5, 0.5], SourceGeometry::Plane);
+    let frag = CutFaceFragment::<2, f64>::new(0.0, [1.0, 0.0], [1.5, 1.5], SourceGeometry::Plane);
     let mut reg = CutCellRegistry::<2, f64>::new();
     reg.insert(
         idx,
         CutCell::<2, f64>::cut(1.0, 0.5, [[0.5, 0.5], [0.5, 0.5]], vec![frag]),
     );
-    assert!(reg.cut_face_constraints(&lattice).is_empty());
+    assert!(
+        reg.cut_face_constraints(&CubicalReggeGeometry::unit(), &lattice)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -208,30 +216,35 @@ fn cut_face_constraints_skip_zero_normal_fragment() {
     let lattice = LatticeComplex::<2, f64>::square_torus(4);
     let top = LatticeCell::<2>::new([1, 1], 0b11);
     let idx = lattice.cells(2).position(|c| c == top).unwrap();
-    let frag = CutFaceFragment::<2, f64>::new(1.0, [0.0, 0.0], [0.5, 0.5], SourceGeometry::Plane);
+    let frag = CutFaceFragment::<2, f64>::new(1.0, [0.0, 0.0], [1.5, 1.5], SourceGeometry::Plane);
     let mut reg = CutCellRegistry::<2, f64>::new();
     reg.insert(
         idx,
         CutCell::<2, f64>::cut(1.0, 0.5, [[0.5, 0.5], [0.5, 0.5]], vec![frag]),
     );
-    assert!(reg.cut_face_constraints(&lattice).is_empty());
+    assert!(
+        reg.cut_face_constraints(&CubicalReggeGeometry::unit(), &lattice)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
-fn cut_face_constraints_all_dry_apertures_use_uniform_reconstruction() {
-    // A `Cut` cell whose apertures are all zero forces the aperture-weighted
-    // reconstruction into its uniform fall-back (weight_sum == 0 arm). The
-    // resulting rows must still be well-formed (NoPenetration + tangents).
+fn cut_face_constraints_of_a_cell_with_dry_faces_keep_both_kinds() {
+    // The rows do not read the apertures: a cell with only dry faces has its
+    // NoPenetration row and its tangents.
     let lattice = LatticeComplex::<2, f64>::square_torus(4);
     let top = LatticeCell::<2>::new([1, 1], 0b11);
     let idx = lattice.cells(2).position(|c| c == top).unwrap();
-    let frag = CutFaceFragment::<2, f64>::new(1.0, [1.0, 0.0], [0.5, 0.5], SourceGeometry::Plane);
+    let frag = CutFaceFragment::<2, f64>::new(1.0, [1.0, 0.0], [1.5, 1.5], SourceGeometry::Plane);
     let mut reg = CutCellRegistry::<2, f64>::new();
     reg.insert(
         idx,
         CutCell::<2, f64>::cut(1.0, 0.5, [[0.0, 0.0], [0.0, 0.0]], vec![frag]),
     );
-    let rows = reg.cut_face_constraints(&lattice);
+    let rows = reg
+        .cut_face_constraints(&CubicalReggeGeometry::unit(), &lattice)
+        .unwrap();
     // D = 2: one no-penetration row + one tangential row.
     assert_eq!(rows.len(), 2);
     assert!(
@@ -255,7 +268,7 @@ fn cut_face_constraints_3d_yields_two_tangents() {
     let frag = CutFaceFragment::<3, f64>::new(
         1.0,
         [0.0, 0.0, 1.0],
-        [0.5, 0.5, 0.5],
+        [1.5, 1.5, 1.5],
         SourceGeometry::Plane,
     );
     let mut reg = CutCellRegistry::<3, f64>::new();
@@ -263,7 +276,9 @@ fn cut_face_constraints_3d_yields_two_tangents() {
         idx,
         CutCell::<3, f64>::cut(1.0, 0.5, [[0.5, 0.5], [0.5, 0.5], [0.5, 0.5]], vec![frag]),
     );
-    let rows = reg.cut_face_constraints(&lattice);
+    let rows = reg
+        .cut_face_constraints(&CubicalReggeGeometry::unit(), &lattice)
+        .unwrap();
     // 1 no-penetration + 2 tangential = 3 rows.
     assert_eq!(rows.len(), 3);
     let n_tan = rows

@@ -26,12 +26,11 @@
 //! `(D−k)`-cell `(q, Aᶜ)`, over the `2^D` source cells with offsets
 //! `δ_a ∈ {−1, 0}` along the source axes `a ∈ A` and `δ_b ∈ {0, +1}` along the
 //! target axes `b ∈ Aᶜ` (wrapped on periodic axes; dropped on open boundaries).
-//! The star clips the dual cells of the sources that lie on a wall, so the sum
-//! is divided by the sum of the wall clips, not by the number of sources; in the
-//! interior the two agree, and a constant field is contracted exactly up to the
-//! wall. The dry fractions of cut cells are not part of that divisor: next to an
-//! immersed body the star reduces the sources and the result is too small, for a
-//! constant field as well. Each transported value carries the orientation sign
+//! The star clips the dual cells of the sources that lie on a wall or in a cut
+//! cell, so the sum is divided by the sum of the clips of the star, not by the
+//! number of sources; in the interior the two agree, and a constant field is
+//! contracted exactly up to the wall and up to an immersed body. A target whose
+//! sources are all dry receives zero. Each transported value carries the orientation sign
 //! `ε(A, Aᶜ)` of the permutation sorting `(A asc, Aᶜ asc)` into `(0, …, D−1)`
 //! — this is what realizes `⋆dx² = −dx¹` in 2D and its higher-dimensional
 //! analogues with an unsigned diagonal star. The centered averaging makes the
@@ -44,7 +43,7 @@ use deep_causality_tensor::CausalTensor;
 use crate::errors::topology_error::TopologyError;
 use crate::traits::chain_complex::ChainComplex;
 use crate::traits::has_hodge_star::HasHodgeStar;
-use crate::types::cubical_regge_geometry::has_hodge_star::axis_boundary_clip;
+use crate::types::cubical_regge_geometry::CubicalReggeGeometry;
 use crate::types::lattice_complex::{LatticeCell, LatticeComplex};
 use crate::types::manifold::Manifold;
 
@@ -114,7 +113,7 @@ where
             utils_differential::apply_metric_operator(star_k.as_ref(), omega.as_slice());
 
         // Transport onto primal (D−k)-cells (with orientation signs).
-        let star_omega_primal = dual_to_primal_complement(complex, &star_omega, k);
+        let star_omega_primal = dual_to_primal_complement(complex, metric, &star_omega, k);
         let n_dk = complex.num_cells(D - k);
         let star_omega_tensor = CausalTensor::new(star_omega_primal, vec![n_dk])
             .expect("transport output tensor allocation cannot fail for a 1-D shape");
@@ -133,7 +132,7 @@ where
             utils_differential::apply_metric_operator(star_back.as_ref(), wedged.as_slice());
 
         // Transport onto primal (k−1)-cells and apply the overall sign.
-        let mut result = dual_to_primal_complement(complex, &star_wedged, D - k + 1);
+        let mut result = dual_to_primal_complement(complex, metric, &star_wedged, D - k + 1);
         if (k * (D - k)) % 2 == 1 {
             for v in result.iter_mut() {
                 *v = R::zero() - *v;
@@ -151,6 +150,7 @@ where
 /// and the orientation sign `ε(A, Aᶜ)`. See the module-level doc.
 fn dual_to_primal_complement<const D: usize, R>(
     complex: &LatticeComplex<D, R>,
+    metric: &CubicalReggeGeometry<D, R>,
     dual_vals: &[R],
     k_src: usize,
 ) -> Vec<R>
@@ -160,6 +160,11 @@ where
     let shape = *complex.shape();
     let periodic = *complex.periodic();
     let full_mask: u32 = if D == 32 { u32::MAX } else { (1u32 << D) - 1 };
+
+    let clips: Vec<R> = complex
+        .iter_cells(k_src)
+        .map(|src| metric.dual_clip(complex, &src))
+        .collect();
 
     // The per-target transport: read-only over the source map and values,
     // so the targets are independent — the loop fans out over Rayon under
@@ -232,16 +237,12 @@ where
             let src = LatticeCell::new(pos, a_mask);
             if let Some(i) = complex.cell_index(&src) {
                 acc += dual_vals[i];
-                weight += axis_boundary_clip(complex, &src);
+                weight += clips[i];
             }
         }
 
         if weight == R::zero() {
-            // Defensive: unreachable for any lattice with extent >= 2 on
-            // every axis — the all-shifted offset combination always lands
-            // on an existing source cell (documented coverage exemption
-            // per AGENTS.md; degenerate extent-1 lattices have no 1-cells
-            // and therefore no interior-product inputs).
+            // Every source is dry: the target lies inside an immersed body.
             return R::zero();
         }
         let avg = acc / weight;

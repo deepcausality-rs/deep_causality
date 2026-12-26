@@ -16,7 +16,7 @@ use deep_causality_num::FromPrimitive;
 use deep_causality_par::MaybeParallel;
 
 use crate::traits::chain_complex::ChainComplex;
-use crate::types::cubical_regge_geometry::has_hodge_star::axis_boundary_clip;
+use crate::types::cubical_regge_geometry::CubicalReggeGeometry;
 use crate::types::lattice_complex::{LatticeCell, LatticeComplex};
 use crate::types::manifold::differential::stencil::bilinear_op::BilinearOp;
 use crate::types::manifold::differential::stencil::stencil_op::StencilOp;
@@ -145,6 +145,7 @@ where
 /// diagonal fold (the preceding Hodge star) and a global sign.
 pub(super) fn build_transport<const D: usize, R>(
     complex: &LatticeComplex<D, R>,
+    metric: &CubicalReggeGeometry<D, R>,
     k_src: usize,
     source_diag: &[R],
     global_sign_negative: bool,
@@ -156,6 +157,11 @@ where
     let periodic = *complex.periodic();
     let full_mask: u32 = if D == 32 { u32::MAX } else { (1u32 << D) - 1 };
     let rows = complex.num_cells(D - k_src);
+
+    let clips: Vec<R> = complex
+        .iter_cells(k_src)
+        .map(|src| metric.dual_clip(complex, &src))
+        .collect();
 
     let mut entries: Vec<Vec<(usize, R)>> = Vec::with_capacity(rows);
     for target in complex.iter_cells(D - k_src) {
@@ -218,11 +224,12 @@ where
             let src = LatticeCell::new(pos, a_mask);
             if let Some(i) = complex.cell_index(&src) {
                 srcs.push(i);
-                clip_sum += axis_boundary_clip(complex, &src);
+                clip_sum += clips[i];
             }
         }
 
-        if srcs.is_empty() {
+        // Every source is dry: the target lies inside an immersed body.
+        if clip_sum == R::zero() {
             entries.push(Vec::new());
             continue;
         }

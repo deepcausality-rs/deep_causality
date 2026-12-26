@@ -9,6 +9,8 @@
 use super::carrier::CutCell;
 use super::cut_face_constraint::{CutConstraintKind, CutFaceConstraint};
 use super::cut_face_fragment::CutFaceFragment;
+use super::intersection::separable_node_coords;
+use crate::errors::topology_error::TopologyError;
 use crate::traits::neighborhood::CellId;
 use crate::types::cubical_regge_geometry::CubicalReggeGeometry;
 use crate::types::cubical_regge_geometry::SignatureMarker;
@@ -204,7 +206,7 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
     /// (zero tangential velocity = no-slip, and zero normal flux = no-penetration), the
     /// staircase immersed boundary. `Cut` cells are left carrying flow — their partial blockage
     /// is already represented by the cut Hodge star ([`Self::dual_fluid_fraction`]); resolving
-    /// no-slip on the sub-cell cut face itself (aperture-weighted) is a later refinement. With
+    /// no-slip on the cut face itself is the task of [`Self::cut_face_constraints`]. With
     /// the immersed surface modelled as solid cells coincident with a wall, this reproduces the
     /// Stage-3 wall-tangential set, so it composes with the existing no-slip machinery. The
     /// result is sorted and deduplicated.
@@ -262,36 +264,55 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
         out
     }
 
-    /// The **aperture-resolved** immersed no-slip / no-penetration constraint rows of every `Cut`
-    /// cell (the smooth replacement for the staircase [`Self::solid_incident_edges`]).
+    /// The rows that hold the fluid at rest at the wetted surface of every `Cut` cell, on the edge
+    /// 1-cochain of the velocity, whose coefficients are line integrals over the edges.
     ///
-    /// For each `Cut` cell this derives the wall condition at the *wetted cut face* rather than at
-    /// the staircase edge ring: the cell's velocity is reconstructed per axis as an
-    /// **aperture-weighted average** of the cell's edges parallel to that axis, and the
-    /// reconstruction is contracted with the cell's local wall frame to produce
-    /// `[`CutConstraintKind::NoPenetration`]` (`n̂ · u_face = 0`, the area-weighted fragment outward
-    /// normal) and `D − 1` `[`CutConstraintKind::Tangential`]` (`t̂ · u_face = 0`) rows. The
-    /// orthonormal frame keeps the rows independent (full column rank), so the generalized
-    /// constrained projector's KKT system stays solvable; the binary single-edge pin is the
-    /// unit-weight, single-entry special case (design Decision 2, Lever A).
+    /// A cell gives one row `dir · u(x) = 0` for each direction of its wall frame: the unit normal
+    /// `n` as [`CutConstraintKind::NoPenetration`] and `D − 1` tangents as
+    /// [`CutConstraintKind::Tangential`]. The normal is the mean of the fragments' normals and `x`
+    /// the mean of their centroids, each fragment counted by its area. A row reads the edges of its
+    /// own cell only. It is scaled by the shortest side of the cell, so that on equal sides the
+    /// weights along each axis sum to the component of `dir`; its `row_weight` is the wetted area
+    /// and its `target` is `0`.
+    ///
+    /// The velocity at `x` is the multilinear interpolation of the edges parallel to each axis
+    /// across the other axes, with a term that carries it from the middle of the edges to `x`. The
+    /// term takes the derivative from the circulation of the cell and from the wall condition: a
+    /// velocity at rest on the wall varies only along `n`. The rows therefore vanish on every shear
+    /// `u = (n·x − d) a`, `a ⊥ n`, along a planar wall `n·x = d`, and are off by a slip of second
+    /// order in the cell size at a curved one. On a cell with very unequal sides, the term can
+    /// exceed the interpolation by the ratio of the sides. The profile is linear, so the first
+    /// cells have to lie in the viscous part of a boundary layer.
     ///
     /// Where a cell holds several fragments whose normals cancel at least half of the wetted area
     /// (the two sides of a thin body, or a body enclosed by the cell), the mean normal does not
     /// describe the wall. The tangential rows then span the tangents of all fragments, and a
-    /// `NoPenetration` row is added only for a direction normal to every one of them. A body
-    /// enclosed by the cell has tangents in every direction, so its `D` rows are all tangential.
+    /// `NoPenetration` row is added only for a direction normal to every one of them; the velocity
+    /// at `x` is the interpolation alone. A body enclosed by the cell has tangents in every
+    /// direction, so its `D` rows are all tangential.
     ///
-    /// Aperture weighting: a parallel edge sitting at a perpendicular face corner is weighted by
-    /// the product of that corner's per-axis face apertures, normalised so the row's weights sum to
-    /// one; an edge on a dry face drops out. On a fully-wetted cut (every aperture `1`)
-    /// the weights reduce to the uniform cell-centre average. Full `Fluid` and full `Solid` cells
-    /// (no fragments / not `Cut`) contribute nothing here — a `Solid` cell's zero-interior pin is
-    /// the staircase path's job (it has no wetted face). The `target` is `0` (static body); a
-    /// nonzero target is the documented hook for a prescribed (moving) wall velocity.
-    pub fn cut_face_constraints(
+    /// Cells without fragments, and those whose fragments have no area or no normal, give no row.
+    /// The edges of `Solid` cells are those of [`Self::solid_incident_edges`].
+    ///
+    /// The wall condition enters through an interpolation between grid values at a point of the
+    /// surface, as in the ghost-cell methods of R. Mittal & G. Iaccarino, "Immersed Boundary
+    /// Methods", Annu. Rev. Fluid Mech. 37:239–261 (2005), section 4.2.1
+    /// (`deep_causality_cfd/papers/mittal2005.pdf`). They solve the interpolant for the value at a
+    /// node in the solid; here it is a linear constraint on the edges.
+    ///
+    /// # Errors
+    /// `TopologyError::InvalidInput` when a fragment has its centroid outside its cell, in the
+    /// coordinates of the grid lines of `geom`, when a `Cut` cell is not on `complex`, and when a
+    /// per-edge `geom` has no length for an edge the grid lines are built from.
+    pub fn cut_face_constraints<S: SignatureMarker>(
         &self,
+        geom: &CubicalReggeGeometry<D, R, S>,
         complex: &LatticeComplex<D, R>,
-    ) -> Vec<CutFaceConstraint<R>> {
+    ) -> Result<Vec<CutFaceConstraint<R>>, TopologyError> {
+        if self.cells.values().all(|cut| cut.fragments().is_empty()) {
+            return Ok(Vec::new());
+        }
+        let nodes = separable_node_coords(complex, geom)?;
         let mut rows: Vec<CutFaceConstraint<R>> = Vec::new();
         // Resolve a `CellId` to its base position once (the registry stores no position).
         let cells: Vec<LatticeCell<D>> = complex.iter_cells(D).collect();
@@ -304,21 +325,33 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
             if fragments.is_empty() {
                 continue;
             }
-            // Area-weighted outward normal and total wetted area.
-            let mut area_total = R::zero();
+            let area_total = fragments.iter().fold(R::zero(), |s, f| s + f.area());
+            if area_total <= R::zero() {
+                continue;
+            }
+            let base = *cells
+                .get(cell_id)
+                .ok_or_else(|| {
+                    TopologyError::InvalidInput(
+                        "the cut-cell registry holds a cell that is not on the lattice",
+                    )
+                })?
+                .position();
+            // The mean outward normal and the mean centroid, in unit coordinates of the cell. Each
+            // fragment counts by its share of the area.
             let mut oriented_area = R::zero();
             let mut normal_acc = [R::zero(); D];
+            let mut local = [R::zero(); D];
             for f in fragments {
-                let a = f.area();
-                area_total += a;
+                let a = f.area() / area_total;
                 let n = f.outward_normal();
                 oriented_area += a * n.iter().fold(R::zero(), |s, &c| s + c * c).sqrt();
                 for (d, acc) in normal_acc.iter_mut().enumerate() {
                     *acc += a * n[d];
                 }
-            }
-            if area_total <= R::zero() {
-                continue;
+                for (d, x) in local.iter_mut().enumerate() {
+                    *x += a * unit_coordinate(f.centroid()[d], &nodes[d], base[d])?;
+                }
             }
             let mut norm_sq = R::zero();
             for &c in normal_acc.iter() {
@@ -328,83 +361,37 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
                 continue;
             }
             let mean = norm_sq.sqrt();
+            // Walls that face each other have no common normal derivative: `wall_normal` is zero.
+            let mut wall_normal = [R::zero(); D];
             let (normals, tangents) = if mean + mean > oriented_area {
                 let inv_norm = R::one() / mean;
-                let mut n_hat = [R::zero(); D];
-                for (d, nh) in n_hat.iter_mut().enumerate() {
+                for (d, nh) in wall_normal.iter_mut().enumerate() {
                     *nh = normal_acc[d] * inv_norm;
                 }
-                (vec![n_hat], wall_tangents(&n_hat))
+                (vec![wall_normal], wall_tangents(&wall_normal))
             } else {
                 opposed_wall_frame(fragments)
             };
 
-            let base = *cells[cell_id].position();
-            let recon = self.axis_reconstruction(complex, cut, &base);
+            let point = WallPoint {
+                base,
+                local,
+                normal: wall_normal,
+                sides: relative_sides(geom, complex, &base),
+            };
 
             for (directions, kind) in [
                 (normals, CutConstraintKind::NoPenetration),
                 (tangents, CutConstraintKind::Tangential),
             ] {
                 for direction in directions {
-                    rows.push(constraint_row(&recon, &direction, area_total, kind));
+                    rows.push(constraint_row(
+                        complex, &point, &direction, area_total, kind,
+                    ));
                 }
             }
         }
-        rows
-    }
-
-    /// Per-axis aperture-weighted reconstruction of a cut cell's velocity component: for each axis
-    /// `i`, the `2^{D−1}` edges of the cell parallel to `i`, each tagged with the product of its
-    /// perpendicular face apertures, normalised to sum to one (uniform fall-back if every weight is
-    /// zero). The row coefficients of the no-slip / no-penetration constraints.
-    fn axis_reconstruction(
-        &self,
-        complex: &LatticeComplex<D, R>,
-        cut: &CutCell<D, R>,
-        base: &[usize; D],
-    ) -> [Vec<(usize, R)>; D] {
-        let apertures = cut.apertures();
-        let shape = complex.shape();
-        let periodic = complex.periodic();
-        core::array::from_fn(|i| {
-            let perp: Vec<usize> = (0..D).filter(|&c| c != i).collect();
-            let num_corners = 1usize << perp.len();
-            let mut weighted: Vec<(usize, R)> = Vec::with_capacity(num_corners);
-            let mut weight_sum = R::zero();
-            for corner in 0..num_corners {
-                let mut q = *base;
-                let mut w = R::one();
-                for (bit, &c) in perp.iter().enumerate() {
-                    let side = (corner >> bit) & 1;
-                    q[c] = base[c] + side;
-                    if periodic[c] && q[c] == shape[c] {
-                        q[c] = 0;
-                    }
-                    w *= apertures[c][side];
-                }
-                let edge = complex.edge_index(q, i);
-                weighted.push((edge, w));
-                weight_sum += w;
-            }
-            if weight_sum > R::zero() {
-                for (_, w) in weighted.iter_mut() {
-                    *w /= weight_sum;
-                }
-                // An edge on a dry face carries zero weight; drop it from the row.
-                weighted.retain(|(_, w)| *w != R::zero());
-            } else {
-                let mut count = R::zero();
-                for _ in 0..num_corners {
-                    count += R::one();
-                }
-                let uniform = R::one() / count;
-                for (_, w) in weighted.iter_mut() {
-                    *w = uniform;
-                }
-            }
-            weighted
-        })
+        Ok(rows)
     }
 
     /// `true` iff the top cell with base `top_base` is recorded `Solid` in this registry.
@@ -553,21 +540,116 @@ impl<const D: usize, R: RealField> CutCellRegistry<D, R> {
     }
 }
 
-/// Contract a per-axis reconstruction with a wall-frame direction into one sparse constraint row
-/// `Σ dir_i · (aperture-weighted u_i) = 0`. Axes with a zero direction component drop out.
+/// The point of a cut cell at which its wall condition holds.
+struct WallPoint<const D: usize, R: RealField> {
+    /// The base position of the cell.
+    base: [usize; D],
+    /// The point in unit coordinates of the cell.
+    local: [R; D],
+    /// The unit normal of the wall, or zero when the cell holds walls that face each other.
+    normal: [R; D],
+    /// The sides of the cell, relative to the shortest.
+    sides: [R; D],
+}
+
+/// The position of `x` between the grid lines `i` and `i + 1` of one axis, as a fraction of their
+/// distance.
+///
+/// # Errors
+/// `TopologyError::InvalidInput` when `x` lies outside that side by more than rounding.
+fn unit_coordinate<R: RealField>(x: R, nodes: &[R], i: usize) -> Result<R, TopologyError> {
+    let (lo, hi) = (nodes[i], nodes[i + 1]);
+    let t = (x - lo) / (hi - lo);
+    // A coordinate is rounded relative to the extent of the grid, not to the side.
+    let slack = R::epsilon().sqrt() + R::epsilon() * nodes[nodes.len() - 1] / (hi - lo);
+    if t >= R::zero() - slack && t <= R::one() + slack {
+        Ok(t.clamp(R::zero(), R::one()))
+    } else {
+        Err(TopologyError::InvalidInput(
+            "a cut-face fragment has its centroid outside its cell",
+        ))
+    }
+}
+
+/// The side lengths of the cell at `base`, relative to the shortest. A graded side is read on the
+/// axis, where the grid lines take it from.
+fn relative_sides<const D: usize, R: RealField, S: SignatureMarker>(
+    geom: &CubicalReggeGeometry<D, R, S>,
+    complex: &LatticeComplex<D, R>,
+    base: &[usize; D],
+) -> [R; D] {
+    let sides: [R; D] = core::array::from_fn(|a| {
+        let mut on_axis = [0; D];
+        on_axis[a] = base[a];
+        geom.axis_length_at_position(complex, on_axis, a)
+    });
+    let shortest = sides
+        .iter()
+        .fold(sides[0], |m, &h| if h < m { h } else { m });
+    sides.map(|h| h / shortest)
+}
+
+/// The row `dir · u(x) = 0` at the point `x` of a cut cell, on the edge integrals of the cell,
+/// scaled by its shortest side.
+///
+/// The component `uᵢ` is known at the midpoints of the edges along axis `i`. It is interpolated
+/// multilinearly across the other axes, and carried from the midpoint to `x` along axis `i` with
+/// `∂ᵢuᵢ = nᵢ aᵢ`. Here `a = ∂u/∂n`: a velocity that vanishes on the wall varies along the normal
+/// alone, `∂ⱼuᵢ = nⱼ aᵢ`, and as `a` is normal to `n`, `aᵢ = Σⱼ nⱼ (∂ⱼuᵢ − ∂ᵢuⱼ)`, which the
+/// circulation of the cell determines.
 fn constraint_row<const D: usize, R: RealField>(
-    recon: &[Vec<(usize, R)>; D],
+    complex: &LatticeComplex<D, R>,
+    point: &WallPoint<D, R>,
     dir: &[R; D],
     row_weight: R,
     kind: CutConstraintKind,
 ) -> CutFaceConstraint<R> {
+    let WallPoint {
+        base,
+        local,
+        normal,
+        sides,
+    } = point;
+    let shape = complex.shape();
+    let periodic = complex.periodic();
+    let half = R::one() / (R::one() + R::one());
+    // The factor of `aᵢ` in the row.
+    let shift: [R; D] = core::array::from_fn(|i| dir[i] * normal[i] * (local[i] - half) * sides[i]);
+
     let mut entries: Vec<(usize, R)> = Vec::new();
-    for (i, &d_i) in dir.iter().enumerate() {
-        if d_i == R::zero() {
-            continue;
-        }
-        for &(edge, w) in recon[i].iter() {
-            entries.push((edge, d_i * w));
+    for i in 0..D {
+        let perp: Vec<usize> = (0..D).filter(|&c| c != i).collect();
+        for corner in 0..1usize << perp.len() {
+            let upper = |bit: usize| (corner >> bit) & 1 == 1;
+            let factor = |bit: usize| {
+                let x = local[perp[bit]];
+                if upper(bit) { x } else { R::one() - x }
+            };
+            let mut q = *base;
+            let mut value = dir[i];
+            for (bit, &c) in perp.iter().enumerate() {
+                value *= factor(bit);
+                if upper(bit) {
+                    q[c] += 1;
+                    if periodic[c] && q[c] == shape[c] {
+                        q[c] = 0;
+                    }
+                }
+            }
+            for (bit, &j) in perp.iter().enumerate() {
+                let slope = (0..perp.len())
+                    .filter(|&other| other != bit)
+                    .fold(R::one(), |w, other| w * factor(other));
+                let term = (shift[i] * normal[j] - shift[j] * normal[i]) * slope / sides[j];
+                if upper(bit) {
+                    value += term;
+                } else {
+                    value -= term;
+                }
+            }
+            if value != R::zero() {
+                entries.push((complex.edge_index(q, i), value / sides[i]));
+            }
         }
     }
     CutFaceConstraint::new(entries, R::zero(), row_weight, kind)

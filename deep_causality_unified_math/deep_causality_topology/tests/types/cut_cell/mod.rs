@@ -29,3 +29,6 @@ mod measure_law_tests;
 
 #[cfg(test)]
 mod registry_tests;
+
+#[cfg(test)]
+mod wall_row_law_tests;

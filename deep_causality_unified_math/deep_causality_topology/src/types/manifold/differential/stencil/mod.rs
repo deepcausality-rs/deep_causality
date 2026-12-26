@@ -129,9 +129,9 @@ where
         // diag(⋆_{D−1}) with the global (−1)^{k(D−k)} (even for k = 2,
         // kept general).
         let global_negative = (2 * (D - 2)) % 2 == 1;
-        let conv_pre = build_transport(complex, 2, &s2, false);
+        let conv_pre = build_transport(complex, metric, 2, &s2, false);
         let conv_wedge = build_wedge_a_1(complex, D - 2);
-        let conv_post = build_transport(complex, D - 1, &s_dm1, global_negative);
+        let conv_post = build_transport(complex, metric, D - 1, &s_dm1, global_negative);
 
         // Static transposes for the vector-slot convective M-adjoint
         // (the dec-ns-stability skew fix).

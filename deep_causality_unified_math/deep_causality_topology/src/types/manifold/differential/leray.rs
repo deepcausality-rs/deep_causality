@@ -267,12 +267,13 @@ where
 
     /// The **generalized constrained** Leray projection: the M-orthogonal projection onto the
     /// intersection of the divergence-free subspace with the affine constraint set `{Cᵀu = b}` of
-    /// arbitrary *aperture-weighted* rows (the aperture-resolved immersed no-slip), on top of the
+    /// arbitrary weighted rows (the no-slip at an immersed surface), on top of the
     /// binary `zeroed_edges` pins.
     ///
     /// The binary path masks single-edge `u_e = 0` pins out of the free solve; a fragment wall
-    /// condition is instead a multi-edge linear row `Σ wₑ uₑ = b` (the aperture-weighted fragment
-    /// velocity, contracted with the wall frame — [`crate::CutCellRegistry::cut_face_constraints`]),
+    /// condition is instead a multi-edge linear row `Σ wₑ uₑ = b` (the velocity
+    /// interpolated to the wetted surface, contracted with the wall frame —
+    /// [`crate::CutCellRegistry::cut_face_constraints`]),
     /// which cannot be eliminated edge-wise. Such rows are carried by Lagrange multipliers `λ` in
     /// the **same** KKT projection. Stacking the weighted divergence rows `∂₁M₁` and the wall rows
     /// `Cᵀ` into `G`, eliminating `u = f − M⁻¹Gᵀy`, gives the symmetric **positive-(semi)definite**
@@ -352,7 +353,7 @@ where
     }
 
     /// The **open-boundary generalized** Leray projection: [`Self::leray_project_open_opts`] extended
-    /// with aperture-weighted wall rows `{Cᵀu = b}`. This is the path the immersed-body state and
+    /// with weighted wall rows `{Cᵀu = b}`. This is the path the immersed-body state and
     /// seed projections run — the no-slip body must be enforced on the *state* every step, not only
     /// on the per-stage rate, because the Leray gradient correction `dφ` of a plain re-projection
     /// reintroduces wall slip (`Cᵀ dφ ≠ 0`); only the coupled KKT solve keeps `δu = 0` **and**

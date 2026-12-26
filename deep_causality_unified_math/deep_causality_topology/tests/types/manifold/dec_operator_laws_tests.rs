@@ -11,7 +11,8 @@
 use deep_causality_num::{Float, Float106};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{
-    ChainComplex, CubicalReggeGeometry, DecStencilTables, LatticeComplex, Manifold,
+    CellClass, ChainComplex, CubicalReggeGeometry, CutCellRegistry, DecStencilTables,
+    LatticeComplex, Manifold, Primitive,
 };
 
 type Lattice<const D: usize> = LatticeComplex<D, f64>;
@@ -458,16 +459,18 @@ fn codifferential_divides_by_masses_whose_reciprocal_overflows() {
 
 /// Contracts the constant `X` with a constant `k`-form of independent components and compares each
 /// cell with `(i_X ω)_J = Σ_{i ∉ J} (−1)^{#{j ∈ J : j < i}} X_i ω_{J ∪ i}`, integrated over the
-/// cell, up to and including the walls.
-fn assert_constant_contraction<const D: usize>(
+/// cell, up to and including the walls, and up to `body`. A cell whose dual is dry is skipped.
+fn assert_constant_contraction_around<const D: usize>(
     shape: [usize; D],
     periodic: [bool; D],
     lengths: [f64; D],
+    body: CutCellRegistry<D, f64>,
 ) {
     let m = manifold(
         Lattice::<D>::new(shape, periodic),
-        CubicalReggeGeometry::per_axis(lengths),
+        CubicalReggeGeometry::per_axis(lengths).with_cut_cells(body.clone()),
     );
+    let metric = CubicalReggeGeometry::per_axis(lengths);
     let measure = |mask: u32| -> f64 {
         (0..D)
             .filter(|a| mask & (1 << a) != 0)
@@ -499,6 +502,9 @@ fn assert_constant_contraction<const D: usize>(
             .interior_product(&x_flat, &omega, k)
             .expect("grades and lengths agree");
         for (cell, value) in m.complex().iter_cells(k - 1).zip(got.as_slice()) {
+            if body.dual_fluid_fraction(&metric, m.complex(), &cell) == 0.0 {
+                continue;
+            }
             let j = cell.orientation();
             let expected: f64 = (0..D)
                 .filter(|i| j & (1 << i) == 0)
@@ -514,6 +520,56 @@ fn assert_constant_contraction<const D: usize>(
                 "D={D}, k={k}, J={j:b}: {value} vs {expected}"
             );
         }
+    }
+}
+
+fn assert_constant_contraction<const D: usize>(
+    shape: [usize; D],
+    periodic: [bool; D],
+    lengths: [f64; D],
+) {
+    assert_constant_contraction_around(shape, periodic, lengths, CutCellRegistry::new());
+}
+
+/// The body in a lattice of the given spacings. It holds cut and solid cells.
+fn cut_by<const D: usize>(
+    shape: [usize; D],
+    periodic: [bool; D],
+    lengths: [f64; D],
+    body: Primitive<D, f64>,
+) -> CutCellRegistry<D, f64> {
+    let lattice = Lattice::<D>::new(shape, periodic);
+    let metric = CubicalReggeGeometry::per_axis(lengths);
+    let registry = CutCellRegistry::from_primitive(&lattice, &metric, &body).expect("supported");
+    for class in [CellClass::Cut, CellClass::Solid] {
+        assert!(registry.iter().any(|(_, cell)| cell.class() == class));
+    }
+    registry
+}
+
+#[test]
+fn interior_product_of_constant_fields_is_exact_up_to_an_immersed_body() {
+    let (shape, lengths) = ([9, 8], [0.7, 0.9]);
+    for periodic in [[true, true], [false, false]] {
+        for body in [
+            Primitive::ball([3.1, 3.4], 1.7),
+            // Reaches the wall of the open lattice and the seam of the torus.
+            Primitive::ball([0.4, 3.4], 1.9),
+        ] {
+            let registry = cut_by(shape, periodic, lengths, body);
+            // The floor of merged cells is a part of the star.
+            for registry in [registry.clone(), registry.with_cell_merging(0.25)] {
+                assert_constant_contraction_around(shape, periodic, lengths, registry);
+            }
+        }
+    }
+    let (shape, periodic, lengths) = ([6, 4, 6], [false, true, false], [0.7, 1.9, 0.8]);
+    for body in [
+        Primitive::cylinder(1, [1.8, 0.0, 2.1], 1.3),
+        Primitive::halfspace([1.0, 0.3, 0.5], 1.9),
+    ] {
+        let registry = cut_by(shape, periodic, lengths, body);
+        assert_constant_contraction_around(shape, periodic, lengths, registry);
     }
 }
 

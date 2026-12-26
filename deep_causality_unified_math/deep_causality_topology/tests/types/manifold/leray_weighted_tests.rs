@@ -5,7 +5,7 @@
 
 //! Tests for the **generalized constrained** Leray projection
 //! (`leray_project_constrained_weighted_opts`, `add-aperture-resolved-noslip` Group B): the
-//! M-orthogonal projection onto `{divergence-free} ∩ {Cᵀu = b}` for aperture-weighted wall rows.
+//! M-orthogonal projection onto `{divergence-free} ∩ {Cᵀu = b}` for weighted wall rows.
 //!
 //! The headline is the **single-cut-cell formulation gate** (design Decision 2, Phase 1): build one
 //! cut cell of known geometry, derive its rows with `cut_face_constraints`, project an arbitrary
@@ -51,19 +51,35 @@ fn sup(v: impl IntoIterator<Item = f64>) -> f64 {
     v.into_iter().fold(0.0, |m, x| m.max(x.abs()))
 }
 
-/// A registry with a single `Cut` cell at `base` carrying a `+y` half-space wall and asymmetric
-/// apertures (so the row weights are non-trivial).
-fn single_cut_cell(complex: &LatticeComplex<2, f64>, base: [usize; 2]) -> CutCellRegistry<2, f64> {
+/// A registry with a single `Cut` cell at `base` of a lattice with the given sides, carrying a `+y`
+/// half-space wall a quarter of the way up the cell.
+fn single_cut_cell(
+    complex: &LatticeComplex<2, f64>,
+    base: [usize; 2],
+    sides: [f64; 2],
+) -> CutCellRegistry<2, f64> {
     let cell = LatticeCell::<2>::new(base, 0b11);
     let idx = complex.cells(2).position(|c| c == cell).unwrap();
-    let fragment =
-        CutFaceFragment::<2, f64>::new(1.0, [0.0, 1.0], [0.0, 0.0], SourceGeometry::Plane);
+    let centroid = [
+        sides[0] * (0.5 + base[0] as f64),
+        sides[1] * (0.25 + base[1] as f64),
+    ];
+    let fragment = CutFaceFragment::<2, f64>::new(1.0, [0.0, 1.0], centroid, SourceGeometry::Plane);
     let mut reg = CutCellRegistry::<2, f64>::new();
     reg.insert(
         idx,
         CutCell::<2, f64>::cut(1.0, 0.4, [[0.5, 0.5], [0.3, 1.0]], vec![fragment]),
     );
     reg
+}
+
+/// The wall rows of `reg` in the metric of `m`.
+fn wall_rows(
+    reg: &CutCellRegistry<2, f64>,
+    m: &Manifold<LatticeComplex<2, f64>, f64>,
+) -> Vec<CutFaceConstraint<f64>> {
+    let metric = m.metric().expect("the manifold carries a metric");
+    reg.cut_face_constraints(metric, m.complex()).unwrap()
 }
 
 /// The residual `Σ wₑ uₑ − target` of one constraint row evaluated on a projected field.
@@ -81,8 +97,8 @@ fn row_residual(row: &CutFaceConstraint<f64>, u: &[f64]) -> f64 {
 fn single_cut_cell_drives_fragment_velocity_to_zero() {
     let m = manifold_2d([6, 6], [true, true], CubicalReggeGeometry::unit());
     let n1 = m.complex().num_cells(1);
-    let reg = single_cut_cell(m.complex(), [2, 2]);
-    let rows = reg.cut_face_constraints(m.complex());
+    let reg = single_cut_cell(m.complex(), [2, 2], [1.0; 2]);
+    let rows = wall_rows(&reg, &m);
     assert_eq!(
         rows.len(),
         2,
@@ -127,8 +143,8 @@ fn weighted_projection_is_divergence_free_with_a_solid_pin() {
         CubicalReggeGeometry::per_axis([0.7, 1.1]),
     );
     let n1 = m.complex().num_cells(1);
-    let reg = single_cut_cell(m.complex(), [3, 2]);
-    let rows = reg.cut_face_constraints(m.complex());
+    let reg = single_cut_cell(m.complex(), [3, 2], [0.7, 1.1]);
+    let rows = wall_rows(&reg, &m);
     let zeroed = vec![0usize, 5usize];
 
     let field = random_field(n1, 23);
@@ -238,8 +254,8 @@ fn open_gauge_weighted_rows_are_satisfied_on_the_state() {
     let n1 = m.complex().num_cells(1);
     let zeroed = wall_edges(m.complex());
     let reference = vec![0usize];
-    let reg = single_cut_cell(m.complex(), [4, 4]);
-    let rows = reg.cut_face_constraints(m.complex());
+    let reg = single_cut_cell(m.complex(), [4, 4], [1.0; 2]);
+    let rows = wall_rows(&reg, &m);
     let field = random_field(n1, 67);
 
     let p = m
@@ -273,8 +289,8 @@ fn open_gauge_weighted_rows_are_satisfied_on_the_state() {
 fn warm_start_matches_the_cold_weighted_solve() {
     let m = manifold_2d([6, 6], [true, true], CubicalReggeGeometry::unit());
     let n1 = m.complex().num_cells(1);
-    let reg = single_cut_cell(m.complex(), [2, 2]);
-    let rows = reg.cut_face_constraints(m.complex());
+    let reg = single_cut_cell(m.complex(), [2, 2], [1.0; 2]);
+    let rows = wall_rows(&reg, &m);
     let field = random_field(n1, 41);
     let opts = HodgeDecomposeOptions::default();
 
@@ -301,8 +317,8 @@ fn lambda_warm_start_matches_the_cold_weighted_solve() {
     // the per-stage hot-path optimization changes only the CG iteration count, not the result.
     let m = manifold_2d([6, 6], [true, true], CubicalReggeGeometry::unit());
     let n1 = m.complex().num_cells(1);
-    let reg = single_cut_cell(m.complex(), [2, 2]);
-    let rows = reg.cut_face_constraints(m.complex());
+    let reg = single_cut_cell(m.complex(), [2, 2], [1.0; 2]);
+    let rows = wall_rows(&reg, &m);
     let opts = HodgeDecomposeOptions::default();
 
     // Step 1: a cold solve yields the φ potential and the λ multipliers.
@@ -371,8 +387,8 @@ fn lambda_warm_start_matches_the_cold_weighted_solve() {
 fn tangential_only_ablation_still_enforces_tangential_no_slip() {
     let m = manifold_2d([6, 6], [true, true], CubicalReggeGeometry::unit());
     let n1 = m.complex().num_cells(1);
-    let reg = single_cut_cell(m.complex(), [2, 2]);
-    let all_rows = reg.cut_face_constraints(m.complex());
+    let reg = single_cut_cell(m.complex(), [2, 2], [1.0; 2]);
+    let all_rows = wall_rows(&reg, &m);
     let tangential: Vec<CutFaceConstraint<f64>> = all_rows
         .iter()
         .filter(|r| r.kind() == CutConstraintKind::Tangential)
@@ -420,8 +436,8 @@ fn open_weighted_fixture() -> (
 ) {
     let m = manifold_2d([8, 8], [false, false], CubicalReggeGeometry::unit());
     let n1 = m.complex().num_cells(1);
-    let reg = single_cut_cell(m.complex(), [4, 4]);
-    let rows = reg.cut_face_constraints(m.complex());
+    let reg = single_cut_cell(m.complex(), [4, 4], [1.0; 2]);
+    let rows = wall_rows(&reg, &m);
     assert!(
         !rows.is_empty(),
         "fixture must produce at least one weighted row"
@@ -455,7 +471,10 @@ fn open_weighted_requires_a_metric() {
     let total: usize = (0..=2).map(|k| lattice.num_cells(k)).sum();
     let data = CausalTensor::new(vec![0.0; total], vec![total]).unwrap();
     let m_metric = manifold_2d([8, 8], [false, false], CubicalReggeGeometry::unit());
-    let rows = single_cut_cell(m_metric.complex(), [4, 4]).cut_face_constraints(m_metric.complex());
+    let rows = wall_rows(
+        &single_cut_cell(m_metric.complex(), [4, 4], [1.0; 2]),
+        &m_metric,
+    );
     let m: Manifold<LatticeComplex<2, f64>, f64> = Manifold::from_cubical(lattice, data, 0);
 
     let field = random_field(n1, 5);
