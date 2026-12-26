@@ -119,12 +119,13 @@ fn a_small_component_is_divided_by_the_whole_squared_norm() {
     }
 }
 
-/// Infinite operands keep the quotient by the direct formula beside a small component.
+/// Infinite operands keep the quotient by the direct formula beside a small component. For an infinite
+/// divisor that formula has no value.
 #[test]
 fn a_small_component_beside_an_infinite_operand() {
     let inf = f64::INFINITY;
     let q = Complex::new(1.0, 1.0) / Complex::new(inf, 1.0);
-    assert!(!q.re.is_infinite() && !q.im.is_infinite(), "{q:?}");
+    assert!(q.re.is_nan() && q.im.is_nan(), "{q:?}");
     let q = Complex::new(inf, 0.0) / Complex::new(scaled(1.0, 600), scaled(1.0, -700));
     assert!(!q.re.is_finite(), "{q:?}");
 }
