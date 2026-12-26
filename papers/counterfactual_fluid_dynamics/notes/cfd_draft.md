@@ -311,7 +311,7 @@ notes for the CFD changes. Claims in Part A about those rest on the documents th
   argument that a fold was impossible was false; a sweep found 275 accepted configurations that fold.
   (J)
 - One blocker (B-1): the Millikan–White reduced mass was 7.0 amu for a pair documented as N₂–N₂
-  (correct 14.007). At the cited 71 km freestream the corrected Park-2T controller lands −1.97 decades
+  (correct 14.007). At the cited 71 km freestream the corrected Park-2T controller lands −2.27 decades
   from the RAM-C II station-1 anchor, and that offset is reported, not tuned away. (J, B)
 - Standing rule adopted during remediation: no test may assert on source text. (J)
 - "A passing gate means the measured structure is reproducible, not that a physics target was met."
@@ -329,7 +329,7 @@ notes for the CFD changes. Claims in Part A about those rest on the documents th
 | `dec_cylinder_verification` | St 0.1783 (+8.7 % vs 0.164); C_d 1.806 against 1.314–1.370 (Parvar et al. 2023, Table 1: seven Newtonian sources), +32 % of the band top | tripwire | friction 28 % of C_d vs ~25 %; 12×12 D domain at 8 cells/D, the references are unbounded |
 | `dec_cylinder_wake_verification` | max divergence 3.33e-15; log 80 = 2 × 40 dropouts | internal | no shedding (25 % blockage); no reference claim |
 | `dec_taylor_green_re1600_verification` | energy monotone (E*/E0 0.893) | tripwire | dissipation 0.0025 at the horizon t* = 10.05, still rising, so an endpoint value, not the peak; DNS peak ≈ 0.0124; 16³ |
-| `qtt_ramc_stagline` | cited 71 km freestream (Parent et al., M 25.9, 217.9 K, 2.28 kPa): network peak n_e 1.643e19 (+0.22 dec of 9.93e18, the station-1 Ka-band crossing at 71.93 km); Park-2T controller 1.070e17 (−1.97 dec, reported); cited 61 km freestream: network 1.811e20 meets the anchor as a lower bound (+1.26 dec) | tripwire (71 km band); reference (61 km lower bound) | ±0.70-decade band is a chosen chemistry-spread allowance; uncalibrated network; one body station |
+| `qtt_ramc_stagline` | cited 71 km freestream (Parent et al., M 25.9, 217.9 K, 2.28 kPa): network peak n_e 1.644e19 (+0.22 dec of 9.93e18, the station-1 Ka-band crossing at 71.93 km); Park-2T controller 5.353e16 (−2.27 dec, reported); cited 61 km freestream: network 1.811e20 meets the anchor as a lower bound (+1.26 dec) | tripwire (71 km band); reference (61 km lower bound) | ±0.70-decade band is a chosen chemistry-spread allowance; uncalibrated network; one body station |
 | `qtt_park2t_blackout` | six coupling gates pass; peak n_e 1.000e22 (+3.0 dec) | internal invariant | Saha surrogate saturates at α = 1 at γ = 1.4; not comparable to the stagline γ = 1.1 |
 | `qtt_blunt_body_2d` | fitted χ 3, 4, 5; Cartesian χ 16, 32, 61 (2⁵ → 2⁷) | tripwire (rank, not accuracy) | marched rank grows to 64 over 6 steps; reported, never asserted |
 | `qtt_reentry_3d` | fitted χ 2, 4, 4; Cartesian 10, 30, 59 (2³ → 2⁵) | tripwire (rank) | wake χ 41, out of scope |
@@ -391,13 +391,13 @@ notes for the CFD changes. Claims in Part A about those rest on the documents th
 
 **Corridor results (F-run; all 14 gates `[tripwire]`; 45.9 s measured):**
 
-- Onset at step 106, 76.8 km, Mach 26.8, Kn 8.71e-3, n_e 3.274e16 m⁻³.
+- Onset at step 106, 76.8 km, Mach 26.8, Kn 8.71e-3, n_e 3.304e16 m⁻³.
 - Coarse round misses: 30.000 (0°, by construction), 16.463, 3.818, 11.516, 24.988, 48.426 m (40°,
   clamped by the envelope).
 - Fine round: 11.0° at 2.865 m (committed); 10.0° at 3.818 m; spread 6.935 m over 11 branches.
 - Across all branches peak heat 2.543e6–2.546e6 W/m², thermal load 1.779e7–1.780e7 J/m², dwell 10.00
   s, t² cross-check 1.3191 m, peak n_e 7.943e19–7.974e19 m⁻³.
-- RAM-C II anchor (gate 2): n_e 6.837e18 m⁻³ where the descent crosses 71.93 km, −0.16 dec from the
+- RAM-C II anchor (gate 2): n_e 6.843e18 m⁻³ where the descent crosses 71.93 km, −0.16 dec from the
   9.93e18 station-1 Ka-band datum (allowance ±0.70 dec), crossing speed 7662 m/s against the flight's
   7660; at 61 km n_e 1.303e20 m⁻³ at 7457 m/s, reported against the flight lower bound.
 - Descent peak (gate 2c): n_e 2.830e20 m⁻³ at 44.4 km with the link denied; no flight datum applies
@@ -405,7 +405,7 @@ notes for the CFD changes. Claims in Part A about those rest on the documents th
 - Peak-passage leg: 61.0 km, Mach 23.8, n_e 1.306e20 m⁻³.
 - Exit: 45.7 km, Mach 9.2, after a 56.0 s dwell; RAM-C II flight exit window 25–30 km; offset
   attributed to the light ballistic bundle (β ≈ 170 kg/m²).
-- Navigation error 0.3143 m at onset → 3.0698 m at the peak passage → 0.2043 m after reacquisition;
+- Navigation error 0.3143 m at onset → 3.0697 m at the peak passage → 0.2041 m after reacquisition;
   variance 2.739e-1 → 2.778e2 → 3.226e-1 m²; 2.11 m when the branches are scored; 42.8 m on the last
   step before the link returns.
 - Four regime entries in the log: slip (available, Kn 0.0771) → continuum (available, 0.00997) →
