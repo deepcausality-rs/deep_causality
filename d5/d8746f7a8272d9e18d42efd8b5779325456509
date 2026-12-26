@@ -1,0 +1,29 @@
+deep_causality_cfd/studies/qtt_blend_metric/output.txt
+  s_98a5bd66dd13a5::t_68a7583ef15b91 9-13,16
+examples/avionics_examples/cfd/viv_resonance_margin/README.md
+  s_98a5bd66dd13a5::t_f99b29f42f334b 44
+examples/avionics_examples/cfd/viv_resonance_margin/constants.rs
+  s_98a5bd66dd13a5::t_e1f6e04110e28f 66
+examples/avionics_examples/cfd/viv_resonance_margin/output.txt
+  s_98a5bd66dd13a5::t_18ea0cd285b907 6,14
+examples/avionics_examples/cfd/viv_resonance_margin/viv_resonance_margin.csv
+  s_98a5bd66dd13a5::t_b7fb78d6cdacb0 3
+website/cfd/src/content/examples/en/viv-resonance-margin.mdx
+  s_98a5bd66dd13a5::t_6a67c60c0c07e0 14,32,45,61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d5d8746f7a8272d9e18d42efd8b5779325456509",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

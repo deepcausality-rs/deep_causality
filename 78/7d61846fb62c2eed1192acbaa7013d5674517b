@@ -1,0 +1,79 @@
+deep_causality_cfd/papers/README.md
+  s_98a5bd66dd13a5::t_23d20d89fc942c 19,36-38
+deep_causality_cfd/src/solvers/dec/dec_ns_rate.rs
+  s_98a5bd66dd13a5::t_0be798acb01739 24,34-35,44-46,101-105,255,272-274,335,343-344,348,352-354,389,393-394,399-401,407,412-415,428,431-432,441,448-452,475-476,562-602,715
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/body_force.rs
+  s_98a5bd66dd13a5::t_f077f139f388ea 1-96
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/mod.rs
+  s_98a5bd66dd13a5::t_42b49fe18a8f1e 8-9,11,197,351-353
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/no_slip.rs
+  s_98a5bd66dd13a5::t_b764178d32e899 6-8,19-31,35-36,41-42,52-54,56,58-59,63,67-70,74-75,77-83,86-96,98-116,118-128,131-135,146-210,213-223,225-247
+deep_causality_cfd/src/solvers/dec/mod.rs
+  s_98a5bd66dd13a5::t_a85e74da3e274d 11,51-52,60-61
+deep_causality_cfd/src/solvers/dec/surface_force.rs
+  s_98a5bd66dd13a5::t_4c1b452d7377d9 16-17,145-148,418
+deep_causality_cfd/src/types/flow/march_run.rs
+  s_98a5bd66dd13a5::t_b9f53c197fe649 19,28,182,392-393,475
+deep_causality_cfd/src/types/flow_config/observe.rs
+  s_98a5bd66dd13a5::t_34e8d1ba7d22ff 66-68,76
+deep_causality_cfd/tests/solvers/dec/cut_cell_wiring_tests.rs
+  s_98a5bd66dd13a5::t_c70a5940262307 219-221,269-270,658-659,696-700,702,708,712,738-992
+deep_causality_cfd/tests/solvers/dec/dec_ns_solver/body_force_tests.rs
+  s_98a5bd66dd13a5::t_fcd2f292d74c74 1-442
+deep_causality_cfd/tests/solvers/dec/dec_ns_solver/mod.rs
+  s_98a5bd66dd13a5::t_116ce1fb967a0c 6-7
+deep_causality_cfd/tests/solvers/dec/diagnostics_tests.rs
+  s_98a5bd66dd13a5::t_d205efdcc32279 18-20,479-541
+deep_causality_cfd/tests/types/flow/march_case_tests.rs
+  s_98a5bd66dd13a5::t_c658abc7e01a4d 570-571,597-600,602
+deep_causality_cfd/verification/README.md
+  s_98a5bd66dd13a5::t_2d650f006fdafe 38,93,263,289-293,298-303,357
+deep_causality_cfd/verification/dec_cylinder_verification/README.md
+  s_98a5bd66dd13a5::t_dc0461406f1994 24-25,31-55
+deep_causality_cfd/verification/dec_cylinder_verification/baseline.txt
+  s_98a5bd66dd13a5::t_31445d1e37958a 5-220,223-226
+deep_causality_cfd/verification/dec_cylinder_verification/main.rs
+  s_98a5bd66dd13a5::t_384312f395607d 32-41,70-76,86-89,374,387
+deep_causality_cfd/verification/dec_cylinder_wake_verification/README.md
+  s_98a5bd66dd13a5::t_b1c1e1ceebfed7 42,45
+deep_causality_cfd/verification/dec_cylinder_wake_verification/baseline.txt
+  s_98a5bd66dd13a5::t_1698bfa866b8bb 5-204,208
+deep_causality_cfd/verification/dec_cylinder_wake_verification/cylinder_wake.csv
+  s_98a5bd66dd13a5::t_f0eca74c4bceab 3-2002
+deep_causality_cfd/verification/qtt_cylinder_verification/README.md
+  s_98a5bd66dd13a5::t_e3e6c5aad1d3f6 67,110
+deep_causality_cfd/verification/qtt_cylinder_verification/config.rs
+  s_98a5bd66dd13a5::t_190e3bcfab1c79 58
+deep_causality_cfd/verification/qtt_cylinder_verification/main.rs
+  s_98a5bd66dd13a5::t_cdc4f9d80b6540 31
+openspec/specs/aperture-resolved-noslip/spec.md
+  s_98a5bd66dd13a5::t_75cf0af7bc9681 18,25-27,36-62
+openspec/specs/surface-force-diagnostic/spec.md
+  s_98a5bd66dd13a5::t_8d6c99d025080c 79-82,85-90
+deep_causality_cfd/src/solvers/dec/diagnostics.rs
+  s_0410ebfb9ecc48::t_d1b4f94c3172ef 24,123-124,141-168,170,177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "787d61846fb62c2eed1192acbaa7013d5674517b",
+  "prompts": {},
+  "sessions": {
+    "s_0410ebfb9ecc48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ac4585930bb0aed0a",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    },
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+deep_causality_unified_math/deep_causality_topology/src/types/cubical_regge_geometry/has_hodge_star.rs
+  s_98a5bd66dd13a5::t_8e5508f5fd23c6 215-224,274,304
+deep_causality_unified_math/deep_causality_topology/src/types/cut_cell/cut_face_constraint.rs
+  s_98a5bd66dd13a5::t_885e8845bead71 6,27
+deep_causality_unified_math/deep_causality_topology/src/types/cut_cell/cut_face_fragment.rs
+  s_98a5bd66dd13a5::t_6532061187d16c 28-30
+deep_causality_unified_math/deep_causality_topology/src/types/cut_cell/intersection.rs
+  s_98a5bd66dd13a5::t_b3bae2ccb81401 457
+deep_causality_unified_math/deep_causality_topology/src/types/cut_cell/registry.rs
+  s_98a5bd66dd13a5::t_4e0374c2692336 12-13,209,267-268,270-285,290-295,297-307,309,311-315,328-341,344,346,352-354,364-365,368,371,376-381,388-390,394,543-599,601-602,607-618,620-652
+deep_causality_unified_math/deep_causality_topology/src/types/manifold/differential/interior_product.rs
+  s_98a5bd66dd13a5::t_1556f4b855dcf5 29-33,46,116,135,153,164-168,240,245
+deep_causality_unified_math/deep_causality_topology/src/types/manifold/differential/leray.rs
+  s_98a5bd66dd13a5::t_da0904fe6563ab 270,274-276,356
+deep_causality_unified_math/deep_causality_topology/src/types/manifold/differential/stencil/build.rs
+  s_98a5bd66dd13a5::t_732c9ac647cad3 19,148,161-165,227,231-232
+deep_causality_unified_math/deep_causality_topology/src/types/manifold/differential/stencil/mod.rs
+  s_98a5bd66dd13a5::t_bb468219eb9ec5 132,134
+deep_causality_unified_math/deep_causality_topology/tests/types/cut_cell/coverage_tests.rs
+  s_98a5bd66dd13a5::t_f881c6a696bbe5 11,185-189,199,205-209,219,225-229,233-235,239,245-247,271,279-281
+deep_causality_unified_math/deep_causality_topology/tests/types/cut_cell/cut_face_constraint_tests.rs
+  s_98a5bd66dd13a5::t_0ab1ef5827c40d 6-9,16,18,24-32,39,57,73-101,106-107,109-112,116,119-122,124-128,130-133,135-142,156,159-187,191,193-196,198-213,215-217,219,221-230,232-255,261-262,266,273,276,279,284,303-304,345,348-354,357,359-365,370-459,467-468,486-487,497,508-511,513-518,521,547,558,585,592,611
+deep_causality_unified_math/deep_causality_topology/tests/types/cut_cell/mod.rs
+  s_98a5bd66dd13a5::t_2670f51c2930f4 32-34
+deep_causality_unified_math/deep_causality_topology/tests/types/cut_cell/wall_row_law_tests.rs
+  s_98a5bd66dd13a5::t_2ad334091945f4 1-362
+deep_causality_unified_math/deep_causality_topology/tests/types/manifold/dec_operator_laws_tests.rs
+  s_98a5bd66dd13a5::t_aa035431aa42ec 14-15,462-463,467,471,473,505-507,526-575
+deep_causality_unified_math/deep_causality_topology/tests/types/manifold/leray_weighted_tests.rs
+  s_98a5bd66dd13a5::t_a0654be2076f3d 8,54-60,63-67,76-84,100-101,146-147,257-258,292-293,320-321,390-391,439-440,474-477
+deep_causality_unified_math/deep_causality_topology/tests/types/manifold/stencil_tests.rs
+  s_98a5bd66dd13a5::t_12733d937a3253 17-18,196-211,441-445
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9d61f52c75f0f3ad347eabb7f8ec2a37bee7eb05",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

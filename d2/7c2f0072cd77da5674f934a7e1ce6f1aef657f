@@ -1,0 +1,35 @@
+docs/drafts/blog-post-outlne-cfd.md
+  s_98a5bd66dd13a5::t_a62a54872566ee 119,128-130,342,362
+examples/avionics_examples/cfd/viv_resonance_margin/README.md
+  s_98a5bd66dd13a5::t_42ec78ebff75a9 44-45
+examples/avionics_examples/cfd/viv_resonance_margin/constants.rs
+  s_98a5bd66dd13a5::t_5b4182960763be 66-70
+examples/avionics_examples/cfd/viv_resonance_margin/output.txt
+  s_98a5bd66dd13a5::t_e3a9ac7bb51c24 6-9,14-15
+examples/avionics_examples/cfd/viv_resonance_margin/viv_resonance_margin.csv
+  s_98a5bd66dd13a5::t_9894b0ba4101aa 3-6
+papers/counterfactual_fluid_dynamics/notes/cfd_draft.md
+  s_98a5bd66dd13a5::t_891ba1467566ea 329,488
+papers/counterfactual_fluid_dynamics/tables/tab_verification.tex
+  s_98a5bd66dd13a5::t_9b1df2fb09c253 19
+website/cfd/src/content/examples/en/viv-resonance-margin.mdx
+  s_98a5bd66dd13a5::t_223256dccc913e 14-15,27,32-35,39,45-46,61
+website/cfd/src/data/validation.ts
+  s_98a5bd66dd13a5::t_81f77bd03572f4 238,243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d27c2f0072cd77da5674f934a7e1ce6f1aef657f",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
