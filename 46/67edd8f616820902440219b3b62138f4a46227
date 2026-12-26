@@ -1,0 +1,27 @@
+deep_causality_cfd/src/solvers/dec/boundary/boundary_zone.rs
+  s_98a5bd66dd13a5::t_64eed13668e957 79-82
+deep_causality_cfd/src/solvers/dec/boundary/inflow.rs
+  s_98a5bd66dd13a5::t_0237c76ac6820a 31-32
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/body_force.rs
+  s_98a5bd66dd13a5::t_938bab1f05ee23 137-140
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/mod.rs
+  s_98a5bd66dd13a5::t_e8a3b50deed79b 24,199-201,264,274-275,303-306,309,340,342,355-366
+deep_causality_cfd/tests/solvers/dec/dec_ns_solver/immersed_constraint_tests.rs
+  s_98a5bd66dd13a5::t_d190abfe1f5805 856-922
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4667edd8f616820902440219b3b62138f4a46227",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
