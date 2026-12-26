@@ -853,3 +853,70 @@ fn a_staircase_configuration_admits_an_inflow_that_the_cut_faces_refuse() {
     assert!(!solid.is_empty() && solid.iter().all(|&e| u[e] == 0.0));
     assert!(u.iter().any(|&u| u > 1.5));
 }
+
+/// A cut cell at the inflow face puts no condition on the staircase, an edge of the solid does.
+#[test]
+fn a_staircase_admits_a_cut_cell_at_the_inflow() {
+    let zones = || {
+        (
+            Inflow::new(0, false, 1.0).unwrap(),
+            Outflow::new(0, true).unwrap(),
+        )
+    };
+    let config = || CfdConfigBuilder::dec_ns().viscosity(0.05).time_step(0.02);
+    let staircase = config().staircase_noslip().build().unwrap();
+    let around = |x: f64| {
+        lattice_around::<2, f64>(
+            [14, 10],
+            [false; 2],
+            [1.0; 2],
+            Primitive::ball([x, 4.5], 1.8),
+        )
+    };
+
+    let m = around(2.6);
+    let refused = config().build().unwrap();
+    let refused = refused.materialize_with_zones(&m, zones());
+    assert_refused(refused, "runs into the immersed body", "cut faces");
+    let solver = staircase.materialize_with_zones(&m, zones()).unwrap();
+    let u = march(&m, &solver, [1.0, 0.0], 3).unwrap();
+    assert!(divergence(&m, &u, |p| p[0] > 0 && p[0] < 13) < 1e-8);
+
+    let m = around(1.0);
+    let refused = staircase.materialize_with_zones(&m, zones());
+    assert_refused(
+        refused,
+        "runs into the immersed body",
+        "solid at the inflow",
+    );
+}
+
+/// An inflow of zero after one of another value for the same edges.
+struct Overridden(Vec<(usize, f64)>);
+
+impl BoundaryZone<2, f64> for Overridden {
+    fn collect_lift(&self, _: &Lattice<2, f64>, _: usize, out: &mut Vec<(usize, f64)>) {
+        out.extend(self.0.iter().map(|&(e, _)| (e, 1.0)));
+        out.extend_from_slice(&self.0);
+    }
+    fn collect_prescribed_edges(&self, _: &Lattice<2, f64>, out: &mut Vec<usize>) {
+        out.extend(self.0.iter().map(|&(e, _)| e));
+    }
+}
+
+/// The last value of an edge decides whether the inflow runs into the body.
+#[test]
+fn the_last_of_several_inflow_values_counts() {
+    let body = Primitive::ball([1.0, 4.5], 1.8);
+    let m = lattice_around::<2, f64>([14, 10], [false; 2], [1.0; 2], body);
+    let face = m.complex().iter_cells(1).enumerate();
+    let face = face.filter(|(_, e)| e.orientation() == 1 && e.position()[0] == 0);
+    let face: Vec<usize> = face.map(|(i, _)| i).collect();
+    let build = |value: f64| {
+        let zone = Overridden(face.iter().map(|&e| (e, value)).collect());
+        let outflow = Outflow::new(0, true).unwrap();
+        DecNsSolver::with_zones(&m, 0.05, 0.02, (zone, outflow))
+    };
+    assert_refused(build(1.0), "runs into the immersed body", "flow");
+    assert!(build(0.0).is_ok());
+}

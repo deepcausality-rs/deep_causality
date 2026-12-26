@@ -134,10 +134,10 @@ fn closed_axes<const D: usize, R: DecNsScalar>(
     registry: &CutCellRegistry<D, R>,
     complex: &LatticeComplex<D, R>,
 ) -> [bool; D] {
-    let positions: Vec<[usize; D]> = complex.iter_cells(D).map(|c| *c.position()).collect();
-    let cells: BTreeMap<[usize; D], &CutCell<D, R>> = registry
-        .iter()
-        .map(|(&cell, cut)| (positions[cell], cut))
+    let cells: BTreeMap<[usize; D], &CutCell<D, R>> = complex
+        .iter_cells(D)
+        .enumerate()
+        .filter_map(|(id, cell)| Some((*cell.position(), registry.get(id)?)))
         .collect();
     let wetted = |position: [usize; D], axis: usize, side: usize| {
         let aperture = cells.get(&position).map(|cut| cut.apertures()[axis][side]);

@@ -21,7 +21,7 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use core::cell::OnceCell;
 use deep_causality_topology::{
-    ChainComplex, HodgeDecomposeOptions, LatticeCell, LatticeComplex, Manifold,
+    ChainComplex, CutCellRegistry, HodgeDecomposeOptions, LatticeCell, LatticeComplex, Manifold,
 };
 
 use crate::solvers::dec::DecNsScalar;
@@ -196,7 +196,9 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
         zones.collect_lift(manifold, 0, &mut lift);
         require_cells("prescribed value", "edge", lift.iter().map(|l| l.0), n1)?;
         require_finite_lift(&lift)?;
-        solver.lift = lift;
+        // Of several values for one edge, the last holds.
+        let lift: BTreeMap<usize, R> = lift.into_iter().collect();
+        solver.lift = lift.into_iter().collect();
 
         // Fold the free-slip un-pin first (it shrinks the no-slip set), then the open-boundary
         // sets (inflow prescribed edges, outflow reference vertices) recompute the rate constraint.
@@ -256,10 +258,10 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
         if !prescribed.is_empty() || !reference.is_empty() {
             solver.rate.set_open_boundary(prescribed, reference);
         }
-        solver.refuse_inflow_into_body()?;
         if staircase {
             solver.rate.set_staircase_noslip();
         }
+        solver.refuse_inflow_into_body()?;
         solver.state = OnceCell::new();
         solver.state_projection()?;
 
@@ -269,7 +271,8 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
     /// Refuses an inflow that runs into the immersed body: an edge of the solid with a prescribed
     /// flow, and a cut cell where the prescribed values alone keep the fluid moving. When every edge
     /// of the cell along one axis is prescribed with a flow in the same direction, the fluid is at
-    /// rest nowhere in the cell, so neither is it on the surface of the body.
+    /// rest nowhere in the cell, so neither is it on the surface of the body. The staircase puts no
+    /// condition on the surface, so only the edges of the solid count there.
     fn refuse_inflow_into_body(&self) -> Result<(), PhysicsError> {
         let inflow = self.rate.inflow_edges();
         let registry = self.manifold.metric().and_then(|m| m.cut_registry());
@@ -297,11 +300,13 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
             let axis = edges[edge].orientation().trailing_zeros() as usize;
             inflow_at.insert((axis, *edges[edge].position()), (u, edge));
         }
-        let cells: alloc::vec::Vec<LatticeCell<D>> = complex.iter_cells(D).collect();
-        for (&cell, _) in registry.iter().filter(|(_, c)| !c.fragments().is_empty()) {
+        if !self.rate.no_slip().has_rows() {
+            return Ok(());
+        }
+        for at in Self::surface_cells(complex, registry) {
             for axis in 0..D {
                 let flows: Option<alloc::vec::Vec<(R, usize)>> =
-                    Self::cell_edges(complex, cells[cell].position(), axis)
+                    Self::cell_edges(complex, &at, axis)
                         .map(|position| inflow_at.get(&(axis, position)).copied())
                         .collect();
                 if let Some(flows) = flows
@@ -332,11 +337,9 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
                 (axis, *edges[edge].position())
             })
             .collect();
-        let cells: alloc::vec::Vec<LatticeCell<D>> = complex.iter_cells(D).collect();
-        for (&cell, _) in registry.iter().filter(|(_, c)| !c.fragments().is_empty()) {
-            let at = cells[cell].position();
+        for at in Self::surface_cells(complex, registry) {
             let touches = |axis| {
-                Self::cell_edges(complex, at, axis)
+                Self::cell_edges(complex, &at, axis)
                     .any(|position| moving.contains(&(axis, position)))
             };
             if (0..D).any(touches) {
@@ -347,6 +350,18 @@ impl<'m, const D: usize, R: DecNsScalar> DecNsSolver<'m, D, R> {
             }
         }
         Ok(())
+    }
+
+    /// The positions of the top cells that the surface of the body cuts.
+    fn surface_cells(
+        complex: &LatticeComplex<D, R>,
+        registry: &CutCellRegistry<D, R>,
+    ) -> impl Iterator<Item = [usize; D]> {
+        let cells = complex.iter_cells(D).enumerate();
+        cells.filter_map(|(id, cell)| {
+            let cut = registry.get(id)?;
+            (!cut.fragments().is_empty()).then(|| *cell.position())
+        })
     }
 
     /// The positions of the edges along `axis` of the top cell at `cell`.
