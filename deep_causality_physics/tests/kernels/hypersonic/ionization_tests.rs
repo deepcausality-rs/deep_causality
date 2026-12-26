@@ -3,7 +3,8 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use deep_causality_num::BFloat16;
+use deep_causality_algebra::RealField;
+use deep_causality_num::{BFloat16, Float106, FromPrimitive};
 use deep_causality_physics::{
     IonizationFraction, NO_IONIZATION_ENERGY_EV, PhysicsErrorEnum, Temperature,
     electron_density_kernel, park2t_ionization_surrogate_kernel, saha_ionization_fraction_kernel,
@@ -93,11 +94,75 @@ fn test_saha_fraction_monotonic_in_temperature() {
 #[test]
 #[cfg_attr(miri, ignore)] // Miri's soft-float emulation yields a 1-ULP difference between the two paths, breaking the exact assert_eq!; test is correct under normal CI.
 fn test_surrogate_is_saha_for_no_channel() {
-    // The Tier-A surrogate is the Saha equilibrium for the NO channel (E ≈ 9.26 eV, g = 2).
+    // The Tier-A surrogate is the Saha equilibrium for the NO channel (E ≈ 9.26 eV, g = 2·1/4).
     let t = Temperature::<f64>::new(8000.0).unwrap();
     let surrogate = park2t_ionization_surrogate_kernel(t, 1.0e22).unwrap();
-    let saha = saha_ionization_fraction_kernel(t, 1.0e22, NO_IONIZATION_ENERGY_EV, 2.0).unwrap();
+    let saha = saha_ionization_fraction_kernel(t, 1.0e22, NO_IONIZATION_ENERGY_EV, 0.5).unwrap();
     assert_eq!(surrogate.value(), saha.value());
+}
+
+/// The surrogate at `(T, n)` as an `f64`, computed in the scalar type `R`.
+fn surrogate_in<R: RealField + FromPrimitive + Into<f64>>(t: f64, n: f64) -> f64 {
+    let lift = |x: f64| R::from_f64(x).unwrap();
+    park2t_ionization_surrogate_kernel(Temperature::new(lift(t)).unwrap(), lift(n))
+        .unwrap()
+        .value()
+        .into()
+}
+
+#[test]
+fn test_surrogate_uses_the_ground_term_weights_of_no() {
+    // NO⁺ X¹Σ⁺ has 1 state, NO X²Π has 2·2 = 4, the free electron 2: g = 2·1/4 = 1/2.
+    // By hand at T = 8000 K, n = 1e22 m⁻³:
+    //   (2π·m_e·k_B·T/h²)^(3/2) = 1.7278e27 m⁻³,  exp(−9.26 eV/(k_B·T)) = exp(−13.432) = 1.4671e−6,
+    //   x = 0.5 · 1.7278e27 · 1.4671e−6 / 1e22 = 0.12674,  α = (−x + √(x² + 4x))/2 = 0.29823.
+    // The rows hold the same expression in 60-digit decimal arithmetic, from weak ionization to
+    // near-full ionization. The weight 2 gives 8.86e−3, 0.502 and 0.988.
+    for (t, want) in [
+        (5_000.0, 4.439_578_948_945_994e-3),
+        (8_000.0, 2.982_339_671_991_079e-1),
+        (12_000.0, 9.554_504_646_270_064e-1),
+    ] {
+        for (scalar, alpha, tol) in [
+            ("f32", surrogate_in::<f32>(t, 1.0e22), 2e-5),
+            ("f64", surrogate_in::<f64>(t, 1.0e22), 1e-13),
+            ("Float106", surrogate_in::<Float106>(t, 1.0e22), 1e-13),
+            // Eight significant bits: the exponent E/(2·k_B·T) carries a rounding error of up to
+            // 0.05, so α is known to about 6 %.
+            ("BFloat16", surrogate_in::<BFloat16>(t, 1.0e22), 6e-2),
+        ] {
+            assert!(
+                (alpha - want).abs() < tol * want,
+                "{scalar}, T = {t}: {alpha:e} vs {want:e}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_surrogate_against_the_rp1232_equilibrium_constant() {
+    // NASA RP-1232 (1990), Table III, reaction 15, NO + M ⇌ NO⁺ + e⁻ + M (page 50): a fit of the
+    // equilibrium constant computed from tabulated partition functions, with no input from the Saha
+    // kernel. ln K = A·Z⁵ + B·Z⁴ + C·Z³ + D·Z² + E·Z + F with Z = ln(10⁴/T), K in mol/cm³.
+    let fit = [
+        -0.167618,
+        -0.576804,
+        -1.52748,
+        -4.80246,
+        -12.7771,
+        -17.4947_f64,
+    ];
+    let n = 1.0e22;
+    for t in [3_000.0, 5_000.0, 7_000.0, 9_000.0, 12_000.0_f64] {
+        let z = (1.0e4 / t).ln();
+        let published = fit.iter().fold(0.0, |s, c| s * z + c).exp() * 6.022_140_76e23 * 1.0e6;
+        let alpha = surrogate_in::<f64>(t, n);
+        let surrogate = alpha * alpha * n / (1.0 - alpha);
+        // NO⁺ has the larger rotational constant and vibrational frequency, so the full partition
+        // functions put K below the ground-term value. The ratio to the fit is 1.35 to 1.90 here.
+        let ratio = surrogate / published;
+        assert!((1.0..2.0).contains(&ratio), "T = {t}: ratio {ratio}");
+    }
 }
 
 #[test]
@@ -209,12 +274,12 @@ fn test_electron_density_of_an_empty_gas_is_zero() {
 
 #[test]
 fn test_saha_fraction_of_a_weakly_ionized_gas() {
-    // The equation of the test above, solved in 50-digit decimal arithmetic. x = K/n is 2.2e-11,
-    // 6.6e-39 and 5.0e-53 in the three rows, so in f32 only the first x is a normal number.
+    // The equation of the test above, solved in 50-digit decimal arithmetic. x = K/n is 5.5e-12,
+    // 1.7e-39 and 1.3e-53 in the three rows, so in f32 only the first x is a normal number.
     for (t, n, want) in [
-        (3_000.0, 1.0e22, 4.695_991_686_623_017e-6),
-        (1_100.0, 1.0e22, 8.130_271_232_594_136e-20),
-        (800.0, 1.0e20, 7.104_709_200_691_205e-27),
+        (3_000.0, 1.0e22, 2.347_998_599_861_845e-6),
+        (1_100.0, 1.0e22, 4.065_135_616_297_099e-20),
+        (800.0, 1.0e20, 3.552_354_600_345_64e-27),
     ] {
         let alpha =
             park2t_ionization_surrogate_kernel(Temperature::<f64>::new(t).unwrap(), n).unwrap();

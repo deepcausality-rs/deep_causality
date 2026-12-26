@@ -321,7 +321,7 @@ RAM-C II flight to **order of magnitude**: the anchor is the flight's station-1 
 The corridor reads its descent where it crosses 71.93 km at the flight's 7.66 km/s; the stagnation-line
 harness flies the cited 71 km freestream, 0.93 km below the datum. The gate claims the right decade, not per-point accuracy. At the cited RAM-C II
 71 km freestream the stagnation-line network lands +0.22 decades from the datum and meets the flight's
-lower bound at 61 km; the closed-form Park-2T controller sits 1.97 decades below the datum (reported as
+lower bound at 61 km; the closed-form Park-2T controller sits 2.27 decades below the datum (reported as
 an offset, not re-admitted). The descent flies the U.S. Standard Atmosphere 1976.
 
 ## Where Things Live

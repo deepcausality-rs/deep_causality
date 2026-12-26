@@ -41,7 +41,7 @@ flown, so at 61 km the same value is a lower bound.
 
 1. **Post-shock temperature band.** `T₂` lies in the realistic ≈10⁴ K band (measured 7509 K).
 2. **The closed-form Park-2T controller.** With the N₂–N₂ reduced mass `μ = 14.007` it lands
-   `1.070e17 m⁻³`, −1.97 decades below the anchor. The gate is a tripwire on that value; its band
+   `5.353e16 m⁻³`, −2.27 decades below the anchor. The gate is a tripwire on that value; its band
    stays narrow.
 3. **Blackout onset.** The plasma frequency exceeds the comms band.
 4. **`O(1)` rank.** The smooth post-shock relaxation profile stays low tensor-train rank (bond 2).
@@ -85,13 +85,13 @@ not needed to prevent runaway (a forward-only surrogate diverges without it).
   strongly-dissociated hypersonic air is `≈1.1–1.2`; `γ = 1.1` lands `T₂ = 7509 K` at the 71 km
   station, the band RAM-C ionizes in. This is an effective-γ closure, not perfect gas.
 - **Nonequilibrium lag is essential.** Saha *equilibrium* at the 71 km post-shock state gives
-  `n_e = 7.04e21 m⁻³`, about 21 % of the post-shock density, orders above RAM-C. The flight value is
+  `n_e = 3.74e21 m⁻³`, about 11 % of the post-shock density, orders above RAM-C. The flight value is
   the **nonequilibrium lagged** one: the residence time `t_res = standoff/u₂ = 2.02e-5 s` is short
   against the ionization time `τ_ion = 1/(k_f·n₂)`, with `k_f` the **dominant associative-ionization
   rate** N + O → NO⁺ + e⁻ (Park / Gupta), a grounded rate rather than a free fit.
 - **The closed-form controller and the network prediction, kept separate.** The Park-2T controller
   path is the closed-form Saha surrogate. It uses the N₂–N₂ reduced mass `μ = 14.007` (the N–N atomic
-  pair, `μ = 7.0`, has no vibrational mode) and lands 1.97 decades below the anchor, reported as an
+  pair, `μ = 7.0`, has no vibrational mode) and lands 2.27 decades below the anchor, reported as an
   offset. The finite-rate network path is the independent prediction: the same anchor, approached with
   no calibration target, lands at +0.22 dec (~1.65x). The example prints and gates both numbers, so the
   distinction stays measurable.

@@ -95,7 +95,7 @@ difference. Measured at `f64` on an Apple M3 Max (release).
 | `qtt_cylinder_verification` ⚠ *(offline)* | drag convergence vs bond; no-slip interior; **η and mask-smoothing ladders** | env resolved at `L = 8` (η from 2.5 % wall-error target); acceptance run pending offline | — | penalization layer resolved (`√(ην) ≈ dx`); gate red on **solver cost**, not parameters | 256², bond [24, 48] + 2 ladders | **~4-9 h (offline)** |
 | `qtt_park2t_blackout` | 6 LER coupling gates (stability, kernel vs an independent sub-stepped integration, RH band, lag + rate grounding, path-dependence, n_e>0); peak `n_e` reported beside them | all 6 PASS; peak `n_e` 1.000e22 m⁻³ (α saturated at 1); ω_p 5.6e12 ≫ band | RAM-C II 9.93e18 m⁻³ at 71.93 km (station-1 Ka-band crossing; cross-reference) | **+3.0 dec** — Saha saturates at α = 1 at the perfect-gas `γ = 1.4` post-shock temperature. **Internal-invariant scope**: the six gates check the LER coupling, not agreement with RAM-C (see the Tier-A disclaimers) | 32², 40 steps, γ = 1.4 | ~4 s |
 | `qtt_sod` | Sod shock tube vs exact Riemann (L1 of ρ/u/p) | 0.018 / 0.027 / 0.015 | < 0.03 (1st-order global Lax–Friedrichs: Rusanov with a global wave-speed estimate) | p\*=0.303 (exact), fan+contact+shock correct | 512 cells, t=0.2 | ~1 s |
-| `qtt_ramc_stagline` | peak electron density `n_e` at the cited RAM-C II 71 km freestream; 61 km lower bound | 1.07e17 (Park-2T controller); 1.64e19 (uncalibrated network); 1.81e20 at 61 km | 9.93e18 (RAM-C II station-1 Ka-band crossing, 71.93 km); ≥ 9.93e18 at 61 km | **−1.97 dec** Park-2T (reported); **+0.22 dec** network (allowance ±0.70); 61 km bound met, +1.26 dec | stagnation line, cited freestream, γ_eff = 1.1 | <0.1 s |
+| `qtt_ramc_stagline` | peak electron density `n_e` at the cited RAM-C II 71 km freestream; 61 km lower bound | 5.35e16 (Park-2T controller); 1.64e19 (uncalibrated network); 1.81e20 at 61 km | 9.93e18 (RAM-C II station-1 Ka-band crossing, 71.93 km); ≥ 9.93e18 at 61 km | **−2.27 dec** Park-2T (reported); **+0.22 dec** network (allowance ±0.70); 61 km bound met, +1.26 dec | stagnation line, cited freestream, γ_eff = 1.1 | <0.1 s |
 | `qtt_blunt_body_2d` | rank lever: bow-shock χ, fitted vs Cartesian capture | fitted 3→5; capture 16→61 | structural (fitted χ bounded, ≤ +1 per refinement) | fitted flat 3→5; capture ≈ side/2 (16, 32, 61), not ~√side | 2^5–2^7 | <1 s |
 | `qtt_reentry_3d` | rank lever: 3-D forebody χ (wake out-of-scope) | fitted 2→4; Cartesian 10→59; wake 41 | structural (`qtt_rank_3d` bound) | fitted plateau; capture grows | 2^3–2^5 | <1 s |
 
@@ -128,7 +128,7 @@ only quantitative-accuracy gate. **Flight-data, order-of-magnitude** is the `qtt
 prediction at the cited RAM-C II 71 km freestream: its renewal arm lands +0.22 dec of the flight's
 station-1 Ka-band datum (9.93e18 m⁻³ at 71.93 km), inside the ±0.70 chemistry-spread allowance, and at the
 cited 61 km freestream it meets the flight's lower bound. The Park-2T closed-form controller in the same
-harness lands −1.97 dec below the datum; that offset is **reported**, not presented as agreement. **Structural /
+harness lands −2.27 dec below the datum; that offset is **reported**, not presented as agreement. **Structural /
 rank-lever** is `qtt_blunt_body_2d` and `qtt_reentry_3d`: the body-fitted coordinate *bounds* χ where the
 Cartesian capture grows with resolution, so these gate **rank**, not physical accuracy. Neither harness
 measures a √side law. `qtt_blunt_body_2d`'s capture grows roughly linearly, χ ≈ side/2 (16, 32, 61 at
@@ -384,7 +384,7 @@ temperature histories reaching the same target carry different `α`. (vi) Marche
 (iii)–(vi) are `[tripwire]`.
 
 **Measured (f64, 32², 40 steps, M = 25, γ = 1.4, n_tot = 1e22 m⁻³, ~4 s).** All six PASS. Peak
-`n_e = 1.000e22 m⁻³`, i.e. `α = 1` exactly: the Saha surrogate **saturates** at the frozen-gas recovery
+`n_e = 1.000e22 m⁻³`, i.e. `α = 1` to four digits: the Saha surrogate **saturates** at the frozen-gas recovery
 temperature, so the harness measures a ceiling, not a prediction. Peak `ω_p = 5.641e12 rad/s` against
 the 9.4e9 rad/s comms band; blackout dwell 1.6e-1 s. Against the RAM-C II station-1 datum (9.93e18 m⁻³) that
 peak is **+3.0 decades high**. The over-prediction has three named parts: the incompressible carrier (`T_tr` is a
@@ -452,13 +452,13 @@ allowance, and prints as `[reference]`.
 
 **Measured (f64, ~0.01 s).** All eight PASS. Exact RH post-shock state at 71 km: `T₂ = 7509 K`,
 `ρ₂/ρ₁ = 20.392`, `u₂/u₁ = 0.049`, `p₂/p₁ = 7.027e2`, post-shock `n_tot = 3.291e22 m⁻³`; relaxation-profile
-bond **2**. Park-2T controller: `α = 3.250e-6`, peak `n_e = 1.070e17 m⁻³`, **−1.97 decades** below the
-anchor, `ω_p = 1.845e10 rad/s`. Uncalibrated network: channel 1 plus the lagged atom pool `1.278e19`
+bond **2**. Park-2T controller: `α = 1.626e-6`, peak `n_e = 5.353e16 m⁻³`, **−2.27 decades** below the
+anchor, `ω_p = 1.305e10 rad/s`. Uncalibrated network: channel 1 plus the lagged atom pool `1.278e19`
 (+0.11 dec), full network `1.644e19` (+0.22 dec). Sheath-renewal A/B: renewal `1.644e19` (+0.22 dec,
 kept), carried `6.605e17` (−1.18 dec, self-limiting). At 61 km: `T₂ = 7547 K`, network `1.811e20 m⁻³`,
 1.26 decades above the lower bound.
 
-The −1.97-decade controller offset is **reported, not re-admitted**. The controller uses the N₂–N₂
+The −2.27-decade controller offset is **reported, not re-admitted**. The controller uses the N₂–N₂
 reduced mass `μ = 14.007` (`fix-ramc-vibrational-relaxation-pair`). Read the single-pair figure as a lower
 bound: the bath also holds lighter partners whose shorter `τ_vt` a mixture-weighted closure would
 recover. Open levers: `T_e = T_ve` lumping (~2×), the single associative-ionization channel, and the
