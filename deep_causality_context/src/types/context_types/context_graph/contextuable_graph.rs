@@ -3,7 +3,7 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use alloc::{format, string::ToString};
+use alloc::{format, string::ToString, vec, vec::Vec};
 use ultragraph::*;
 
 use crate::ContextoidId;
@@ -56,7 +56,6 @@ where
 
             // If successful, then remove the entry from our map to stay in sync.
             self.id_to_index_map.remove(&node_id);
-            self.drop_index_entries(index_to_remove);
 
             Ok(())
         } else {
@@ -129,12 +128,12 @@ where
     /// Returns the lowest relation among the edges from `a` to `b`, or `None` when no such edge
     /// exists.
     fn get_edge(&self, a: usize, b: usize) -> Option<&RelationKind> {
-        // The lowest kind of the pair, so the answer is the same in both states: the frozen
-        // adjacency is sorted by key, the dynamic one is in insertion order.
         self.base_context
             .get_edges(a)?
             .into_iter()
             .filter(|(target, _)| *target == b)
+            // Freezing does not keep the order of the edges of one pair, so the first one can
+            // differ between the states; the lowest cannot.
             .map(|(_, weight)| weight)
             .min()
     }
@@ -176,8 +175,39 @@ where
     }
 
     fn freeze(&mut self) {
-        // Positions are permanent, so no index the context stores changes.
+        if self.base_context.is_frozen() {
+            return;
+        }
+        // Freezing keeps the live nodes in order and drops the removed ones, so a live node's
+        // index in the frozen graph is its rank among the live nodes.
+        let end = self
+            .base_context
+            .get_last_index()
+            .map_or(0, |last| last + 1);
+        let mut frozen_index: Vec<Option<usize>> = vec![None; end];
+        let mut rank = 0;
+        for (index, slot) in frozen_index.iter_mut().enumerate() {
+            if self.base_context.contains_node(index) {
+                *slot = Some(rank);
+                rank += 1;
+            }
+        }
         self.base_context.freeze();
+
+        // Every stored index follows its node. An entry naming a removed node named nothing
+        // before the freeze and would name another node after it, so it is dropped.
+        let remap = |index: &mut usize| match frozen_index.get(*index).copied().flatten() {
+            Some(frozen) => {
+                *index = frozen;
+                true
+            }
+            None => false,
+        };
+        self.id_to_index_map.retain(|_, index| remap(index));
+        self.current_data_map.retain(|_, index| remap(index));
+        self.previous_data_map.retain(|_, index| remap(index));
+        self.current_index_map.retain(|_, index| remap(index));
+        self.previous_index_map.retain(|_, index| remap(index));
     }
 
     fn unfreeze(&mut self) {
@@ -210,6 +240,9 @@ where
 /// The context's account of a failed neighbour listing.
 fn traversal_error(error: GraphError, index: usize) -> ContextIndexError {
     ContextIndexError(match error {
+        GraphError::GraphNotFrozen => {
+            "Cannot list neighbours. The context is not frozen; call freeze first".to_string()
+        }
         GraphError::NodeNotFound(_) => {
             format!("Cannot list neighbours. No node at index {index}")
         }

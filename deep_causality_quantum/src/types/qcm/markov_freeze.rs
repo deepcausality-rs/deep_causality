@@ -371,6 +371,13 @@ where
 /// structure contains a `C₃` is **rejected at freeze** with
 /// [`QuantumError::NotFaithfullyRepresentable`] and rolled back. Pass `None` to
 /// run the commutativity check alone.
+///
+/// The factor nodes, the declared systems and the state writers are causaloid indices. After a
+/// removal the freeze moves every causaloid above the removed one down
+/// ([`CausableGraph::freeze`]), so an index at or above the first one without a causaloid is
+/// refused with [`QuantumError::CalculationError`], and the graph keeps its indices. Freeze
+/// and unfreeze such a graph first, then key the factors by the new indices. On a graph that was
+/// frozen since the removal, an index obtained earlier cannot be told from a current one.
 pub fn freeze_quantum<T, G, R>(
     graph: &mut G,
     state_writers: &[usize],
@@ -387,6 +394,24 @@ where
     // Validate the operator layout up front so a shape error is reported as
     // itself rather than as a downstream freeze failure.
     supports.validate(factors)?;
+
+    // The first index without a causaloid. An index from there on names none, or the freeze moves
+    // the causaloid it names.
+    let end = graph.get_last_index().map_or(0, |last| last + 1);
+    let absent = (0..end)
+        .find(|&index| !graph.contains_causaloid(index))
+        .unwrap_or(end);
+    let (inputs, outputs) = faithfulness.unwrap_or((&[], &[]));
+    let mut declared = factors
+        .nodes()
+        .chain(inputs.iter().copied())
+        .chain(outputs.iter().copied());
+    if let Some(id) = declared.find(|&id| id >= absent) {
+        return Err(QuantumError::CalculationError(format!(
+            "factor node or system id {id}: index {absent} holds no causaloid, and freezing moves \
+             every causaloid above it down; freeze and unfreeze the graph, then use the new indices"
+        )));
+    }
 
     // The stash preserves the structured error across the CausalityGraphError
     // bridge (the hook can only return CausalityGraphError). RefCell gives the

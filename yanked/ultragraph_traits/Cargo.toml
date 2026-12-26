@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
+
+[package]
+name = "ultragraph_traits"
+version = "0.1.0"
+edition = { workspace = true }
+rust-version = { workspace = true }
+license = { workspace = true }
+
+repository = "https://github.com/deepcausality/deep_causality.rs"
+authors = ["Marvin Hansen <marvin.hansen@gmail.com>"]
+description = "RETIRED. No DeepCausality crate uses it. See README."
+documentation = "https://docs.rs/ultragraph"
+keywords = ["deprecated"]
+readme = "README.md"
+
+publish = false

@@ -18,6 +18,17 @@ where
     /// If the graph is already frozen, this operation is a no-op. Otherwise, it
     /// converts the graph from a `Dynamic` state in-place. This is an O(V + E)
     /// operation if a state change occurs.
+    ///
+    /// # Indices after a removal
+    ///
+    /// Freezing drops the index of every removed causaloid and moves each causaloid above it down,
+    /// so the causaloids of a frozen graph sit at `0..number_nodes()` in their previous order. After
+    /// [`remove_causaloid`](Self::remove_causaloid) and a freeze, an index obtained earlier can name
+    /// another causaloid or none, and the graph cannot tell. This concerns every index the caller
+    /// keeps: start and stop indices, `RelayTo` targets, the keys of
+    /// [`LambdaEdges`](crate::LambdaEdges), and declared state writers. Read them again from the
+    /// frozen graph, for example by the id of [`get_causaloid`](Self::get_causaloid). Without a
+    /// removal, and in [`unfreeze`](Self::unfreeze), every index stays.
     fn freeze(&mut self);
 
     /// Ensures the graph is in the mutable, `Dynamic` state.
@@ -38,7 +49,8 @@ where
     /// Cycle detection requires the static representation, so this method freezes first and
     /// then checks. On success the graph is left frozen and ready for reasoning; on failure
     /// it is rolled back to the dynamic state, so a graph is never left presented as a
-    /// frozen, cyclic graph.
+    /// frozen, cyclic graph. The rollback does not restore indices: after a removal they change as
+    /// described at [`freeze`](Self::freeze), on success and on failure.
     ///
     /// # Returns
     ///
@@ -74,8 +86,10 @@ where
     /// State is never merged at a join (the per-channel ruling): at most one incoming branch of a
     /// join may write state. Because a stored causal function is opaque, writers are **declared**:
     /// `state_writers` lists the node indices whose causal functions write the state channel. Each
-    /// index must hold a causaloid; a removed or never-issued index fails the freeze rather than
-    /// being silently ignored. For
+    /// index must name an existing node (`< number_nodes`); an out-of-range declaration fails the
+    /// freeze rather than being silently ignored. An index at or above that of a removed causaloid
+    /// is refused before the freeze, because the freeze would move it to another causaloid (see
+    /// [`freeze`](Self::freeze)); the graph then keeps its indices. For
     /// every join (a node with two or more incoming edges), a writer counts against an incoming
     /// branch when it lies in that branch's ancestor cone but not in every branch's cone — a
     /// writer *above the fork* is seen identically by all branches and cannot conflict. Two or
@@ -106,6 +120,23 @@ where
         F: Fn(&Self) -> Result<(), CausalityGraphError>,
         Self: Sized,
     {
+        // The freeze moves every causaloid above a removed one, so a writer declared there would
+        // name another causaloid in the checks below.
+        if !state_writers.is_empty() {
+            let end = self.get_last_index().map_or(0, |last| last + 1);
+            let removed = (0..end).find(|&index| !self.contains_causaloid(index));
+            if let Some(removed) = removed
+                && let Some(&bad) = state_writers.iter().find(|&&w| w >= removed)
+            {
+                return Err(CausalityGraphError(format!(
+                    "Invalid state-writer index {bad}: index {removed} holds no causaloid, so \
+                     freezing moves the causaloids above it down. Freeze and unfreeze the graph, \
+                     then declare the writers by their new indices. Declared writers: \
+                     {state_writers:?}."
+                )));
+            }
+        }
+
         // Check 1: acyclicity (freezes on success, rolls back on failure).
         self.freeze_dag()?;
 
@@ -126,7 +157,12 @@ where
 
     /// The single-writer check on the frozen graph (see
     /// [`freeze_verified`](Self::freeze_verified)). Split out so hooks and tests can run it
-    /// directly.
+    /// directly. The writers are indices of the frozen graph.
+    ///
+    /// # Errors
+    ///
+    /// `CausalityGraphError` on a violation, on a writer index that names no causaloid, and, when
+    /// writers are declared, on a graph that is not frozen, whose edges cannot be traversed.
     fn check_single_writer(&self, state_writers: &[usize]) -> Result<(), CausalityGraphError> {
         use ultragraph::GraphTraversal;
 
@@ -134,18 +170,22 @@ where
             return Ok(());
         }
 
-        // Every per-index array below is sized by the slot bound, because a live index can sit at
-        // or above `number_nodes()` once a lower causaloid was removed.
-        let n_nodes = self.index_bound();
+        if !self.is_frozen() {
+            return Err(CausalityGraphError(
+                "The single-writer check requires a frozen graph".to_string(),
+            ));
+        }
 
-        // `state_writers` is caller-supplied. An index holding no causaloid, removed or never
-        // issued, can never match any `w` in the cone scan below and would be silently dropped —
-        // letting the freeze appear to satisfy a writer declaration it never applied. Reject the
-        // malformed input instead of ignoring it.
-        if let Some(&bad) = state_writers.iter().find(|&&w| !self.contains_causaloid(w)) {
+        let n_nodes = self.number_nodes();
+
+        // `state_writers` is caller-supplied. An index at or beyond the node count names no node in
+        // the graph, so it can never match any `w` in `0..n_nodes` below and would be silently
+        // dropped — letting the freeze appear to satisfy a writer declaration it never applied.
+        // Reject the malformed input instead of ignoring it.
+        if let Some(&bad) = state_writers.iter().find(|&&w| w >= n_nodes) {
             return Err(CausalityGraphError(format!(
-                "Invalid state-writer index {bad}: no causaloid is held at that index. Declared \
-                 writers: {state_writers:?}."
+                "Invalid state-writer index {bad}: the graph has {n_nodes} node(s), so valid \
+                 writer indices are 0..{n_nodes}. Declared writers: {state_writers:?}."
             )));
         }
 
@@ -163,10 +203,13 @@ where
         };
 
         for join in 0..n_nodes {
-            let parents: Vec<usize> = match self.get_graph().inbound_edges(join) {
+            let mut parents: Vec<usize> = match self.get_graph().inbound_edges(join) {
                 Ok(it) => it.collect(),
                 Err(_) => continue,
             };
+            // Several edges from one parent are one branch.
+            parents.sort_unstable();
+            parents.dedup();
             if parents.len() < 2 {
                 continue;
             }
@@ -238,25 +281,15 @@ where
     /// * `None` if no root node has been added to the graph.
     fn get_root_index(&self) -> Option<usize>;
 
-    /// The highest index that holds a causaloid.
+    /// Gets the highest index that holds a causaloid.
     ///
-    /// Indices are permanent, so this is neither a count nor the last index issued: removing the
-    /// highest causaloid lowers it, and removing a lower one leaves it.
+    /// Without a removal this is the index of the last causaloid added.
     ///
     /// # Returns
     ///
-    /// * `Ok(usize)` containing the highest index holding a causaloid.
-    /// * `Err(CausalityGraphError)` if no index holds a causaloid.
+    /// * `Ok(usize)` containing the highest index that holds a causaloid.
+    /// * `Err(CausalityGraphError)` if the graph is empty and has no nodes.
     fn get_last_index(&self) -> Result<usize, CausalityGraphError>;
-
-    /// One past the highest index that holds a causaloid, and 0 for a graph holding none.
-    ///
-    /// Indices are permanent: a removed causaloid leaves its index unused, so the bound can
-    /// exceed `number_nodes()`. Per-index bookkeeping is sized by this, and an index below it may
-    /// hold no causaloid.
-    fn index_bound(&self) -> usize {
-        self.get_last_index().map_or(0, |last| last + 1)
-    }
 
     // Nodes
     /// Adds a new causaloid (node) to the graph.
@@ -267,7 +300,8 @@ where
     ///
     /// # Returns
     ///
-    /// The `usize` index of the newly added causaloid.
+    /// The `usize` index of the newly added causaloid. It names this causaloid until a
+    /// [`freeze`](Self::freeze) that follows a removal.
     fn add_causaloid(&mut self, value: T) -> Result<usize, CausalityGraphError>;
 
     /// Checks if a causaloid exists at a specific index in the graph.
@@ -297,6 +331,10 @@ where
     /// Removes a causaloid from the graph at the specified index.
     ///
     /// Note: Removing a causaloid will also remove all edges connected to it.
+    ///
+    /// The other causaloids keep their indices until the next [`freeze`](Self::freeze), which moves
+    /// every causaloid above the removed one down. An index obtained before that freeze can then
+    /// name another causaloid or none.
     ///
     /// # Arguments
     ///

@@ -6,22 +6,21 @@
 use alloc::vec::Vec;
 
 use crate::{
-    CentralityGraphAlgorithms, EdgeKey, GraphAlgorithms, GraphError, GraphState,
-    PathfindingGraphAlgorithms, StructuralGraphAlgorithms, TopologicalGraphAlgorithms,
-    UltraGraphContainer,
+    CentralityGraphAlgorithms, GraphAlgorithms, GraphError, GraphState, PathfindingGraphAlgorithms,
+    StructuralGraphAlgorithms, TopologicalGraphAlgorithms, UltraGraphContainer,
 };
 
 impl<N, W> GraphAlgorithms<N, W> for UltraGraphContainer<N, W>
 where
     N: Clone,
-    W: Clone + Default + EdgeKey,
+    W: Clone + Default,
 {
 }
 
 impl<N, W> CentralityGraphAlgorithms<N, W> for UltraGraphContainer<N, W>
 where
     N: Clone,
-    W: Clone + Default + EdgeKey,
+    W: Clone + Default,
 {
     /// Calculates the betweenness centrality of each node in the graph.
     ///
@@ -33,7 +32,8 @@ where
     ///
     /// The implementation uses Brandes' algorithm, which is highly efficient.
     ///
-    /// Paths are measured in edges; edge weights are not read.
+    /// Paths are measured in edges; edge weights are not read. If `directed` is `true`, paths over
+    /// different parallel edges are different paths; otherwise parallel edges count as one.
     ///
     /// * Time Complexity: The cost is dominated by running a BFS from every vertex, O(V * (V + E)).
     /// * Space Complexity: You only need to store the state for one source node s at a time.
@@ -44,8 +44,8 @@ where
     /// * `directed`: If `true`, the calculation considers the graph's edge directions.
     ///   If `false`, all edges are treated as bidirectional.
     /// * `normalized`: If `true`, each score is divided by the number of pairs of other nodes:
-    ///   (n - 1)(n - 2) if `directed`, half of that otherwise, for n live nodes. With fewer than
-    ///   three live nodes there is no such pair and every score is 0. This allows for
+    ///   (n - 1)(n - 2) if `directed`, half of that otherwise, for n nodes. With fewer than
+    ///   three nodes there is no such pair and every score is 0. This allows for
     ///   comparison between graphs of different sizes. If `false`, the score is the sum over
     ///   those pairs of the fraction of their shortest paths that pass through the node.
     ///
@@ -82,7 +82,8 @@ where
     ///
     /// The implementation uses Brandes' algorithm, which is highly efficient.
     ///
-    /// Paths are measured in edges; edge weights are not read.
+    /// Paths are measured in edges; edge weights are not read. If `directed` is `true`, paths over
+    /// different parallel edges are different paths; otherwise parallel edges count as one.
     ///
     /// * Time Complexity: The cost is dominated by running a BFS for each of the P pathways,
     ///   O(P * (V + E)).
@@ -102,7 +103,7 @@ where
     ///   If no pathway counts, every score is 0.
     ///
     /// # Returns
-    /// An unsorted vector of `(node_index, centrality_score)` tuples, one per live node. A node
+    /// An unsorted vector of `(node_index, centrality_score)` tuples, one per node. A node
     /// that lies on none of the specified pathways scores 0.
     ///
     /// # Errors
@@ -128,7 +129,7 @@ where
 impl<N, W> PathfindingGraphAlgorithms<N, W> for UltraGraphContainer<N, W>
 where
     N: Clone,
-    W: Clone + Default + EdgeKey,
+    W: Clone + Default,
 {
     /// Checks if a node `stop_index` is reachable from `start_index`.
     ///
@@ -228,7 +229,7 @@ where
 impl<N, W> StructuralGraphAlgorithms<N, W> for UltraGraphContainer<N, W>
 where
     N: Clone,
-    W: Clone + Default + EdgeKey,
+    W: Clone + Default,
 {
     /// Finds the strongly connected components (SCCs) of the graph.
     ///
@@ -294,7 +295,7 @@ where
 impl<N, W> TopologicalGraphAlgorithms<N, W> for UltraGraphContainer<N, W>
 where
     N: Clone,
-    W: Clone + Default + EdgeKey,
+    W: Clone + Default,
 {
     /// Finds a cycle in the graph.
     ///

@@ -46,8 +46,8 @@ where
     fn add_node(&mut self, value: Contextoid<D, S, T, ST>) -> Result<usize, ContextIndexError>;
     fn contains_node(&self, index: usize) -> bool;
     fn get_node(&self, index: usize) -> Option<&Contextoid<D, S, T, ST>>;
-    /// Removes the node carrying `node_id` from the base graph. Its position is never reissued,
-    /// and every data and time index entry naming that position is dropped with it.
+    /// Removes the node carrying `node_id` and its edges from the base graph. The other nodes keep
+    /// their indices until the next [`freeze`](Self::freeze).
     fn remove_node(&mut self, node_id: ContextoidId) -> Result<(), ContextIndexError>;
     /// Replaces the contextoid under `node_id` with `new_node`, which may carry another id.
     ///
@@ -70,6 +70,8 @@ where
     /// `None` when no such edge exists. This is the read counterpart of `add_edge`: without it
     /// the relation a caller supplies is not recoverable from the context.
     fn get_edge(&self, a: usize, b: usize) -> Option<&RelationKind>;
+    /// Removes one edge from `a` to `b`. A pair can carry several; which of them goes is not
+    /// specified, and [`contains_edge`](Self::contains_edge) tells whether another remains.
     fn remove_edge(&mut self, a: usize, b: usize) -> Result<(), ContextIndexError>;
     fn size(&self) -> usize;
     fn is_empty(&self) -> bool;
@@ -77,36 +79,39 @@ where
     fn number_of_nodes(&self) -> usize;
     fn number_of_edges(&self) -> usize;
 
-    /// Converts the base graph to its frozen state: an immutable compressed-sparse-row layout
-    /// the graph algorithms run on. Freezing takes `O(V + E)`; a frozen context is left as it is.
+    /// Converts the base graph to its frozen state: an immutable compressed-sparse-row layout on
+    /// which [`outbound_edges`](Self::outbound_edges) and [`inbound_edges`](Self::inbound_edges)
+    /// run. Freezing takes `O(V + E)`; a frozen context is left as it is.
     ///
-    /// Freezing keeps every position: no index the context stores changes, and a removed node's
-    /// position reads as absent in both states. While frozen, every method that changes the base
-    /// graph returns an error; reads work in both states. Extra contexts are separate graphs and
-    /// keep their state.
+    /// Freezing compacts away removed nodes, keeping the live nodes in their order, so an index
+    /// after a removed node moves down. The context remaps every index it stores, so a lookup by
+    /// id returns the node's index in the frozen graph. While frozen, every method that changes
+    /// the base graph returns an error; reads work in both states. Extra contexts are separate
+    /// graphs and keep their state.
     fn freeze(&mut self);
 
-    /// Converts the base graph back to its mutable state, `O(V + E)`. A context that is not
-    /// frozen is left as it is.
+    /// Converts the base graph back to its mutable state, `O(V + E)`, keeping every index. A
+    /// context that is not frozen is left as it is.
     fn unfreeze(&mut self);
 
     /// Whether the base graph is frozen.
     fn is_frozen(&self) -> bool;
 
-    /// The indices of the nodes that an edge from `index` reaches, in either state, without
-    /// allocating.
+    /// The indices of the nodes that an edge from `index` reaches, read from the frozen graph
+    /// without allocating.
     ///
     /// # Errors
-    /// [`ContextIndexError`] when the context holds no node at `index`.
+    /// [`ContextIndexError`] when the context is not frozen or holds no node at `index`.
     fn outbound_edges(
         &self,
         index: usize,
     ) -> Result<impl Iterator<Item = usize> + '_, ContextIndexError>;
 
-    /// The indices of the nodes with an edge to `index`, in either state, without allocating.
+    /// The indices of the nodes with an edge to `index`, read from the frozen graph without
+    /// allocating.
     ///
     /// # Errors
-    /// [`ContextIndexError`] when the context holds no node at `index`.
+    /// [`ContextIndexError`] when the context is not frozen or holds no node at `index`.
     fn inbound_edges(
         &self,
         index: usize,
@@ -344,7 +349,8 @@ where
     /// - `b`: The index of the target node.
     ///
     /// # Returns
-    /// - `Some(&RelationKind)` when a directed edge from `a` to `b` exists in the active context.
+    /// - `Some(&RelationKind)`, the lowest relation among the directed edges from `a` to `b` in the
+    ///   active context.
     /// - `None` if the edge does not exist, if either index is invalid, or if no extra context is
     ///   currently active.
     fn extra_ctx_get_edge(&self, a: usize, b: usize) -> Option<&RelationKind>;
@@ -358,7 +364,7 @@ where
     /// - `b`: The index of the target node of the edge to remove.
     ///
     /// # Returns
-    /// - `Ok(())` if the edge was successfully removed.
+    /// - `Ok(())` if an edge was removed. A pair can carry several edges; one goes per call.
     ///
     /// # Errors
     /// - `ContextIndexError` if no extra context is active or if the edge does not exist.

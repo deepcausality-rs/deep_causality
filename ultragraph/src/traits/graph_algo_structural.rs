@@ -3,13 +3,10 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use crate::{EdgeKey, GraphError, GraphView};
+use crate::{GraphError, GraphView};
 use alloc::vec::Vec;
 
-pub trait StructuralGraphAlgorithms<N, W>: GraphView<N, W>
-where
-    W: EdgeKey,
-{
+pub trait StructuralGraphAlgorithms<N, W>: GraphView<N, W> {
     /// Finds all Strongly Connected Components in the graph.
     fn strongly_connected_components(&self) -> Result<Vec<Vec<usize>>, GraphError>;
 

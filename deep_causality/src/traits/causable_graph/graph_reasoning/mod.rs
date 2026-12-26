@@ -48,6 +48,14 @@ where
 ///
 /// Any graph type that implements `CausableGraph<T>` where `T` is `MonadicCausable<V, V>`
 /// will automatically gain a suite of useful default methods for monadic evaluation.
+///
+/// # Indices
+///
+/// Every index is one of the frozen graph: the arguments, the `RelayTo` targets the causal
+/// functions return, and the keys of [`LambdaEdges`]. An index that holds no causaloid is
+/// [`CausalityError::CausaloidNotFound`]. After a removal, an index obtained before the freeze can
+/// name another causaloid, which is evaluated without an error; see
+/// [`freeze`](crate::CausableGraph::freeze).
 pub trait MonadicCausableGraphReasoning<V, PS, C>: CausableGraph<Causaloid<V, V, PS, C>>
 where
     V: Verdict + Default + Clone + Send + Sync + 'static + Debug,
@@ -61,7 +69,9 @@ where
     ///
     /// # Arguments
     ///
-    /// * `index` - The index of the causaloid to evaluate.
+    /// * `index` - The index of the causaloid in the frozen graph. An index obtained before a
+    ///   removal and a freeze can name another causaloid
+    ///   ([`freeze`](crate::CausableGraph::freeze)).
     /// * `effect` - The runtime effect to be passed to the node's evaluation function.
     ///
     /// # Returns
@@ -125,7 +135,9 @@ where
     ///
     /// # Arguments
     ///
-    /// * `start_index` - The index of the node to start evaluation from.
+    /// * `start_index` - The index, in the frozen graph, of the node to start evaluation from. An
+    ///   index obtained before a removal and a freeze can name another causaloid
+    ///   ([`freeze`](crate::CausableGraph::freeze)); the same holds for `RelayTo` targets.
     /// * `initial_effect` - The initial runtime effect passed to the starting node's evaluation function.
     ///
     /// # Returns
@@ -161,6 +173,10 @@ where
     /// the **state** channel never merges (single-writer invariant, checked at freeze —
     /// [`freeze_verified`](crate::CausableGraph::freeze_verified)). An erroring parent
     /// short-circuits before any join is reached.
+    ///
+    /// `start_index` and the keys of `lambda_edges` are indices of the frozen graph. After a removal
+    /// and a freeze, a key obtained earlier can decorate another edge or none, without an error
+    /// ([`freeze`](crate::CausableGraph::freeze)).
     fn evaluate_subgraph_from_cause_with_lambda_edges(
         &self,
         start_index: usize,
@@ -189,9 +205,7 @@ where
             return raise_from(CausalityError::GraphContainsCycle(), initial_effect);
         }
 
-        // Per-index bookkeeping is sized by the slot bound: a live index can sit at or above
-        // `number_nodes()` once a lower causaloid was removed.
-        let n_nodes = self.index_bound();
+        let n_nodes = self.number_nodes();
 
         // Evaluation composes rounds sequentially: a round folds the reachable acyclic sub-DAG with
         // labeled fan-in; a `RelayTo` ends the round and starts a fresh one at the relay target with
@@ -411,8 +425,10 @@ where
     ///
     /// # Arguments
     ///
-    /// * `start_index` - The index of the start cause.
-    /// * `stop_index` - The index of the stop cause.
+    /// * `start_index` - The index of the start cause in the frozen graph.
+    /// * `stop_index` - The index of the stop cause in the frozen graph. An index obtained before a
+    ///   removal and a freeze can name another causaloid
+    ///   ([`freeze`](crate::CausableGraph::freeze)).
     /// * `initial_effect` - The runtime effect to be passed as input to the first node's evaluation function.
     ///
     /// # Returns

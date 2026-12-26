@@ -3,14 +3,17 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 
-use crate::{DynamicGraph, EdgeKey, GraphError, GraphMut, GraphState, UltraGraphContainer};
+use crate::{DynamicGraph, GraphError, GraphMut, GraphState, UltraGraphContainer};
 
 impl<N, W> GraphMut<N, W> for UltraGraphContainer<N, W>
 where
     N: Clone,
-    W: Clone + Default + EdgeKey,
+    W: Clone + Default,
 {
-    /// Adds a new node with the given payload to the graph.
+    /// Adds a new node with the given payload to the graph and returns its index.
+    ///
+    /// The index names this node until a `freeze` that follows a `remove_node`: that freeze
+    /// renumbers the nodes, see [`UltraGraphContainer::freeze`].
     ///
     /// # Errors
     ///
@@ -38,6 +41,9 @@ where
 
     /// Removes a node at the given index, also removing all edges connected to it.
     ///
+    /// The other nodes keep their indices until the next `freeze`, which renumbers them, see
+    /// [`UltraGraphContainer::freeze`].
+    ///
     /// # Errors
     ///
     /// - Returns `GraphError::GraphIsFrozen` if the graph is in a `Static` state.
@@ -49,8 +55,8 @@ where
         }
     }
 
-    /// Adds a weighted edge between two nodes, or replaces the payload of the edge between them
-    /// that has the same key.
+    /// Adds a weighted edge between two nodes. An edge that already joins them stays, so a second
+    /// call for the same pair adds a parallel edge.
     ///
     /// # Errors
     ///
@@ -63,7 +69,8 @@ where
         }
     }
 
-    /// Removes an edge between two nodes.
+    /// Removes one edge between two nodes. If parallel edges join them, the others stay; which one
+    /// is removed is not specified.
     ///
     /// # Errors
     ///
@@ -76,18 +83,12 @@ where
         }
     }
 
-    fn remove_edge_keyed(&mut self, a: usize, b: usize, key: W::Key) -> Result<(), GraphError> {
-        match &mut self.state {
-            GraphState::Dynamic(g) => g.remove_edge_keyed(a, b, key),
-            GraphState::Static(_) => Err(GraphError::GraphIsFrozen),
-        }
-    }
-
     /// Adds a new node and designates it as the root of the graph.
     ///
     /// # Errors
     ///
-    /// Returns `GraphError::GraphIsFrozen` if the graph is in a `Static` (frozen) state.
+    /// - Returns `GraphError::GraphIsFrozen` if the graph is in a `Static` (frozen) state.
+    /// - Returns `GraphError::RootNodeAlreadyExists` if the graph has a root node.
     fn add_root_node(&mut self, node: N) -> Result<usize, GraphError> {
         match &mut self.state {
             // Corrected: Directly return the result from the inner call.

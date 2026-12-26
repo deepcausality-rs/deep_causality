@@ -4,8 +4,7 @@
  */
 use std::ops::Add;
 use ultragraph::{
-    EdgeKey, GraphError, GraphMut, ParallelEdges, PathfindingGraphAlgorithms, UltraGraph,
-    UltraGraphWeighted,
+    GraphError, GraphMut, PathfindingGraphAlgorithms, UltraGraph, UltraGraphWeighted,
 };
 
 use ultragraph::utils::utils_tests;
@@ -125,7 +124,7 @@ fn test_shortest_weighted_path_on_static_graph() {
     assert_eq!(result.1, 0);
 }
 
-/// Row H: a position past the table at either end of a path query reads as absent and never
+/// A position past the table at either end of a path query reads as absent and never
 /// indexes a per-position array.
 #[test]
 fn test_path_queries_with_a_never_issued_position_answer_none() {
@@ -180,7 +179,7 @@ fn test_shortest_weighted_path_terminates_on_zero_weight_loops() {
     );
 }
 
-fn frozen_weighted<W: Clone + Default + EdgeKey>(
+fn frozen_weighted<W: Clone + Default>(
     nodes: usize,
     edges: &[(usize, usize, W)],
 ) -> UltraGraphWeighted<usize, W> {
@@ -205,18 +204,18 @@ fn test_shortest_weighted_path_refuses_a_negative_edge() {
     let g = frozen_weighted(3, &[(0, 2, 1), (0, 1, 5), (1, 2, -10)]);
     assert_eq!(g.shortest_weighted_path(0, 2), Err(NEGATIVE));
 
-    // The projection runs the same body; without the negative edge it answers.
-    let all = g
-        .project((|_: &usize| true, |_: &i32| true), ParallelEdges::Merge)
-        .unwrap();
-    assert_eq!(all.shortest_weighted_path(0, 2), Err(NEGATIVE));
-    let non_negative = g
-        .project((|_: &usize| true, |w: &i32| *w >= 0), ParallelEdges::Merge)
-        .unwrap();
-    assert_eq!(
-        non_negative.shortest_weighted_path(0, 2),
-        Ok(Some((vec![0, 2], 1)))
-    );
+    // Without the negative edge it answers.
+    let g = frozen_weighted(3, &[(0, 2, 1), (0, 1, 5)]);
+    assert_eq!(g.shortest_weighted_path(0, 2), Ok(Some((vec![0, 2], 1))));
+}
+
+/// The lightest of the parallel edges is on the path, wherever it stands in the insertion order.
+#[test]
+fn test_shortest_weighted_path_takes_the_lightest_parallel_edge() {
+    for weights in [[2, 9, 5], [9, 2, 5], [9, 5, 2]] {
+        let g = frozen_weighted(2, &weights.map(|w| (0, 1, w)));
+        assert_eq!(g.shortest_weighted_path(0, 1), Ok(Some((vec![0, 1], 2))));
+    }
 }
 
 /// A negative cycle has no shortest path. It is refused from every node that reaches it, also
@@ -244,12 +243,6 @@ fn test_shortest_weighted_path_ignores_a_negative_edge_out_of_reach() {
 /// A weight whose sum wraps around, as `u8` does in a release build.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Wrapping(u8);
-
-impl EdgeKey for Wrapping {
-    type Key = ();
-
-    fn edge_key(&self) -> Self::Key {}
-}
 
 impl Add for Wrapping {
     type Output = Self;
