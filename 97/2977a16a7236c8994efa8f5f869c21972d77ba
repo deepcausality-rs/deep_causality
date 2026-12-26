@@ -1,0 +1,25 @@
+deep_causality_cfd/tests/solvers/dec/spectral_diffusion_tests.rs
+  s_98a5bd66dd13a5::t_e49b1969369541 103-143
+deep_causality_cfd/src/solvers/dec/spectral_diffusion.rs
+  s_98a5bd66dd13a5::t_cfe9cc443f3dc7 113-115
+deep_causality_cfd/tests/solvers/dec/dec_ns_rate_tests.rs
+  s_98a5bd66dd13a5::t_e49b1969369541 542-570
+deep_causality_cfd/src/solvers/dec/dec_ns_rate.rs
+  s_98a5bd66dd13a5::t_cfe9cc443f3dc7 706-714
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "972977a16a7236c8994efa8f5f869c21972d77ba",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+MODULE.bazel
+  h_080fb89ca1f0c4 12
+MODULE.bazel.lock
+  h_080fb89ca1f0c4 51-52,226-227,254-255,672,680,687,693,709,716,722,783,810,848,877,885,912,947,988,990,992,995,1000,1004,1006,1038,1056,1105,1109,1146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a375336ad3505a85a196cf49c595c5d863516a91",
+  "prompts": {},
+  "humans": {
+    "h_080fb89ca1f0c4": {
+      "author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

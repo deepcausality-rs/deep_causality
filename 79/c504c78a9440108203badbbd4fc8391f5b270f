@@ -1,0 +1,221 @@
+deep_causality_utils/deep_causality_file/src/types/snapshot_types.rs
+  s_98a5bd66dd13a5::t_d797feda634fc8 221
+deep_causality_unified_math/deep_causality_num/tests/lift/lift_tests.rs
+  s_98a5bd66dd13a5::t_d4785071bff59d 6,9-14,22,26,52-54,67,145-146,158,179,211-216
+  s_98a5bd66dd13a5::t_4396589f362714 217-218
+deep_causality_unified_math/deep_causality_num/src/float/float_32_impl.rs
+  s_98a5bd66dd13a5::t_48e3d06d837386 173-174,176
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_num_traits_tests.rs
+  s_98a5bd66dd13a5::t_a79d1cb8729e64 379,385,389,393,395,402,406,409,423,426,428,446-464
+  s_98a5bd66dd13a5::t_b684d34707cc5a 126
+  s_98a5bd66dd13a5::t_08dc68a10af3a6 152,158,164,170,176,182,188,198,204,210,216,222,228,244,378,380-384,386-388,390-392,394,396-401,403-405,407-408,410-422,424-425,427,429-445
+deep_causality_unified_math/deep_causality_num/tests/float_bfloat16/traits_num_tests.rs
+  s_98a5bd66dd13a5::t_394c90425af902 148
+  s_98a5bd66dd13a5::t_1976c5265c6203 119-120,149-161
+  s_98a5bd66dd13a5::t_46f051e267279d 105-118,121,147,279-286
+deep_causality_unified_math/deep_causality_num/src/combinatorics/mod.rs
+  s_98a5bd66dd13a5::t_a977b243a4e4b0 64
+deep_causality_unified_math/deep_causality_num/src/float/mod.rs
+  s_98a5bd66dd13a5::t_1976c5265c6203 804
+deep_causality_unified_math/deep_causality_num/src/integer/unsigned.rs
+  s_98a5bd66dd13a5::t_2acec8cf2c0325 49-50
+deep_causality_unified_math/deep_causality_num/tests/casts/num_cast/num_cast_float_tests.rs
+  s_98a5bd66dd13a5::t_590b6cabad9c39 17,19
+deep_causality_unified_math/deep_causality_num/tests/float_bfloat16/ops_arithmetic_tests.rs
+  s_98a5bd66dd13a5::t_1976c5265c6203 277-296
+deep_causality_unified_math/deep_causality_num/tests/gf2/gf2_tests.rs
+  s_98a5bd66dd13a5::t_1976c5265c6203 42-61,71-73
+deep_causality_unified_math/deep_causality_num/tests/casts/as_primitive/as_primitive_table_tests.rs
+  s_98a5bd66dd13a5::t_a197a53f7e395c 1-97,102
+  s_98a5bd66dd13a5::t_d4785071bff59d 98-101
+deep_causality_unified_math/deep_causality_num/src/float_106/constants.rs
+  s_98a5bd66dd13a5::t_b3d355c64f08b5 57
+deep_causality_unified_math/deep_causality_num/src/float/float_106_impl.rs
+  s_98a5bd66dd13a5::t_1ab0873ec6807f 11-13,15
+  s_98a5bd66dd13a5::t_4a153a9cf7acfe 86-91,107
+  s_98a5bd66dd13a5::t_f381d677435172 29-54,56,58-64,358-363,475,527-533,538-543,878-880,903,920
+  s_8d1a45b74b2107::t_1f0a5a6d43970a 478
+  s_98a5bd66dd13a5::t_ed54fc3abf3687 55,824,835,865
+  s_98a5bd66dd13a5::t_fe4cf74de155aa 612-615
+  s_98a5bd66dd13a5::t_8cadd4967e62ec 298,607-611,616-617,619,621
+  s_98a5bd66dd13a5::t_5f283546a28be7 353-354,357
+  s_98a5bd66dd13a5::t_b3d355c64f08b5 5,23-28,65-83,95-96,98-106,108-112,244-255,285-288,414-415,417-421,424-450,454-456,476,482-483,486,489-491,501-503,505-506,510,514-519,579-581,618,620,622-627,647-648,652-653,657-658,662-663,734-739,799-800,805-812,814,843-844,883-885,894-902,904-908,913-919,925-926,930-932,934-935,937-941,945-959,964-965,968-974,978,982-984,987-999
+  s_98a5bd66dd13a5::t_6fe9d460d9717b 765,892-893
+  s_98a5bd66dd13a5::t_cf2fc6a4ec45f8 57
+  s_98a5bd66dd13a5::t_0a690cf92f38ac 84-85,92-94,97,477,523
+deep_causality_unified_math/deep_causality_num/src/float_106/erf.rs
+  s_98a5bd66dd13a5::t_f381d677435172 83-90,112,156
+  s_98a5bd66dd13a5::t_5f283546a28be7 63
+  s_98a5bd66dd13a5::t_b3d355c64f08b5 30-32,117-121
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_ops_tests.rs
+  s_98a5bd66dd13a5::t_f4832d597b0257 549,552,633-636
+  s_98a5bd66dd13a5::t_28c5c838029bbc 26,410,517,539,557,585,587-628,852
+  s_98a5bd66dd13a5::t_a67f15866b38b9 25,392,409,423,437,450,471,485,508,516,523,538,541,559,578,584,832-851
+  s_85e2687f045cb8::t_170162211b2d9d 747-749,776,828
+  s_98a5bd66dd13a5::t_57a137eef4e532 18-24,27-29,32-34,44,52,67,82,89,96-97,105,142-143,189,196,203,210,217,221,223-391,393-408,413-422,427-436,441-449,454-470,475-484,489,493-507,512-515,518-522,524-537,540,542-548,550-551,553-556,558,560-577,579-583,586,629-632,637
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_erf_tests.rs
+  s_8a207c3125fcca::t_6184ec67e5c58b 148,159-160,172
+  s_98a5bd66dd13a5::t_6fe9d460d9717b 183,185-186,189-190,193,198,200-201,203,206,211,214-215,218-219,222-223,226,229,244,247,252-276
+  s_98a5bd66dd13a5::t_f4832d597b0257 158,161-162,240,243
+  s_8a207c3125fcca::t_aa9ff77e2d7d8a 50,55,60,73,78,83,96,101,106,117,123
+  s_98a5bd66dd13a5::t_d19b2b670df4ce 13-15,180-182,184,187-188,191-192,194-197,199,202,204-205,207-210,212-213,216-217,220-221,224-225,227-228,230-239,241-242,245-246,248-251,277
+deep_causality_unified_math/deep_causality_num/src/float_106/ops_arithmetic.rs
+  s_98a5bd66dd13a5::t_275dd12c730bf6 8-9,43,158,176,194,231-234,236,238,248,252-253,270,282,297,302,336-340,342-349,352-376
+  s_98a5bd66dd13a5::t_ed54fc3abf3687 225-230,235,237,239-247,249-251,268-269,295-296
+  s_98a5bd66dd13a5::t_a67f15866b38b9 56-64
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_float_tests.rs
+  s_98a5bd66dd13a5::t_1ab0873ec6807f 764-766
+  s_85e2687f045cb8::t_8de0ab13f5dd72 13-15,33-34
+  s_98a5bd66dd13a5::t_6fe9d460d9717b 89,91,156,169,191-192,440,762,827-828,830,837,839,854,856,866,870,882,1049-1075
+  s_8d1a45b74b2107::t_91ffbf9bb86b9d 512
+  s_98a5bd66dd13a5::t_53ee4c272bff53 64,70,76,82,88,90,92-94,155,157-168,170-190,193,435-439,441-442,504,608,616,623,630,760-761,763,767-826,829,831-836,838,840-853,855,857-865,867-869,871-881,883
+deep_causality_unified_math/deep_causality_num/src/float_106/from.rs
+  s_98a5bd66dd13a5::t_1ab0873ec6807f 10-11
+  s_98a5bd66dd13a5::t_b3d355c64f08b5 33,37,48,52,63-67,71-79
+deep_causality_unified_math/deep_causality_num/tests/lift/lift_const_tests.rs
+  s_98a5bd66dd13a5::t_a29ff2b62e5a47 98-102
+  s_98a5bd66dd13a5::t_d4785071bff59d 25,84-97,103-160
+  s_98a5bd66dd13a5::t_4b1e8d88c98977 161
+deep_causality_unified_math/deep_causality_num/tests/formalization_lean/cast_tests.rs
+  s_98a5bd66dd13a5::t_1976c5265c6203 19,30,32-43
+deep_causality_unified_math/deep_causality_num/tests/float/float_32_tests.rs
+  s_98a5bd66dd13a5::t_020341a802409b 11-25,33,37,41-42,57-61,74,79,84-85,90-91,96-97,102,107-109,118-120,131-139,142,147,151-155,160,164-166,171-172,189,198,203,208,213,227-230,236-238,242-244,254,268-270,293,298-307,324-325,334-335,339-340,344-345,349-351,355-357,361-362,366-369,373-375,379-382,386-389,393-394,398-399,403-404,408-409,414-415,419-420,424-425,429-430,459-483,491
+  s_98a5bd66dd13a5::t_1976c5265c6203 484-490
+deep_causality_unified_math/deep_causality_num/tests/gf2/ops_arithmetic_tests.rs
+  s_98a5bd66dd13a5::t_1976c5265c6203 21-25,37-41,68-72
+deep_causality_unified_math/deep_causality_num/tests/casts/to_primitive/to_primitive_table_tests.rs
+  s_98a5bd66dd13a5::t_a197a53f7e395c 1-137,150-156,159,163,181-183,197-198
+  s_98a5bd66dd13a5::t_fcc15b7fda14b9 172
+  s_98a5bd66dd13a5::t_d4785071bff59d 138-149
+  s_98a5bd66dd13a5::t_2e73fd391eb755 157-158,160-162,164-171,173-180,184-196
+deep_causality_unified_math/deep_causality_num/tests/formalization_lean/integer_tests.rs
+  s_98a5bd66dd13a5::t_1976c5265c6203 18-26,35-41,55-56
+deep_causality_unified_math/deep_causality_num/tests/ops/num_ops_tests.rs
+  s_98a5bd66dd13a5::t_d4785071bff59d 6-84
+deep_causality_unified_math/deep_causality_num/tests/casts/to_float/to_float_u64_tests.rs
+  s_98a5bd66dd13a5::t_d4785071bff59d 107-110
+  s_98a5bd66dd13a5::t_590b6cabad9c39 6,83-106,111-112
+deep_causality_unified_math/deep_causality_num/tests/combinatorics/stirling_tests.rs
+  s_98a5bd66dd13a5::t_b80a9aa5d523aa 159,162-191,197-218,220,228-230
+  s_98a5bd66dd13a5::t_a977b243a4e4b0 192-196,219,221-227
+  s_98a5bd66dd13a5::t_1976c5265c6203 139-142
+deep_causality_unified_math/deep_causality_num/tests/casts/to_primitive/to_primitive_float_tests.rs
+  s_98a5bd66dd13a5::t_d4785071bff59d 176,193,277-284,318-325,392,588,704-711,755-762
+  s_98a5bd66dd13a5::t_590b6cabad9c39 28,30
+deep_causality_unified_math/deep_causality_num/tests/integer/integer_all_types_tests.rs
+  s_98a5bd66dd13a5::t_b80a9aa5d523aa 170-174,336-521
+deep_causality_unified_math/deep_causality_num/tests/num/num_tests.rs
+  s_98a5bd66dd13a5::t_d4785071bff59d 6-9,11,13-16,18-21,23-32,34-42,45-46,50-52,55-61,66,70-71,75-76,81,87-104
+deep_causality_unified_math/deep_causality_num/tests/casts/as_primitive/mod.rs
+  s_98a5bd66dd13a5::t_a197a53f7e395c 15-16
+deep_causality_unified_math/deep_causality_num/src/float_106/display.rs
+  s_98a5bd66dd13a5::t_1ab0873ec6807f 15
+deep_causality_unified_math/deep_causality_num/tests/casts/as_scalar/int_as_scalar_tests.rs
+  s_98a5bd66dd13a5::t_590b6cabad9c39 33-56
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_comparison_tests.rs
+  s_98a5bd66dd13a5::t_1ab0873ec6807f 253,271-273
+  s_98a5bd66dd13a5::t_495d98fb06a3e7 224-252,254-270,274-282
+deep_causality_unified_math/deep_causality_num/tests/float/float_64_tests.rs
+  s_98a5bd66dd13a5::t_1976c5265c6203 490-493
+  s_98a5bd66dd13a5::t_020341a802409b 9-24,33,37,41-42,57-61,74,79,84-85,90-91,96-97,102,107-109,118-120,131-139,142,147,151-155,160,164-166,171-172,189,198,203,208,213,227-230,236-238,242-244,252-253,268-270,293,298-307,324-325,335-336,341-342,346-347,352-354,359-361,366-367,372-375,379-381,385-388,392-395,399-400,404-405,409-410,414-415,420-421,425-426,430-431,435-436,465-489,494
+deep_causality_unified_math/deep_causality_num/tests/casts/to_primitive/to_primitive_bounds_tests.rs
+  s_98a5bd66dd13a5::t_a197a53f7e395c 34-35,45-60,65-110,115-156
+  s_98a5bd66dd13a5::t_d4785071bff59d 61-64,111-114
+deep_causality_unified_math/deep_causality_num/tests/formalization_lean/float106_tests.rs
+  s_98a5bd66dd13a5::t_4a153a9cf7acfe 12-13,17-18,20-29,31,33-34,42,50,58
+deep_causality_unified_math/deep_causality_num/src/float_106/traits_num.rs
+  s_98a5bd66dd13a5::t_319f7e37f00e86 141
+  s_98a5bd66dd13a5::t_cf2fc6a4ec45f8 231-232,235-246
+  s_98a5bd66dd13a5::t_b3d355c64f08b5 52,69
+  s_a3a299f255249f::t_a40bcbcfe5d52f 29-31,33,42-45
+  s_98a5bd66dd13a5::t_336d8aac6bd974 28,47
+deep_causality_unified_math/deep_causality_num/src/float_106/pi_reduction.rs
+  s_98a5bd66dd13a5::t_b3d355c64f08b5 138,142
+  s_98a5bd66dd13a5::t_0419917ad651fa 1-137,139-141,143-144
+deep_causality_unified_math/deep_causality_num/tests/float/bfloat16_impl_tests.rs
+  s_98a5bd66dd13a5::t_e90e6f8bf84e51 131-132,224,344-355,728-733
+  s_98a5bd66dd13a5::t_1976c5265c6203 105-121,188-223,343,497-516,596-602,632-634
+  s_98a5bd66dd13a5::t_b401d6f477f39d 225
+deep_causality_unified_math/deep_causality_num/tests/integer/unsigned_tests.rs
+  s_98a5bd66dd13a5::t_020341a802409b 50-53
+  s_98a5bd66dd13a5::t_d4b1060c2de424 11-16,18-22,28-36,42-45,48-49,59-62,68-70,106-109
+deep_causality_unified_math/deep_causality_num/src/integer/mod.rs
+  s_98a5bd66dd13a5::t_394c90425af902 97,100
+deep_causality_unified_math/deep_causality_num/tests/casts/to_float/to_float_u32_tests.rs
+  s_98a5bd66dd13a5::t_590b6cabad9c39 6,83-109
+deep_causality_unified_math/deep_causality_num/tests/casts/to_primitive/mod.rs
+  s_98a5bd66dd13a5::t_a197a53f7e395c 12-13
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_transcendental_tests.rs
+  s_98a5bd66dd13a5::t_1ab0873ec6807f 688
+  s_98a5bd66dd13a5::t_6fe9d460d9717b 630,647,669,696,714,730,755,778,799,816,833,850,867,887,904,921,941,960,979,994,1010,1025,1041,1057,1076,1094,1117,1168-1169,1212-1213,1227,1230,1246,1248,1260-1261,1287,1290,1306,1310,1320,1330,1333,1346-1359,1368-1369
+  s_98a5bd66dd13a5::t_a79d1cb8729e64 611,632,649,671,698,716,732,757,780,801,818,835,852,869,889,906,923,943,962,981,996,1012,1027,1043,1059,1078,1096,1121,1215,1232,1250,1267,1292,1312,1322,1335,1360-1366
+  s_98a5bd66dd13a5::t_4a153a9cf7acfe 1071
+  s_85e2687f045cb8::t_76dbdae9e728e7 14,35-70,117-119
+  s_98a5bd66dd13a5::t_22afcef21b2bd7 557-559,579-581,601-610,612-629,631,633-646,648,650-668,670,672-687,689-695,697,699-713,715,717-729,731,733-754,756,758-777,779,781-798,800,802-815,817,819-832,834,836-849,851,853-866,868,870-886,888,890-903,905,907-920,922,924-940,942,944-959,961,963-978,980,982-993,995,997-1009,1011,1013-1024,1026,1028-1040,1042,1044-1056,1058,1060-1070,1072-1075,1077,1079-1093,1095,1097-1116,1118-1120,1122-1167,1170-1211,1214,1216-1226,1228-1229,1231,1233-1245,1247,1249,1251-1259,1262-1266,1268-1286,1288-1289,1291,1293-1305,1307-1309,1311,1313-1319,1321,1323-1329,1331-1332,1334,1336-1345,1367
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_from_tests.rs
+  s_98a5bd66dd13a5::t_6fe9d460d9717b 248,277,295-305
+  s_98a5bd66dd13a5::t_859c88031b9b99 8,245-247,249-276,278-294,306
+deep_causality_unified_math/deep_causality_num/src/float_106/mod.rs
+  s_98a5bd66dd13a5::t_b3d355c64f08b5 48-49
+  s_98a5bd66dd13a5::t_275dd12c730bf6 44,77-81,84-101,129,131-132
+deep_causality_unified_math/deep_causality_num/src/lift/lift_const.rs
+  s_98a5bd66dd13a5::t_8c4623bee6fef4 84-105
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_arithmetic_tests.rs
+  s_98a5bd66dd13a5::t_f277ad39dc3a57 15
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_display_tests.rs
+  s_98a5bd66dd13a5::t_97ad29c0d86349 27-28,49,63,70,81,88,95,102,109,120,127,134,141,148,159,166-175
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_neg_zero_tests.rs
+  s_98a5bd66dd13a5::t_87a18751a9236a 10-11,46,70,82,302-304,316
+deep_causality_unified_math/deep_causality_num/tests/integer/integer_tests.rs
+  s_98a5bd66dd13a5::t_4c2959abba71e2 34-37,40-41,48,50,53-54,61-62,65-66,69-70,73-74,77-78,84-86,88-89,95-97,99-100,106-109,116-117,120-121,124-125
+deep_causality_unified_math/deep_causality_num/tests/integer/signed_tests.rs
+  s_98a5bd66dd13a5::t_b698fbb60052be 11-13,15-16,22-24,26-27,33-34,36-37,40-41,48-50,53-55,61-63,66-67,73-74,77-78,84-85,88-89,95-97,100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "79c504c78a9440108203badbbd4fc8391f5b270f",
+  "prompts": {},
+  "sessions": {
+    "s_85e2687f045cb8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "660498cc-bcd9-4327-9962-e14722ae1d15",
+        "model": "claude-opus-5"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    },
+    "s_8a207c3125fcca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3f9dbbc4-a476-4b6b-9dda-07db14d08445",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    },
+    "s_8d1a45b74b2107": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d84573f6-635a-45a2-a633-f7cf12f6bcfb",
+        "model": "claude-fable-5-1"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    },
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    },
+    "s_a3a299f255249f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a06742-3e68-7980-97ca-6f1fdb1a5ef4",
+        "model": "gpt-5.6-terra"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

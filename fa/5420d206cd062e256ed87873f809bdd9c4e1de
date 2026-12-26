@@ -1,0 +1,112 @@
+deep_causality_discovery/tests/types/cdl/brcd_pipeline_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 9-12,84-85,88,91-95,99-107,109-158,175-178,197-200
+deep_causality_discovery/tests/types/cdl/surd_configured_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 6-9,59-109
+deep_causality_discovery/tests/types/data_loader/cpdag_csv_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 6,105-172
+deep_causality_discovery/tests/types/cdl/surd_cleaned_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 40-53
+deep_causality_discovery/src/errors/brcd_load_error.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 21-22
+deep_causality_discovery/tests/types/data_loader/cpdag_cache_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 12-13,15,284-313
+  s_98a5bd66dd13a5::t_7debbfb202bae1 314
+deep_causality_discovery/src/types/config/data_parquet_config.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 38-39,59-60
+deep_causality_discovery/src/types/config/brcd_loader_config.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 70
+deep_causality_discovery/src/types/cdl/surd_configured.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 10,23,32,36,38,45,52
+deep_causality_discovery/src/types/cdl/surd_cleaned.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 7,35,45
+deep_causality_discovery/tests/types/causal_discovery/surd_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 10-11,33-77
+deep_causality_discovery/tests/types/preprocessor/data_discretizer_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 11,253-297
+deep_causality_discovery/src/types/cdl/surd_data.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 11,67,82-83
+deep_causality_discovery/README.md
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 131-132
+deep_causality_discovery/src/types/feature_selector/mrmr.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 29-32,34-47,50
+deep_causality_discovery/tests/types/cdl/surd_data_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 12,71-94,108-111,138-143
+deep_causality_discovery/tests/types/cdl/surd_features_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 7-8,11,45-67
+  s_98a5bd66dd13a5::t_447d24d407eded 68
+deep_causality_discovery/src/types/data_loader/csv.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 9,12-15,25-26,30,33-54,56,58-66,68-74,78-82
+deep_causality_discovery/tests/types/formatter/console_formatter_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 37
+deep_causality_discovery/src/types/cdl_config_builder/surd_builder.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 44-45
+deep_causality_discovery/src/types/analysis/surd_result_analyzer.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 14-16,28-38,47,79,82,100
+deep_causality_discovery/tests/types/data_loader/parquet_data_loader_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 14,78-81,104-108,145-148,195,201,207,213,219,243-247,289-293,409-500
+deep_causality_discovery/src/types/data_cleaner/option_none.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 7,26-29
+deep_causality_discovery/tests/types/preprocessor/missing_value_imputer_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 6,144-183
+deep_causality_discovery/src/types/data_loader/mod.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 8,13-26
+deep_causality_discovery/tests/types/cdl/surd_results_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 7,49-67
+  s_98a5bd66dd13a5::t_7301b21a1e2b57 68
+deep_causality_discovery/tests/types/cdl/brcd_configured_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 6,76-98
+  s_98a5bd66dd13a5::t_d58698f1e274e9 99
+deep_causality_discovery/tests/types/data_cleaner/option_none_data_cleaner_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 7,98-109
+  s_98a5bd66dd13a5::t_29fa89d3968b02 110
+deep_causality_discovery/src/types/config/data_csv_config.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 68-69,74-75,90-91
+deep_causality_discovery/tests/types/analysis/brcd_result_analyzer_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 18-27,29-42
+deep_causality_discovery/src/types/data_loader/brcd.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 33-34,92-93,107-115
+deep_causality_discovery/src/types/data_loader/column_filter.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 1-49
+deep_causality_discovery/src/types/data_loader/cpdag_cache.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 29-31,52,105-107,153-155,157,161-191
+  s_98a5bd66dd13a5::t_44dbe329c71096 192
+deep_causality_discovery/src/types/data_loader/cast.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 14-20,23-25,27,29-31,33-34
+deep_causality_discovery/tests/types/analysis/surd_result_analyzer_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 6-11,35-53,55,58-59,63-75,79-115,119-167,172-176,180-191
+deep_causality_discovery/src/types/data_loader/cpdag_csv.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 28-30,41,63-64,88-97
+  s_98a5bd66dd13a5::t_1fed56d4e8e0a5 98
+deep_causality_discovery/src/types/data_loader/parquet.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 9,14-16,26,29-41,43-44,47,77,81-82,86
+deep_causality_discovery/src/types/data_preprocessor/missing_value_imputer.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 9,19,23,27,29-32,46,67-78
+deep_causality_discovery/src/types/config/surd_loader_config.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 61,66-67
+deep_causality_discovery/tests/types/cdl/brcd_results_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 53-55
+deep_causality_discovery/src/types/data_preprocessor/data_discretizer.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 11,22,31,67,82-83,85-86,91-92,94
+deep_causality_discovery/tests/types/cdl_effect/cdl_effect_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 37
+deep_causality_discovery/tests/types/data_loader/csv_data_loader_tests.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 174-283
+deep_causality_discovery/src/traits/data_loader.rs
+  s_98a5bd66dd13a5::t_5b58e28e4b6460 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fa5420d206cd062e256ed87873f809bdd9c4e1de",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

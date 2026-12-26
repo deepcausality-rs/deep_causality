@@ -1,0 +1,36 @@
+examples/mathematics_examples/1_foundation/multivector/causal_multi_field_basics.rs
+  s_98a5bd66dd13a5::t_104bcdbd4c8305 48,55
+examples/mathematics_examples/1_foundation/multivector/matrix_representation.rs
+  s_98a5bd66dd13a5::t_896ea85082075a 51,57-58,63,71-72
+examples/mathematics_examples/1_foundation/multivector/pga3d_multivector.rs
+  s_98a5bd66dd13a5::t_71d9a5fa86534f 8,33,41,45,61-63,69-70,82
+examples/mathematics_examples/1_foundation/multivector/multi_field_differential.rs
+  s_98a5bd66dd13a5::t_104bcdbd4c8305 57,86
+examples/mathematics_examples/1_foundation/multivector/multifield_witness.rs
+  s_98a5bd66dd13a5::t_104bcdbd4c8305 75
+examples/mathematics_examples/2_composition/duality/multifield_data_pipeline/main.rs
+  s_98a5bd66dd13a5::t_104bcdbd4c8305 73,90,181-182
+  s_98a5bd66dd13a5::t_71a69fb8abb525 53
+examples/mathematics_examples/1_foundation/algebra/verdict_logic.rs
+  s_98a5bd66dd13a5::t_71a69fb8abb525 137-140,166-169
+  s_98a5bd66dd13a5::t_71d9a5fa86534f 33-34,53,55-56,65,69,83,89-93,128-134,143,145
+examples/mathematics_examples/3_applications/standard_model_symmetry/main.rs
+  s_98a5bd66dd13a5::t_71d9a5fa86534f 15-16,69,72
+  s_98a5bd66dd13a5::t_71a69fb8abb525 34-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ac129ac13a044b17b55ecd2543b4e8a96132368",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

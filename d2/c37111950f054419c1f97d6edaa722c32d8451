@@ -1,0 +1,27 @@
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_ops_tests.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 8,300,357-408,485,883-896,898,900-941
+deep_causality_unified_math/deep_causality_num/src/float_106/mod.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 45
+deep_causality_unified_math/deep_causality_num/src/float_106/remainder.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 1-191
+deep_causality_unified_math/deep_causality_num/src/float_106/traits_num.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 231,233-237
+deep_causality_unified_math/deep_causality_num/src/float_106/ops_arithmetic.rs
+  s_98a5bd66dd13a5::t_32785f55a7c3c5 9,340-343,345,348,350-351,353
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d2c37111950f054419c1f97d6edaa722c32d8451",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

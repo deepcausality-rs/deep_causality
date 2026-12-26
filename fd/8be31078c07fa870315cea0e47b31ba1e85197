@@ -1,0 +1,21 @@
+deep_causality_unified_math/deep_causality_linear/src/algorithms/norms.rs
+  s_98a5bd66dd13a5::t_ffbd27db55c6b1 53
+deep_causality_unified_math/deep_causality_linear/tests/algorithms/cholesky_tests.rs
+  s_98a5bd66dd13a5::t_471d12a80836af 534,540-541
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fd8be31078c07fa870315cea0e47b31ba1e85197",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+deep_causality_unified_math/deep_causality_stats/src/algorithms/covariance.rs
+  s_98a5bd66dd13a5::t_4f357f4483cc4a 168,173-189
+  s_98a5bd66dd13a5::t_ab68136242d37b 190-191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d020d90c5cdfda79aaabae2ebff80da51e61d74b",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

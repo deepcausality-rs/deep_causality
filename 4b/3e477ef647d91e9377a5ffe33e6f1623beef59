@@ -1,0 +1,53 @@
+deep_causality_cfd/README.md
+  s_98a5bd66dd13a5::t_b12e1212f7ce5b 324
+deep_causality_cfd/src/solvers/qtt/compressible/fitting.rs
+  s_98a5bd66dd13a5::t_bf49618cedd9c7 354
+deep_causality_cfd/src/types/flow/blackout.rs
+  s_98a5bd66dd13a5::t_4fbabbcf7adaac 161
+deep_causality_cfd/tests/solvers/qtt/compressible_fitting_tests.rs
+  s_98a5bd66dd13a5::t_a9ef1866666ce4 151,176,192,194-195,200-201,395-397
+deep_causality_cfd/tests/types/flow/blackout_tests.rs
+  s_98a5bd66dd13a5::t_9da5a809dc9082 14,121-123
+deep_causality_cfd/tests/types/flow/finite_rate_ionization_tests.rs
+  s_98a5bd66dd13a5::t_bba8a2c5be3dfd 96-99
+deep_causality_cfd/verification/README.md
+  s_98a5bd66dd13a5::t_511f30488b7d02 98,131,389,457-458,463
+deep_causality_cfd/verification/qtt_ramc_stagline/README.md
+  s_98a5bd66dd13a5::t_724b38d6d7657f 44,88,94
+deep_causality_cfd/verification/qtt_ramc_stagline/baseline.txt
+  s_98a5bd66dd13a5::t_8b411ee56ee159 7-8,27-29,34,38,46
+deep_causality_cfd/verification/qtt_ramc_stagline/print_utils.rs
+  s_98a5bd66dd13a5::t_f561d0bff4d335 19,22-23,122
+deep_causality_physics/src/constants/hypersonic.rs
+  s_98a5bd66dd13a5::t_e039f7c773addc 57-64
+deep_causality_physics/src/kernels/hypersonic/ionization.rs
+  s_98a5bd66dd13a5::t_35b1556b1f601f 11-12,121-127,134-138,152-157
+deep_causality_physics/tests/constants/hypersonic_tests.rs
+  s_98a5bd66dd13a5::t_a9813bc8fae75c 9-12,151-157
+deep_causality_physics/tests/kernels/hypersonic/ionization_tests.rs
+  s_98a5bd66dd13a5::t_41bc120a2afaf6 6-7,97,100,104-167,277-278,280-282
+website/cfd/src/content/blueprints/en/couple-multiphysics.mdx
+  s_98a5bd66dd13a5::t_24ae17e1dee7f0 18,30-32,37-38,194
+website/cfd/src/data/validation.ts
+  s_98a5bd66dd13a5::t_48c30fbfdb1165 79,82,87
+website/cfd/src/pages/solvers/index.astro
+  s_98a5bd66dd13a5::t_610c8bb353f174 86
+website/cfd/src/pages/why/index.astro
+  s_98a5bd66dd13a5::t_a5c84c63fb1976 147-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4b3e477ef647d91e9377a5ffe33e6f1623beef59",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
