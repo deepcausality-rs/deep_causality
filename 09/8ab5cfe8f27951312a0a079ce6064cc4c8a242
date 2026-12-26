@@ -1,0 +1,43 @@
+deep_causality_cfd/src/solvers/dec/boundary/inflow.rs
+  s_98a5bd66dd13a5::t_47b993d7c20e5b 30-32
+deep_causality_cfd/src/solvers/dec/dec_config/mod.rs
+  s_98a5bd66dd13a5::t_4ad07066f9130a 90-91,213-216
+deep_causality_cfd/src/solvers/dec/dec_ns_rate.rs
+  s_98a5bd66dd13a5::t_2cba1759d79304 29,39-40,46-48,105-109,280,349,417,453-502,622,629,637,758-759
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/body_force.rs
+  s_98a5bd66dd13a5::t_11920e64e058cf 22-23,26,38-41,51-53,102-103,106-121,127-170
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/constraint_graph.rs
+  s_98a5bd66dd13a5::t_629ffe0d70d139 1-393
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/mod.rs
+  s_98a5bd66dd13a5::t_7f12361cc02f3c 12,17,20,22,31,53-55,57-59,118,141-147,154-172,259-264,269-370,400-404,410-413,447,451-454,488-490,513-516,519
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/no_slip.rs
+  s_98a5bd66dd13a5::t_8380a5940851c3 27-29,147-151,155-157,159,166-167,174-175,184,201
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/seed.rs
+  s_98a5bd66dd13a5::t_bb2e4960859517 76
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/state_projection.rs
+  s_98a5bd66dd13a5::t_109f742626f28a 1-168
+deep_causality_cfd/src/solvers/dec/dec_ns_solver/step.rs
+  s_98a5bd66dd13a5::t_f9d1d9de0a4e91 101
+deep_causality_cfd/tests/solvers/dec/dec_ns_solver/body_force_tests.rs
+  s_98a5bd66dd13a5::t_1313400efbdc76 86-87,93,114-123,138,146,154,158-244
+deep_causality_cfd/tests/solvers/dec/dec_ns_solver/immersed_constraint_tests.rs
+  s_98a5bd66dd13a5::t_e4bc458508e1a9 1-855
+deep_causality_cfd/tests/solvers/dec/dec_ns_solver/mod.rs
+  s_98a5bd66dd13a5::t_aaed328d372c46 11-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "098ab5cfe8f27951312a0a079ce6064cc4c8a242",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
