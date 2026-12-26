@@ -1430,8 +1430,8 @@ packages:
   http-cache-semantics@4.3.0:
     resolution: {integrity: sha512-M5t5LlJpS1UHMjvwRQVdFHvPISGeLAxNcrWuJkeGh0KxsqCHZ1O3NXZU/8x7cD0BDcGW8kapxMKTvwlqrNkHkA==}
 
-  i18next@27.2.16:
-    resolution: {integrity: sha512-eSnnyDZknNWxoqasLCZxf6VsDFwIjLKgLExelNWn74t6rR/EgSE1IJB+KulmXCp2x9AGjGhCBEGUXVfg2HkJYw==}
+  i18next@27.2.17:
+    resolution: {integrity: sha512-VZAEDI25uGsPVmOAeYk8a29XSGmTrJEP83ajqUNXWO301xSAV7/tWMcobE3nkPnI74dZtyo+f7qBLxHCQJYF1w==}
     engines: {node: '>=22'}
     peerDependencies:
       typescript: ^5 || ^6 || ^7
@@ -2423,7 +2423,7 @@ snapshots:
       hast-util-to-html: 9.0.7
       hast-util-to-string: 3.0.1
       hastscript: 9.0.3
-      i18next: 27.2.16(typescript@6.0.3)
+      i18next: 27.2.17(typescript@6.0.3)
       klona: 2.0.6
       magic-string: 1.5.3
       mdast-util-directive: 3.2.1
@@ -3598,7 +3598,7 @@ snapshots:
 
   http-cache-semantics@4.3.0: {}
 
-  i18next@27.2.16(typescript@6.0.3):
+  i18next@27.2.17(typescript@6.0.3):
     optionalDependencies:
       typescript: 6.0.3
 
