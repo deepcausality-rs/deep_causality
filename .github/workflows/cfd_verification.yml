@@ -158,26 +158,7 @@ jobs:
         run: cargo build --release -p deep_causality_cfd --examples
 
       - name: Run fast verification harnesses
-        run: |
-          set -uo pipefail
-          failed=""
-          for h in $FAST_HARNESSES; do
-            echo "::group::$h"
-            start=$(date +%s)
-            if cargo run --release -q -p deep_causality_cfd --example "$h"; then
-              echo "PASS $h ($(( $(date +%s) - start ))s)"
-            else
-              rc=$?
-              echo "::error::verification harness '$h' exited $rc"
-              failed="$failed $h"
-            fi
-            echo "::endgroup::"
-          done
-          if [ -n "$failed" ]; then
-            echo "::error::Failing verification harnesses:$failed"
-            exit 1
-          fi
-          echo "All fast verification harnesses passed."
+        run: scripts/run_examples.sh deep_causality_cfd $FAST_HARNESSES
 
   slow:
     name: Slow harnesses (monthly)
@@ -216,26 +197,7 @@ jobs:
         run: cargo build --release -p deep_causality_cfd --examples
 
       - name: Run slow verification harnesses
-        run: |
-          set -uo pipefail
-          failed=""
-          for h in $SLOW_HARNESSES; do
-            echo "::group::$h"
-            start=$(date +%s)
-            if cargo run --release -q -p deep_causality_cfd --example "$h"; then
-              echo "PASS $h ($(( $(date +%s) - start ))s)"
-            else
-              rc=$?
-              echo "::error::verification harness '$h' exited $rc"
-              failed="$failed $h"
-            fi
-            echo "::endgroup::"
-          done
-          if [ -n "$failed" ]; then
-            echo "::error::Failing verification harnesses:$failed"
-            exit 1
-          fi
-          echo "All slow verification harnesses passed."
+        run: scripts/run_examples.sh deep_causality_cfd $SLOW_HARNESSES
 
   blackout:
     name: Plasma blackout examples (monthly)
@@ -274,23 +236,4 @@ jobs:
         run: cargo build --release -p avionics_examples --examples
 
       - name: Run the examples
-        run: |
-          set -uo pipefail
-          failed=""
-          for h in $BLACKOUT_EXAMPLES; do
-            echo "::group::$h"
-            start=$(date +%s)
-            if cargo run --release -q -p avionics_examples --example "$h"; then
-              echo "PASS $h ($(( $(date +%s) - start ))s)"
-            else
-              rc=$?
-              echo "::error::example '$h' exited $rc"
-              failed="$failed $h"
-            fi
-            echo "::endgroup::"
-          done
-          if [ -n "$failed" ]; then
-            echo "::error::Failing examples:$failed"
-            exit 1
-          fi
-          echo "All plasma blackout examples passed."
+        run: scripts/run_examples.sh avionics_examples $BLACKOUT_EXAMPLES
