@@ -1,0 +1,31 @@
+deep_causality_unified_math/deep_causality_topology/src/types/cubical_regge_geometry/curvature.rs
+  s_98a5bd66dd13a5::t_09ebd55d11e586 54,56-58,70-71,77
+deep_causality_unified_math/deep_causality_topology/src/types/cubical_regge_geometry/volumes.rs
+  s_98a5bd66dd13a5::t_0ea5e1c61e3fd1 76-80,82
+deep_causality_unified_math/deep_causality_topology/src/types/curvature_tensor/mod.rs
+  s_98a5bd66dd13a5::t_a400a2fb741348 259-262,265-268,310,663-681,688-692
+deep_causality_unified_math/deep_causality_topology/src/types/lattice_complex/lattice_cell.rs
+  s_98a5bd66dd13a5::t_c69604ff370b80 44-47,49
+deep_causality_unified_math/deep_causality_topology/tests/types/cubical_regge_geometry/curvature_tests.rs
+  s_98a5bd66dd13a5::t_e2e84dcecf72fb 485
+deep_causality_unified_math/deep_causality_topology/tests/types/curvature_tensor/curvature_tensor_invariant_tests.rs
+  s_98a5bd66dd13a5::t_62976500795502 14,762-829
+deep_causality_unified_math/deep_causality_topology/tests/types/lattice_complex/lattice_cell_tests.rs
+  s_98a5bd66dd13a5::t_09fe63d6b75bdd 252-257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e8997e0dcf59396b92338edb12bf570deae4fbe3",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
