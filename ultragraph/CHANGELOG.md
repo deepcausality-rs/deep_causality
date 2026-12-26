@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/deepcausality-rs/deep_causality/compare/ultragraph-v0.10.0...ultragraph-v0.11.0) - 2026-12-26
+
+### Fixed
+
+- *(ultragraph)* refuse negative weights, count overflow and malformed parts
+
+### Other
+
+- *(ultragraph)* [**breaking**] return to unkeyed edges and retire ultragraph_traits
+- *(ultragraph)* state the scores of small graphs and empty pathway sets
+
 ## [0.10.0](https://github.com/deepcausality-rs/deep_causality/compare/ultragraph-v0.9.9...ultragraph-v0.10.0) - 2026-10-28
 
 ### Added

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_multivector-v0.7.4...deep_causality_multivector-v0.8.0) - 2026-12-26
+
+### Fixed
+
+- *(deep_causality_multivector)* [**breaking**] refuse a zero spinor and tensors of the wrong shape
+- *(deep_causality_multivector)* [**breaking**] refuse what a field or a rotor cannot hold
+- *(deep_causality_multivector)* [**breaking**] refuse a matrix form the metric does not have
+- *(deep_causality_multivector)* normalize at every scale and read permuted fields in order
+
+### Other
+
+- *(deep_causality_multivector)* state the phase that fiber_shift applies
+
 ## [0.7.4](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_multivector-v0.7.3...deep_causality_multivector-v0.7.4) - 2026-11-26
 
 ### Fixed

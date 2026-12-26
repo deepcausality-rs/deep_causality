@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_topology-v0.12.4...deep_causality_topology-v0.13.0) - 2026-12-26
+
+### Fixed
+
+- *(deep_causality_topology)* fix the potential of every separate region
+- *(deep_causality_topology)* solve every separate fluid region in the projection
+- *(deep_causality_topology)* check cell arguments in release builds
+- *(deep_causality_cfd)* address the review of the cylinder drag change
+- *(deep_causality_topology)* [**breaking**] place the no-slip wall on the surface of a cut body
+- *(deep_causality_topology)* keep rescaled curvature components in range and accept an empty tensor
+- *(deep_causality_topology)* keep the Kretschmann scalar in range on spherical axes
+- *(deep_causality_topology)* [**breaking**] refuse groups and complexes the operations do not cover
+- *(deep_causality_topology)* [**breaking**] use the full Whitney mass on simplicial meshes
+- *(deep_causality_topology)* skip stored zeros in the Stokes operators
+- *(deep_causality_topology)* [**breaking**] check orientability, links and chain closure exactly
+- *(deep_causality_topology)* [**breaking**] make simplicial geometry independent of the unit of length
+- *(deep_causality_topology)* contract constant fields exactly at open walls
+- *(deep_causality_topology)* [**breaking**] describe every wall fragment of a cut cell
+- *(deep_causality_topology)* [**breaking**] follow the standard conventions for gauge fields
+- *(deep_causality_topology)* report NaN in the Bianchi check, export HoneycombCell
+- *(deep_causality_topology)* [**breaking**] correct geometry, gauge and curvature results
+- *(deep_causality_linear)* [**breaking**] hold the matrix laws at every scale and rank
+
+### Other
+
+- *(deep_causality_topology)* state the limit of the interior product at immersed bodies
+
 ## [0.12.4](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_topology-v0.12.3...deep_causality_topology-v0.12.4) - 2026-11-26
 
 ### Other

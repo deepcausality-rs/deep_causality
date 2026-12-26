@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.9](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_num_rational-v0.1.8...deep_causality_num_rational-v0.1.9) - 2026-12-26
+
+### Fixed
+
+- *(deep_causality_num_rational)* add without overflowing on representable sums
+
+### Other
+
+- *(deep_causality_num_rational)* state that a numerator of T::MIN panics
+- *(deep_causality_num_rational)* state that a sum overflows on its numerator
+
 ## [0.1.8](https://github.com/deepcausality-rs/deep_causality/compare/deep_causality_num_rational-v0.1.7...deep_causality_num_rational-v0.1.8) - 2026-09-29
 
 ### Other
