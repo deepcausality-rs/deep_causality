@@ -827,3 +827,19 @@ fn get_refuses_an_index_beyond_the_dimension() {
     let t = CurvatureTensor::<f64>::flat(4);
     let _ = t.get(0, 0, 0, 4);
 }
+
+/// A factor of zero gives zero, also where the product of the others leaves the range.
+#[test]
+fn contraction_with_a_zero_factor_is_zero() {
+    let t = CurvatureTensor::<f64>::from_generator(
+        2,
+        Metric::Euclidean(2),
+        CurvatureSymmetry::None,
+        |_, _, _, _| f64::MAX,
+    );
+    let large = [f64::MAX; 2];
+    assert_eq!(t.contract(&large, &large, &[0.0; 2]), vec![0.0; 2]);
+    assert_eq!(t.contract(&[0.0; 2], &large, &large), vec![0.0; 2]);
+    let undefined = t.contract(&[f64::INFINITY; 2], &large, &[0.0; 2]);
+    assert!(undefined.iter().all(|x| x.is_nan()));
+}

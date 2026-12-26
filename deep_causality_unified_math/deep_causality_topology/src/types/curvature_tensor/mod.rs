@@ -671,7 +671,8 @@ where
     let first = value * u;
     let second = first * v;
     let has_zero = [value, u, v, w].iter().any(|x| Float::abs(*x) == T::zero());
-    if has_zero || (Float::is_normal(first) && Float::is_normal(second)) {
+    if Float::is_normal(first) && Float::is_normal(second) || has_zero && !Float::is_nan(second * w)
+    {
         second * w
     } else {
         scale_in_range(value, [u, v, w, T::one()])

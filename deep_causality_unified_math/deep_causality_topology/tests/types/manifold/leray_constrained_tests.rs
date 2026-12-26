@@ -281,6 +281,12 @@ where
         };
         let once = project(&field);
         let twice = project(&once);
+        for row in &rows {
+            let entries = row.entries().iter();
+            let met = entries.fold(R::zero(), |sum, &(e, w)| sum + w * once.as_slice()[e]);
+            let missed: f64 = (met - row.target()).into();
+            assert!(missed.abs() < tol, "row missed by {missed:e}");
+        }
         let speed = sup(once.as_slice().iter().map(|&u| u.into()));
         assert!(speed > 0.1);
         let change = once.as_slice().iter().zip(twice.as_slice());
@@ -348,4 +354,42 @@ fn starved_budget_reports_nonconvergence() {
         .leray_project_constrained_opts(&field, &edges, &opts)
         .unwrap_err();
     assert!(format!("{err}").contains("did not converge"));
+}
+
+/// Two separate parts have one free constant each. The potential does not depend on the constants of
+/// the warm start.
+#[test]
+fn the_potential_of_separate_parts_ignores_the_start() {
+    let m = manifold_2d([12, 9], [false; 2], CubicalReggeGeometry::unit());
+    let edges = || m.complex().iter_cells(1).enumerate();
+    // The edges from column 4 to column 5.
+    let cut = edges().filter(|(_, e)| e.orientation() == 1 && e.position()[0] == 4);
+    let cut: Vec<usize> = cut.map(|(i, _)| i).collect();
+    let free = edges().find(|(_, e)| e.position()[0] == 8).unwrap().0;
+    let row = CutFaceConstraint::new(
+        vec![(free, 0.6), (free + 1, -0.8)],
+        0.0,
+        1.0,
+        CutConstraintKind::Tangential,
+    );
+    let field = random_field(m.complex().num_cells(1), 59);
+    let left = |v: usize| v % 12 < 5;
+    let start: Vec<f64> = (0..108)
+        .map(|v| if left(v) { 40.0 } else { -7.0 })
+        .collect();
+    let opts = HodgeDecomposeOptions::default();
+    for rows in [vec![], vec![row]] {
+        let potential = |start: Option<&[f64]>| {
+            let p = m.leray_project_constrained_weighted_opts(&field, &cut, &rows, &opts, start);
+            p.unwrap().potential().as_slice().to_vec()
+        };
+        let (cold, warm) = (potential(None), potential(Some(&start)));
+        for (v, (a, b)) in cold.iter().zip(&warm).enumerate() {
+            assert!((a - b).abs() < 1e-6, "vertex {v}: {a} and {b}");
+        }
+        for part in [true, false] {
+            let sum: f64 = (0..108).filter(|&v| left(v) == part).map(|v| warm[v]).sum();
+            assert!(sum.abs() < 1e-9, "sum {sum:e}");
+        }
+    }
 }

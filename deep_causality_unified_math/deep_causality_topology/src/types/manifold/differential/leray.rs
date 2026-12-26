@@ -729,7 +729,7 @@ where
         let lambda_out = lambda.to_vec();
         let mut phi = phi_slice.to_vec();
         if !eliminate {
-            subtract_mean_in_place(&mut phi);
+            subtract_potential_means(&mut phi, &ptr, &cols, &mass_free);
         } else {
             for (i, p) in phi.iter_mut().enumerate() {
                 if inactive[i] {
@@ -961,7 +961,7 @@ where
             TopologyError::HodgeDecompositionFailed(format!("open projection solve failed: {f}"))
         })?;
         if reference_vertices.is_empty() {
-            subtract_mean_in_place(&mut phi);
+            subtract_potential_means(&mut phi, &ptr, &cols, &mass_free);
         } else {
             for (i, pv) in phi.iter_mut().enumerate() {
                 if is_ref[i] || !live[i] {
@@ -1014,8 +1014,25 @@ where
     }
 }
 
+/// Fixes the constant of the potential `phi` on every block that [`subtract_block_means`] finds, so it
+/// does not depend on the start of the solve. A single block takes the mean over all vertices.
+fn subtract_potential_means<R: RealField + FromPrimitive>(
+    phi: &mut [R],
+    ptr: &[usize],
+    cols: &[usize],
+    mass: &[R],
+) {
+    let mut fixed = phi.to_vec();
+    if subtract_block_means(&mut fixed, ptr, cols, mass) > 1 {
+        phi.copy_from_slice(&fixed);
+    } else {
+        subtract_mean_in_place(phi);
+    }
+}
+
 /// Subtracts from `rhs` its mean over each block of vertices that the edges of non-zero `mass` join,
-/// and zeroes the entry of a vertex without such an edge. `ptr` and `cols` are the vertex rows of `∂₁`.
+/// and zeroes the entry of a vertex without such an edge. Returns the number of blocks. `ptr` and
+/// `cols` are the vertex rows of `∂₁`.
 ///
 /// The potential is free up to one constant per block, so the operator is singular on each of them. A
 /// right-hand side that is already free of divergence holds only rounding, which sums to zero over no
@@ -1025,7 +1042,7 @@ fn subtract_block_means<R: RealField + FromPrimitive>(
     ptr: &[usize],
     cols: &[usize],
     mass: &[R],
-) {
+) -> usize {
     let mut parent: Vec<usize> = (0..rhs.len()).collect();
     let mut joined = vec![false; rhs.len()];
     let mut seen_from: Vec<Option<usize>> = vec![None; mass.len()];
@@ -1058,6 +1075,7 @@ fn subtract_block_means<R: RealField + FromPrimitive>(
             *r = R::zero();
         }
     }
+    blocks.iter().filter(|&&(count, _)| count > 0).count()
 }
 
 /// The representative of the block of `vertex`, shortening the path to it.
