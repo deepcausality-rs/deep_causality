@@ -1,0 +1,21 @@
+.github/workflows/cfd_verification.yml
+  s_98a5bd66dd13a5::t_f56f5f1a0f52e8 74-79,239-296
+.github/workflows/formalization.yml
+  s_98a5bd66dd13a5::t_eba6bb88d27b30 35,37-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df479c5dd6bbb9ff453cb6de5c63c9f017307ec2",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
