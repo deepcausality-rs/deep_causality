@@ -11,3 +11,4 @@ mod dual_number_tests;
 mod from_primitive_tests;
 mod real_oracle_tests;
 mod real_tests;
+mod slope_range_tests;
