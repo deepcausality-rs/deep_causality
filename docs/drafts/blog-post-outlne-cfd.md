@@ -116,7 +116,7 @@ Every wall-clock figure: Apple M3 Max, 16 cores, 128 GB, release build, `f64`.
 - Placard: max q 23.7 kPa inside 60 kPa; max T0 1502.1 K inside 1700 K; closed forms, no solver.
   (F)
 - Nozzle operating map: a 1-D duct march, every row gated against gas-dynamics closed forms. (F)
-- Vortex-shedding margin: DEC solver, four airspeeds, minimum margin 0.236 against 0.15. (F)
+- Vortex-shedding margin: DEC solver, four airspeeds, minimum margin 0.200 against 0.15. (F)
 - Turbulence horizon, Lorenz system: t ≈ 21.5 at `f32`, 44.5 at `f64`; the law puts `Float106` near
   81. (G)
 
@@ -125,8 +125,9 @@ Every wall-clock figure: Apple M3 Max, 16 cores, 128 GB, release build, `f64`.
 - Gate labels: `[reference]` cites an analytic or published bound; `[tripwire]` pins this code's
   prior output and guards only against regression. (V)
 - Lid cavity, Re 1000: primary vortex (0.5312, 0.5625) against Ghia's (0.5313, 0.5625). (V)
-- Cylinder, Re 100: St 0.171 against 0.164 (+4.4 %); C_d 1.351 inside 1.314–1.370; friction share
-  about 13 % against the reference's 25 %. (V)
+- Cylinder, Re 100, in a 12×12 D domain at 8 cells per diameter: St 0.178 against 0.164 (+8.7 %);
+  C_d 1.806 against 1.314–1.370 in an unbounded stream; friction share about 28 % against the
+  reference's 25 %. (V)
 - Sod: L1 errors 0.018 / 0.027 / 0.015 against the exact Riemann solution. (V)
 - Taylor-Green, Re 1600 at 16³: peak dissipation −80 %, under-resolved. (V)
 - RAM-C II: n_e −0.16 decades from the station-1 datum, inside ±0.70; blackout exit 45.7 km against
@@ -338,7 +339,7 @@ full march, a 1-D duct solver or a closed form, at whatever precision one alias 
 - The three solver families, one sentence each. (A)
 - Instances, a three-row table: placard (closed forms; `matrix`/`prepare`/`sweep`/`record`/`gates`;
   max q 23.7 kPa inside 60 kPa); nozzle operating map (duct march, every row gated against closed
-  forms); vortex-shedding margin (DEC solver; minimum margin 0.236 against 0.15). (F)
+  forms); vortex-shedding margin (DEC solver; minimum margin 0.200 against 0.15). (F)
 - Precision, one alias; instance: the turbulence forecast horizon moves from 21.5 (`f32`) to 44.5
   (`f64`), and the law puts `Float106` near 81. (A, G)
 
@@ -358,7 +359,7 @@ limits where users will meet them.
 **Supporting points:**
 
 - Gate labels: `[reference]` and `[tripwire]`. (V)
-- Matches and misses in one table: Ghia vortex to 1e-4; cylinder St +4.4 %, C_d −1.4 %, friction
+- Matches and misses in one table: Ghia vortex to 1e-4; cylinder St +8.7 %, C_d +32 %, friction
   share 13 % against 25 %; Sod L1 under 0.03; Taylor-Green Re 1600 −80 %, under-resolved; RAM-C II
   −0.16 decades inside ±0.70, blackout exit 45.7 km against 25–30 km; QTT cylinder red and offline.
   (V, C)

@@ -326,7 +326,7 @@ notes for the CFD changes. Claims in Part A about those rest on the documents th
 | `dec_graded_mms_verification` | observed order 1.98–2.00 (finest pair), grading 0.0–0.3, 8²–64² | reference | coarse-pair order dips to ~1.7 at strong grading |
 | `qtt_taylor_green_verification` | error 9.8e-4 → 2.4e-4 → 5.3e-5 (8² → 32²), order 2.02–2.18; convection 3.2e-3 | reference; tripwire | fails at its own documented `max_level 7` (cancellation; order collapses to 0.02 at N = 128) |
 | `dec_lid_cavity_re1000_verification` | primary vortex (0.5312, 0.5625) vs Ghia (0.5313, 0.5625); centerline RMSE 0.0617 at 65², t = 100 | reported (default); tripwire (`trend` mode, 17² → 33²) | the 65² run has no pass/fail bound; a quarter of Ghia's cells |
-| `dec_cylinder_verification` | St 0.1712 (+4.4 % vs 0.164); C_d 1.351 inside 1.314–1.370 (Parvar et al. 2023, Table 1: seven Newtonian sources), −1.4 % of the band top | tripwire | friction 13 % of C_d vs ~25 %; C_d lands in band by cancellation; 8 cells/D |
+| `dec_cylinder_verification` | St 0.1783 (+8.7 % vs 0.164); C_d 1.806 against 1.314–1.370 (Parvar et al. 2023, Table 1: seven Newtonian sources), +32 % of the band top | tripwire | friction 28 % of C_d vs ~25 %; 12×12 D domain at 8 cells/D, the references are unbounded |
 | `dec_cylinder_wake_verification` | max divergence 3.33e-15; log 80 = 2 × 40 dropouts | internal | no shedding (25 % blockage); no reference claim |
 | `dec_taylor_green_re1600_verification` | energy monotone (E*/E0 0.893) | tripwire | dissipation 0.0025 at the horizon t* = 10.05, still rising, so an endpoint value, not the peak; DNS peak ≈ 0.0124; 16³ |
 | `qtt_ramc_stagline` | cited 71 km freestream (Parent et al., M 25.9, 217.9 K, 2.28 kPa): network peak n_e 1.643e19 (+0.22 dec of 9.93e18, the station-1 Ka-band crossing at 71.93 km); Park-2T controller 1.070e17 (−1.97 dec, reported); cited 61 km freestream: network 1.811e20 meets the anchor as a lower bound (+1.26 dec) | tripwire (71 km band); reference (61 km lower bound) | ±0.70-decade band is a chosen chemistry-spread allowance; uncalibrated network; one body station |
@@ -485,7 +485,7 @@ notes for the CFD changes. Claims in Part A about those rest on the documents th
 | Verification count | settled: A, B, P: fourteen programs | B summary table: 14 rows | 14 |
 | CI cadence | J README (2026-07-21): 9 per PR, 4 nightly | P (current): 10 per PR, 3 monthly, 1 offline | P |
 | 106-bit corridor | K why: identical gates at f64 and 106-bit, ~11× cost | K boundaries: 44 compile errors today; result is a record of an earlier build | report as historical or omit |
-| Cylinder C_d reference band | settled: B and `dec_cylinder_verification/main.rs` cite Parvar et al. (2023) Table 1, seven Newtonian sources, C_D 1.314–1.370 | C_d 1.351, −1.4 % of the band top | 1.314–1.370 |
+| Cylinder C_d reference band | settled: B and `dec_cylinder_verification/main.rs` cite Parvar et al. (2023) Table 1, seven Newtonian sources, C_D 1.314–1.370 | C_d 1.806, +32 % of the band top (12×12 D domain, 8 cells/D) | 1.314–1.370 |
 | Peddinti et al. 2024 title | settled: every repository citation uses the published title | "Quantum-inspired framework for computational fluid dynamics" | published title |
 
 ### A.16 Number provenance (memory rule: label every headline number)

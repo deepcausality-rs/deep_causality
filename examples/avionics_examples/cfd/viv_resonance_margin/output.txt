@@ -3,15 +3,15 @@ member D = 2.0 mm, structural mode f_struct = 150 Hz (stated demonstration value
 schedule: 4 airspeeds from airspeeds.csv
 
 airspeed [m/s]   Re      St      f_shed [Hz]   margin
-      0.75       100  0.1727        64.8     0.568
-      0.90       120  0.1818        81.8     0.455
-      1.05       140  0.1909       100.2     0.332
-      1.20       160  0.1909       114.5     0.236
+      0.75       100  0.1909        71.6     0.523
+      0.90       120  0.2000        90.0     0.400
+      1.05       140  0.2000       105.0     0.300
+      1.20       160  0.2000       120.0     0.200
 
 margin table written to viv_resonance_margin.csv
 
 --- vortex-shedding resonance margin ---
-  [PASS] [tripwire] strouhal band: extracted St in [0.1727, 0.1909], validated band [0.16, 0.21] for this grid
-  [PASS] [tripwire] resonance margin: min |f_struct - f_shed| / f_struct = 0.236, placard minimum 0.15
+  [PASS] [tripwire] strouhal band: extracted St in [0.1909, 0.2000], validated band [0.16, 0.21] for this grid
+  [PASS] [tripwire] resonance margin: min |f_struct - f_shed| / f_struct = 0.200, placard minimum 0.15
   [PASS] [tripwire] finite wake: 4 sweeps returned a finite, oscillating wake
 === All gates passed: vortex-shedding resonance margin. ===
