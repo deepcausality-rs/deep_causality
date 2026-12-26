@@ -4,12 +4,10 @@
 #     cargo run --release -p deep_causality_cfd --example dec_cylinder_verification \
 #     > re100_16_resolved.csv
 #
-# Provenance: this capture predates the harness moving into deep_causality_cfd. It was taken with
-# `-p avionics_examples --example dec_cylinder_validation`, the former crate and example names of
-# the same program, at an earlier revision. It has not been regenerated under the current names, so
-# read it as the June-2026 record the directory README's gate-result table cites, not as output of
-# the code in the tree today. The `ref C_d ≈ 1.24–1.33` label on the last line is the band the
-# harness printed then; it now prints the 1.32–1.36 2-D laminar consensus band.
+# Provenance: superseded. An earlier revision computed this capture in June 2026, with other no-slip
+# rows and with friction read from one velocity sample per cut face, under the names
+# `-p avionics_examples --example dec_cylinder_validation`. It is not output of the current code. The
+# domain and grid study in the directory README holds the current values.
 
 # isolated cylinder: grid 256×256 (16/D), domain 16×16 D, Re_D=100, nu=1.000e-2, dt=2.500e-2
 # cut cells: 164 solid, 60 cut; no-slip aperture-resolved; merge floor 0.25; CFL 0.4; cg_tol Some(1e-6); cg_max_iter 15360

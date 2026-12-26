@@ -9,8 +9,8 @@
 //!
 //! - **west `Inflow`** (uniform wall-normal Dirichlet `U`),
 //! - **east `Outflow`** (pressure-reference, zero-gradient — the net-flux open-boundary projection),
-//! - **far-field `SlipWall` top/bottom** (no penetration, zero shear — so the lateral boundaries do
-//!   not confine the wake), and
+//! - **`SlipWall` top/bottom** (no penetration, zero shear: no boundary layer on the lateral
+//!   boundaries, but they still confine the stream), and
 //! - the **immersed cut cylinder** (`CutCellRegistry::from_primitive`, exact clipped volumes +
 //!   apertures; its no-slip is the **aperture-resolved** cut-face tangential constraint by default,
 //!   or the staircase solid-incident set with `STAIRCASE=1` for the side-by-side comparison).
@@ -90,8 +90,7 @@ const ST_TRIPWIRE: (f64, f64) = (0.159, 0.198);
 const CD_TRIPWIRE: (f64, f64) = (1.63, 1.98);
 /// Published references, printed beside the measurement. Williamson (1996) for `St`. For `C_d`, the
 /// spread of the eight published 2-D laminar values at Re = 100 that Parvar et al. (2023,
-/// arXiv:2303.09262) tabulate in their Table 1; the directory README's gate-result section quotes the
-/// same band.
+/// arXiv:2303.09262) tabulate in their Table 1.
 /// Dröge & Verstappen (2005), Table II, is the secondary reference for the pressure/friction split
 /// only: `C_d = 1.24 = 0.93 + 0.31`, i.e. friction ≈ 25 %.
 const ST_REFERENCE: f64 = 0.164;
