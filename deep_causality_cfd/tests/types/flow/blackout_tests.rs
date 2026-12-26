@@ -11,9 +11,7 @@ use deep_causality_cfd::{
     RecoveryTemperatureStage, StepContext, VibrationalLagStage, ler_relax_scalar, ler_step,
 };
 use deep_causality_physics::ElectronDensity;
-use deep_causality_physics::{
-    SolenoidalField, Temperature, VelocityOneForm, park2t_ionization_surrogate_kernel,
-};
+use deep_causality_physics::{SolenoidalField, VelocityOneForm};
 use deep_causality_tensor::CausalTensor;
 use deep_causality_topology::{ChainComplex, CubicalReggeGeometry, LatticeComplex, Manifold};
 
@@ -120,9 +118,9 @@ fn test_ionization_lags_then_catches_up() {
     let (manifold, state) = empty_context();
     let n_tot = 1.0e22_f64;
     let t_hot = 8000.0_f64;
-    let alpha_eq = park2t_ionization_surrogate_kernel(Temperature::new(t_hot).unwrap(), n_tot)
-        .unwrap()
-        .value();
+    // The Saha fraction at 8000 K and 1e22 m⁻³ for g = 2·1/4 (NO⁺ X¹Σ⁺ over NO X²Π), solved in
+    // 60-digit decimal arithmetic.
+    let alpha_eq = 2.982_339_671_991_079e-1;
     let stage = IonizationStage::new(n_tot);
 
     // Small dt ≪ τ_ion: α lags well below equilibrium.

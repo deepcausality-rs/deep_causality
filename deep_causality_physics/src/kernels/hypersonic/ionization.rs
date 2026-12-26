@@ -8,7 +8,8 @@
 //! electron-density reconstruction.
 
 use crate::constants::{
-    BOLTZMANN_CONSTANT, ELECTRON_MASS, ELEMENTARY_CHARGE, NO_IONIZATION_ENERGY_EV, PLANCK_CONSTANT,
+    BOLTZMANN_CONSTANT, ELECTRON_MASS, ELEMENTARY_CHARGE, NO_GROUND_TERM_WEIGHT,
+    NO_ION_GROUND_TERM_WEIGHT, NO_IONIZATION_ENERGY_EV, PLANCK_CONSTANT,
 };
 use crate::{ElectronDensity, IonizationFraction, PhysicsError, Temperature};
 use deep_causality_algebra::RealField;
@@ -117,15 +118,24 @@ where
 /// * `temperature` — temperature `T` (K).
 /// * `total_number_density` — total heavy-particle number density `n_tot` (m⁻³).
 ///
-/// The statistical-weight factor is fixed at `g = 2`. The ground terms NO⁺ X¹Σ⁺ (weight 1)
-/// and NO X²Π (weight 4) give `2·g_i/g_n = 0.5`; at weak ionization `g = 2` therefore yields
-/// about twice the `α` of the ground-term weights.
+/// # Statistical weight
+/// `g = 2·g_i/g_n = 0.5`, from the ground terms NO⁺ X¹Σ⁺ ([`NO_ION_GROUND_TERM_WEIGHT`] = 1) and
+/// NO X²Π ([`NO_GROUND_TERM_WEIGHT`] = 4). The rotational and vibrational partition functions of
+/// NO⁺ and NO are taken as equal. As rigid rotors and harmonic oscillators their ratio is 0.75 at
+/// 3000 K and 0.70 at 12000 K, so the equilibrium constant is high by a factor of 1.3 to 1.4. The
+/// constant fitted in RP-1232 (Table III, reaction 15) is lower than the one here by a factor of
+/// 1.4 to 1.9 over the same range. At weak ionization `α` carries the square root of these factors.
 ///
 /// # Errors
 /// As [`saha_ionization_fraction_kernel`].
 ///
 /// # References
 /// * The Saha equation: see [`saha_ionization_fraction_kernel`].
+/// * Huber & Herzberg, "Molecular Spectra and Molecular Structure IV. Constants of Diatomic
+///   Molecules," Van Nostrand Reinhold (1979), tabulated in the NIST Chemistry WebBook: the ground
+///   terms and the rotational and vibrational constants of NO and NO⁺.
+/// * Gupta, Yos, Thompson & Lee, NASA RP-1232 (1990), Table III, reaction 15
+///   (`papers/gupta_1990_nasa_rp1232.pdf`): the equilibrium constant of NO + M ⇌ NO⁺ + e⁻ + M.
 /// * Park, J. Thermophys. Heat Transfer 7(3):385 (1993) and Aiken, Carter & Boyd, "Review of
 ///   nonequilibrium plasma kinetics in hypersonic flows," Plasma Sources Sci. Technol. 34,
 ///   123001 (2025): the ionization channels of high-temperature air.
@@ -139,10 +149,12 @@ where
     let e_ion = R::from_f64(NO_IONIZATION_ENERGY_EV).ok_or_else(|| {
         PhysicsError::NumericalInstability("R::from_f64(NO_IONIZATION_ENERGY_EV) failed".into())
     })?;
-    // The fixed statistical-weight factor g of the Tier-A surrogate.
-    let two = R::from_f64(2.0)
-        .ok_or_else(|| PhysicsError::NumericalInstability("R::from_f64(2.0) failed".into()))?;
-    saha_ionization_fraction_kernel(temperature, total_number_density, e_ion, two)
+    // g = 2·g_i/g_n; the factor 2 is the spin weight of the free electron.
+    let g =
+        R::from_f64(2.0 * NO_ION_GROUND_TERM_WEIGHT / NO_GROUND_TERM_WEIGHT).ok_or_else(|| {
+            PhysicsError::NumericalInstability("R::from_f64(2·g_i/g_n) failed".into())
+        })?;
+    saha_ionization_fraction_kernel(temperature, total_number_density, e_ion, g)
 }
 
 /// Electron density `n_e = α · n_tot` from an ionization fraction.

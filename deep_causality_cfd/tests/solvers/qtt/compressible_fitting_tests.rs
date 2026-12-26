@@ -148,7 +148,7 @@ fn nonequilibrium_lag_sits_below_saha_equilibrium() {
 #[test]
 fn ramc_peak_ne_in_order_of_magnitude_band() {
     // The single-temperature surrogate at the cited 71 km freestream lands within ~2 decades of the
-    // station-1 Ka-band datum (it ionizes at the hot T₂ and over-predicts: ~8.1e19).
+    // station-1 Ka-band datum (it ionizes at the hot T₂ and over-predicts: ~4.3e19).
     let shock = FittedNormalShock::<f64>::new(1.1).unwrap();
     let Freestream {
         t_inf,
@@ -173,7 +173,7 @@ fn ramc_peak_ne_in_order_of_magnitude_band() {
 #[test]
 fn park2t_controller_lands_below_ramc_at_the_cited_freestream() {
     // Under the corrected N₂–N₂ reduced mass (μ = 14.00) at the cited RAM-C II 71 km freestream, the
-    // Park-2T controller lands ~1.07e17, 1.97 decades below the station-1 Ka-band datum. This is a
+    // Park-2T controller lands ~5.35e16, 2.27 decades below the station-1 Ka-band datum. This is a
     // regression pin on the corrected value, not an agreement band: the offset is the result.
     let shock = FittedNormalShock::<f64>::new(1.1).unwrap();
     let Freestream {
@@ -189,16 +189,16 @@ fn park2t_controller_lands_below_ramc_at_the_cited_freestream() {
     let out = shock
         .stagnation_line_blackout_2t(&post, residence_time, &closure, 9.4e9)
         .unwrap();
-    // ~1.07e17, pinned within about ±0.27 decade for regression. Not presented as agreement with RAM-C II.
+    // ~5.35e16, pinned within about ±0.27 decade for regression. Not presented as agreement with RAM-C II.
     assert!(
-        out.electron_density > 6.0e16 && out.electron_density < 2.0e17,
-        "corrected Park-2T peak n_e {:.3e} should land ~1.07e17 (1.97 dec below the RAM-C II datum)",
+        out.electron_density > 3.0e16 && out.electron_density < 1.0e17,
+        "corrected Park-2T peak n_e {:.3e} should land ~5.35e16 (2.27 dec below the RAM-C II datum)",
         out.electron_density
     );
     let decades = (out.electron_density / RAMC_II_NE_ANCHOR).log10();
     assert!(
-        (-2.1..=-1.8).contains(&decades),
-        "the offset should be about -1.97 decades, got {decades:.2}"
+        (-2.4..=-2.1).contains(&decades),
+        "the offset should be about -2.27 decades, got {decades:.2}"
     );
     assert!(
         out.blackout,
@@ -392,6 +392,9 @@ fn the_ionization_lag_follows_the_gupta_rate() {
         "the lag must be partial here: {want}"
     );
     let eq = shock.stagnation_blackout(&post, 9.4e9).unwrap();
+    // The Saha fraction at 8000 K and 2e22 m⁻³ for g = 2·1/4 (NO⁺ X¹Σ⁺ over NO X²Π), solved in
+    // 60-digit decimal arithmetic.
+    assert!((eq.ionization_fraction / 2.220_370_252_648_882e-1 - 1.0).abs() < 1e-12);
     let lag = shock.stagnation_line_blackout(&post, t, 9.4e9).unwrap();
     for (a, b) in [
         (lag.electron_density, eq.electron_density),
