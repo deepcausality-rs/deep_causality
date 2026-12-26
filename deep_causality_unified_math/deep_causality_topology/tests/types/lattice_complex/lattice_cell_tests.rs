@@ -249,3 +249,9 @@ fn test_lattice_cell_boundary_of_boundary_vanishes() {
         assert!(sum.values().all(|&c| c == 0), "∂∂ of {cell:?}");
     }
 }
+
+#[test]
+#[should_panic(expected = "Direction must be less than D")]
+fn test_lattice_cell_edge_refuses_a_direction_beyond_the_dimension() {
+    let _ = LatticeCell::<2>::edge([0, 0], 2);
+}

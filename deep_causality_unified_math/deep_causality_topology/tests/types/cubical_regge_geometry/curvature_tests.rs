@@ -482,7 +482,7 @@ fn deficit_angle_out_of_range_hinge_returns_zero() {
     assert_eq!(geom.deficit_angle(&lattice, n + 100), 0.0);
 }
 
-// -- Debug-assertion panic paths (covers format-argument lines) -------------------
+// -- Panics on a cell of the wrong grade -------------------
 
 #[test]
 #[should_panic(expected = "top_cube must be a D-cell")]

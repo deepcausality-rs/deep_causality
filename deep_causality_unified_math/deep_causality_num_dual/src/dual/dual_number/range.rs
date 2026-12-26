@@ -64,3 +64,67 @@ pub(super) fn balanced_product<T: Real, const N: usize>(mut factors: [T; N]) -> 
     }
     product
 }
+
+/// `true` if no channel of `x`, the slopes of a nested dual included, is infinite or `NaN`.
+#[inline]
+pub(super) fn is_finite_in_every_channel<T: Real>(x: T) -> bool {
+    (x * T::zero()).is_zero()
+}
+
+/// `rescued`, a slope from products in range, or the slope `plain` of the direct formula.
+///
+/// The slope of a nested dual has slopes of its own, and those of a partial product can leave the
+/// range where the result does not. `plain` replaces a `rescued` slope that is not finite in such a
+/// channel, if both have the same value to `16 ε` and `plain` is finite in every channel, or if both
+/// have the same infinite value.
+#[cold]
+pub(super) fn first_in_range<T: Real>(rescued: T, plain: T) -> T {
+    if is_finite_in_every_channel(rescued) {
+        return rescued;
+    }
+    let is_plain_usable = if rescued.is_infinite() {
+        plain.is_infinite() && (plain < T::zero()) == (rescued < T::zero())
+    } else {
+        let two = T::one() + T::one();
+        let tolerance = two * two * two * two * T::epsilon();
+        is_finite_in_every_channel(plain) && (plain - rescued).abs() <= tolerance * rescued.abs()
+    };
+    if is_plain_usable { plain } else { rescued }
+}
+
+/// `first + second` for two products that can leave the range where their sum does not.
+///
+/// `first(k)` and `second(k)` give the products multiplied by `k`, and `ratio` is `second / first`.
+/// A sum above the range is infinite, with its sign.
+#[cold]
+pub(super) fn sum_in_range<T: Real + Div<Output = T>>(
+    first: impl Fn(T) -> T,
+    second: impl Fn(T) -> T,
+    ratio: impl FnOnce() -> T,
+) -> T {
+    let one = T::one();
+    let (a, b) = (first(one), second(one));
+    let sum = a + b;
+    if is_finite_in_every_channel(sum) || is_value_zero(a) || is_value_zero(b) {
+        return sum;
+    }
+    // The larger product times one plus the ratio of the smaller one to it. Two infinite seeds have no
+    // ratio.
+    let ratio = ratio();
+    let is_second_larger = ratio.abs() > one;
+    let larger = |k: T| {
+        if is_second_larger {
+            second(k)
+        } else {
+            first(k)
+        }
+    };
+    let rest = one + if is_second_larger { one / ratio } else { ratio };
+    let rescued = larger(rest);
+    let is_value_lost = sum.is_nan() || (sum.is_infinite() && !rescued.is_infinite());
+    if is_finite_in_every_channel(rescued) || (is_value_lost && !rescued.is_nan()) {
+        rescued
+    } else {
+        sum
+    }
+}

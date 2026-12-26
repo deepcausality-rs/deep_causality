@@ -19,9 +19,11 @@
 //!   the stress on a surface.
 
 use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::vec::Vec;
 
 use deep_causality_physics::{PhysicsError, SolenoidalField, VelocityOneForm};
-use deep_causality_topology::ChainComplex;
+use deep_causality_topology::{ChainComplex, CutCell, CutCellRegistry, LatticeComplex};
 
 use super::DecNsSolver;
 use crate::solvers::dec::DecNsScalar;
@@ -33,7 +35,10 @@ impl<const D: usize, R: DecNsScalar> DecNsSolver<'_, D, R> {
     ///
     /// * The pressure force is `−∮ p n dA` over the cut-face fragments, with the Bernoulli pressure
     ///   `B = p + ½|u|²` interpolated to the centroid of each fragment. The fluid is at rest there,
-    ///   so `B` is the static pressure.
+    ///   so `B` is the static pressure. The pressure has an arbitrary additive constant, and the
+    ///   fragments of a curved body close only to the accuracy of its cut faces. Along every axis in
+    ///   which the fragments bound the whole body, `p` is therefore taken relative to its mean over
+    ///   them, and the constant drops out.
     /// * The friction force is the reversed reaction of the no-slip condition: per axis, the sum of
     ///   `M₁·h·(r − ∇B − ∂u/∂t)` over the edges the body constrains, where `r` is the rate before
     ///   the projection.
@@ -43,8 +48,9 @@ impl<const D: usize, R: DecNsScalar> DecNsSolver<'_, D, R> {
     /// Limits:
     /// * A face of the body that coincides with a grid plane has no fragment, so its pressure is not
     ///   part of the result.
-    /// * Where the body touches a domain boundary its fragments are an open surface, and the pressure
-    ///   force depends on the additive constant of the pressure.
+    /// * Where the body has such a face or touches a domain boundary, its fragments are an open
+    ///   surface, and the pressure force normal to that face or boundary depends on the additive
+    ///   constant of the pressure. A cylinder between two walls is open along its axis alone.
     /// * The reaction on an edge that the body shares with a domain wall counts as friction on the
     ///   body.
     /// * With [`Self::with_staircase_noslip`] the fluid is not at rest at the fragments, so both parts
@@ -93,12 +99,72 @@ impl<const D: usize, R: DecNsScalar> DecNsSolver<'_, D, R> {
             .zip(potential.as_slice())
             .map(|(vertex, &b)| (*vertex.position(), b))
             .collect();
+        let mut samples = Vec::new();
+        let (mut area, mut weighted) = (R::zero(), R::zero());
         for fragment in registry.iter().flat_map(|(_, cut)| cut.fragments()) {
             let p = sample_scalar(&field, fragment.centroid(), &dx, complex, R::zero())?;
-            for (f, &n) in pressure.iter_mut().zip(fragment.outward_normal()) {
-                *f -= p * n * fragment.area();
+            area += fragment.area();
+            weighted += p * fragment.area();
+            samples.push((p, fragment));
+        }
+        let closed = closed_axes(registry, complex);
+        let gauge = closed.map(|closed| {
+            if closed && area > R::zero() {
+                weighted / area
+            } else {
+                R::zero()
+            }
+        });
+        for (p, fragment) in samples {
+            let normal = fragment.outward_normal();
+            for ((f, &n), &p0) in pressure.iter_mut().zip(normal).zip(&gauge) {
+                *f -= (p - p0) * n * fragment.area();
             }
         }
         Ok((pressure, friction))
     }
+}
+
+/// Whether the cut-face fragments bound the body on both sides along each axis.
+///
+/// Two cells agree on the wetted fraction of the face they share unless a surface without a fragment
+/// lies in it. The outside of the domain counts as fluid, so a body that reaches a boundary is open
+/// there.
+fn closed_axes<const D: usize, R: DecNsScalar>(
+    registry: &CutCellRegistry<D, R>,
+    complex: &LatticeComplex<D, R>,
+) -> [bool; D] {
+    let cells: BTreeMap<[usize; D], &CutCell<D, R>> = complex
+        .iter_cells(D)
+        .enumerate()
+        .filter_map(|(id, cell)| Some((*cell.position(), registry.get(id)?)))
+        .collect();
+    let wetted = |position: [usize; D], axis: usize, side: usize| {
+        let aperture = cells.get(&position).map(|cut| cut.apertures()[axis][side]);
+        aperture.unwrap_or(R::one())
+    };
+    let tolerance = R::epsilon().sqrt();
+    core::array::from_fn(|axis| {
+        let last = complex.shape()[axis] - 1;
+        let periodic = complex.periodic()[axis];
+        cells.keys().all(|&position| {
+            [0, 1].into_iter().all(|side| {
+                let at = position[axis];
+                let next = match (side, periodic) {
+                    (0, _) if at > 0 => Some(at - 1),
+                    (0, true) => Some(last),
+                    (1, true) => Some((at + 1) % (last + 1)),
+                    // The last cell of an axis with walls ends at its last vertex.
+                    (1, false) if at + 1 < last => Some(at + 1),
+                    _ => None,
+                };
+                let across = next.map_or(R::one(), |next| {
+                    let mut neighbour = position;
+                    neighbour[axis] = next;
+                    wetted(neighbour, axis, 1 - side)
+                });
+                (wetted(position, axis, side) - across).abs() <= tolerance
+            })
+        })
+    })
 }

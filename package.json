@@ -1,5 +1,9 @@
 {
   "dependencies": {
     "astro": "^7.4.7"
+  },
+  "overrides": {
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0"
   }
 }

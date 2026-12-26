@@ -3,7 +3,8 @@
  * Copyright (c) 2023 - 2026. The DeepCausality Authors and Contributors. All Rights Reserved.
  */
 use super::range::{
-    balanced_product, is_ordinary, is_out_of_range, is_value_zero, reciprocal_factors,
+    balanced_product, first_in_range, is_finite_in_every_channel, is_ordinary, is_out_of_range,
+    is_value_zero, reciprocal_factors, sum_in_range,
 };
 use crate::{Dual, Real};
 use core::ops::Div;
@@ -96,6 +97,11 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
     fn exp(self) -> Self {
         // d/dx eˣ = eˣ
         let e = self.re.exp();
+        if is_out_of_range(e) && !e.is_infinite() {
+            // The square root of a value that underflows is in range.
+            let root = (self.re / (T::one() + T::one())).exp();
+            return Self::new(e, balanced_product([root, root, self.du]));
+        }
         Self::new(e, e * self.du)
     }
 
@@ -119,14 +125,20 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
         } else {
             slope - value * (base.du / base.re)
         };
-        Self::new(value, slope / base.re.ln())
+        let ln = base.re.ln();
+        let slope = slope / ln;
+        let is_regular = is_interior(self.re) && is_interior(base.re) && is_interior(ln);
+        if is_finite_in_every_channel(slope) || !is_regular {
+            return Self::new(value, slope);
+        }
+        Self::new(value, slope_of_log(self, base, value))
     }
 
     #[inline]
     fn log2(self) -> Self {
         // d/dx log₂ x = 1 / (x · ln 2)
         let two = T::one() + T::one();
-        logarithm(self.re.log2(), self.du / (self.re * two.ln()))
+        logarithm(self.re.log2(), quotient_by_product(self, two.ln()))
     }
 
     #[inline]
@@ -139,9 +151,10 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
         let two = T::one() + T::one();
         let three = two + T::one();
         let ten = three * three + T::one();
-        logarithm(self.re.log10(), self.du / (self.re * ten.ln()))
+        logarithm(self.re.log10(), quotient_by_product(self, ten.ln()))
     }
 
+    /// The slope is `NaN` at `x = ∞` where the two partials are infinite with opposite signs.
     #[inline]
     fn powf(self, n: Self) -> Self {
         // d xⁿ = n·xⁿ⁻¹·dx + xⁿ·ln(x)·dn. Each partial is formed only where it contributes, because
@@ -177,7 +190,12 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
                 slope_by_exponent(self.re, n, value, ln)
             }
         };
-        Self::new(value, by_base + by_exponent)
+        let slope = by_base + by_exponent;
+        let is_sum_of_two = !is_value_zero(by_base) && !is_value_zero(by_exponent);
+        if is_finite_in_every_channel(slope) || !is_sum_of_two || !is_interior(self.re) {
+            return Self::new(value, slope);
+        }
+        Self::new(value, slope_of_powf(self, n))
     }
 
     #[inline]
@@ -231,13 +249,25 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
         // cancels where tanh x rounds to ±1 nor overflows as cosh x does.
         let u = (-self.re.abs()).exp();
         let sech = (u + u) / (T::one() + u * u);
-        Self::new(self.re.tanh(), sech * sech * self.du)
+        let square = sech * sech;
+        let slope = if is_out_of_range(square) {
+            balanced_product([sech, sech, self.du])
+        } else {
+            square * self.du
+        };
+        Self::new(self.re.tanh(), slope)
     }
 
     #[inline]
     fn atan(self) -> Self {
-        // d/dx atan x = 1 / (1 + x²)
-        Self::new(self.re.atan(), self.du / (T::one() + self.re * self.re))
+        // d/dx atan x = 1 / (1 + x²), which is 1/x² to all digits where x² is not ordinary
+        let d = T::one() + self.re * self.re;
+        let slope = if is_ordinary(d) {
+            self.du / d
+        } else {
+            self.du / self.re / self.re
+        };
+        Self::new(self.re.atan(), slope)
     }
 
     #[inline]
@@ -250,10 +280,24 @@ impl<T: Real + Div<Output = T>> Real for Dual<T> {
             other.re
         };
         let (y, x) = (self.re / m, other.re / m);
-        Self::new(
-            self.re.atan2(other.re),
-            (x * self.du - y * other.du) / (x * x + y * y) / m,
-        )
+        let (by_y, by_x) = (x * self.du, y * other.du);
+        let norm = x * x + y * y;
+        let slope = (by_y - by_x) / norm / m;
+        // A product is exact enough if neither it nor the scaled coordinate has lost digits.
+        let is_exact = |product: T, scaled: T, coordinate: T, seed: T| {
+            (!is_out_of_range(product) && !is_out_of_range(scaled))
+                || is_value_zero(coordinate)
+                || is_value_zero(seed)
+        };
+        let is_exact = is_exact(by_y, x, other.re, self.du)
+            && is_exact(by_x, y, self.re, other.du)
+            && is_finite_in_every_channel(slope);
+        let slope = if is_exact || !is_interior(m) {
+            slope
+        } else {
+            first_in_range(slope_of_atan2(self, other, m, norm), slope)
+        };
+        Self::new(self.re.atan2(other.re), slope)
     }
 
     #[inline]
@@ -336,4 +380,67 @@ fn slope_by_exponent<T: Real + Div<Output = T>>(x: T, n: Dual<T>, value: T, ln: 
     // The square root of a power that underflows is in range.
     let root = x.powf(n.re / (T::one() + T::one()));
     balanced_product([root, root, ln, n.du])
+}
+
+/// `dx / (x·c)`, the slope of a logarithm with the constant `c = ln b`, in range where the quotient
+/// is and `x·c` is not.
+#[inline]
+fn quotient_by_product<T: Real + Div<Output = T>>(x: Dual<T>, c: T) -> T {
+    let product = x.re * c;
+    if is_out_of_range(product) && is_interior(x.re) {
+        let [r, s] = reciprocal_factors(x.re);
+        return balanced_product([x.du, r, s, T::one() / c]);
+    }
+    x.du / product
+}
+
+/// `(dx/x − v·db/b) / ln b`, the slope of `v = log_b(x)`, where a term overflows.
+#[cold]
+fn slope_of_log<T: Real + Div<Output = T>>(x: Dual<T>, b: Dual<T>, value: T) -> T {
+    let [rx, sx] = reciprocal_factors(x.re);
+    let [rb, sb] = reciprocal_factors(b.re);
+    let [rl, sl] = reciprocal_factors(b.re.ln());
+    sum_in_range(
+        |k| balanced_product([x.du, rx, sx, rl, sl, k]),
+        |k| -balanced_product([value, b.du, rb, sb, rl, sl, k]),
+        || {
+            let [r, s] = reciprocal_factors(x.du);
+            -balanced_product([value, b.du, rb, sb, x.re, r, s])
+        },
+    )
+}
+
+/// `n·xⁿ⁻¹·dx + xⁿ·ln x·dn`, the slope of `xⁿ`, where a term overflows.
+#[cold]
+fn slope_of_powf<T: Real + Div<Output = T>>(x: Dual<T>, n: Dual<T>) -> T {
+    let root = x.re.powf(n.re / (T::one() + T::one()));
+    let ln = x.re.ln();
+    let [r, s] = reciprocal_factors(x.re);
+    sum_in_range(
+        |k| balanced_product([root, root, r, s, n.re, x.du, k]),
+        |k| balanced_product([root, root, ln, n.du, k]),
+        || {
+            let [rn, sn] = reciprocal_factors(n.re);
+            let [rd, sd] = reciprocal_factors(x.du);
+            balanced_product([ln, n.du, x.re, rn, sn, rd, sd])
+        },
+    )
+}
+
+/// `(x·dy − y·dx) / (x² + y²)`, the slope of `atan2(y, x)`, where a product leaves the range.
+///
+/// `m` is the larger coordinate, and `norm = (x² + y²)/m²` lies between one and two.
+#[cold]
+fn slope_of_atan2<T: Real + Div<Output = T>>(y: Dual<T>, x: Dual<T>, m: T, norm: T) -> T {
+    let [r, s] = reciprocal_factors(m);
+    let inverse = T::one() / norm;
+    sum_in_range(
+        |k| balanced_product([x.re, y.du, r, s, r, s, inverse, k]),
+        |k| -balanced_product([y.re, x.du, r, s, r, s, inverse, k]),
+        || {
+            let [rx, sx] = reciprocal_factors(x.re);
+            let [rd, sd] = reciprocal_factors(y.du);
+            -balanced_product([y.re, x.du, rx, sx, rd, sd])
+        },
+    )
 }

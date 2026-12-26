@@ -150,7 +150,7 @@ where
     /// Vertices whose every incident edge is constrained (all-walls box
     /// corners and, in 3D, lattice-edge vertices) yield structurally null
     /// rows: their rhs entries are zeroed and the gauge projection runs
-    /// over the connected block, so CG never excites those coordinates.
+    /// over each connected block, so CG never excites those coordinates.
     ///
     /// An empty `constrained_edges` delegates to
     /// [`Self::leray_project_opts`] (bit-identical periodic path).
@@ -630,30 +630,14 @@ where
         {
             let phi_rhs = div_with(&mass_full, &v);
             if !eliminate {
-                // Constrained gauge: zero null rows, subtract the block mean (RHS ⟂ constants).
-                let mut block = 0usize;
-                let mut block_sum = R::zero();
-                for (i, &r) in phi_rhs.iter().enumerate() {
-                    if inactive[i] {
-                        rhs[i] = R::zero();
-                    } else {
-                        rhs[i] = r;
-                        block += 1;
-                        block_sum += r;
-                    }
-                }
-                if block == 0 {
+                // Constrained gauge: zero null rows, subtract the block means (RHS ⟂ constants).
+                if inactive.iter().all(|&i| i) {
                     return Err(TopologyError::InvalidInput(
                         "leray_project_open_weighted: every edge is constrained".to_string(),
                     ));
                 }
-                let block_mean =
-                    block_sum / <R as FromPrimitive>::from_usize(block).expect("count lifts");
-                for (i, r) in rhs.iter_mut().enumerate().take(n0) {
-                    if !inactive[i] {
-                        *r -= block_mean;
-                    }
-                }
+                rhs[..n0].copy_from_slice(&phi_rhs);
+                subtract_block_means(&mut rhs[..n0], &ptr, &cols, &mass_free);
             } else {
                 // Open gauge: enforce divergence only on the live, non-reference component.
                 for (i, &r) in phi_rhs.iter().enumerate() {
@@ -745,7 +729,7 @@ where
         let lambda_out = lambda.to_vec();
         let mut phi = phi_slice.to_vec();
         if !eliminate {
-            subtract_mean_in_place(&mut phi);
+            subtract_potential_means(&mut phi, &ptr, &cols, &mass_free);
         } else {
             for (i, p) in phi.iter_mut().enumerate() {
                 if inactive[i] {
@@ -911,29 +895,13 @@ where
         // RHS = ∂ M₁ v (full masses ⇒ prescribed flux counts).
         let mut wrhs = div_with(&mass_full, &v);
         if reference_vertices.is_empty() {
-            // Closed/constrained gauge: zero null rows, subtract the mean over the connected block.
-            let mut block = 0usize;
-            let mut block_sum = R::zero();
-            for (r, d) in wrhs.iter_mut().zip(diag.iter()) {
-                if *d == R::zero() {
-                    *r = R::zero();
-                } else {
-                    block += 1;
-                    block_sum += *r;
-                }
-            }
-            if block == 0 {
+            // Closed/constrained gauge: zero null rows, subtract the mean over each connected block.
+            if diag.iter().all(|d| *d == R::zero()) {
                 return Err(TopologyError::InvalidInput(
                     "leray_project_open: every edge is constrained".to_string(),
                 ));
             }
-            let block_mean =
-                block_sum / <R as FromPrimitive>::from_usize(block).expect("count lifts");
-            for (r, d) in wrhs.iter_mut().zip(diag.iter()) {
-                if *d != R::zero() {
-                    *r -= block_mean;
-                }
-            }
+            subtract_block_means(&mut wrhs, &ptr, &cols, &mass_free);
         } else {
             // Open gauge: enforce divergence only on the live (reference-reachable) component; the
             // reference itself is pinned (φ = 0), so no mean subtraction.
@@ -993,7 +961,7 @@ where
             TopologyError::HodgeDecompositionFailed(format!("open projection solve failed: {f}"))
         })?;
         if reference_vertices.is_empty() {
-            subtract_mean_in_place(&mut phi);
+            subtract_potential_means(&mut phi, &ptr, &cols, &mass_free);
         } else {
             for (i, pv) in phi.iter_mut().enumerate() {
                 if is_ref[i] || !live[i] {
@@ -1044,6 +1012,79 @@ where
 
         Ok(gap)
     }
+}
+
+/// Fixes the constant of the potential `phi` on every block that [`subtract_block_means`] finds, so it
+/// does not depend on the start of the solve. A single block takes the mean over all vertices.
+fn subtract_potential_means<R: RealField + FromPrimitive>(
+    phi: &mut [R],
+    ptr: &[usize],
+    cols: &[usize],
+    mass: &[R],
+) {
+    let mut fixed = phi.to_vec();
+    if subtract_block_means(&mut fixed, ptr, cols, mass) > 1 {
+        phi.copy_from_slice(&fixed);
+    } else {
+        subtract_mean_in_place(phi);
+    }
+}
+
+/// Subtracts from `rhs` its mean over each block of vertices that the edges of non-zero `mass` join,
+/// and zeroes the entry of a vertex without such an edge. Returns the number of blocks. `ptr` and
+/// `cols` are the vertex rows of `∂₁`.
+///
+/// The potential is free up to one constant per block, so the operator is singular on each of them. A
+/// right-hand side that is already free of divergence holds only rounding, which sums to zero over no
+/// block; the solve converges only after the mean of every block is gone.
+fn subtract_block_means<R: RealField + FromPrimitive>(
+    rhs: &mut [R],
+    ptr: &[usize],
+    cols: &[usize],
+    mass: &[R],
+) -> usize {
+    let mut parent: Vec<usize> = (0..rhs.len()).collect();
+    let mut joined = vec![false; rhs.len()];
+    let mut seen_from: Vec<Option<usize>> = vec![None; mass.len()];
+    for (vertex, range) in ptr.windows(2).enumerate() {
+        for &edge in &cols[range[0]..range[1]] {
+            if mass[edge] == R::zero() {
+                continue;
+            }
+            joined[vertex] = true;
+            match seen_from[edge] {
+                None => seen_from[edge] = Some(vertex),
+                Some(other) => {
+                    let (a, b) = (root(&mut parent, vertex), root(&mut parent, other));
+                    parent[a.max(b)] = a.min(b);
+                }
+            }
+        }
+    }
+    let mut blocks = vec![(0usize, R::zero()); rhs.len()];
+    for (vertex, r) in rhs.iter().enumerate().filter(|&(v, _)| joined[v]) {
+        let (count, sum) = &mut blocks[root(&mut parent, vertex)];
+        *count += 1;
+        *sum += *r;
+    }
+    for (vertex, r) in rhs.iter_mut().enumerate() {
+        if joined[vertex] {
+            let (count, sum) = blocks[root(&mut parent, vertex)];
+            *r -= sum / <R as FromPrimitive>::from_usize(count).expect("count lifts");
+        } else {
+            *r = R::zero();
+        }
+    }
+    blocks.iter().filter(|&&(count, _)| count > 0).count()
+}
+
+/// The representative of the block of `vertex`, shortening the path to it.
+fn root(parent: &mut [usize], mut vertex: usize) -> usize {
+    while parent[vertex] != vertex {
+        parent[vertex] = parent[parent[vertex]];
+        vertex = parent[vertex];
+    }
+    vertex
 }
 
 /// The projections with fixed edges, a reference face or weighted rows read the grade-1 mass as one

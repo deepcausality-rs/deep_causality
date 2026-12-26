@@ -76,6 +76,10 @@ pub trait BoundaryZone<const D: usize, R: DecNsScalar> {
 
     /// Add this zone's prescribed (inhomogeneous) edge values for march step `step`.
     ///
+    /// The projection counts the value on an edge of a no-slip wall and on one that a zone names in
+    /// [`Self::collect_prescribed_edges`]. On any other edge the value is written after the projection,
+    /// so a divergence remains at the ends of the edge. Of several values for one edge, the last holds.
+    ///
     /// **`step` is always `0` in the shipped solver.** The lift is collected **once, at construction**
     /// (`DecNsSolver::with_zones` calls `collect_lift(manifold, 0, ..)`) and reused for every march
     /// step, so a zone that varies its lift with `step` will have only its step-0 value applied. The

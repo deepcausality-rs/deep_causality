@@ -24,8 +24,9 @@
 //! staircase alternative has no rows and pins every edge of a solid cell.
 //!
 //! In 3D the rows of a cell average the two vertex planes it touches. Along a body extruded between
-//! two no-slip walls, or over an even number of periodic cells, the rows are linearly dependent, and
-//! the projection can fail with a CG error. An odd number of periodic cells keeps them independent.
+//! two no-slip walls, or over an even number of periodic cells, an alternating sum of them cancels.
+//! The projections receive a linearly independent subset that admits the same velocities
+//! ([`ConstraintGraph::independent_rows`](super::constraint_graph::ConstraintGraph::independent_rows)).
 //!
 //! # Projection
 //!
@@ -143,28 +144,35 @@ impl<R: RealField> NoSlipConstraint<R> {
         &self.edges
     }
 
+    /// Whether the immersed body is resolved at its surface.
+    pub(in crate::solvers::dec) fn has_rows(&self) -> bool {
+        !self.rows.is_empty()
+    }
+
     /// The cut-face rows, written on the edges that can carry a flow. Empty unless the geometry
     /// carries a cut-cell registry with `Cut` cells.
     ///
-    /// An edge is at rest when it is pinned, when it is the only moving edge of a vertex, because the
-    /// divergence vanishes there, and when it is the only moving edge of a row. It adds nothing to a
+    /// The edges of `pinned` are at rest, except those of `flowing`, which carry a prescribed flow.
+    /// Any other edge is at rest when it is the only moving edge of a vertex, because the divergence
+    /// vanishes there, and when it is the only moving edge of a row. An edge at rest adds nothing to a
     /// row, so every other row omits it, and a row without a moving edge is left out. The velocities
-    /// the rows admit stay the same. The edges of `inflow` carry a prescribed flow, and the vertices of
-    /// `reference` have no divergence condition.
+    /// the rows admit stay the same. The vertices of `reference` have no divergence condition.
     ///
     /// Where a body meets a no-slip wall, the edges at rest would otherwise couple the multipliers of
     /// the rows to the potential of single vertices, which then is no pressure.
     pub(in crate::solvers::dec) fn reduced_rows<const D: usize>(
         &self,
         complex: &LatticeComplex<D, R>,
-        inflow: &[usize],
+        pinned: &[usize],
+        flowing: &[usize],
         reference: &[usize],
     ) -> Vec<CutFaceConstraint<R>> {
         if self.rows.is_empty() {
             return Vec::new();
         }
         let mut at_rest = vec![false; complex.num_cells(1)];
-        self.edges.iter().for_each(|&e| at_rest[e] = true);
+        pinned.iter().for_each(|&e| at_rest[e] = true);
+        flowing.iter().for_each(|&e| at_rest[e] = false);
         let boundary = complex.boundary_matrix(1);
         let (mut open, mut settled) = (self.rows.clone(), Vec::new());
         loop {
@@ -173,7 +181,7 @@ impl<R: RealField> NoSlipConstraint<R> {
                 let edges = &boundary.col_indices()[range[0]..range[1]];
                 let mut moving = edges.iter().filter(|&&e| !at_rest[e]);
                 if let (Some(&edge), None) = (moving.next(), moving.next())
-                    && !inflow.contains(&edge)
+                    && !flowing.contains(&edge)
                     && !reference.contains(&vertex)
                 {
                     at_rest[edge] = true;
@@ -190,7 +198,7 @@ impl<R: RealField> NoSlipConstraint<R> {
                 let entries = row.entries().iter().copied();
                 let moving: Vec<_> = entries.filter(|&(e, _)| !at_rest[e]).collect();
                 let single = match moving[..] {
-                    [(edge, _)] if !inflow.contains(&edge) => Some(edge),
+                    [(edge, _)] if !flowing.contains(&edge) => Some(edge),
                     _ => None,
                 };
                 let row =

@@ -706,7 +706,7 @@ fn test_a_nan_off_diagonal_does_not_come_back_as_a_finite_spectrum() {
 fn check_completion_from_equal_residuals<T: Working>(what: &str) {
     let n = 64;
     let sign = |i: usize, j: usize| {
-        if (i & j).count_ones() % 2 == 0 {
+        if (i & j).count_ones().is_multiple_of(2) {
             1.0
         } else {
             -1.0

@@ -16,3 +16,13 @@ updates:
     # Check for updates weekly on Monday
     schedule:
       interval: "weekly"
+
+  # The bazel_dep versions in MODULE.bazel, with MODULE.bazel.lock, in one pull request
+  - package-ecosystem: "bazel"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      bazel:
+        patterns:
+          - "*"

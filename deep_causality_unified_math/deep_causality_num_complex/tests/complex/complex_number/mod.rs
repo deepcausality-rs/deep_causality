@@ -29,6 +29,8 @@ mod from_primitives_tests;
 #[cfg(test)]
 mod identity_tests;
 #[cfg(test)]
+mod lopsided_divisor_tests;
+#[cfg(test)]
 mod neg_tests;
 #[cfg(test)]
 mod normed_nonfinite_tests;

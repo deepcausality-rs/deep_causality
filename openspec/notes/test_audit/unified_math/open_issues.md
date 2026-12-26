@@ -13,5 +13,4 @@ None of these is changed here.
 - **rand**: `random_ratio` has a modulo bias below 2⁻³². `fill_bytes` follows the native byte order.
 - **core**: `apply` on `PropagatingEffect` does not agree with `bind`.
 
-
 https://github.com/deepcausality-rs/deep_causality/pull/919 

@@ -87,7 +87,8 @@ impl<R: CfdScalar> DecNsConfigReady<R> {
         }
     }
 
-    /// Replace the projection CG options (tolerance, iteration budget).
+    /// Replace the projection CG options (tolerance, iteration budget). See
+    /// [`DecNsSolver::with_cg_options`] for the budget that applies when none is set.
     pub fn cg_options(mut self, opts: HodgeDecomposeOptions<R>) -> Self {
         self.cg_options = opts;
         self
@@ -209,14 +210,12 @@ impl<R: CfdScalar> DecNsConfig<R> {
     where
         Z: BoundaryZone<D, R>,
     {
-        let mut solver = DecNsSolver::with_zones(manifold, self.nu, self.dt, zones)?
-            .with_cg_options(self.cg_options.clone())
-            .with_cfl_factors(self.cfl_advective, self.cfl_diffusive)?;
+        let mut solver =
+            DecNsSolver::zoned(manifold, self.nu, self.dt, zones, self.staircase_noslip)?
+                .with_cg_options(self.cg_options.clone())
+                .with_cfl_factors(self.cfl_advective, self.cfl_diffusive)?;
         if self.warm_start {
             solver = solver.with_warm_start();
-        }
-        if self.staircase_noslip {
-            solver = solver.with_staircase_noslip();
         }
         if self.spectral_diffusion {
             solver = solver.with_spectral_diffusion()?;

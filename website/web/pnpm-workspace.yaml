@@ -33,5 +33,13 @@ onlyBuiltDependencies:
 #
 # NOTE: overrides must live here. pnpm 11 no longer reads the `pnpm` field from
 # package.json, so an override placed there is silently ignored.
+#
+# Raise css-what and domutils to releases without their published security advisories.
+#
+# svgo, which astro uses to optimize SVG files during the build, depends on css-select 6 and
+# css-what 7. css-select 7 is the release line for css-what 8 and domutils 4. Remove both entries
+# when svgo depends on css-select 7.
 overrides:
   '@astrojs/markdown-satteri': 0.4.9
+  css-select: ^7.0.0
+  css-what: ^8.1.0

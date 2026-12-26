@@ -32,10 +32,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install elan (Lean toolchain manager)
+        # The script and the toolchain are separate downloads, and either can fail once.
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-            | sh -s -- -y --default-toolchain "$(cat lean-toolchain)"
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            if curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+              | sh -s -- -y --default-toolchain "$(cat lean-toolchain)"; then
+              echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+              exit 0
+            fi
+            echo "::warning::elan install attempt $attempt failed"
+            sleep $((attempt * 15))
+          done
+          exit 1
       - name: lake exe cache get
         run: lake exe cache get || true
       - name: lake build

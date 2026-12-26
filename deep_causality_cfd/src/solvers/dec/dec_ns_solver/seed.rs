@@ -73,27 +73,6 @@ impl<const D: usize, R: DecNsScalar> DecNsSolver<'_, D, R> {
         }
         let edge_form = CausalTensor::new(edges, alloc::vec![len])
             .map_err(|e| PhysicsError::DimensionMismatch(format!("seed tensor: {e}")))?;
-        let velocity = VelocityOneForm::from_raw(edge_form);
-        // Wall-bounded lattices seed through the constrained projection
-        // (no-slip ∩ divergence-free), so the march starts with exact zeros
-        // on the wall-tangential set; the explicit constraint stage then
-        // re-asserts them and applies the prescribed moving-wall lift. All
-        // are no-ops on periodic lattices.
-        // Aperture-resolved bodies seed with the weighted cut-face rows so the body no-slip holds on
-        // the initial state; empty rows reduce to the binary open seed bit-identically.
-        let (state, _potential) = SolenoidalField::from_open_leray_projection_weighted_opts(
-            &velocity,
-            self.manifold,
-            self.rate.no_slip_edges(),
-            self.rate.inflow_edges(),
-            self.rate.reference_vertices(),
-            self.rate.no_slip_rows(),
-            &self.cg_options,
-            None,
-        )?;
-        let state = state
-            .constrain_edges(self.rate.no_slip_edges())
-            .with_lift(&self.lift);
-        Ok(state)
+        self.project_state(&VelocityOneForm::from_raw(edge_form))
     }
 }

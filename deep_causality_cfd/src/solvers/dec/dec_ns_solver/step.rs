@@ -98,33 +98,7 @@ impl<const D: usize, R: DecNsScalar> DecNsSolver<'_, D, R> {
         // near-no-op solve starves the full stage solves above first,
         // which fail through the deferred slot. Kept as `?` for defense
         // in depth.
-        // The open-boundary projection: no-slip walls zeroed, the prescribed inflow edges held at
-        // their (lifted) value with their flux counted, and the outflow reference pressure-pinned.
-        // With empty inflow/reference (closed domains) this is bit-identical to the constrained
-        // projection.
-        // Aperture-resolved bodies carry weighted cut-face rows; the re-entry must enforce them on
-        // the state, since the plain Leray gradient correction `dφ` would otherwise reintroduce wall
-        // slip (`Cᵀ dφ ≠ 0`). With empty rows this is bit-identical to the binary open re-entry.
-        let (projected, _potential) = SolenoidalField::from_open_leray_projection_weighted_opts(
-            &advanced,
-            self.manifold,
-            self.rate.no_slip_edges(),
-            self.rate.inflow_edges(),
-            self.rate.reference_vertices(),
-            self.rate.no_slip_rows(),
-            &self.cg_options,
-            None,
-        )?;
-        // No-slip chain stage: re-assert the exact zeros on the
-        // wall-tangential set, then the prescribed moving-wall values (the
-        // inhomogeneous lift) as the step's final operations. The
-        // constrained projection already produced the zeros and ignores
-        // constrained-edge input values (`P(u) = P(u − lift)` exactly), so
-        // the lift is simply re-applied. Both are no-ops on periodic
-        // lattices, keeping that path bit-unchanged.
-        let projected = projected
-            .constrain_edges(self.rate.no_slip_edges())
-            .with_lift(&self.lift);
+        let projected = self.project_state(&advanced)?;
 
         // Bind 2: the CFL guard on the projected state; violation
         // short-circuits.

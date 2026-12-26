@@ -49,6 +49,14 @@ onlyBuiltDependencies:
 # shiki-rust-themes.mjs derives its themes from `bundledThemes` of the direct
 # copy and hands them to the highlighter astro instantiates from its own copy;
 # those two must be the same shiki. Force one version, which satisfies ^4.0.2.
+#
+# Raise css-what and domutils to releases without their published security advisories.
+#
+# svgo, which astro uses to optimize SVG files during the build, depends on css-select 6 and
+# css-what 7. css-select 7 is the release line for css-what 8 and domutils 4. Remove both entries
+# when svgo depends on css-select 7.
 overrides:
   '@astrojs/markdown-satteri': 0.4.9
   shiki: 4.8.2
+  css-select: ^7.0.0
+  css-what: ^8.1.0

@@ -73,10 +73,13 @@ impl<const D: usize, R: RealField, S: SignatureMarker> CubicalReggeGeometry<D, R
         }
     }
 
-    /// D-volume of a top-dimensional cube. Convenience wrapper around `cell_volume` that
-    /// debug-asserts the cell is in fact D-dimensional.
+    /// D-volume of a top-dimensional cube: `cell_volume` of a cell of grade `D`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `cell` is not a D-cell.
     pub fn top_cell_volume(&self, complex: &LatticeComplex<D, R>, cell: &LatticeCell<D>) -> R {
-        debug_assert_eq!(
+        assert_eq!(
             cell.cell_dim(),
             D,
             "top_cell_volume requires a D-cell (got grade {})",

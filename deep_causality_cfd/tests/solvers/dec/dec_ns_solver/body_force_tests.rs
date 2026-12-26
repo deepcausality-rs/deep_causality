@@ -83,11 +83,14 @@ fn assert_close<const D: usize>(got: [f64; D], want: [f64; D], tol: f64, what: &
 
 /// In a closed box under gravity `g` the fluid stays at rest and `p = g·x + c`. The force on the body
 /// is `−∮ p n dA` with that pressure at the centroid of each fragment, and there is no friction.
+/// Along the axes in which the body is `closed`, the constant `c` is the one with a zero mean over
+/// the surface.
 fn assert_buoyancy<const D: usize>(
     shape: [usize; D],
     dx: [f64; D],
     body: Primitive<D, f64>,
     g: [f64; D],
+    closed: [bool; D],
 ) {
     let m = lattice_around(shape, [false; D], dx, body);
     let force = BodyForceOneForm::new(uniform(&m, dx, g), &m).unwrap();
@@ -108,9 +111,16 @@ fn assert_buoyancy<const D: usize>(
         .unwrap();
     let mut want = [0.0; D];
     let registry = m.metric().unwrap().cut_registry().unwrap();
-    for fragment in registry.iter().flat_map(|(_, cut)| cut.fragments()) {
-        for (w, n) in want.iter_mut().zip(fragment.outward_normal()) {
-            *w -= (height(*fragment.centroid()) + c) * n * fragment.area();
+    let fragments = || registry.iter().flat_map(|(_, cut)| cut.fragments());
+    let area: f64 = fragments().map(|f| f.area()).sum();
+    let mean = fragments()
+        .map(|f| height(*f.centroid()) * f.area())
+        .sum::<f64>()
+        / area;
+    for fragment in fragments() {
+        for (axis, n) in fragment.outward_normal().iter().enumerate() {
+            let constant = if closed[axis] { -mean } else { c };
+            want[axis] -= (height(*fragment.centroid()) + constant) * n * fragment.area();
         }
     }
     assert!(want.iter().any(|w| w.abs() > 0.1), "{want:?}");
@@ -125,6 +135,7 @@ fn a_body_in_a_fluid_at_rest_feels_its_buoyancy_and_no_friction() {
         [0.1, 0.13],
         Primitive::ball([0.55, 0.63], 0.31),
         [1.0, 2.0],
+        [true, true],
     );
     // Reaches the lower wall.
     assert_buoyancy(
@@ -132,6 +143,7 @@ fn a_body_in_a_fluid_at_rest_feels_its_buoyancy_and_no_friction() {
         [0.1, 0.13],
         Primitive::ball([0.55, 0.0], 0.31),
         [1.0, 2.0],
+        [true, false],
     );
     // Stands between two no-slip walls.
     assert_buoyancy(
@@ -139,7 +151,95 @@ fn a_body_in_a_fluid_at_rest_feels_its_buoyancy_and_no_friction() {
         [0.1, 0.13, 0.11],
         Primitive::cylinder(1, [0.36, 0.0, 0.4], 0.24),
         [1.0, 2.0, -3.0],
+        [true, false, true],
     );
+}
+
+/// A larger box shifts the constant of the pressure, which has a zero mean over the box. The body and
+/// the pressure gradient stay the same, so the force does as well.
+#[test]
+fn the_pressure_force_does_not_depend_on_the_constant_of_the_pressure() {
+    fn force<R: Scalar>(shape: [usize; 2], scale: f64) -> [f64; 2] {
+        let dx = [0.1 * scale, 0.13 * scale];
+        let disk = Primitive::ball([lift(0.55 * scale), lift(0.63 * scale)], lift(0.31 * scale));
+        let m = lattice_around::<2, R>(shape, [false; 2], dx, disk);
+        let gravity = m.complex().iter_cells(1).map(|e| match e.orientation() {
+            1 => lift(dx[0]),
+            _ => lift(2.0 * dx[1]),
+        });
+        let gravity: Vec<R> = gravity.collect();
+        let len = gravity.len();
+        let gravity = CausalTensor::new(gravity, vec![len]).unwrap();
+        let gravity = BodyForceOneForm::new(gravity, &m).unwrap();
+        let solver = DecNsSolver::new(&m, lift(0.1), lift(1e-3), Some(&gravity)).unwrap();
+        let (pressure, _) = solver.body_force(&at_rest(&m, &solver)).unwrap();
+        pressure.map(|p| p.into() / (scale * scale))
+    }
+    fn check<R: Scalar>(scale: f64, tol: f64) {
+        let small = force::<R>([12, 11], scale);
+        assert_close(force::<R>([16, 19], scale), small, tol, "pressure");
+        // Buoyancy: the weight of the fluid the disk displaces.
+        let area = std::f64::consts::PI * 0.31 * 0.31;
+        assert_close(small, [-area, -2.0 * area], 0.01 * area + tol, "buoyancy");
+    }
+    check::<f32>(1.0, 1e-4);
+    check::<f64>(1.0, 1e-9);
+    check::<f64>(1e-3, 1e-9);
+    check::<f64>(1e3, 1e-9);
+    check::<Float106>(1.0, 1e-9);
+}
+
+/// A body across the seam of a periodic axis is closed, as the same body in the middle of the box is.
+#[test]
+fn the_force_does_not_depend_on_the_place_of_the_periodic_seam() {
+    let force = |x: f64, y: f64| {
+        let m = lattice_around([9, 8], [true; 2], [1.0; 2], Primitive::ball([x, y], 2.1));
+        let g = BodyForceOneForm::new(uniform(&m, [1.0; 2], [0.01, 0.004]), &m).unwrap();
+        let solver = DecNsSolver::new(&m, 0.1, 0.2, Some(&g)).unwrap();
+        let mut state = at_rest(&m, &solver);
+        for _ in 0..5 {
+            state = solver.step(&state).unwrap().into_state();
+        }
+        solver.body_force(&state).unwrap()
+    };
+    let (pressure, friction) = force(4.3, 4.6);
+    let (across_pressure, across_friction) = force(0.3, 0.6);
+    assert_close(across_pressure, pressure, 1e-9, "pressure");
+    assert_close(across_friction, friction, 1e-9, "friction");
+}
+
+/// A cylinder that repeats along its axis is the 2D body. Its force per unit length is the 2D one, for
+/// even and odd numbers of cells, and it has no component along the axis.
+#[test]
+fn the_force_per_unit_length_of_an_extruded_cylinder_is_the_2d_force() {
+    fn force<const D: usize>(m: &Lattice<D, f64>, dx: [f64; D]) -> [[f64; D]; 2] {
+        let mut g = [0.0; D];
+        g[0] = 0.01;
+        let form = BodyForceOneForm::new(uniform(m, dx, g), m).unwrap();
+        let solver = DecNsSolver::new(m, 0.1, 0.2, Some(&form)).unwrap();
+        let mut state = at_rest(m, &solver);
+        for _ in 0..10 {
+            state = solver.step(&state).unwrap().into_state();
+        }
+        let (pressure, friction) = solver.body_force(&state).unwrap();
+        [pressure, friction]
+    }
+    let (dx, center, radius) = ([1.0, 1.1], [4.3, 4.6], 2.1);
+    let flat = lattice_around([9, 8], [true; 2], dx, Primitive::ball(center, radius));
+    let want = force(&flat, dx);
+    assert!(
+        want.iter().all(|f| f[0] > 0.01 && f[1].abs() > 1e-5),
+        "{want:?}"
+    );
+    for (cells, dz) in [(3, 1.0), (4, 1.0), (4, 0.7), (5, 1.3), (6, 1.0)] {
+        let body = Primitive::cylinder(2, [center[0], center[1], 0.0], radius);
+        let dx = [dx[0], dx[1], dz];
+        let m = lattice_around([9, 8, cells], [true; 3], dx, body);
+        for (got, want) in force(&m, dx).into_iter().zip(want) {
+            let got = got.map(|f| f / (cells as f64 * dz));
+            assert_close(got, [want[0], want[1], 0.0], 1e-9, "force per length");
+        }
+    }
 }
 
 /// A force `g` sets the fluid at rest in a periodic box in motion. Of the momentum it adds, the
