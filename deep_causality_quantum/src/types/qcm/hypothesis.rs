@@ -117,12 +117,13 @@ where
     }
 
     /// A structural candidate whose supports are derived from a **frozen** graph under the
-    /// single-system-per-node convention, `support(Aᵢ) = {Aᵢ} ∪ Pa(Aᵢ)`.
+    /// single-system-per-node convention, `support(Aᵢ) = {Aᵢ} ∪ Pa(Aᵢ)`. The factors are keyed by
+    /// indices of the frozen graph, with the limit stated at `FactorSupports::from_graph`.
     ///
     /// # Errors
     ///
-    /// `FactorSupports::from_graph`'s errors, an unfrozen graph or a factor keyed by an index
-    /// holding no causaloid, and then the validation errors of [`structural`](Self::structural).
+    /// `FactorSupports::from_graph`'s errors, an unfrozen graph or a factor keyed past
+    /// `number_nodes()`, and then the validation errors of [`structural`](Self::structural).
     pub fn structural_from_graph<T, G>(
         name: impl Into<String>,
         graph: &G,
@@ -205,13 +206,13 @@ where
     }
 
     /// The causal structure, derived from `graph`'s reachability over the declared systems.
-    /// Derived each time; nothing is stored.
+    /// Derived each time; nothing is stored. The systems are indices of the frozen graph, with the
+    /// limit stated at `CausalStructure::from_graph_reachability`.
     ///
     /// # Errors
     ///
     /// [`QuantumError::CalculationError`] on a mechanism candidate, and the shipped errors of
-    /// `CausalStructure::from_graph_reachability`, an unfrozen graph or a system id holding no
-    /// causaloid.
+    /// `CausalStructure::from_graph_reachability`, an unfrozen graph or an out-of-range system id.
     pub fn structure<T, G>(
         &self,
         graph: &G,

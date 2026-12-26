@@ -371,3 +371,25 @@ fn test_an_overflowing_number_of_shortest_paths_is_an_error() {
         );
     }
 }
+
+/// 0 -> 1 -> 3 with the first edge doubled, and 0 -> 2 -> 3. Directed, the doubled edge makes two
+/// of the three shortest paths from 0 to 3 pass through 1. Undirected, it counts as one edge.
+#[test]
+fn test_parallel_edges_are_separate_paths_only_in_the_directed_view() {
+    let mut g = UltraGraph::new();
+    for payload in 0..4 {
+        g.add_node(payload).unwrap();
+    }
+    for (a, b) in [(0, 1), (0, 1), (0, 2), (1, 3), (2, 3)] {
+        g.add_edge(a, b, ()).unwrap();
+    }
+    g.freeze();
+
+    for (directed, through_1) in [(true, 2.0 / 3.0), (false, 0.5)] {
+        let expected = [(0, 0.0), (1, through_1), (2, 1.0 - through_1), (3, 0.0)];
+        let scores = g
+            .pathway_betweenness_centrality(&[(0, 3)], directed, false)
+            .unwrap();
+        assert_scores(&scores, &expected);
+    }
+}

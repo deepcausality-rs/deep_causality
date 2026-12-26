@@ -203,7 +203,8 @@ impl QclBuilder {
     /// The shipped freeze on a dynamic graph: freezes under the Markov check and, when systems are
     /// declared, the decomposability check, rolling the graph back to its dynamic state on failure
     /// and carrying the structured error out. This is the path a caller holding an unfrozen graph
-    /// takes; the model subject of a configuration takes a frozen one and mutates nothing.
+    /// takes; the model subject of a configuration takes a frozen one and mutates nothing. An index
+    /// at or above the first one without a causaloid is refused, as described at `freeze_quantum`.
     ///
     /// # Errors
     ///

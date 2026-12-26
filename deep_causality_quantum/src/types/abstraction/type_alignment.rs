@@ -93,7 +93,7 @@ impl<R> TypeAlignment<R>
 where
     R: RealField + FromPrimitive + Default + core::fmt::Debug,
 {
-    /// An alignment from its entries: `(high wires, low wires, τ, E)`. Each `τ` is a [`Channel`],
+    /// An alignment from its entries: `(high wires, low wires, τ, E)`. Each `τ` is a [`Channel`](crate::Channel),
     /// so it was validated CPTP once at its own construction; here `τ ∘ E = id` is checked against
     /// `Tolerance::state()` and the wire lists are checked disjoint across entries.
     ///

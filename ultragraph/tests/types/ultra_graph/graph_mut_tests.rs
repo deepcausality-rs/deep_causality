@@ -204,7 +204,7 @@ fn test_clear_frozen_graph() {
     assert!(!g.is_frozen());
 }
 
-// --- Positions are never reissued (spec: ultragraph-stable-node-ids) ---
+// --- Positions in the dynamic state ---
 
 #[test]
 fn test_removing_the_last_node_does_not_free_its_position() {
@@ -239,37 +239,10 @@ fn test_clearing_a_frozen_graph_restarts_positions_at_zero() {
     assert_eq!(g.number_nodes(), 1);
 }
 
-// --- Keyed edges (spec: ultragraph-keyed-edges) ---
-
-/// The two-variant kind that keys the `Keyed` payload.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Kind {
-    #[default]
-    A,
-    B,
-}
-
-/// A payload whose kind identifies the edge and whose weight is data.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Keyed {
-    kind: Kind,
-    weight: u32,
-}
-
-impl EdgeKey for Keyed {
-    type Key = Kind;
-
-    fn edge_key(&self) -> Self::Key {
-        self.kind
-    }
-}
-
-fn keyed(kind: Kind, weight: u32) -> Keyed {
-    Keyed { kind, weight }
-}
+// --- Parallel edges ---
 
 /// Nodes at positions 0 to `n - 1`, payload equal to position, in the Dynamic state.
-fn keyed_nodes(n: usize) -> UltraGraphWeighted<usize, Keyed> {
+fn nodes(n: usize) -> UltraGraphWeighted<usize, u32> {
     let mut g = UltraGraphWeighted::new();
     for position in 0..n {
         assert_eq!(g.add_node(position).unwrap(), position);
@@ -277,20 +250,26 @@ fn keyed_nodes(n: usize) -> UltraGraphWeighted<usize, Keyed> {
     g
 }
 
-/// The `(target, key)` pairs of `get_edges(source)` in the order listed.
-fn targets_and_keys(g: &UltraGraphWeighted<usize, Keyed>, source: usize) -> Vec<(usize, Kind)> {
+/// The `(target, weight)` pairs of `get_edges(source)` in the order listed.
+fn listed(g: &UltraGraphWeighted<usize, u32>, source: usize) -> Vec<(usize, u32)> {
     g.get_edges(source)
         .unwrap()
         .into_iter()
-        .map(|(target, payload)| (target, payload.kind))
+        .map(|(target, weight)| (target, *weight))
         .collect()
 }
 
-/// Spec `ultragraph-keyed-edges`, "Every graph payload implements EdgeKey": the unit and the
-/// primitive numeric payloads build and accept `add_edge` in every graph type.
+/// `listed` in ascending order, for lists whose order is not specified.
+fn listed_sorted(g: &UltraGraphWeighted<usize, u32>, source: usize) -> Vec<(usize, u32)> {
+    let mut edges = listed(g, source);
+    edges.sort_unstable();
+    edges
+}
+
+/// The unit and the primitive numeric payloads build and accept `add_edge` in every graph type.
 #[test]
 fn test_the_weight_and_unit_payloads_compile() {
-    fn one_edge<W: Clone + Default + EdgeKey>(w: W) -> UltraGraphContainer<u8, W> {
+    fn one_edge<W: Clone + Default>(w: W) -> UltraGraphContainer<u8, W> {
         let mut g = UltraGraphContainer::new();
         g.add_node(0).unwrap();
         g.add_node(1).unwrap();
@@ -319,21 +298,21 @@ fn test_the_weight_and_unit_payloads_compile() {
 }
 
 #[test]
-fn test_a_second_weight_updates_the_first() {
-    let mut g: UltraGraphWeighted<usize, u64> = UltraGraphWeighted::new();
-    g.add_node(0).unwrap();
-    g.add_node(1).unwrap();
+fn test_a_second_edge_on_a_pair_is_a_parallel_edge() {
+    let mut g = nodes(2);
+    g.add_edge(0, 1, 10).unwrap();
+    g.add_edge(0, 1, 15).unwrap();
+    g.add_edge(0, 1, 10).unwrap(); // an equal weight is an edge of its own as well
 
-    g.add_edge(0, 1, 10_u64).unwrap();
-    g.add_edge(0, 1, 15_u64).unwrap();
-
-    // `u64` has `Key = ()`, so the second call replaces the first edge's payload.
-    assert_eq!(g.number_edges(), 1);
-    assert_eq!(g.get_edges(0).unwrap(), vec![(1, &15_u64)]);
+    for _ in 0..2 {
+        assert_eq!(g.number_edges(), 3);
+        assert_eq!(listed_sorted(&g, 0), vec![(1, 10), (1, 10), (1, 15)]);
+        g.freeze();
+    }
 }
 
 #[test]
-fn test_a_unit_payload_collapses_a_repeated_edge() {
+fn test_a_repeated_unit_edge_is_a_parallel_edge() {
     let mut g = UltraGraph::new();
     g.add_node(0).unwrap();
     g.add_node(1).unwrap();
@@ -341,46 +320,19 @@ fn test_a_unit_payload_collapses_a_repeated_edge() {
     g.add_edge(0, 1, ()).unwrap();
     g.add_edge(0, 1, ()).unwrap();
 
-    assert_eq!(g.number_edges(), 1);
-    assert_eq!(g.get_edges(0).unwrap().len(), 1);
-}
-
-#[test]
-fn test_edges_with_different_keys_coexist() {
-    let mut g = keyed_nodes(2);
-    g.add_edge(0, 1, keyed(Kind::A, 3)).unwrap();
-    g.add_edge(0, 1, keyed(Kind::B, 4)).unwrap();
-
     assert_eq!(g.number_edges(), 2);
-    let mut edges: Vec<(usize, Keyed)> = g
-        .get_edges(0)
-        .unwrap()
-        .into_iter()
-        .map(|(target, payload)| (target, *payload))
-        .collect();
-    edges.sort_by_key(|(target, payload)| (*target, payload.kind));
-    assert_eq!(edges, vec![(1, keyed(Kind::A, 3)), (1, keyed(Kind::B, 4))]);
-}
-
-#[test]
-fn test_an_edge_with_the_same_key_is_replaced() {
-    let mut g = keyed_nodes(2);
-    g.add_edge(0, 1, keyed(Kind::A, 3)).unwrap();
-    g.add_edge(0, 1, keyed(Kind::A, 7)).unwrap();
-
-    assert_eq!(g.number_edges(), 1);
-    assert_eq!(g.get_edges(0).unwrap(), vec![(1, &keyed(Kind::A, 7))]);
+    assert_eq!(g.get_edges(0).unwrap().len(), 2);
 }
 
 #[test]
 fn test_an_edge_to_or_from_an_absent_node_is_refused() {
-    let mut g = keyed_nodes(3);
+    let mut g = nodes(3);
     g.remove_node(2).unwrap(); // position 2 is a tombstone; position 3 was never issued
-    g.add_edge(0, 1, keyed(Kind::A, 1)).unwrap();
+    g.add_edge(0, 1, 1).unwrap();
 
     for (source, target) in [(0, 2), (2, 0), (0, 3), (3, 0), (2, 3)] {
         assert_eq!(
-            g.add_edge(source, target, keyed(Kind::A, 1)),
+            g.add_edge(source, target, 1),
             Err(GraphError::EdgeCreationError { source, target }),
             "add_edge({source}, {target})"
         );
@@ -392,39 +344,26 @@ fn test_an_edge_to_or_from_an_absent_node_is_refused() {
     assert!(!g.contains_edge(0, 3));
 }
 
-/// Row F: zero edges after the pair is removed.
+/// Each call removes one of the parallel edges, and the call after the last one is refused.
 #[test]
-fn test_removing_a_pair_removes_both_keys() {
-    let mut g = keyed_nodes(2);
-    g.add_edge(0, 1, keyed(Kind::A, 1)).unwrap();
-    g.add_edge(0, 1, keyed(Kind::B, 2)).unwrap();
+fn test_removing_an_edge_leaves_its_parallel_edges() {
+    let mut g = nodes(3);
+    g.add_edge(0, 1, 1).unwrap();
+    g.add_edge(0, 2, 5).unwrap();
+    g.add_edge(0, 1, 2).unwrap();
 
     assert_eq!(g.remove_edge(0, 1), Ok(()));
-
-    assert!(!g.contains_edge(0, 1));
-    assert_eq!(g.number_edges(), 0);
-    assert!(g.get_edges(0).unwrap().is_empty());
-}
-
-#[test]
-fn test_removing_one_key_leaves_the_other() {
-    let mut g = keyed_nodes(2);
-    g.add_edge(0, 1, keyed(Kind::A, 1)).unwrap();
-    g.add_edge(0, 1, keyed(Kind::B, 2)).unwrap();
-
-    assert_eq!(g.remove_edge_keyed(0, 1, Kind::A), Ok(()));
-
-    assert!(!g.contains_edge_keyed(0, 1, Kind::A));
-    assert!(g.contains_edge_keyed(0, 1, Kind::B));
     assert!(g.contains_edge(0, 1));
-    assert_eq!(g.number_edges(), 1);
-    assert_eq!(g.get_edges(0).unwrap(), vec![(1, &keyed(Kind::B, 2))]);
-}
+    assert_eq!(g.number_edges(), 2);
+    let left = listed_sorted(&g, 0);
+    assert!(
+        left == [(1, 1), (2, 5)] || left == [(1, 2), (2, 5)],
+        "{left:?}"
+    );
 
-/// Row A: a pair with no edge, in both forms.
-#[test]
-fn test_removing_an_absent_edge_is_reported() {
-    let mut g = keyed_nodes(2);
+    assert_eq!(g.remove_edge(0, 1), Ok(()));
+    assert!(!g.contains_edge(0, 1));
+    assert_eq!(listed(&g, 0), vec![(2, 5)]);
 
     assert_eq!(
         g.remove_edge(0, 1),
@@ -433,114 +372,75 @@ fn test_removing_an_absent_edge_is_reported() {
             target: 1
         })
     );
+    assert_eq!(g.number_edges(), 1);
+}
 
-    g.add_edge(0, 1, keyed(Kind::A, 1)).unwrap();
+#[test]
+fn test_removing_from_an_absent_source_is_reported() {
+    let mut g = nodes(6);
+    g.add_edge(5, 1, 1).unwrap();
+    g.remove_node(5).unwrap();
+
+    // A tombstone, and a position never issued.
+    assert_eq!(g.remove_edge(5, 1), Err(GraphError::NodeNotFound(5)));
+    assert_eq!(g.remove_edge(6, 1), Err(GraphError::NodeNotFound(6)));
+}
+
+/// The edge into a removed node went with the node, so removing it is refused as for any absent
+/// edge.
+#[test]
+fn test_removing_an_edge_into_a_removed_node_is_reported() {
+    let mut g = nodes(2);
+    g.add_edge(0, 1, 1).unwrap();
+    g.remove_node(1).unwrap();
+
+    assert!(!g.contains_edge(0, 1));
     assert_eq!(
-        g.remove_edge_keyed(0, 1, Kind::B),
+        g.remove_edge(0, 1),
         Err(GraphError::EdgeNotFoundError {
             source: 0,
             target: 1
         })
     );
-
-    // The edge with the other key is untouched.
-    assert!(g.contains_edge_keyed(0, 1, Kind::A));
-    assert_eq!(g.number_edges(), 1);
 }
 
-/// Row D: the source is a tombstone.
-#[test]
-fn test_removing_from_an_absent_source_is_reported() {
-    let mut g = keyed_nodes(6);
-    g.add_edge(5, 1, keyed(Kind::A, 1)).unwrap();
-    g.remove_node(5).unwrap();
-
-    assert_eq!(g.remove_edge(5, 1), Err(GraphError::NodeNotFound(5)));
-    assert_eq!(
-        g.remove_edge_keyed(5, 1, Kind::A),
-        Err(GraphError::NodeNotFound(5))
-    );
-
-    // A position never issued is reported the same way.
-    assert_eq!(g.remove_edge(6, 1), Err(GraphError::NodeNotFound(6)));
-    assert_eq!(
-        g.remove_edge_keyed(6, 1, Kind::A),
-        Err(GraphError::NodeNotFound(6))
-    );
-}
-
-// --- The frozen adjacency is sorted by target, then key ---
+// --- The frozen adjacency is sorted by target ---
 
 #[test]
 fn test_edges_inserted_out_of_order_read_back_sorted() {
-    let mut g = keyed_nodes(4);
-    g.add_edge(0, 3, keyed(Kind::B, 1)).unwrap();
-    g.add_edge(0, 1, keyed(Kind::B, 2)).unwrap();
-    g.add_edge(0, 3, keyed(Kind::A, 3)).unwrap();
-    g.add_edge(0, 1, keyed(Kind::A, 4)).unwrap();
-
-    g.freeze();
-
-    // Ascending target, and within a target ascending key: A < B.
-    assert_eq!(
-        targets_and_keys(&g, 0),
-        vec![(1, Kind::A), (1, Kind::B), (3, Kind::A), (3, Kind::B)]
-    );
-}
-
-/// A hub at position 0 with `degree` outgoing edges: the targets `1..` each carry an `A` and a
-/// `B` edge, in that order of insertion, and target 2 is skipped so that an absent target sits
-/// inside the searched range. Returns the graph, frozen, with the present targets.
-fn frozen_hub(degree: usize) -> (UltraGraphWeighted<usize, Keyed>, Vec<usize>) {
-    let targets_needed = degree.div_ceil(2) + 1; // one slot is the skipped target 2
-    let mut g = keyed_nodes(targets_needed + 2);
-    let mut present = Vec::new();
-    let mut added = 0;
-    let mut target = 1;
-    while added < degree {
-        if target == 2 {
-            target += 1;
-            continue;
-        }
-        g.add_edge(0, target, keyed(Kind::A, 1)).unwrap();
-        added += 1;
-        if added < degree {
-            g.add_edge(0, target, keyed(Kind::B, 2)).unwrap();
-            added += 1;
-        }
-        present.push(target);
-        target += 1;
+    let mut g = nodes(4);
+    for (target, weight) in [(3, 1), (1, 2), (2, 3), (0, 4)] {
+        g.add_edge(0, target, weight).unwrap();
     }
+
     g.freeze();
-    assert_eq!(g.get_edges(0).unwrap().len(), degree, "degree {degree}");
-    (g, present)
+
+    assert_eq!(listed(&g, 0), vec![(0, 4), (1, 2), (2, 3), (3, 1)]);
 }
 
-/// Row E, the `contains_edge` search threshold at 64 outgoing edges.
+/// The `contains_edge` search threshold at 64 outgoing edges. The hub at position 0 links to the
+/// targets `1..` twice each, except that target 2 is skipped, so an absent target sits inside the
+/// searched range, and that at an odd degree the last target has one edge.
 #[test]
 fn test_lookups_across_the_search_threshold() {
     for degree in [63_usize, 64, 65] {
-        let (g, present) = frozen_hub(degree);
+        let present: Vec<usize> = (1..).filter(|t| *t != 2).take(degree.div_ceil(2)).collect();
+        let last = present[present.len() - 1];
+        let mut g = nodes(last + 2);
+        for edge in 0..degree {
+            g.add_edge(0, present[edge / 2], edge as u32).unwrap();
+        }
+        g.freeze();
+        assert_eq!(listed(&g, 0).len(), degree, "degree {degree}");
+
         for &target in &present {
             assert!(
                 g.contains_edge(0, target),
                 "degree {degree}, target {target}"
             );
-            assert!(
-                g.contains_edge_keyed(0, target, Kind::A),
-                "degree {degree}, target {target}, key A"
-            );
         }
-        // The last present target has a `B` edge only when the degree is even.
-        let last = *present.last().unwrap();
-        assert_eq!(
-            g.contains_edge_keyed(0, last, Kind::B),
-            degree % 2 == 0,
-            "degree {degree}, target {last}, key B"
-        );
         // Absent inside the range, and absent past it.
         assert!(!g.contains_edge(0, 2), "degree {degree}, skipped target");
-        assert!(!g.contains_edge_keyed(0, 2, Kind::A), "degree {degree}");
         assert!(
             !g.contains_edge(0, last + 1),
             "degree {degree}, past the range"
@@ -548,54 +448,29 @@ fn test_lookups_across_the_search_threshold() {
     }
 }
 
-/// Row E, the freeze sort's radix threshold at 128 outgoing edges. Targets are added in
-/// descending order and, within each target, `B` before `A`, so that neither the targets nor the
-/// keys are in their sorted order at insertion.
+/// The freeze sort's radix threshold at 128 outgoing edges. Two parallel edges lead to each
+/// target, added in descending order of the targets; at an odd degree target 1 has one edge.
 #[test]
 fn test_sorting_across_the_radix_threshold() {
     for degree in [127_usize, 128, 129] {
         let targets = degree.div_ceil(2);
-        let mut g = keyed_nodes(targets + 1);
-        let mut added = 0;
-        for target in (1..=targets).rev() {
-            if added < degree {
-                g.add_edge(0, target, keyed(Kind::B, 2)).unwrap();
-                added += 1;
-            }
-            if added < degree {
-                g.add_edge(0, target, keyed(Kind::A, 1)).unwrap();
-                added += 1;
-            }
+        let mut g = nodes(targets + 1);
+        let mut expected = Vec::new();
+        for edge in 0..degree {
+            let link = (targets - edge / 2, edge as u32);
+            g.add_edge(0, link.0, link.1).unwrap();
+            expected.push(link);
         }
-        assert_eq!(added, degree);
-
-        // By hand: every target carries A then B, except that at an odd degree the last target
-        // inserted, target 1, received its B edge alone.
-        let expected: Vec<(usize, Kind)> = (1..=targets)
-            .flat_map(|target| {
-                if target == 1 && degree % 2 == 1 {
-                    vec![(1, Kind::B)]
-                } else {
-                    vec![(target, Kind::A), (target, Kind::B)]
-                }
-            })
-            .collect();
-        assert_eq!(expected.len(), degree, "degree {degree}: the plan");
+        expected.sort_unstable();
 
         g.freeze();
 
-        let listed = targets_and_keys(&g, 0);
-        assert_eq!(
-            listed, expected,
-            "degree {degree}: ascending target, then key"
-        );
-        let listed_targets: Vec<usize> = listed.iter().map(|(target, _)| *target).collect();
-        let mut ascending = listed_targets.clone();
-        ascending.sort_unstable();
-        assert_eq!(
-            listed_targets, ascending,
+        assert!(
+            listed(&g, 0).is_sorted_by_key(|(target, _)| *target),
             "degree {degree}: ascending targets"
         );
+        // The order of parallel edges is not specified; each weight stays with its target.
+        assert_eq!(listed_sorted(&g, 0), expected, "degree {degree}");
     }
 }
 
@@ -645,53 +520,33 @@ fn test_dynamic_graph_clear_empties_it() {
     assert_eq!(g.add_node(3).unwrap(), 0);
 }
 
-/// Replacing the payload of an edge keeps one backward entry for it, so inbound traversal lists
-/// the source once and a keyed removal finds the entry by its key.
-#[test]
-fn test_replacing_a_payload_keeps_one_backward_entry() {
-    let mut g = keyed_nodes(2);
-    g.add_edge(0, 1, keyed(Kind::A, 1)).unwrap();
-    g.add_edge(0, 1, keyed(Kind::A, 2)).unwrap();
-
-    // One edge 0 -> 1 with key A, payload weight 2: 1's inbound list is [0].
-    assert_eq!(g.number_edges(), 1);
-    assert_eq!(g.get_edges(0).unwrap(), vec![(1, &keyed(Kind::A, 2))]);
-    let inbound: Vec<usize> = g.inbound_edges(1).unwrap().collect();
-    assert_eq!(inbound, vec![0]);
-
-    g.remove_edge_keyed(0, 1, Kind::A).unwrap();
-    assert_eq!(g.number_edges(), 0);
-    assert!(g.inbound_edges(1).unwrap().next().is_none());
-}
-
-/// Removing a node joined to one neighbour by several keyed edges, in both directions and with a
+/// Removing a node joined to one neighbour by several edges, in both directions and with a
 /// self-loop, takes every one of them and leaves the other edges in place.
 #[test]
-fn test_remove_node_with_many_keyed_edges_to_one_neighbour() {
-    let mut g = keyed_nodes(3);
-    g.add_edge(0, 1, keyed(Kind::A, 1)).unwrap();
-    g.add_edge(0, 1, keyed(Kind::B, 2)).unwrap();
-    g.add_edge(1, 0, keyed(Kind::A, 3)).unwrap();
-    g.add_edge(1, 0, keyed(Kind::B, 4)).unwrap();
-    g.add_edge(1, 1, keyed(Kind::A, 5)).unwrap();
-    g.add_edge(2, 1, keyed(Kind::A, 6)).unwrap();
-    g.add_edge(0, 2, keyed(Kind::A, 7)).unwrap();
+fn test_remove_node_with_many_edges_to_one_neighbour() {
+    let mut g = nodes(3);
+    for (weight, (a, b)) in [(0, 1), (0, 1), (1, 0), (1, 0), (1, 1), (2, 1), (0, 2)]
+        .into_iter()
+        .enumerate()
+    {
+        g.add_edge(a, b, weight as u32).unwrap();
+    }
     assert_eq!(g.number_edges(), 7);
 
     g.remove_node(1).unwrap();
 
-    // Out of 1: (0, A), (0, B), (1, A), three edges. Into 1 from another node: (0, A), (0, B),
-    // (2, A), three edges. The self-loop is one edge, so 6 of the 7 go and 0 -> 2 remains.
+    // Out of 1: twice to 0 and the self-loop. Into 1 from another node: twice from 0, once from
+    // 2. So 6 of the 7 go and 0 -> 2 with weight 6 remains.
     assert_eq!(g.number_edges(), 1);
-    assert_eq!(targets_and_keys(&g, 0), vec![(2, Kind::A)]);
-    assert!(g.get_edges(2).unwrap().is_empty());
+    assert_eq!(listed(&g, 0), vec![(2, 6)]);
+    assert!(listed(&g, 2).is_empty());
+
+    // The freeze moves node 2 to position 1.
+    g.freeze();
+    assert_eq!(g.number_edges(), 1);
+    assert_eq!(listed(&g, 0), vec![(1, 6)]);
     assert!(g.inbound_edges(0).unwrap().next().is_none());
-    let inbound: Vec<usize> = g.inbound_edges(2).unwrap().collect();
-    assert_eq!(inbound, vec![0]);
-    assert!(matches!(
-        g.inbound_edges(1),
-        Err(GraphError::NodeNotFound(1))
-    ));
+    assert_eq!(g.inbound_edges(1).unwrap().collect::<Vec<_>>(), vec![0]);
 }
 
 /// `with_capacity(_, Some(k))` reserves `k` entries for each node's edge list as the node is
@@ -746,14 +601,37 @@ mod from_parts_refuses {
     fn test_an_edge_out_of_a_tombstone() {
         build(vec![Some(0), None], vec![vec![], vec![(0, 5)]]);
     }
+}
 
-    #[test]
-    #[should_panic(expected = "Two edges from 0 to one target share a key")]
-    fn test_two_edges_with_one_key() {
-        // `u64` has the key `()`; the pair is not adjacent in the list.
-        build(
-            vec![Some(0), Some(1)],
-            vec![vec![(1, 5), (0, 5), (1, 6)], vec![]],
-        );
+#[test]
+fn test_from_parts_accepts_parallel_edges() {
+    let edges = vec![vec![(1, 5), (0, 5), (1, 5)], vec![]];
+    let g: DynamicGraph<u8, u64> = DynamicGraph::from_parts((vec![Some(0), Some(1)], edges, None));
+    assert_eq!(g.number_edges(), 3);
+}
+
+/// `to_parts` leaves out the edges into a removed node, so `from_parts` accepts what it returns.
+#[test]
+fn test_parts_of_a_graph_with_a_removed_node_round_trip() {
+    let mut g: DynamicGraph<u8, u64> = DynamicGraph::new();
+    for payload in 0..3 {
+        g.add_node(payload).unwrap();
     }
+    for (a, b, weight) in [(0, 1, 10), (0, 2, 20), (1, 2, 30), (2, 0, 40)] {
+        g.add_edge(a, b, weight).unwrap();
+    }
+    g.remove_node(1).unwrap();
+
+    let parts = g.to_parts();
+    assert_eq!(
+        parts,
+        (
+            vec![Some(0), None, Some(2)],
+            vec![vec![(2, 20)], vec![], vec![(0, 40)]],
+            None
+        )
+    );
+    let g = DynamicGraph::from_parts(parts);
+    assert_eq!(g.number_nodes(), 2);
+    assert_eq!(g.number_edges(), 2);
 }
