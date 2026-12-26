@@ -1,0 +1,53 @@
+deep_causality_unified_math/deep_causality_rand/tests/types/dist/uniform/standard_word_bool_tests.rs
+  s_98a5bd66dd13a5::t_0ac1769e94db65 8-9,34,40-41,58-64,117,127
+deep_causality_unified_math/deep_causality_rand/tests/types/misc/iter_tests.rs
+  s_98a5bd66dd13a5::t_8c8e8b46512ecb 5,8,18-20,22-24,26
+deep_causality_unified_math/deep_causality_rand/tests/types/rand/thread_rng_tests.rs
+  s_98a5bd66dd13a5::t_8c8e8b46512ecb 1-45
+deep_causality_unified_math/deep_causality_rand/src/types/distr/uniform/uniform_float.rs
+  s_98a5bd66dd13a5::t_f4f7b7ce3f3cbe 78-81,173-174,201-202,208,215-218,220-221,225-226
+deep_causality_unified_math/deep_causality_rand/tests/traits/distribution_tests.rs
+  s_98a5bd66dd13a5::t_0ac1769e94db65 67
+deep_causality_unified_math/deep_causality_rand/tests/types/rand/os_random_rng_tests.rs
+  s_98a5bd66dd13a5::t_8c8e8b46512ecb 6-8,11,13,16-17,22-29,34-40,45-53,56,61-66,72-79
+deep_causality_unified_math/deep_causality_rand/tests/types/rand/std_rng_tests.rs
+  s_98a5bd66dd13a5::t_8c8e8b46512ecb 6-15,17-96,99-114,127-130,132-133,137-148,152-157,160-162,165-170,176
+deep_causality_unified_math/deep_causality_rand/tests/types/dist/uniform/parity_probe_tests.rs
+  s_98a5bd66dd13a5::t_0ac1769e94db65 35-37,83-84
+deep_causality_unified_math/deep_causality_rand/tests/types/misc/map_tests.rs
+  s_98a5bd66dd13a5::t_8c8e8b46512ecb 5,8,18,20-22,24-32
+deep_causality_unified_math/deep_causality_rand/tests/types/rand/mod.rs
+  s_98a5bd66dd13a5::t_8c8e8b46512ecb 10-11
+deep_causality_unified_math/deep_causality_rand/tests/traits/rng_core_tests.rs
+  s_98a5bd66dd13a5::t_0ac1769e94db65 42-45,76-112
+deep_causality_unified_math/deep_causality_rand/tests/traits/sample_range_tests.rs
+  s_98a5bd66dd13a5::t_0ac1769e94db65 33,36,53,57,60,63,71,93,96,99-151
+deep_causality_unified_math/deep_causality_rand/tests/traits/rng_tests.rs
+  s_98a5bd66dd13a5::t_0ac1769e94db65 9-11,55-57,90-98,167-168,176-304
+deep_causality_unified_math/deep_causality_rand/src/types/qmc/sobol.rs
+  s_98a5bd66dd13a5::t_f4f7b7ce3f3cbe 91-93,110-117
+deep_causality_unified_math/deep_causality_rand/src/traits/rng.rs
+  s_98a5bd66dd13a5::t_3857b0959b1046 50
+deep_causality_unified_math/deep_causality_rand/src/traits/sample_range.rs
+  s_98a5bd66dd13a5::t_09bdb3447a0a76 28-30
+deep_causality_unified_math/deep_causality_rand/tests/types/dist/uniform/uniform_tests.rs
+  s_98a5bd66dd13a5::t_0d45969d0b186f 7-17,75,85-89,110-111,131,146,153-204,209-210,214-256,259,266,280,293,303-363,368,390,408-409,411,422,442,449-450,455-558
+deep_causality_unified_math/deep_causality_rand/tests/utils/sobol_tests.rs
+  s_98a5bd66dd13a5::t_30cf322362a780 11,59-65,78-92,202-204,206-220,222-223,225-386
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c48d004a16b9c595c0ae04db369ba16b9a788592",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

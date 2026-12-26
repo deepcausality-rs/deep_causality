@@ -1,0 +1,45 @@
+deep_causality_unified_math/deep_causality_multivector/src/alias/alias_hopf_state.rs
+  s_98a5bd66dd13a5::t_7142869c31c203 81-87,101,176
+deep_causality_unified_math/deep_causality_multivector/src/types/multifield/algebra/mod.rs
+  s_98a5bd66dd13a5::t_724a9015789b77 27,67-68,70-71,74-86,94,96-100
+deep_causality_unified_math/deep_causality_multivector/src/types/multifield/api/mod.rs
+  s_98a5bd66dd13a5::t_4623924f52f127 52-53,58,64-65,70-72,76-82
+deep_causality_unified_math/deep_causality_multivector/src/types/multifield/ops/batched_matmul.rs
+  s_98a5bd66dd13a5::t_7e4c22d9afba48 11-13,42-47,68-76
+deep_causality_unified_math/deep_causality_multivector/src/types/multifield/ops/conversions.rs
+  s_98a5bd66dd13a5::t_7daf38641ec062 167-168,173
+deep_causality_unified_math/deep_causality_multivector/src/types/multifield/ops/differential.rs
+  s_98a5bd66dd13a5::t_a56cc98bdc605a 61-62,67
+deep_causality_unified_math/deep_causality_multivector/tests/alias/alias_hopf_state_tests.rs
+  s_98a5bd66dd13a5::t_f10138d55b8600 50,111,141,163,308,356,368,391,402,405-407
+deep_causality_unified_math/deep_causality_multivector/tests/types/multifield/algebra/algebra_tests.rs
+  s_98a5bd66dd13a5::t_4a2e07d651b9bc 305-347
+deep_causality_unified_math/deep_causality_multivector/tests/types/multifield/ops/batched_matmul_tests.rs
+  s_98a5bd66dd13a5::t_1716062b1f5080 87,91-116
+deep_causality_unified_math/deep_causality_multivector/tests/types/multifield/ops/products_tests.rs
+  s_98a5bd66dd13a5::t_ecc1ae111a78fe 267-305
+examples/mathematics_examples/2_composition/duality/stokes_adjunction/main.rs
+  s_98a5bd66dd13a5::t_631980c21b0e8d 35-37
+examples/quantum_examples/hopf_fibration_multivector/main.rs
+  s_98a5bd66dd13a5::t_7a8668cac45081 51,53,68,72-76,79
+examples/quantum_examples/hopf_fibration_multivector/model.rs
+  s_98a5bd66dd13a5::t_9d6f8c65ac9693 14-16,99,115-119
+examples/quantum_examples/hopf_fibration_multivector/utils_print.rs
+  s_98a5bd66dd13a5::t_73fa2b89fe6d3c 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a42a1a700a44339c1c65a57938e2175d0632bfb4",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

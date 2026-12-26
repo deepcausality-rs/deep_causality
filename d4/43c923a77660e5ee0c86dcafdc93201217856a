@@ -1,0 +1,74 @@
+deep_causality_unified_math/deep_causality_fft/tests/types/fft_plan_nd/fft_plan_nd_tests.rs
+  s_98a5bd66dd13a5::t_69340de55dfa33 6-10,13-31,33-45,48-49,52,54-61,65-72,76-116,118-119,124-143,147-161,164-177
+  s_98a5bd66dd13a5::t_7f100b4cdaea04 50,117,120
+deep_causality_unified_math/deep_causality_fft/tests/utils/dft_tests.rs
+  s_98a5bd66dd13a5::t_ade3bf26168be8 6,120
+  s_98a5bd66dd13a5::t_69340de55dfa33 7,9,11,85-89,91-106,145
+  s_98a5bd66dd13a5::t_7f100b4cdaea04 90
+  s_98a5bd66dd13a5::t_3d0afdca05a448 8,107-119,121-144
+  s_98a5bd66dd13a5::t_6f7230b9db1fd1 146-160
+deep_causality_unified_math/deep_causality_fft/tests/mod.rs
+  s_98a5bd66dd13a5::t_69340de55dfa33 8
+deep_causality_unified_math/deep_causality_fft/tests/utils/dct_tests.rs
+  s_98a5bd66dd13a5::t_7f100b4cdaea04 28
+  s_98a5bd66dd13a5::t_69340de55dfa33 1-27,29-44
+deep_causality_unified_math/deep_causality_fft/src/lib.rs
+  s_98a5bd66dd13a5::t_69340de55dfa33 51-55
+deep_causality_unified_math/deep_causality_fft/tests/utils_tests/oracle_tests.rs
+  s_98a5bd66dd13a5::t_69340de55dfa33 1-172,193-232
+  s_98a5bd66dd13a5::t_0bd662567c2293 173-192
+deep_causality_unified_math/deep_causality_fft/src/utils/dft.rs
+  s_98a5bd66dd13a5::t_e96c27609523d1 18,28,48
+deep_causality_unified_math/deep_causality_fft/tests/types/rfft_plan_nd/rfft_plan_nd_tests.rs
+  s_98a5bd66dd13a5::t_7f100b4cdaea04 43
+  s_98a5bd66dd13a5::t_69340de55dfa33 6-10,13-36,39-42,45-72,74-83,85-100,106-124,128-156,159-162
+deep_causality_unified_math/deep_causality_fft/BUILD.bazel
+  s_98a5bd66dd13a5::t_69340de55dfa33 86-102
+  s_98a5bd66dd13a5::t_3bfa171a3671f8 85
+deep_causality_unified_math/deep_causality_fft/src/utils_tests/mod.rs
+  s_98a5bd66dd13a5::t_69340de55dfa33 1-11
+deep_causality_unified_math/deep_causality_fft/tests/utils_tests/mod.rs
+  s_98a5bd66dd13a5::t_69340de55dfa33 1-6
+deep_causality_unified_math/deep_causality_fft/src/utils/dct.rs
+  s_98a5bd66dd13a5::t_e96c27609523d1 19,22-24,44,58,74
+deep_causality_unified_math/deep_causality_fft/src/types/rfft_plan/mod.rs
+  s_98a5bd66dd13a5::t_c03def4ccbf544 140-142,158,172-178
+deep_causality_unified_math/deep_causality_fft/src/utils_tests/oracle.rs
+  s_98a5bd66dd13a5::t_69340de55dfa33 1-91,96-183,191-196,200,202-248
+  s_98a5bd66dd13a5::t_ef97c3e16c4a5e 92-95
+  s_98a5bd66dd13a5::t_7f100b4cdaea04 184-190,197-199,201
+deep_causality_unified_math/deep_causality_fft/src/utils/twiddles.rs
+  s_98a5bd66dd13a5::t_e96c27609523d1 8-12,21-49
+deep_causality_unified_math/deep_causality_fft/tests/types/rfft_plan/rfft_plan_tests.rs
+  s_98a5bd66dd13a5::t_7f100b4cdaea04 8,59-72,74-79,81,85,92,101,109
+  s_98a5bd66dd13a5::t_69340de55dfa33 6-7,9-11,14-43,45-53,57-58,80,82-84,86-87,89-91,93-94,96-100,106-108,110-119,124-141,145-180
+  s_98a5bd66dd13a5::t_2d6746c8d4ba26 181
+deep_causality_unified_math/deep_causality_fft/README.md
+  s_98a5bd66dd13a5::t_092a8239e18f02 60
+deep_causality_unified_math/deep_causality_fft/tests/utils/mod.rs
+  s_98a5bd66dd13a5::t_69340de55dfa33 6-7
+deep_causality_unified_math/deep_causality_fft/src/types/fft_plan/bluestein.rs
+  s_98a5bd66dd13a5::t_e96c27609523d1 23,45
+deep_causality_unified_math/deep_causality_fft/tests/types/fft_plan/fft_plan_tests.rs
+  s_98a5bd66dd13a5::t_69340de55dfa33 6-9,14-39,134-138,142-150,168,172-173,177-178,184-187,189,192-195,197-207,209-220,224-238,240-257,259-275,277-334,336-351,353,357-411
+  s_98a5bd66dd13a5::t_7f100b4cdaea04 151-167,169-171,179,188,258,276,335
+deep_causality_unified_math/deep_causality_fft/tests/types/dct_plan/dct_plan_tests.rs
+  s_98a5bd66dd13a5::t_7f100b4cdaea04 38,40-43,46-47,56-68
+  s_98a5bd66dd13a5::t_69340de55dfa33 6-9,13-37,39,44-45,48-55,69-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d443c923a77660e5ee0c86dcafdc93201217856a",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

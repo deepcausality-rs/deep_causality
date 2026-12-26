@@ -1,0 +1,21 @@
+examples/mathematics_examples/3_applications/lattice_gauge_thermalization/main.rs
+  s_98a5bd66dd13a5::t_0a5a6027989e16 87
+examples/mathematics_examples/3_applications/relativistic_mhd/main.rs
+  s_98a5bd66dd13a5::t_0a5a6027989e16 31,96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb8c428030425d6ad314ae93e0fa545983ba4fed",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

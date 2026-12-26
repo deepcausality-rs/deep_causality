@@ -1,0 +1,130 @@
+deep_causality_unified_math/deep_causality_num_dual/src/dual/dual_number/real.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 109,111-113,127,140,148,150,152-156,159,170-172,174,176,178-183
+  s_98a5bd66dd13a5::t_55f591aae2c724 161-169
+  s_98a5bd66dd13a5::t_47b9ce91488f80 5,160
+  s_98a5bd66dd13a5::t_7469f28038efb7 103,279-289
+deep_causality_unified_math/deep_causality_num_rational/src/rational/rational_number/mod.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 103-104
+deep_causality_unified_math/deep_causality_num_dual/src/dual/dual_number/mod.rs
+  s_98a5bd66dd13a5::t_47b9ce91488f80 16
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_ops_tests.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 638-649
+deep_causality_unified_math/deep_causality_algebra/tests/iso/witness/standard_tests.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 31-32
+  s_98a5bd66dd13a5::t_417a18cff645b3 33
+deep_causality_unified_math/deep_causality_num_complex/tests/complex/octonion_number/algebra_law_tests.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 244-261,264-265,269
+  s_98a5bd66dd13a5::t_55f591aae2c724 262-263,266-268
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_neg_zero_tests.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 324-337
+deep_causality_unified_math/deep_causality_num/src/float_106/mod.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 98-99
+deep_causality_unified_math/deep_causality_algebra/tests/algebra/characteristic_tests.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 92-98
+deep_causality_unified_math/deep_causality_num_complex/tests/complex/complex_number/extreme_magnitude_tests.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 139-205,207,209-217
+  s_98a5bd66dd13a5::t_436525eec03ca0 12,206,208
+deep_causality_unified_math/deep_causality_num_rational/README.md
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 99-100
+deep_causality_unified_math/deep_causality_calculus/tests/ops/quadrature_tests.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 8,224-226,229,231-247
+  s_98a5bd66dd13a5::t_21f705ed11bc1e 227-228,230
+  s_98a5bd66dd13a5::t_37efd6abed386e 248
+deep_causality_unified_math/deep_causality_num_dual/src/dual/dual_number/range.rs
+  s_98a5bd66dd13a5::t_47b9ce91488f80 1-13
+deep_causality_unified_math/deep_causality_num_dual/src/dual/dual_number/arithmetic.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 99,106,108-109
+  s_98a5bd66dd13a5::t_ad740cf0b7313b 98
+  s_98a5bd66dd13a5::t_47b9ce91488f80 5
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 87,100,105,107
+  s_98a5bd66dd13a5::t_91a73205be2841 110-111
+deep_causality_unified_math/deep_causality_calculus/src/ops/quadrature.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 47-50
+deep_causality_unified_math/deep_causality_num_complex/tests/complex/quaternion_number/rotation_law_tests.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 272-297
+deep_causality_unified_math/deep_causality_metric/tests/conventions/lorentzian_metric_tests.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 101-136
+deep_causality_unified_math/deep_causality_num/src/float_106/erf.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 30-32,34,37,46
+deep_causality_unified_math/deep_causality_algebra/tests/hom/compose_tests.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 44,50
+deep_causality_unified_math/deep_causality_num/src/float_106/traits_num.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 231-235
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_erf_tests.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 278-281,283-284
+  s_98a5bd66dd13a5::t_5e7a9871a3688a 282
+deep_causality_unified_math/deep_causality_num_complex/tests/complex/quaternion_number/algebra_law_tests.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 150-185
+deep_causality_unified_math/deep_causality_num_complex/tests/complex/quaternion_number/analytic_tests.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 691-742
+deep_causality_unified_math/deep_causality_fft/src/utils/twiddles.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 46-47,49-52
+deep_causality_unified_math/deep_causality_homology/src/types/homology_field/mod.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 13-16
+deep_causality_unified_math/deep_causality_algebra/tests/utils_tests/utils_iso_tests.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 14
+deep_causality_unified_math/deep_causality_fft/src/utils_tests/modular.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 1-13
+deep_causality_unified_math/deep_causality_algebra/tests/hom/iso_bridge_tests.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 18,22,25,40,44,47,92
+deep_causality_unified_math/deep_causality_fft/src/utils_tests/mod.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 9,11
+deep_causality_unified_math/deep_causality_fft/tests/utils_tests/modular_tests.rs
+  s_98a5bd66dd13a5::t_ad740cf0b7313b 15-16,23
+  s_98a5bd66dd13a5::t_417a18cff645b3 1-14,17-22,24
+deep_causality_unified_math/deep_causality_algebra/tests/algebra/field_real_f32_tests.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 14-15
+deep_causality_unified_math/deep_causality_num_rational/src/rational/rational_number/arithmetic.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 40-41
+deep_causality_unified_math/deep_causality_num_complex/src/complex/quaternion_number/ops_shared.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 6,29-38
+deep_causality_unified_math/deep_causality_num/src/float/float_106_impl.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 350-352,360-365,772-774,777,803
+deep_causality_unified_math/deep_causality_num_dual/tests/dual/dual_number/real_oracle_tests.rs
+  s_98a5bd66dd13a5::t_55f591aae2c724 382-384,393-394
+  s_98a5bd66dd13a5::t_417a18cff645b3 270-287,302-303,365-367,374-381,385-392,395-410,497
+  s_98a5bd66dd13a5::t_ad740cf0b7313b 288-301
+  s_98a5bd66dd13a5::t_52a19665428d42 498-500
+deep_causality_unified_math/deep_causality_num_complex/src/complex/scaling.rs
+  s_98a5bd66dd13a5::t_7fbe9c69e5ce8f 83
+  s_98a5bd66dd13a5::t_30e0992c40388b 14-15,51-82,84-117
+deep_causality_unified_math/deep_causality_metric/src/ops/convert.rs
+  s_98a5bd66dd13a5::t_64ec84a2d9ef33 47
+  s_98a5bd66dd13a5::t_417a18cff645b3 44-46
+deep_causality_unified_math/deep_causality_fft/tests/utils_tests/mod.rs
+  s_98a5bd66dd13a5::t_417a18cff645b3 6-7
+deep_causality_unified_math/deep_causality_num_complex/src/complex/quaternion_number/ops.rs
+  s_98a5bd66dd13a5::t_ad740cf0b7313b 85,287-290
+  s_98a5bd66dd13a5::t_d7bcbb8923795b 113,292-294,303-308
+  s_98a5bd66dd13a5::t_a16d4f8d738816 7,110-112,114-116,241-242,280,286,291,309
+deep_causality_unified_math/deep_causality_num_complex/src/complex/complex_number/arithmetic.rs
+  s_98a5bd66dd13a5::t_6a8791fc5cb512 5,140,148
+deep_causality_unified_math/deep_causality_num_complex/src/complex/complex_number/ops.rs
+  s_98a5bd66dd13a5::t_9299b6a69abd16 6,68-69,78-93,227-231
+deep_causality_unified_math/deep_causality_num_complex/src/complex/complex_number/ops_shared.rs
+  s_98a5bd66dd13a5::t_ce08d77aa6b701 6,23-24,32-39,53-60,93
+deep_causality_unified_math/deep_causality_num_complex/src/complex/octonion_number/arithmetic.rs
+  s_98a5bd66dd13a5::t_b64d5a6ff313b0 6,445
+deep_causality_unified_math/deep_causality_num_complex/src/complex/octonion_number/ops_shared.rs
+  s_98a5bd66dd13a5::t_8bd4405c5295c5 6,43-50
+deep_causality_unified_math/deep_causality_num_complex/src/complex/quaternion_number/arithmetic.rs
+  s_98a5bd66dd13a5::t_eb719bd57e3425 5,120
+deep_causality_unified_math/deep_causality_num_complex/src/complex/quaternion_number/mod.rs
+  s_98a5bd66dd13a5::t_3cf72d82c118fd 8,125,128-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5e60c0c957721349c336db351954b44963219a7f",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}

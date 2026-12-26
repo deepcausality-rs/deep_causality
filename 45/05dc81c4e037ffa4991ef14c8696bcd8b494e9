@@ -1,0 +1,29 @@
+deep_causality_unified_math/deep_causality_num/src/float_106/from.rs
+  s_98a5bd66dd13a5::t_71d9a5fa86534f 26-32
+deep_causality_unified_math/deep_causality_num/tests/float_double/double_from_tests.rs
+  s_98a5bd66dd13a5::t_71d9a5fa86534f 307-314
+deep_causality_unified_math/deep_causality_num/tests/float_bfloat16/from_tests.rs
+  s_98a5bd66dd13a5::t_71d9a5fa86534f 79-86
+deep_causality_unified_math/deep_causality_num/src/float/float_32_impl.rs
+  s_98a5bd66dd13a5::t_4f357f4483cc4a 24-40,191
+deep_causality_unified_math/deep_causality_num/src/float_bfloat16/from.rs
+  s_98a5bd66dd13a5::t_71d9a5fa86534f 31-38
+deep_causality_unified_math/deep_causality_num/src/float_106/mod.rs
+  s_98a5bd66dd13a5::t_4f357f4483cc4a 133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4505dc81c4e037ffa4991ef14c8696bcd8b494e9",
+  "prompts": {},
+  "sessions": {
+    "s_98a5bd66dd13a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26efa123-c1f9-449a-a093-78e193fbf2bf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
