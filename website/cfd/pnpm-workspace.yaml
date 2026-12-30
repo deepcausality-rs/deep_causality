@@ -57,6 +57,6 @@ onlyBuiltDependencies:
 # when svgo depends on css-select 7.
 overrides:
   '@astrojs/markdown-satteri': 0.4.9
-  shiki: 4.8.2
+  shiki: 4.8.3
   css-select: ^7.0.0
   css-what: ^8.1.0

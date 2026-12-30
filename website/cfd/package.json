@@ -17,11 +17,11 @@
   "dependencies": {
     "@astrojs/mdx": "^8.2.1",
     "@astrojs/sitemap": "^3.7.8",
-    "astro": "^7.5.3"
+    "astro": "^7.5.4"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "shiki": "4.8.2",
+    "shiki": "4.8.3",
     "typescript": "^6.0.3",
     "wrangler": "4.177.0"
   },
