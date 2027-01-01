@@ -9,14 +9,14 @@ importers:
   .:
     dependencies:
       '@remotion/bundler':
-        specifier: 4.0.552
-        version: 4.0.552(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 4.0.553
+        version: 4.0.553(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@remotion/cli':
-        specifier: 4.0.552
-        version: 4.0.552(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+        specifier: 4.0.553
+        version: 4.0.553(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       '@remotion/renderer':
-        specifier: 4.0.552
-        version: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 4.0.553
+        version: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -24,8 +24,8 @@ importers:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
       remotion:
-        specifier: 4.0.552
-        version: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 4.0.553
+        version: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
       '@types/react':
         specifier: ^19.3.4
@@ -476,130 +476,130 @@ packages:
       '@emnapi/core': ^1.7.1
       '@emnapi/runtime': ^1.7.1
 
-  '@remotion/bundler@4.0.552':
-    resolution: {integrity: sha512-2WIIsCDHuCb/BBBXEJN519073IFAiurX3fWR8XIFbLg/kvQN/8ATfwk9zDk0daCwNHqf+jIxdGP2sEsbCrHoaQ==}
+  '@remotion/bundler@4.0.553':
+    resolution: {integrity: sha512-vpNnd02dUXUnixrwjHvDsaZL353BcLUbJHew3xRSdSt/evjktf6ECe6TSy4UA1EIf63Uv7ori51SqvHcaHMfsA==}
     peerDependencies:
       react: '>=16.8.0'
       react-dom: '>=16.8.0'
 
-  '@remotion/captions@4.0.552':
-    resolution: {integrity: sha512-zdZ5KJgwHqRmR9FtQjEHBvc75EqrAs4zmp9z6Dj6w35Pn72qFfAGzOA3+rc2IDnt8Fit91oe1UBTUnMAQ7lLcQ==}
+  '@remotion/captions@4.0.553':
+    resolution: {integrity: sha512-F4XS5ojxWB954cBUN0XeUQAPE4aZoTx3cNW+DEqHFi+AFYmVce5l7iXkHG5cU2W2oe1IbMz2pfktzZXcIBsHXQ==}
 
-  '@remotion/cli@4.0.552':
-    resolution: {integrity: sha512-qTjwqSdQa11WppR1grSTS1jGS2K2/qagpOYBierwT4SLI6y92g26X+JJohVqKzAr/VUn6RC3ngtebvpHZjV3Ug==}
+  '@remotion/cli@4.0.553':
+    resolution: {integrity: sha512-UTbaG9jc4suohT4hEVLeUfNr0u3FWQyy7DM4ym/K6AtOracFJ3sQQ5z8MtiFNDQYt9iWua3WDqWVQg/ninqbVA==}
     hasBin: true
     peerDependencies:
-      '@remotion/whisper-webgpu': 4.0.552
+      '@remotion/whisper-webgpu': 4.0.553
       react: '>=16.8.0'
       react-dom: '>=16.8.0'
     peerDependenciesMeta:
       '@remotion/whisper-webgpu':
         optional: true
 
-  '@remotion/codemods@4.0.552':
-    resolution: {integrity: sha512-251741KaIvsXQ+2B/TVNXL0y6pEwZod0s6lr+WaYDm4uatpgf5vvwOE4IOJEn7dbx9ehEG1ECsbPuntezOkmOA==}
+  '@remotion/codemods@4.0.553':
+    resolution: {integrity: sha512-orRS0MXt3jactFh0nhtH95oZVDiejmhTEQo5ygYUoXUSptrdYj7j0iHODfeeD4andcQkMQDu79jrZBI2Sk2dQw==}
 
-  '@remotion/compositor-darwin-arm64@4.0.552':
-    resolution: {integrity: sha512-vos7sVSQ1BwIVpkAax6cR98PN6Mx4aedDcc740d8O+QjWJVyn7hHGuedznXdjKUpNWMbHYEvMIWt0FGXXiHNQw==}
+  '@remotion/compositor-darwin-arm64@4.0.553':
+    resolution: {integrity: sha512-aszy11PaM7FcvWjgAlbu7ljFCPfq++y0Em1aa8YKz+AgopYLhaOVTO17Y21L83ctSI3Vvuo5WO0Q+JUL4WaUFQ==}
     cpu: [arm64]
     os: [darwin]
 
-  '@remotion/compositor-darwin-x64@4.0.552':
-    resolution: {integrity: sha512-Igf+AMXuzyJc8YdfKYuGQ3b8CSsz6ug8iyAHZeD08Ghsmh9crdpJ0uyguPPKN9WK3Qw8dSqM9Vl/WNhf88q2OQ==}
+  '@remotion/compositor-darwin-x64@4.0.553':
+    resolution: {integrity: sha512-tIyX+o50vAHE7N43Yj+IOH+kIxfurAYneiKoNj7YLXpcZhMGE1/cw0m/KB8Enu/fNQJgBTPVVj/81hCdWDvj7Q==}
     cpu: [x64]
     os: [darwin]
 
-  '@remotion/compositor-linux-arm64-gnu@4.0.552':
-    resolution: {integrity: sha512-rTblEhC/faF039V9lgcx2OPU0hLn726/6tGFtMLOks9Xpja91JPP9YB5m8YhUe6RDCvK2KDFpbWPKCHKiNM9+Q==}
+  '@remotion/compositor-linux-arm64-gnu@4.0.553':
+    resolution: {integrity: sha512-TT+AVUIQIaWLSTsv44ulhx8ehqapflclXNa7VhDbXAR1pcA0KMCxfVIN5l4uOdf89BlWiesYNNBE1KmAb5EkOQ==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@remotion/compositor-linux-arm64-musl@4.0.552':
-    resolution: {integrity: sha512-GkhqqSi++syWr8UAdyshXEHBJc+EuWiO6sgERV30cpkAyrprrHDcV7nokE2SUqVrP8wbaNtLfKjy+n++lnNXcg==}
+  '@remotion/compositor-linux-arm64-musl@4.0.553':
+    resolution: {integrity: sha512-Af3y0ZArLsVQ0M7DX8zY5H9v7c59CriJSIDP3Z6XUU/xOCn+9Hs1r6QpcTmSqDrAjSSEhB+tQydLPBIambkpfg==}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@remotion/compositor-linux-x64-gnu@4.0.552':
-    resolution: {integrity: sha512-vRswpJYO/Qg+85oSDF5YvjujnR4xCv/vr2OqbwCoxPP0rdRTTgDCwXVXuPwnlB9V20tjHWGXQjdtl91IHPbRJQ==}
+  '@remotion/compositor-linux-x64-gnu@4.0.553':
+    resolution: {integrity: sha512-gOoEHh1hnsoyF8BQutZxdOxUhVJUi5GLlHfM+A+sLn4ix9MfSf12WyybcqpHljKp1bfaxes+qIKNcKdWB8vuBQ==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@remotion/compositor-linux-x64-musl@4.0.552':
-    resolution: {integrity: sha512-HmYwn1UpbOVLC5WghoPAUmg+M04cSolyXIlVFwUXx5M830kiyf7P5bBVUzf30bMmLCr5vhwF5BX6ZAWnslhS9Q==}
+  '@remotion/compositor-linux-x64-musl@4.0.553':
+    resolution: {integrity: sha512-8VWIo+S0hyjduO1vncnz6g6AbMbwXj9ha6QAbqx34Ygo+iVCior/xD4GWWb17atd9GthnojdIXTB5yB1MYA0xw==}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@remotion/compositor-win32-x64-msvc@4.0.552':
-    resolution: {integrity: sha512-qCkQ4PvB2KWx5+CBdilzETreh5zuNXTptsJ0tELSfTk45TONnRzt/mnFuUAtug5oxaL+cYXwilwbbrvv1rR7bA==}
+  '@remotion/compositor-win32-x64-msvc@4.0.553':
+    resolution: {integrity: sha512-SgWcz4sBgWi4f7ReTdeFRX06imYjWIAo62J5KjMFxIJmkYQNxBzfeHElrI0LmbFncnWrldi9S4ifH9kxIqiYDw==}
     cpu: [x64]
     os: [win32]
 
-  '@remotion/effects@4.0.552':
-    resolution: {integrity: sha512-bFikHAyv5jOgr/m+vABu31HTg/yfH9/t2+8aTRFucIxuEEYQR6OHPluOkJMIrnHPYHvpTsr5c+oe4B1Vp8mTgA==}
+  '@remotion/effects@4.0.553':
+    resolution: {integrity: sha512-KX1irw6OsWhLVB2uAbMJz0EfDYsnx9TBjnZTUL327ogCe3Mue/7djmEEnGTakZd9WcMeyt0egJ29hO0H/tjYKg==}
 
-  '@remotion/elevenlabs@4.0.552':
-    resolution: {integrity: sha512-7pLdKzO1FIS34jdA06/M++sYjLTqQMDSgx/PlavCKLTW9lUjBDJrPnbDusn/Hihi27WdAmd/l9ACARztp81WIA==}
+  '@remotion/elevenlabs@4.0.553':
+    resolution: {integrity: sha512-MhULiJwuCWZ25tUksGH2Y75nOd01YRGjz6dQCQIl6WdKhgQtkDGrybLCjbWdJWhpYolh52iXrhBWJTyBk3JjTA==}
 
-  '@remotion/licensing@4.0.552':
-    resolution: {integrity: sha512-mpj1BeRZlmV22ECY0FnIBL7Wl814DsgZKrc9cXLy0NAuHTKq+bENp+3+SWcWn+zoJ1xbkMvxvl/E/pTS8f3E9w==}
+  '@remotion/licensing@4.0.553':
+    resolution: {integrity: sha512-oJ0YK6+PZzyhzDnEpawtvtfx3A17B6nvr6l21Wc5BxxS7IPGWj+8hNGXSxfF3uFi2r60FZRs3SyRgd634INBAQ==}
 
-  '@remotion/media-utils@4.0.552':
-    resolution: {integrity: sha512-HF210uxYGU1jcP20EtZCKxho+19qZigXtGbhcKpAguft11HwH5Eym/hZbtSc6du/MalyYxN7ieumm6HWR88+Gw==}
+  '@remotion/media-utils@4.0.553':
+    resolution: {integrity: sha512-4AkGZyBCz6hbiFyS35ea4dV+uj3KVrfjokkiiuzL8IOkmgeYt261K/S+W37B+fZ5Nn0eue2P6rqhBzFUDMTg0A==}
     peerDependencies:
       react: '>=16.8.0'
       react-dom: '>=16.8.0'
 
-  '@remotion/media@4.0.552':
-    resolution: {integrity: sha512-gV4hhwuOzl1CTZEIbo+dMOpC7YqP3wbANUurqDVSeEMzItIJpVKJ+68lvssnLVRZr5wf2q909AMy+YTJm85FbA==}
+  '@remotion/media@4.0.553':
+    resolution: {integrity: sha512-EbhffMpm4ccJReBCw/V/u0PE+qf/CW0C1Smxg6o+mEIt2Uy0FO0URg9MDhbNcChnO+Jgh9MkuTZ48jMtfeTx4w==}
     peerDependencies:
       react: '>=16.8.0'
       react-dom: '>=16.8.0'
 
-  '@remotion/openai-whisper@4.0.552':
-    resolution: {integrity: sha512-Z/j0W4eM+YApUL7NDYVarlO3o8T5geto3Eyp22EPa7xdjyfF/GFjIeYprN//7nlY1xExUyoE2m8dxHH5RTK51w==}
+  '@remotion/openai-whisper@4.0.553':
+    resolution: {integrity: sha512-E/dy0QYtbw4HKa7hxMIvpSNFCzKS/SuK/+r5qi9M0ZVl3gxypWTMq7lXWAH5uJu3m0AlxSmpjDw2tjydRliiuA==}
 
-  '@remotion/paths@4.0.552':
-    resolution: {integrity: sha512-F01LEgiZBzSzzdLBaXZJ12gGVokSoY58Okwkae2vwl9QjnD9qggnBJDdI8BhtPATUxStyxpXy4nIW4sBioQ/vA==}
+  '@remotion/paths@4.0.553':
+    resolution: {integrity: sha512-mujT13EW5XoT3X7GvbLd6vAJ3eP4lbmw/jh9lcl8WGA1bE3i6DufWnpUUE0JFx6HuA449N9Y4JGd40gILIllDw==}
 
-  '@remotion/player@4.0.552':
-    resolution: {integrity: sha512-tuzFiNiiu1oXXyV9r8pfCBAZC2WoAER7K0p5T0ah6azQUx8Ve9Ej0LV2HdZjPzLa/c/QiST97z5sg//eAm65sA==}
+  '@remotion/player@4.0.553':
+    resolution: {integrity: sha512-WubsOUOcEOeSV7SN1e6MZwU17QAm+Ds2b8m5SRjAKowLNcotxdePK5xN6yu8uw1ODP3rPTpOvHCSRMqq+3LJFA==}
     peerDependencies:
       react: '>=16.8.0'
       react-dom: '>=16.8.0'
 
-  '@remotion/renderer@4.0.552':
-    resolution: {integrity: sha512-rFLl73J2in9ePkV7YKCHRaHPIu1PGEOSDkw1729dUO+zhjEWnJaoiL6lT0R/CGR3SY5BtJxMRyldfx+vSU0Eyw==}
+  '@remotion/renderer@4.0.553':
+    resolution: {integrity: sha512-1f85jjg2AKIGcO5KIDZdrF3Tu/3kkPfQmZP7SsIxwaqUnEU233IARe4K1hFRvksOWvg5iwDsglV0GkhHOecy0g==}
     peerDependencies:
       react: '>=16.8.0'
       react-dom: '>=16.8.0'
 
-  '@remotion/sdk@4.0.552':
-    resolution: {integrity: sha512-ZLWyRSZo1taTCAmo+Tmsw29gspGWfTlVtgepDJcIEMj43qfD+aTWFW3fJMFwrXDqn38ew8ujbQ46DatNC1OxlA==}
+  '@remotion/sdk@4.0.553':
+    resolution: {integrity: sha512-6Xwnjl2aK1Rqf+y1h9swItteYiNw9NWOvfYt9OgeeriwQ05bfYZIVdGy5/VFE1TdLsisGnqR7zS8cr56rI4UDw==}
     peerDependencies:
       react: '>=16.8.0'
       react-dom: '>=16.8.0'
 
-  '@remotion/streaming@4.0.552':
-    resolution: {integrity: sha512-7fGta5RjijeIDffe/iOQzGYXcwmZTXs0iuqtvbMNjrZfoL578nhAa5eJX8ynvBS8IIqeXJFYJdkbFcaBZ1/RkQ==}
+  '@remotion/streaming@4.0.553':
+    resolution: {integrity: sha512-YCCQxL2Yl0WW45wgs2lBS9jLnXyp3xUkHQMADv+OVXI3Q9DXQjn9T91XfHz9KG1G0XsOjdzOqb9iGqJ+Vjj4lQ==}
 
-  '@remotion/studio-protocol@4.0.552':
-    resolution: {integrity: sha512-UQdWcu6KRVumHjmP8R95D6mrrru8CqkEdVV2y4E7UJBaZJkBUzFoty42W2Qv7qe5j2vVbHevJ76t1IvmJjx/nQ==}
+  '@remotion/studio-protocol@4.0.553':
+    resolution: {integrity: sha512-tyREjlAw0QF9JhGzJsW1Ohuav8Pll2jmMovhkW6Kx+Vt7qbaTGJZOMaCamHBn/FONvqW4BIFEz7/0d1FTjuoJQ==}
 
-  '@remotion/studio-server@4.0.552':
-    resolution: {integrity: sha512-t53pAucpzThNzGcJutBxSAPbCg5lkQSi2K2dfIXVjVRpb2gQQyEZbdC69QCIubUfh6syz8nPTeCMtlC1nxuObw==}
+  '@remotion/studio-server@4.0.553':
+    resolution: {integrity: sha512-lMTxVkd8pdmclkOTuH52/XVq0EULzWrYSwHEnVNVrB10wOacSp4kV21ijEfByB77A3MBWL0Dz8/btWA9Flov5w==}
 
-  '@remotion/studio-shared@4.0.552':
-    resolution: {integrity: sha512-uD0PdljOn59nnnMX2jnbg418tu3E5fmNNuCIHeFP+vY9wZbv4NwKk6IJlVpcEP12CwLuUVn1JaeA4fsmauNYUw==}
+  '@remotion/studio-shared@4.0.553':
+    resolution: {integrity: sha512-wGxGk7Qte4P8u4qi1mKITq+tnSVkja8cEzaohbWp0Ux2rl+6g7vHbFRYXQruKHZ7Ocb+93SxtVADYHU1vKz8Jg==}
 
-  '@remotion/studio@4.0.552':
-    resolution: {integrity: sha512-Kk4sTy8SfXusoPYekB0r1OgNfqCsAezzgbyS01vBLoeHPNEkRNaDQuEExJoZI9kcUtUFN4bKS6/Yn/52RRRhcw==}
+  '@remotion/studio@4.0.553':
+    resolution: {integrity: sha512-Q1LG7BV+2DanUCJlDGbUsDbHlxUZqdmAx75ozNUBy49bIEilUmeMobU2difEbcmqa8xNEnZYDDG2IXNuVGyVsQ==}
     peerDependencies:
-      '@remotion/video-matting': 4.0.552
-      '@remotion/whisper-webgpu': 4.0.552
+      '@remotion/video-matting': 4.0.553
+      '@remotion/whisper-webgpu': 4.0.553
       react: '>=16.8.0'
       react-dom: '>=16.8.0'
     peerDependenciesMeta:
@@ -608,17 +608,17 @@ packages:
       '@remotion/whisper-webgpu':
         optional: true
 
-  '@remotion/timeline-utils@4.0.552':
-    resolution: {integrity: sha512-hmpHsmNx/bJq/sVnm18Qz/JvyhSzJLtTqQ3BI1YGY7SgPzGKapG81raRD2FBeOwgVO3qTDwhi/5C3DOFL+t4+w==}
+  '@remotion/timeline-utils@4.0.553':
+    resolution: {integrity: sha512-JYcgGvwJe8K23tNqQqytNOaW1dphITygmKmv3+fQnGtsaCZnNBb/7Y5QZxWtWChDWQD85z/whYMemGXQLU3HIg==}
 
-  '@remotion/web-renderer@4.0.552':
-    resolution: {integrity: sha512-NnqZsgWMUKEEbAbbNN563pLj3gskYkH8VxCKYYWePduW5t1rJL3hpBXyRr8c37XDBX7rVPacXQh2fPC16/vCaQ==}
+  '@remotion/web-renderer@4.0.553':
+    resolution: {integrity: sha512-ZeatEgXgg1JRTygSOXaqh+ZNl4dTag1xJuX9yqUbFuQINfWQDXlMgmZRFz9+xjX8ozmHQua60Bwn7985GCA0eA==}
     peerDependencies:
       react: '>=18.0.0'
       react-dom: '>=18.0.0'
 
-  '@remotion/zod-types@4.0.552':
-    resolution: {integrity: sha512-PzTNts3p2vjZbIQhWlAiyxInClRBJHisUeYT3Iv+zlblu7e6pNhbKyXI3+vWyiUVnlyTtapjXOx5LSPmdrrm3w==}
+  '@remotion/zod-types@4.0.553':
+    resolution: {integrity: sha512-RNY7VSUy/R5/1WbQIj/D6UMeaZKfzcvWYMOT3Fq6rfyxQJ5wtyxGRmutH6JaxTG8cjTw2ukdt1ol/zPMvO0hSw==}
 
   '@rspack/binding-darwin-arm64@2.3.0':
     resolution: {integrity: sha512-raUm1V29xRm1fPaS2R2qK4Yw5PGo3xooK6Fz2rt74pjJ+UhEUT4ED/8A9Qyf/YW16aMUl58eS5prtth8+UaJSQ==}
@@ -995,8 +995,8 @@ packages:
     resolution: {integrity: sha512-IO8C/dzEb6O3F9/twg6ZLXz164a2fhTnEWb95H23Dm4OuN+92NmEAlTrupP9VW6Jm3sO26tQlqyvyi4CsnY9GA==}
     engines: {node: '>=12'}
 
-  electron-to-chromium@1.5.516:
-    resolution: {integrity: sha512-qcVQGedSRCTGwKH73iaJeqt8zolKv69/exvw/V3bQrXvsMdlHtN39bQyXd9VbiqnItnpdrpB4Bod6+YSJHIRXg==}
+  electron-to-chromium@1.5.517:
+    resolution: {integrity: sha512-xLabu7/GolFWpERFLb/RNIVTAsOEmMfWHcCwFnv0I5yqs9O5FMpMxrmSiceqan+qmqLP9JxM9BLVB0TCzVGAqw==}
 
   enhanced-resolve@5.27.3:
     resolution: {integrity: sha512-2NjfiEb9rnQdwYRribMsOKy+XV7pCs4tMw3Irqmdfw6re4dHxGdTkrbdXH54kdkOy2SOPN191ORPDpWN4K9zQQ==}
@@ -1204,8 +1204,8 @@ packages:
   no-case@3.0.4:
     resolution: {integrity: sha512-fgAN3jGAh+RoxUGZHTSOLJIqUc2wmoBwGR4tbpNAKmmovFoWq0OdRkb0VkldReO2a2iBT/OEulG9XSUc10r3zg==}
 
-  node-releases@2.0.71:
-    resolution: {integrity: sha512-cStaBkGexA4a3nKGgUOEwSMTmRkRtj6KQGFAPpa/erYWTA72Hkc63mAP1pAC+TA96cdXdGbX5mKDojzdqRR1Kg==}
+  node-releases@2.0.72:
+    resolution: {integrity: sha512-DfKVDIpTT6idibqkOHHrgDpjY30KNm2NDr1i4pTFwDxkhS4C+9ydkx0IAV9WVMYc5kBtCsNTgTc2BXPcdRELDw==}
     engines: {node: '>=18'}
 
   npm-run-path@4.0.1:
@@ -1299,8 +1299,8 @@ packages:
     resolution: {integrity: sha512-mFAyJq9vUbSTARLZUvAEf1z3YxlvAwswbmxMx2mPA/MSm4KmpwvwvhsH/NIrZhyOuwD60Lzyw2qh83uCbgTPYw==}
     engines: {node: '>= 4'}
 
-  remotion@4.0.552:
-    resolution: {integrity: sha512-CsTpDCI9N+cTUTJ2APZ/PHf+MwYRD5QN/iYF3/PdnBNAioWCeKnaAvriBh++hTLviReV7b7KcknV1c5CceRfrQ==}
+  remotion@4.0.553:
+    resolution: {integrity: sha512-ncq9hu5P53s54UcA8ZfYjlf7zPeXtaE9LUROvay0GPOOrD9tje5ERf6jVv3hOxYSPejERYIhTory2xTF2xPIfQ==}
     peerDependencies:
       react: '>=16.8.0'
       react-dom: '>=16.8.0'
@@ -1837,11 +1837,11 @@ snapshots:
       '@tybys/wasm-util': 0.10.5
     optional: true
 
-  '@remotion/bundler@4.0.552(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@remotion/bundler@4.0.553(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@remotion/studio': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/studio-shared': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/timeline-utils': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/studio': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/studio-shared': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/timeline-utils': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@rspack/core': 2.3.0
       '@rspack/plugin-react-refresh': 2.0.2(@rspack/core@2.3.0)(react-refresh@0.18.0)
       css-loader: 7.1.4(@rspack/core@2.3.0)(webpack@5.105.0(esbuild@0.28.1)(postcss@8.5.35))
@@ -1849,7 +1849,7 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
       react-refresh: 0.18.0
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       style-loader: 4.0.0(webpack@5.105.0(esbuild@0.28.1)(postcss@8.5.35))
       webpack: 5.105.0(esbuild@0.28.1)(postcss@8.5.35)
     transitivePeerDependencies:
@@ -1872,27 +1872,27 @@ snapshots:
       - utf-8-validate
       - webpack-cli
 
-  '@remotion/captions@4.0.552': {}
+  '@remotion/captions@4.0.553': {}
 
-  '@remotion/cli@4.0.552(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
+  '@remotion/cli@4.0.553(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
     dependencies:
       '@babel/parser': 7.24.1
-      '@remotion/bundler': 4.0.552(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/codemods': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/licensing': 4.0.552
-      '@remotion/media-utils': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/player': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/renderer': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/studio': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/studio-protocol': 4.0.552
-      '@remotion/studio-server': 4.0.552(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
-      '@remotion/studio-shared': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/bundler': 4.0.553(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/codemods': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/licensing': 4.0.553
+      '@remotion/media-utils': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/player': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/renderer': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/studio': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/studio-protocol': 4.0.553
+      '@remotion/studio-server': 4.0.553(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+      '@remotion/studio-shared': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       dotenv: 17.3.1
       mediabunny: 1.66.8
       prompts: 2.4.2
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       semver: 7.8.6
     transitivePeerDependencies:
       - '@minify-html/node'
@@ -1915,139 +1915,139 @@ snapshots:
       - utf-8-validate
       - webpack-cli
 
-  '@remotion/codemods@4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@remotion/codemods@4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@babel/parser': 7.24.1
       '@babel/types': 7.24.0
-      '@remotion/studio-protocol': 4.0.552
-      '@remotion/studio-shared': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/studio-protocol': 4.0.553
+      '@remotion/studio-shared': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       ast-types: 0.16.1
       recast: 0.23.21
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@remotion/compositor-darwin-arm64@4.0.552':
+  '@remotion/compositor-darwin-arm64@4.0.553':
     optional: true
 
-  '@remotion/compositor-darwin-x64@4.0.552':
+  '@remotion/compositor-darwin-x64@4.0.553':
     optional: true
 
-  '@remotion/compositor-linux-arm64-gnu@4.0.552':
+  '@remotion/compositor-linux-arm64-gnu@4.0.553':
     optional: true
 
-  '@remotion/compositor-linux-arm64-musl@4.0.552':
+  '@remotion/compositor-linux-arm64-musl@4.0.553':
     optional: true
 
-  '@remotion/compositor-linux-x64-gnu@4.0.552':
+  '@remotion/compositor-linux-x64-gnu@4.0.553':
     optional: true
 
-  '@remotion/compositor-linux-x64-musl@4.0.552':
+  '@remotion/compositor-linux-x64-musl@4.0.553':
     optional: true
 
-  '@remotion/compositor-win32-x64-msvc@4.0.552':
+  '@remotion/compositor-win32-x64-msvc@4.0.553':
     optional: true
 
-  '@remotion/effects@4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@remotion/effects@4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@remotion/elevenlabs@4.0.552':
+  '@remotion/elevenlabs@4.0.553':
     dependencies:
-      '@remotion/captions': 4.0.552
+      '@remotion/captions': 4.0.553
       zod: 4.6.7
 
-  '@remotion/licensing@4.0.552': {}
+  '@remotion/licensing@4.0.553': {}
 
-  '@remotion/media-utils@4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@remotion/media-utils@4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       mediabunny: 1.66.8
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
 
-  '@remotion/media@4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@remotion/media@4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       mediabunny: 1.66.8
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       zod: 4.6.7
 
-  '@remotion/openai-whisper@4.0.552':
+  '@remotion/openai-whisper@4.0.553':
     dependencies:
-      '@remotion/captions': 4.0.552
+      '@remotion/captions': 4.0.553
       zod: 4.6.7
 
-  '@remotion/paths@4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@remotion/paths@4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@remotion/player@4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@remotion/player@4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
 
-  '@remotion/renderer@4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@remotion/renderer@4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@remotion/licensing': 4.0.552
-      '@remotion/streaming': 4.0.552
+      '@remotion/licensing': 4.0.553
+      '@remotion/streaming': 4.0.553
       execa: 5.1.1
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       source-map: 0.8.0
       ws: 8.23.0
     optionalDependencies:
-      '@remotion/compositor-darwin-arm64': 4.0.552
-      '@remotion/compositor-darwin-x64': 4.0.552
-      '@remotion/compositor-linux-arm64-gnu': 4.0.552
-      '@remotion/compositor-linux-arm64-musl': 4.0.552
-      '@remotion/compositor-linux-x64-gnu': 4.0.552
-      '@remotion/compositor-linux-x64-musl': 4.0.552
-      '@remotion/compositor-win32-x64-msvc': 4.0.552
+      '@remotion/compositor-darwin-arm64': 4.0.553
+      '@remotion/compositor-darwin-x64': 4.0.553
+      '@remotion/compositor-linux-arm64-gnu': 4.0.553
+      '@remotion/compositor-linux-arm64-musl': 4.0.553
+      '@remotion/compositor-linux-x64-gnu': 4.0.553
+      '@remotion/compositor-linux-x64-musl': 4.0.553
+      '@remotion/compositor-win32-x64-msvc': 4.0.553
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@remotion/sdk@4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@remotion/sdk@4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@remotion/player': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/studio-shared': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/player': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/studio-shared': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
 
-  '@remotion/streaming@4.0.552': {}
+  '@remotion/streaming@4.0.553': {}
 
-  '@remotion/studio-protocol@4.0.552':
+  '@remotion/studio-protocol@4.0.553':
     dependencies:
       zod: 4.6.7
 
-  '@remotion/studio-server@4.0.552(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
+  '@remotion/studio-server@4.0.553(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
     dependencies:
       '@babel/parser': 7.24.1
       '@babel/types': 7.24.0
-      '@remotion/bundler': 4.0.552(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/codemods': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/renderer': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/studio-protocol': 4.0.552
-      '@remotion/studio-shared': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/bundler': 4.0.553(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/codemods': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/renderer': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/studio-protocol': 4.0.553
+      '@remotion/studio-shared': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@svgr/core': 8.1.0(typescript@5.9.3)
       '@svgr/plugin-jsx': 8.1.0(@svgr/core@8.1.0(typescript@5.9.3))
       kiwi-schema: 0.5.0
       memfs: 3.4.3
       open: 8.4.2
       recast: 0.23.21
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       semver: 7.8.6
       zod: 4.6.7
     transitivePeerDependencies:
@@ -2074,32 +2074,32 @@ snapshots:
       - utf-8-validate
       - webpack-cli
 
-  '@remotion/studio-shared@4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@remotion/studio-shared@4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@remotion/studio@4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@remotion/studio@4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
-      '@remotion/captions': 4.0.552
-      '@remotion/codemods': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/effects': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/elevenlabs': 4.0.552
-      '@remotion/media': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/media-utils': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/openai-whisper': 4.0.552
-      '@remotion/paths': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/player': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/renderer': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/sdk': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/studio-protocol': 4.0.552
-      '@remotion/studio-shared': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/timeline-utils': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/web-renderer': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@remotion/zod-types': 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/captions': 4.0.553
+      '@remotion/codemods': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/effects': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/elevenlabs': 4.0.553
+      '@remotion/media': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/media-utils': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/openai-whisper': 4.0.553
+      '@remotion/paths': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/player': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/renderer': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/sdk': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/studio-protocol': 4.0.553
+      '@remotion/studio-shared': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/timeline-utils': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/web-renderer': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/zod-types': 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-virtual': 3.14.9(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       client-zip: 2.5.1
       mediabunny: 1.66.8
@@ -2108,35 +2108,35 @@ snapshots:
       prismjs: 1.30.0
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       semver: 7.8.6
       zod: 4.6.7
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@remotion/timeline-utils@4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@remotion/timeline-utils@4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       mediabunny: 1.66.8
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@remotion/web-renderer@4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@remotion/web-renderer@4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@mediabunny/aac-encoder': 1.66.8(mediabunny@1.66.8)
       '@mediabunny/flac-encoder': 1.66.8(mediabunny@1.66.8)
       '@mediabunny/mp3-encoder': 1.66.8(mediabunny@1.66.8)
-      '@remotion/licensing': 4.0.552
+      '@remotion/licensing': 4.0.553
       mediabunny: 1.66.8
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
 
-  '@remotion/zod-types@4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@remotion/zod-types@4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      remotion: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      remotion: 4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     transitivePeerDependencies:
       - react
       - react-dom
@@ -2439,8 +2439,8 @@ snapshots:
     dependencies:
       baseline-browser-mapping: 2.11.46
       caniuse-lite: 1.0.30001835
-      electron-to-chromium: 1.5.516
-      node-releases: 2.0.71
+      electron-to-chromium: 1.5.517
+      node-releases: 2.0.72
       update-browserslist-db: 1.4.1(browserslist@4.30.0)
 
   buffer-from@1.1.2: {}
@@ -2503,7 +2503,7 @@ snapshots:
 
   dotenv@17.3.1: {}
 
-  electron-to-chromium@1.5.516: {}
+  electron-to-chromium@1.5.517: {}
 
   enhanced-resolve@5.27.3:
     dependencies:
@@ -2715,7 +2715,7 @@ snapshots:
       lower-case: 2.0.2
       tslib: 2.9.1
 
-  node-releases@2.0.71: {}
+  node-releases@2.0.72: {}
 
   npm-run-path@4.0.1:
     dependencies:
@@ -2805,7 +2805,7 @@ snapshots:
       tiny-invariant: 1.3.3
       tslib: 2.9.1
 
-  remotion@4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  remotion@4.0.553(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
