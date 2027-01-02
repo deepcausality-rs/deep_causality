@@ -14,7 +14,7 @@ A monad is two operations:
 - **`pure(v)`**: wrap a plain value in the monad.
 - **`bind(m, f)`**: given a wrapped value and a function that *also* produces a wrapped value, chain them. The function gets to see the unwrapped value, and its result becomes the next link in the chain.
 
-Everything else follows from those two operations satisfying three identities (the *monad laws*). These operations are not a separate type; they are a trait, `CausalMonad`, implemented by the carrier effect [`CausalEffectPropagationProcess`](https://github.com/deepcausality-rs/deep_causality/tree/main/deep_causality_core). The carrier *is* the monad.
+Everything else follows from those two operations satisfying three identities (the *monad laws*). These operations are not a separate type; they are a trait, `CausalMonad`, implemented by the carrier effect [`CausalEffectPropagationProcess`](/concepts/effect-propagation-process/). The carrier *is* the monad.
 
 ## The smallest possible program
 

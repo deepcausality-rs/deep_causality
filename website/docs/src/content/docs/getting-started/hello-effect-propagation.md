@@ -17,7 +17,7 @@ A practical consequence: you can evaluate a Causaloid, take its `PropagatingEffe
 
 ## Two aliases, one underlying type
 
-`PropagatingEffect<T>` and `PropagatingProcess<T, S, C>` are both type aliases over the same 5-arity container, [`CausalEffectPropagationProcess<V, S, C, E, L>`](https://github.com/deepcausality-rs/deep_causality/tree/main/deep_causality_core):
+`PropagatingEffect<T>` and `PropagatingProcess<T, S, C>` are both type aliases over the same 5-arity container, [`CausalEffectPropagationProcess<V, S, C, E, L>`](/concepts/effect-propagation-process/):
 
 ```rust
 pub type PropagatingEffect<T> =
@@ -76,7 +76,7 @@ You can also use Causaloids without explicit monadic chaining. A single `causalo
 
 Real systems need both. Sequential transforms belong in a bind-chain. Parallel aggregation belongs in a Causaloid Collection. Cross-influencing dependencies belong in a Causaloid Graph. Because every shape returns the same propagating-effect carrier, a single pipeline can mix all three. A Causaloid Graph emits a `PropagatingEffect`, which a `.bind` step consumes, which feeds another Causaloid evaluation, which feeds a `.bind`, and so on. State and audit log accumulate across every stage.
 
-The [flight envelope monitor example](https://github.com/deepcausality-rs/deep_causality/tree/main/examples/avionics_examples/flight_envelope_monitor) is the canonical demonstration. It runs a Causaloid Collection over five sensor-health checks, a three-step Causal Monad bind-chain for state estimation, and a Causaloid hypergraph of six envelope protections, all threading through one `PropagatingProcess<T, FlightState, AircraftConfig>` with state and audit log carried across every stage.
+The [flight envelope monitor example](https://github.com/deepcausality-rs/deep_causality/tree/main/examples/avionics_examples/control/flight_envelope_monitor) is the canonical demonstration. It runs a Causaloid Collection over five sensor-health checks, a three-step Causal Monad bind-chain for state estimation, and a Causaloid hypergraph of six envelope protections, all threading through one `PropagatingProcess<T, FlightState, AircraftConfig>` with state and audit log carried across every stage.
 
 ## What this enables
 
