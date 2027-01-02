@@ -995,8 +995,8 @@ packages:
     resolution: {integrity: sha512-IO8C/dzEb6O3F9/twg6ZLXz164a2fhTnEWb95H23Dm4OuN+92NmEAlTrupP9VW6Jm3sO26tQlqyvyi4CsnY9GA==}
     engines: {node: '>=12'}
 
-  electron-to-chromium@1.5.517:
-    resolution: {integrity: sha512-xLabu7/GolFWpERFLb/RNIVTAsOEmMfWHcCwFnv0I5yqs9O5FMpMxrmSiceqan+qmqLP9JxM9BLVB0TCzVGAqw==}
+  electron-to-chromium@1.5.518:
+    resolution: {integrity: sha512-cxFDu0L6zmUM+dcVmAk9AbxsRN6rMIoL93bldEG6dgoSWl1SCV/VfZP0eNT49pR0me3F5VsCMak6Ilwd33FlOg==}
 
   enhanced-resolve@5.27.3:
     resolution: {integrity: sha512-2NjfiEb9rnQdwYRribMsOKy+XV7pCs4tMw3Irqmdfw6re4dHxGdTkrbdXH54kdkOy2SOPN191ORPDpWN4K9zQQ==}
@@ -1469,8 +1469,8 @@ packages:
   util-deprecate@1.0.2:
     resolution: {integrity: sha512-EPD5q1uXyFxJpCrLnCc1nHnq3gOa6DZBocAIiI2TaSCA7VCJ1UJDMagCzIkXNsUYfD1daK//LTEQ8xiIbrHtcw==}
 
-  watchpack@2.8.1:
-    resolution: {integrity: sha512-mZ6sbis7A4vftGDR/uoFvAveEMnang//rKk2WB0B34GtXt+p6yMS7lx23s7BozLpFRPlvHoLhjgI6CXns7w5Pg==}
+  watchpack@2.9.0:
+    resolution: {integrity: sha512-K+glJ8igl2fU2AAuAqa2bdIS0tE+3qRBz4ZsBNJsHvlze11ep65b9WmxFiH8aVGnzD6dVbfALoEdOgbQ0aDRCA==}
     engines: {node: '>=10.13.0'}
 
   webpack-sources@3.8.1:
@@ -2439,7 +2439,7 @@ snapshots:
     dependencies:
       baseline-browser-mapping: 2.11.46
       caniuse-lite: 1.0.30001835
-      electron-to-chromium: 1.5.517
+      electron-to-chromium: 1.5.518
       node-releases: 2.0.72
       update-browserslist-db: 1.4.1(browserslist@4.30.0)
 
@@ -2503,7 +2503,7 @@ snapshots:
 
   dotenv@17.3.1: {}
 
-  electron-to-chromium@1.5.517: {}
+  electron-to-chromium@1.5.518: {}
 
   enhanced-resolve@5.27.3:
     dependencies:
@@ -2911,7 +2911,7 @@ snapshots:
 
   util-deprecate@1.0.2: {}
 
-  watchpack@2.8.1:
+  watchpack@2.9.0:
     dependencies:
       graceful-fs: 4.2.12
 
@@ -2942,7 +2942,7 @@ snapshots:
       schema-utils: 4.8.8(webpack@5.105.0(esbuild@0.28.1)(postcss@8.5.35))
       tapable: 2.3.6
       terser-webpack-plugin: 5.6.1(esbuild@0.28.1)(postcss@8.5.35)(webpack@5.105.0(esbuild@0.28.1)(postcss@8.5.35))
-      watchpack: 2.8.1
+      watchpack: 2.9.0
       webpack-sources: 3.8.1
     transitivePeerDependencies:
       - '@minify-html/node'
