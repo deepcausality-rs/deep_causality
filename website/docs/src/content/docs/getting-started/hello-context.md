@@ -5,21 +5,21 @@ sidebar:
   order: 5
 ---
 
-The Causaloid in the [previous page](/getting-started/hello-causaloid/) took an input and returned an effect. That covers a surprising amount of practical work. However, it stops the moment a rule needs to know something about the world beyond its input. The [`Context`](https://github.com/deepcausality-rs/deep_causality/tree/main/deep_causality) is the explicit place that world lives.
+The Causaloid in the [previous page](/getting-started/hello-causaloid/) took an input and returned an effect. That covers a surprising amount of practical work. However, it stops the moment a rule needs to know something about the world beyond its input. The [`Context`](/concepts/context/) is the explicit place that world lives.
 
 ## What a Context is
 
-A Context is a typed weighted hypergraph whose nodes are `Contextoid`s, each one carrying a typed payload: data, space, time, spacetime, or symbolic. The graph can be queried by id, walked along its edges, and mutated in place. Mutating it is the *dynamic* in dynamic causality: the same Causaloid evaluated against a new Context yields a new propagating effect. The [Context concept page](/concepts/context/) explains this further.
+A Context is a typed weighted hypergraph whose nodes are `Contextoid`s, each one carrying a typed payload: data, space, time, spacetime, or a root anchor. The graph can be queried by id, walked along its edges, and mutated in place. Mutating it is the *dynamic* in dynamic causality: the same Causaloid evaluated against a new Context yields a new propagating effect. The [Context concept page](/concepts/context/) explains this further.
 
-The `BaseContext` alias pins the seven generic parameters of `Context` to a sensible Euclidean default, which is what every example below uses. The base context lives in [`deep_causality`](https://github.com/deepcausality-rs/deep_causality/tree/main/deep_causality) and is built on top of the [`ultragraph`](https://github.com/deepcausality-rs/deep_causality/tree/main/ultragraph) hypergraph backend.
+The `BaseContext` alias pins the four generic parameters of `Context<D, S, T, ST>` to the classical Euclidean/Newtonian defaults, which is what every example below uses. `Context` and `BaseContext` live in [`deep_causality_context`](https://github.com/deepcausality-rs/deep_causality/tree/main/deep_causality_context) (an opt-in crate so models without context do not link it) and are built on top of the [`ultragraph`](https://github.com/deepcausality-rs/deep_causality/tree/main/ultragraph) hypergraph backend.
 
 ## Build a Context
 
 We will give a rule a tunable volume threshold by putting it in the Context as a Datoid.
 
 ```rust
-use deep_causality::{
-    BaseContext, ContextoidType, Contextuable, ContextuableGraph, Context, Contextoid, Data,
+use deep_causality_context::{
+    BaseContext, Context, Contextoid, ContextoidType, ContextuableGraph, Data,
 };
 
 fn build_context() -> BaseContext {
@@ -29,7 +29,7 @@ fn build_context() -> BaseContext {
         10,
         ContextoidType::Datoid(Data::new(10, 1_500.0)),
     );
-    let _idx = ctx.add_node(threshold);
+    let _idx = ctx.add_node(threshold).unwrap();
 
     ctx
 }
@@ -39,20 +39,22 @@ Three things to notice.
 
 `Context::with_capacity(id, name, capacity)` takes an integer id, a name, and a pre-allocated capacity for the underlying hypergraph. The name shows up in logs; the capacity is a hint, not a hard cap.
 
-`Data::new(id, value)` carries a numerical payload, and `Contextoid::new(id, ContextoidType::Datoid(data))` wraps it as a node. The other `ContextoidType` variants — `Spaceoid`, `Tempoid`, `SpaceTempoid`, `Symboid` — wrap the other four payload kinds.
+`Data::new(id, value)` carries a numerical payload, and `Contextoid::new(id, ContextoidType::Datoid(data))` wraps it as a node. The other `ContextoidType` variants — `Spaceoid`, `Tempoid`, `SpaceTempoid`, `Root` — wrap the other four node kinds.
 
-`add_node` returns the node's index in the graph. The library also maintains an id-to-index map internally so queries by id stay O(1) regardless of insertion order.
+`add_node` returns a `Result` carrying the node's index in the graph. The library also maintains an id-to-index map internally so queries by id stay O(1) regardless of insertion order.
 
 ## A context-aware Causaloid
 
-A context-aware Causaloid uses [`Causaloid::new_with_context`](https://github.com/deepcausality-rs/deep_causality/tree/main/deep_causality) and a slightly richer function signature than the stateless case. The context is shared, so the library wraps it in `Arc<RwLock<BaseContext>>`.
+A context-aware Causaloid uses [`Causaloid::new_with_context`](https://docs.rs/deep_causality/latest/deep_causality/struct.Causaloid.html#method.new_with_context) and a slightly richer function signature than the stateless case. The context is shared, so the library wraps it in `Arc<RwLock<BaseContext>>`.
 
 ```rust
 use deep_causality::{
-    BaseCausaloid, BaseContext, Causaloid, ContextoidType, Contextuable, MonadicCausable,
+    BaseCausaloid, CausalEffect, CausalityError, CausalityErrorEnum, Causaloid, MonadicCausable,
     PropagatingEffect, PropagatingProcess,
 };
-use deep_causality_core::CausalEffect;
+use deep_causality_context::{
+    BaseContext, ContextoidType, Contextuable, ContextuableGraph, Datable,
+};
 use std::sync::{Arc, RwLock};
 
 fn volume_above_threshold(
@@ -61,30 +63,26 @@ fn volume_above_threshold(
     ctx: Option<Arc<RwLock<BaseContext>>>,
 ) -> PropagatingProcess<bool, (), Arc<RwLock<BaseContext>>> {
     let Some(volume) = obs.into_value() else {
-        return PropagatingProcess::from_error(
-            deep_causality::CausalityError::new(
-                deep_causality_core::CausalityErrorEnum::Custom("missing input".into()),
-            ),
-        );
+        return PropagatingProcess::from_error(CausalityError::new(
+            CausalityErrorEnum::Custom("missing input".into()),
+        ));
     };
     let Some(ctx_arc) = ctx else {
-        return PropagatingProcess::from_error(
-            deep_causality::CausalityError::new(
-                deep_causality_core::CausalityErrorEnum::Custom("missing context".into()),
-            ),
-        );
+        return PropagatingProcess::from_error(CausalityError::new(
+            CausalityErrorEnum::Custom("missing context".into()),
+        ));
     };
 
     let ctx_lock = ctx_arc.read().unwrap();
     let node = ctx_lock.get_node(0).expect("threshold contextoid missing");
 
     let threshold = match node.vertex_type() {
-        ContextoidType::Datoid(d) => d.data(),
-        _ => return PropagatingProcess::from_error(
-            deep_causality::CausalityError::new(
-                deep_causality_core::CausalityErrorEnum::Custom("wrong contextoid kind".into()),
-            ),
-        ),
+        ContextoidType::Datoid(d) => d.get_data(),
+        _ => {
+            return PropagatingProcess::from_error(CausalityError::new(
+                CausalityErrorEnum::Custom("wrong contextoid kind".into()),
+            ));
+        }
     };
 
     PropagatingProcess::pure(volume > threshold)
@@ -117,7 +115,7 @@ Three things changed compared to the stateless Causaloid:
 This is what makes the model dynamic. Replace the threshold and the same Causaloid produces a different effect on the same input:
 
 ```rust
-use deep_causality::{ContextoidType, ContextuableGraph, Contextoid, Data};
+use deep_causality_context::{Contextoid, ContextoidType, ContextuableGraph, Data};
 
 let new_threshold = Contextoid::new(
     10,

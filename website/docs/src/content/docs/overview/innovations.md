@@ -5,7 +5,7 @@ sidebar:
   order: 4
 ---
 
-DeepCausality is built on a single [axiomatic foundation](/overview/core-idea/) introduced earlier in this section and addresses the [problem classes](/overview/the-problem/) discussed on the previous page. This page covers seventeen distinct innovations that, taken together, form a coherent substrate for dynamic causality.
+DeepCausality is built on a single [axiomatic foundation](/overview/premise/) introduced earlier in this section and addresses the [problem classes](/overview/the-problem/) discussed on the previous page. This page covers seventeen distinct innovations that, taken together, form a coherent substrate for dynamic causality.
 
 The innovations are grouped into seven sections in logical order: foundation, mathematical substrate, causal discovery from data, causal modeling, causal inference, action, and production deployment. Each entry is brief by design; the [Concepts section](/concepts/) elaborates every primitive in full.
 
@@ -13,7 +13,7 @@ The innovations are grouped into seven sections in logical order: foundation, ma
 
 Causality has to be defined before it can be computed. DeepCausality picks one definition, low enough in the stack that the classical methods drop out as special cases.
 
-**1. A spacetime-agnostic causal axiom.** Causality is generalized as a monadic functional dependency, captured by `m₂ = m₁ >>= f`. Pearl SCMs, dynamic Bayesian networks, Granger causality, the Rubin causal model, and conditional average treatment effects all drop out as parametric specializations of that same axiom; the [classical causality examples](https://github.com/deepcausality-rs/deep_causality/tree/main/examples/classical_causality_examples) implement each one directly. *See [Axiom](/overview/core-idea/) for the working definition.*
+**1. A spacetime-agnostic causal axiom.** Causality is generalized as a monadic functional dependency, captured by `m₂ = m₁ >>= f`. Pearl SCMs, dynamic Bayesian networks, Granger causality, the Rubin causal model, and conditional average treatment effects all drop out as parametric specializations of that same axiom; the [classical causality examples](https://github.com/deepcausality-rs/deep_causality/tree/main/examples/classical_causality_examples) implement each one directly. *See [Axiom](/overview/premise/#the-axiom) for the working definition.*
 
 ## II. The mathematical substrate
 
@@ -73,4 +73,4 @@ Once the model is approved for production, it has to serve traffic.
 
 ## Where to go from here
 
-The [Concepts section](/concepts/) elaborates each primitive in detail. For a worked example of how the seventeen innovations compose in one pipeline, the [Why DeepCausality](/overview/why/) page walks through the [avionics flight envelope monitor](https://github.com/deepcausality-rs/deep_causality/tree/main/examples/avionics_examples/flight_envelope_monitor) end to end. For physics, see the [Multi-physics section](/overview/the-problem/#2-multi-physics-and-multi-regime-simulation) on the Problem page, which walks through the GRMHD example as a five-step `bind` chain.
+The [Concepts section](/concepts/) elaborates each primitive in detail. For a worked example of how the seventeen innovations compose in one pipeline, the [Why DeepCausality](/overview/why/) page walks through the [avionics flight envelope monitor](https://github.com/deepcausality-rs/deep_causality/tree/main/examples/avionics_examples/control/flight_envelope_monitor) end to end. For physics, see the [Multi-physics section](/overview/the-problem/#2-multi-physics-and-multi-regime-simulation) on the Problem page, which walks through the GRMHD example as a five-step `bind` chain.

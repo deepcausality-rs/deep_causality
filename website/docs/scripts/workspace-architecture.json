@@ -7,7 +7,7 @@
     "quality_profile": "showcase",
     "output": "architecture.html",
     "repository": {
-      "url": "https://github.com/marvin-hansen/deep_causality",
+      "url": "https://github.com/deepcausality-rs/deep_causality",
       "revision": "79103335bd4c0c6f23f927dfcc768028938033dc"
     },
     "views": [

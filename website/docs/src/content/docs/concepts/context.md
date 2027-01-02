@@ -11,70 +11,69 @@ Concretely, a Context is a typed weighted hypergraph whose nodes are `Contextoid
 
 ## The type
 
-The Rust definition lives in [`deep_causality/src/types/context_types/context_graph/mod.rs`](https://github.com/deepcausality-rs/deep_causality/blob/main/deep_causality/src/types/context_types/context_graph/mod.rs):
+The Rust definition lives in [`deep_causality_context/src/types/context_types/context_graph/mod.rs`](https://github.com/deepcausality-rs/deep_causality/blob/main/deep_causality_context/src/types/context_types/context_graph/mod.rs):
 
 ```rust
-pub struct Context<D, S, T, ST, SYM, VS, VT>
+pub struct Context<D, S, T, ST>
 where
     D: Datable + Clone,
-    S: Spatial<VS> + Clone,
-    T: Temporal<VT> + Clone,
-    ST: SpaceTemporal<VS, VT> + Clone,
-    SYM: Symbolic + Clone,
-    VS: Clone,
-    VT: Clone,
+    S: Spatial + Clone,
+    T: Temporal + Clone,
+    ST: SpaceTemporal + Clone,
 {
     id: ContextId,
     name: String,
-    base_context: UltraGraphWeighted<Contextoid<D, S, T, ST, SYM, VS, VT>, u64>,
-    id_to_index_map: HashMap<ContextoidId, usize>,
-    extra_contexts: Option<ExtraContextMap<…>>,
-    number_of_extra_contexts: u64,
-    extra_context_id: u64,
-    current_data_map: HashMap<usize, usize>,
-    previous_data_map: HashMap<usize, usize>,
-    current_index_map: HashMap<usize, usize>,
-    previous_index_map: HashMap<usize, usize>,
+    base_context: UltraGraphWeighted<Contextoid<D, S, T, ST>, RelationKind>,
+    id_to_index_map: IdMap<ContextoidId, usize>,
+    extra_contexts: Option<ExtraContextMap<D, S, T, ST>>,
+    extra_context_id: ContextId,
+    highest_extra_context_id: ContextId,
+    current_data_map: IdMap<usize, usize>,
+    previous_data_map: IdMap<usize, usize>,
+    current_index_map: IdMap<usize, usize>,
+    previous_index_map: IdMap<usize, usize>,
 }
 ```
 
-Seven generic parameters look intimidating; they are how the library remains polymorphic across Euclidean, non-Euclidean, temporal, and abstract relational settings. The `BaseContext` alias pins all seven to sensible defaults, and most code reaches for the alias.
+Four generic parameters keep `Context` polymorphic across data payloads (`D`), spatial geometries (`S`), time scales (`T`), and spacetimes (`ST`). `Context` lives in the separate [`deep_causality_context`](https://github.com/deepcausality-rs/deep_causality/tree/main/deep_causality_context) crate so models without context do not link it. The `BaseContext` alias pins all four parameters to classical Euclidean/Newtonian defaults (`Data<NumericalValue>`, `EuclideanSpace<FloatType>`, `NewtonianTime<FloatType>`, `NewtonianSpacetime<FloatType>`), while `UniformContext` uses the `SpaceKind`, `TimeKind`, and `SpaceTimeKind` enums when geometries vary at runtime.
 
 ## Contextoids
 
 A `Contextoid` is the atomic unit of context. It carries an id and a typed payload:
 
-- **`Datoid`**: arbitrary data with a name and value. The everyday case for tunable thresholds, model parameters, current state snapshots.
+- **`Datoid`**: arbitrary data payload (`Data<T>`) carrying an id and value. The everyday case for tunable thresholds, model parameters, current state snapshots.
 - **`Spaceoid`**: a spatial position or region in the chosen space type.
 - **`Tempoid`**: a temporal position or interval.
 - **`SpaceTempoid`**: a combined spacetime point or extent.
-- **`Symboid`**: a symbolic entity (a label, a category, an external reference).
+- **`Root`**: the root anchor node of a context graph (`Root::new(id)`).
 
 Contextoids are *not* recursive. A Contextoid cannot contain another Contextoid. The monograph treats this as a deliberate guard against self-referential paradox; the engineering payoff is that walking the graph stays predictable.
 
 ## Adding nodes and edges
 
 ```rust
-use deep_causality::{BaseContext, Context, Contextoid, ContextoidType, Data, Time};
-use std::time::SystemTime;
+use deep_causality_context::{
+    BaseContext, Context, Contextoid, ContextoidType, ContextuableGraph, Data,
+    NewtonianTime, RelationKind, TimeScale,
+};
 
 let mut ctx: BaseContext = Context::with_capacity(1, "trading", 64);
 
 let threshold = Contextoid::new(
     10,
-    ContextoidType::Datoid(Data::new(10, "volume_threshold".into(), 1_500.0)),
+    ContextoidType::Datoid(Data::new(10, 1_500.0)),
 );
 let now = Contextoid::new(
     20,
-    ContextoidType::Tempoid(Time::new(20, "now".into(), SystemTime::now())),
+    ContextoidType::Tempoid(NewtonianTime::new(20, TimeScale::Second, 0.0)),
 );
 
-let i_thresh = ctx.add_node(threshold);
-let i_now = ctx.add_node(now);
-ctx.add_edge(i_thresh, i_now, /* weight = */ 1)?;
+let i_thresh = ctx.add_node(threshold)?;
+let i_now = ctx.add_node(now)?;
+ctx.add_edge(i_thresh, i_now, RelationKind::Temporal)?;
 ```
 
-Nodes are addressed by id (`u64`) at the public surface; the library maintains a private id→index map so queries stay O(1) regardless of insertion order. Edges carry a weight; the `u64` default suits most use cases and can be lifted by reaching past the `BaseContext` alias.
+Nodes are addressed by id (`ContextoidId` / `u64`) at the public surface; the library maintains a private id→index map so queries stay O(1) regardless of insertion order. Edges carry a `RelationKind` weight (`Datial`, `Temporal`, `Spatial`, or `SpaceTemporal`), classifying the kind of link between two nodes.
 
 ## Mutating in place
 
@@ -83,7 +82,7 @@ This is what makes the model dynamic.
 ```rust
 let updated = Contextoid::new(
     10,
-    ContextoidType::Datoid(Data::new(10, "volume_threshold".into(), 3_000.0)),
+    ContextoidType::Datoid(Data::new(10, 3_000.0)),
 );
 ctx.update_node(10, updated)?;
 ```
@@ -94,31 +93,36 @@ The Causaloids that read from this Context do not need to be rebuilt. They evalu
 
 Mutation by full replacement is the coarse case. Production systems often need something finer: the Context graph is structurally fixed, but the incoming sensor data is irregular. A feed drops packets. A reading drifts. A reading arrives but is known to be biased. You want to correct what is already in the node rather than rebuild the node.
 
-The [`Adjustable`](https://github.com/deepcausality-rs/deep_causality/blob/main/deep_causality/src/traits/adjustable/mod.rs) trait is the seam for that. Each Contextoid payload that admits correction implements two methods:
+The [`Adjustable`](https://github.com/deepcausality-rs/deep_causality/blob/main/deep_causality_context/src/traits/adjustable/mod.rs) trait is the seam for that. Each Contextoid payload that admits correction implements two methods:
 
-- `update`: replace the stored value outright with a value supplied from an `ArrayGrid`. The default implementation under [`context_node_types`](https://github.com/deepcausality-rs/deep_causality/tree/main/deep_causality/src/types/context_node_types) sanity-checks the incoming value and rejects it if it is the type's default (a zero sentinel), preventing accidental wipes. Use this when you have detected the stored value is invalid and you want to overwrite it.
+- `update`: replace the stored value outright with a value supplied from an `ArrayGrid`. The default implementation under [`context_node_types`](https://github.com/deepcausality-rs/deep_causality/tree/main/deep_causality_context/src/types/context_node_types) sanity-checks the incoming value and rejects it if it is the type's default (a zero sentinel), preventing accidental wipes. Use this when you have detected the stored value is invalid and you want to overwrite it.
 - `adjust`: apply a correction relative to the stored value. The default implementation adds a delta from the supplied `ArrayGrid` and rejects the result if it would go negative. Use this when the stored value is approximately right but a drift has been observed and needs correcting.
 
 Both methods are const-generic over the grid dimensions (`WIDTH`, `HEIGHT`, `DEPTH`, `TIME`), so the correction data can be 1D for a scalar, 2D for a spatial frame, 3D for a volumetric field, or 4D for a spacetime patch. The trait default does nothing, so a node type that should never be touched at runtime is correct by default.
 
-A companion trait, [`UncertainAdjustable`](https://github.com/deepcausality-rs/deep_causality/blob/main/deep_causality/src/traits/adjustable/mod.rs), covers nodes whose payload is an `Uncertain<R>` rather than a fixed value. It takes a typed `Data` argument instead of an `ArrayGrid` and is the right hook when the correction itself carries uncertainty.
+A companion trait, [`UncertainAdjustable`](https://github.com/deepcausality-rs/deep_causality/blob/main/deep_causality_context/src/traits/adjustable/mod.rs), covers nodes whose payload is an `Uncertain<R>` rather than a fixed value. It takes a typed `Data` argument instead of an `ArrayGrid` and is the right hook when the correction itself carries uncertainty.
 
 The split between *update* and *adjust* is deliberate. Replacement is destructive and asymmetric. Adjustment is incremental and preserves whatever calibration was already in the node. Mixing them at the same call site would obscure intent, so the trait surfaces them as two separate methods and lets the caller pick by name.
 
 ## Counterfactuals via extra contexts
 
-The `extra_contexts` field carries parallel hypothetical contexts. Build a counterfactual the same way you build the primary Context, register it under an `extra_context_id`, and evaluate the same Causaloid against it.
+The `extra_contexts` field carries parallel hypothetical contexts managed through the `ExtendableContextuableGraph` trait. Create an extra context with `extra_ctx_add_new` (pass `true` to make it the active extra context), populate it with counterfactual nodes and edges, and switch or unset it with `extra_ctx_set_current_id` / `extra_ctx_unset_current_id`:
 
 ```rust
-let alt_id = ctx.add_extra_context();
-ctx.with_extra(alt_id, |alt| {
-    alt.update_node(10, /* counterfactual threshold */)?;
-    Ok(())
-})?;
-let alt_effect = signal.evaluate_with_extra(&tick, alt_id)?;
+use deep_causality_context::{
+    Contextoid, ContextoidType, Data, ExtendableContextuableGraph,
+};
+
+let alt_id = ctx.extra_ctx_add_new("counterfactual", 8, true);
+ctx.extra_ctx_add_node(Contextoid::new(
+    10,
+    ContextoidType::Datoid(Data::new(10, 3_000.0)),
+))?;
+// Switch back to the base context when done:
+ctx.extra_ctx_unset_current_id()?;
 ```
 
-Nothing on the primary Context is disturbed. The library treats counterfactual reasoning as a configuration of the same machinery rather than as a separate engine.
+Nothing on the primary `base_context` graph is disturbed. The library treats counterfactual context branches as a configuration of the same `Context` container rather than as a separate engine.
 
 ## When to add to the Context
 
